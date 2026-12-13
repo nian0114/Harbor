@@ -2,6 +2,15 @@ import XCTest
 @testable import HarborKit
 
 final class SSHQuickTargetTests: XCTestCase {
+    func testInlinePasswordsAreNotQuickTargets() throws {
+        for raw in ["demo:example@host", "ssh demo:example@[fe80::1]:2222", "ssh://demo:example@host"] {
+            XCTAssertNil(SSHQuickTarget(raw))
+            XCTAssertNil(HostConnectIntent.resolve(raw,hosts:[]))
+        }
+        let target = try XCTUnwrap(SSHQuickTarget("DOMAIN\\demo@[fe80::1]:2222"))
+        XCTAssertEqual(SSHQuickTarget(target.canonical),target)
+    }
+
     func testMissingUserStaysMissingAndIPv6RoundTrips() throws {
         for raw in ["192.0.2.4","example.invalid:2222","ssh [fe80::1]:2200","fe80::1"] {
             let value = try XCTUnwrap(SSHQuickTarget(raw))

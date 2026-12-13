@@ -27,7 +27,10 @@ public struct SSHQuickTarget: Equatable {
         let part = query.split(separator:"@",omittingEmptySubsequences:false).last.map(String.init) ?? query
         let explicitPort = part.hasPrefix("[") ? part.contains("]:") : part.filter({ $0 == ":" }).count == 1
         guard !explicitPort || port > 0 else { return nil }
-        self.address = address; self.user = user.map { String(cString:$0) } ?? ""
+        let account = user.map { String(cString:$0) } ?? ""
+        // Quick targets also become tab titles and recovery addresses.
+        guard !account.contains(":") else { return nil }
+        self.address = address; self.user = account
         self.port = port > 0 ? Int(port) : 22
     }
     public var canonical: String {

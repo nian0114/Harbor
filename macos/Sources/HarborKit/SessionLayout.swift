@@ -110,6 +110,11 @@ public struct SessionLayout: Codable, Equatable {
             guard ids.count == panes.count,Set(ids).count == ids.count,Set(ids) == Set(panes.map(\.id)),
                   focusedPaneID.map({ ids.contains($0) }) ?? true else { throw SessionLayoutError.invalid }
             for pane in panes {
+                if let target = pane.quickTarget {
+                    guard pane.kind == .ssh, SSHQuickTarget(target)?.canonical == target else {
+                        throw SessionLayoutError.invalid
+                    }
+                }
                 guard pane.agent == nil || (pane.kind == .local && pane.hostID == nil && pane.quickTarget == nil) else { throw SessionLayoutError.invalid }
                 if let persistent = pane.persistent {
                     guard pane.kind == .ssh,persistent.isValid else { throw SessionLayoutError.invalid }
