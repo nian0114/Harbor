@@ -13,7 +13,7 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
     var editor:CollaborationEditor { didSet { resetGesture(); pending=nil; selectedWork=nil; selectedLink=nil; toolTip=nil; needsDisplay=true } }
     var apply:((@escaping (inout Graph)throws->Void)->Void)?
     var onSelectWork:((UUID?)->Void)?,onSelectMember:((UUID)->Void)?,onChanged:(()->Void)?,onError:((Error)->Void)?
-    private(set) var viewport = CollaborationViewport()
+    private(set) var viewport = CollaborationViewport() { didSet { positionInline() } }
     private(set) var selectedWork:UUID?,selectedLink:Link?
     private var pending:(UUID,Bool)?,previewPoint:CGPoint?,insertion:Graph.Edge?
     private var rewiring:(Link,Bool)?
@@ -587,14 +587,23 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
             selectedLink=nil
         }
     }
+    private func positionInline() {
+        guard let inline, let (id,kind)=inlineTarget, let work=graph.work(id) else { return }
+        let r=body(work)
+        let target = kind == .rounds ? roundRect(work) :
+            CGRect(x:r.minX+(kind == .name ? 24 : 14),y:r.minY+(kind == .name ? 14 : 84),
+                   width:kind == .name ? r.width-40 : 112,height:22)
+        let anchor=viewport.screen(.init(x:target.minX,y:target.midY))
+        let width=max(kind == .name ? 130 : 64,target.width*viewport.zoom)
+        inline.frame = .init(x:anchor.x,y:anchor.y-13,width:width,height:26)
+    }
     private func beginInline(_ work:Graph.Work,kind:Inline) {
         inline?.removeFromSuperview(); let field=NSTextField(); field.delegate=self; field.font = .systemFont(ofSize:13)
         field.isBezeled=false; field.isBordered=false; field.drawsBackground=true; field.backgroundColor=Theme.dyn("inputBg"); field.hbText="text"
         field.wantsLayer=true; field.layer?.cornerRadius=4; field.layer?.borderWidth=1; field.layer?.hbBorder="line"
-        let r=body(work),origin=viewport.screen(.init(x:r.minX+14,y:r.minY+(kind == .name ? 12 : 82)))
-        field.frame = .init(x:origin.x,y:origin.y,width:kind == .name ? max(130,230*viewport.zoom) : 100,height:26)
         field.stringValue = kind == .name ? work.name : String(kind == .concurrency ? work.concurrency : kind == .rounds ? work.roundLimit : work.retryLimit)
         field.setAccessibilityIdentifier("collaboration-inline-edit"); addSubview(field); inline=field; inlineTarget=(work.id,kind)
+        positionInline()
         field.selectText(nil)
     }
     func controlTextDidEndEditing(_ notification:Notification) {
