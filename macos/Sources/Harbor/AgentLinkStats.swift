@@ -168,6 +168,17 @@ struct MarkerResources {
 }
 
 struct PairedFrameSample {
+    private static let reports = DispatchQueue(label:"harbor.agent.marker-reports",qos:.utility)
+
+    func enqueueReport(write: @escaping (String) -> Void = { print($0) }) {
+        Self.reports.async {
+            guard let bytes = try? JSONEncoder().encode(self.report) else { return }
+            write("RemoteApp marker " + String(decoding:bytes,as:UTF8.self))
+        }
+    }
+
+    static func flushReports() { reports.sync {} }
+
     struct Display: Encodable {
         private(set) var samples = 0
         private(set) var ids = Set<UInt32>()

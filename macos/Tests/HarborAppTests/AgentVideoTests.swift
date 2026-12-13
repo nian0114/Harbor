@@ -188,7 +188,21 @@ final class AgentVideoTests: XCTestCase {
             XCTAssertEqual(report.firstMarker,UInt32(tier+1))
             XCTAssertEqual(report.lastMarker,UInt32(duration*tier))
             XCTAssertEqual(report.macResources.count,duration/5)
-            if duration == 3600 { continue }
+            if duration == 3600 {
+                var line = ""
+                sample.enqueueReport { text in
+                    XCTAssertFalse(Thread.isMainThread)
+                    line = text
+                }
+                PairedFrameSample.flushReports()
+                let prefix = "RemoteApp marker "
+                XCTAssertTrue(line.hasPrefix(prefix))
+                let data = Data(line.dropFirst(prefix.count).utf8)
+                let json = try XCTUnwrap(JSONSerialization.jsonObject(with:data) as? [String:Any])
+                XCTAssertEqual(json["latencyCount"] as? Int,report.latencyCount)
+                XCTAssertEqual(json["p95UpperMS"] as? Double,report.p95UpperMS)
+                continue
+            }
             XCTAssertEqual(sample.report.macResources.first?.rdpBytes,UInt64(tier+1)*100)
             XCTAssertEqual(sample.report.macResources.first?.agentBytes,UInt64(tier+1)*200)
             XCTAssertGreaterThan(try XCTUnwrap(sample.report.macResources.last).cpuSeconds,0)
