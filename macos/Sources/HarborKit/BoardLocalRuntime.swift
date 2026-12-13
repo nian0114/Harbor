@@ -134,6 +134,9 @@ public final class BoardLocalRuntime {
         output. Send an explicit, typed summary of at most 200 characters:
         \(command) post --id NEW_MESSAGE_UUID --work WORK_UUID --round N --kind propose --summary 'Summary' --to work
         Retry the same message UUID with identical content after an uncertain response.
+        Check message.stale even when post returns ok. A stale result was archived
+        for an earlier round. Refresh task before doing any new work. Use a new
+        message UUID for a new result under the current ticket and round.
         Kinds: propose, question, reply, agree, reject, deliver, check, verdict, blocked.
         Use --ticket TICKET_UUID for a completion; check/verdict also require
         --result pass|fail|blocked. Rejection, failure or blocking requires evidence:
