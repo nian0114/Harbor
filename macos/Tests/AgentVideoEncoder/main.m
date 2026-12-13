@@ -309,8 +309,8 @@ static int encode(Sink *sink,int fps,int seconds,int mbps) {
                segment(sink,fps,2*total/3,total,mbps,NO);
     } else result=segment(sink,fps,0,total,mbps,NO);
     if (sink->feedback) fprintf(stderr,"{\"dropped\":%u,\"forced\":%u}\n",sink->dropped,sink->requested);
-    fprintf(stderr,"{\"frames\":%llu,\"bytes\":%llu,\"elapsed\":%.6f,\"error\":%d}\n",
-        sink->emitted,sink->bytes+16,(nowNS()-sink->start)/1e9,result);
+    fprintf(stderr,"{\"frames\":%llu,\"bytes\":%llu,\"elapsed\":%.6f,\"error\":%d,\"startNS\":%llu}\n",
+        sink->emitted,sink->bytes+16,(nowNS()-sink->start)/1e9,result,sink->start);
     return result;
 }
 
