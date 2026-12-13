@@ -4,6 +4,45 @@ import XCTest
 
 final class CollaborationBoardTests:XCTestCase {
     private let now = Date(timeIntervalSince1970:1_800_000_000)
+    func testManualOfferIsSingleUseAndNeverMarksUnknownInputIdle() throws {
+        let (_,_,board,credentials)=try fixture()
+        let credential=credentials[0], member=credential.memberID
+        var state=try XCTUnwrap(board.snapshot.availability[member])
+        state.input = .unknown
+        state.agentVerified = false
+        try board.updateAvailability(member:member,state,at:now)
+        func preview() throws -> CollaborationBoard.ManualOffer? {
+            try board.manualOffer(member:member,process:credential.processIdentity,at:now)
+        }
+        let offer=try XCTUnwrap(preview())
+        XCTAssertTrue(board.snapshot.engine.runs.values.allSatisfy { $0.tickets.isEmpty })
+        for input in [AgentAvailability.Input.working,.permission,.ended] {
+            state.input=input
+            try board.updateAvailability(member:member,state,at:now)
+            XCTAssertNil(try preview())
+            XCTAssertThrowsError(try board.confirmManual(offer,at:now))
+        }
+        state.input = .unknown
+        try board.updateAvailability(member:member,state,at:now)
+        let newCredential=try board.register(member:member,process:credential.processIdentity)
+        try board.hello(newCredential)
+        XCTAssertThrowsError(try board.confirmManual(offer,at:now))
+        let fresh=try XCTUnwrap(preview())
+        let ticket=try board.confirmManual(fresh,at:now)
+        XCTAssertTrue(ticket.ownerConfirmed == true)
+        XCTAssertThrowsError(try board.confirmManual(fresh,at:now))
+        XCTAssertNil(try preview())
+        try board.updateAvailability(member:member,state,at:now)
+        XCTAssertEqual(board.snapshot.engine.runs[ticket.workID]?.tickets.first,ticket)
+        XCTAssertFalse(board.snapshot.availability[member]?.canReceive(at:now) ?? true)
+        state.agentVerified=true
+        state.input = .idle
+        try board.updateAvailability(member:member,state,at:now)
+        try board.setAutomatic(true)
+        XCTAssertNil(try board.notice(member:member,process:credential.processIdentity,manual:false,alreadySent:[],at:now))
+        try board.revoke(member:member)
+        XCTAssertTrue(board.snapshot.engine.runs[ticket.workID]?.tickets.isEmpty == true)
+    }
     private func fixture() throws -> (CollaborationGraph,URL,CollaborationBoard,[CollaborationBoard.Credential]) {
         var graph = CollaborationGraph()
         graph.members = (0..<3).map { .init(name:"Member \($0)",binding:.init(tabID:UUID(),paneID:UUID())) }

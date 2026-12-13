@@ -1,5 +1,16 @@
 # Collaboration design and runtime contract
 
+## One-time manual assignment
+
+The native owner may preview a single eligible assignment for a connected
+member with a current hello and unknown input state. Confirmation rechecks
+the channel credential, member, round, instructions, dependencies, concurrency
+and cooldown. The optional ticket field `ownerConfirmed: true` records this
+decision. No RPC can grant it. The member remains unverified if it was
+unverified before. The UI copies a `task WORK_UUID` command for the user to
+run. This ticket never triggers an automatic PTY notice. Pausing, revoking,
+ending the process or entering cooldown releases the assignment.
+
 ## Manual inbox access
 
 After `hello`, the member inspector can copy a `pending` command for an active,

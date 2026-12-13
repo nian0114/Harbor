@@ -8,7 +8,7 @@ public final class BoardLocalRuntime {
     public struct Attachment:Equatable {
         public let memberID:UUID,processIdentity:UUID,binding:CollaborationGraph.Binding
         public let directory:URL,contract:URL,helper:URL,contractText:String
-        public var pendingCommand:String { BoardLocalRuntime.quote(helper.path)+" pending" }
+        public var command:String { BoardLocalRuntime.quote(helper.path) }
         public var introduction:String { "Read the Harbor collaboration contract at " + contract.path + ". Run its hello command before using this channel. This is communication setup, not permission to start a task." }
     }
     private let board:CollaborationBoard,executable:URL,base:URL,socket=BoardSocket()

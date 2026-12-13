@@ -9947,6 +9947,27 @@ msgstr "Connect remote board"
 msgid "断开远端对讲机"
 msgstr "Disconnect remote board"
 
+msgid "手动指派任务…"
+msgstr "Assign Task…"
+
+msgid "复制任务读取命令"
+msgstr "Copy Task Command"
+
+msgid "当前没有可手动指派的任务"
+msgstr "No task is available for manual assignment."
+
+msgid "确认本次指派"
+msgstr "Confirm Assignment"
+
+msgid "成员 %@ 的输入状态未知。确认该成员可接收「%@」第 %d 轮任务？"
+msgstr "Input status for %@ is unknown. Is this member ready for “%@”, round %d?"
+
+msgid "指派并复制读取命令"
+msgstr "Assign and Copy Command"
+
+msgid "任务或成员状态已变化，请重新确认"
+msgstr "The task or member changed. Confirm again."
+
 msgid "复制待收消息命令"
 msgstr "Copy pending messages command"
 

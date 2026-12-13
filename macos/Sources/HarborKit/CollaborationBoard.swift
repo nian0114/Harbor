@@ -235,6 +235,34 @@ public final class CollaborationBoard {
         case message(UUID)
     }
 
+    /// Ephemeral preview. A new hello after reconnect cannot reuse a prior offer.
+    public struct ManualOffer {
+        public let ticket:CollaborationEngine.Ticket
+        fileprivate let credential:Credential
+        fileprivate let run:CollaborationEngine.Run
+    }
+    public func manualOffer(member:UUID,process:UUID,at now:Date) throws -> ManualOffer? {
+        lock.lock(); defer { lock.unlock() }
+        guard !closed, let credential=credentials[member], credential.processIdentity == process else { return nil }
+        var engine=state.engine
+        guard let ticket=try engine.claim(availability:state.availability,at:now,only:member,ownerConfirmed:true).first,
+              ticket.processIdentity == process, let run=state.engine.runs[ticket.workID] else { return nil }
+        return ManualOffer(ticket:ticket,credential:credential,run:run)
+    }
+    public func confirmManual(_ offer:ManualOffer,at now:Date) throws -> CollaborationEngine.Ticket {
+        lock.lock(); defer { lock.unlock() }
+        let member=try authenticate(offer.credential)
+        var engine=state.engine
+        guard state.engine.runs[offer.ticket.workID] == offer.run,
+              let ticket=try engine.claim(availability:state.availability,at:now,only:member,ownerConfirmed:true).first,
+              ticket.processIdentity == offer.ticket.processIdentity, ticket.workID == offer.ticket.workID,
+              ticket.round == offer.ticket.round, ticket.instructions == offer.ticket.instructions else {
+            throw CollaborationError.staleRound
+        }
+        try commit { $0.engine=engine }
+        return ticket
+    }
+
     /// Owner only. The caller rechecks the foreground process and input
     /// generation immediately before submitting the short notice.
     public func notice(member:UUID,process:UUID,manual:Bool,alreadySent:Set<Notice>,
@@ -253,7 +281,7 @@ public final class CollaborationBoard {
             ticket = try engine.claim(availability:state.availability,at:now,only:member).first
             if engine != state.engine { try commit { $0.engine = engine } }
         }
-        if let ticket, ticket.processIdentity == process {
+        if let ticket, ticket.processIdentity == process, ticket.ownerConfirmed != true {
             let task = Notice.task(work:ticket.workID,ticket:ticket.id)
             if !alreadySent.contains(task) { return task }
         }
