@@ -321,6 +321,39 @@ final class RemoteAppLauncherTests: XCTestCase {
         XCTAssertFalse(popup.validateSelection("||edit"))
     }
 
+    func testPublicationMenuPreservesClipboardWhenAppBecomesPublished() throws {
+        var options = hb_rd_opts()
+        options.proto = HB_RD_RDP
+        options.port = 3389
+        let session = "127.0.0.1".withCString { options.host = $0; return RdSession(opts:&options) }
+        defer { session.free_() }
+        let favorites = RemoteAppFavorites(dataDir:FileManager.default.temporaryDirectory,hostID:UUID().uuidString)
+        let error = NSTextField()
+        let popup = RemoteAppFavoritesMenu(favorites,sheet:HModal(title:"Test"),program:NSTextField(),
+            arguments:NSTextField(),directory:NSTextField(),error:error,session:session)
+        let clipboard = NSPasteboard.withUniqueName()
+        defer { clipboard.releaseGlobally() }
+        popup.publicationPasteboard = clipboard
+        var record = ["id":String(repeating:"b",count:64),"name":"Editor","path":"editor.exe"]
+        func refresh() throws {
+            let data = try JSONEncoder().encode([record])
+            session.allowCatalog(true)
+            session.receiveCatalog("HarborRemoteApps/2 "+data.base64EncodedString(),grant:session.catalogGrant)
+        }
+        try refresh()
+        let menu = try XCTUnwrap(popup.results(session.catalog.entries).items.first?.submenu)
+        menu.performActionForItem(at:0)
+        XCTAssertEqual(clipboard.string(forType:.string),"editor.exe")
+        record["alias"] = "Edit"
+        try refresh()
+        XCTAssertEqual(session.catalog.entries.first?.alias,"Edit")
+        let count = clipboard.changeCount
+        menu.performActionForItem(at:0)
+        menu.performActionForItem(at:1)
+        XCTAssertEqual(clipboard.changeCount,count)
+        XCTAssertFalse(error.stringValue.isEmpty)
+    }
+
     func testOneShotHelperInbox() {
         let text = "HarborRemoteApps/1 WyJDYWxjIiwiRWRpdG9yIl0="
         var inbox = RemoteAppCatalogInbox()
