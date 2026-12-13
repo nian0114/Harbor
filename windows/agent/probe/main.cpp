@@ -86,14 +86,15 @@ int main(int argc, char **argv) {
         return 0;
     }
     int hz = 0, seconds = 0;
-    const bool source = argc == 4 && std::strcmp(argv[1],"--source")==0;
+    const bool source = (argc == 4 || argc == 5) && std::strcmp(argv[1],"--source")==0;
+    const bool motion = source && argc == 5 && std::strcmp(argv[4],"motion")==0;
     const std::string mode = source ? "source" : argc >= 5 ? argv[4] : "capture";
     bool record = argc == 6;
     if (source) {
         hz=parse(argv[2]);
         seconds=parse(argv[3]);
-        if ((hz!=60 && hz!=120) || (seconds!=60 && seconds!=3600)) {
-            std::fputs("Usage: HarborProbe.exe --source 60|120 60|3600\n",stderr);
+        if ((argc == 5 && !motion) || (hz!=60 && hz!=120) || (seconds!=60 && seconds!=3600)) {
+            std::fputs("Usage: HarborProbe.exe --source 60|120 60|3600 [motion]\n",stderr);
             return 2;
         }
     } else if (argc != 1) {
@@ -127,7 +128,7 @@ int main(int argc, char **argv) {
         const bool usesMF = !source && mode != "capture";
         if (usesMF) hr = MFStartup(MF_VERSION);
         if (SUCCEEDED(hr)) {
-            hr = probe::Measurement{}.run(hz,seconds,mode,record);
+            hr = probe::Measurement{}.run(hz,seconds,mode,record,motion);
             if (usesMF) MFShutdown();
         }
         if (fine) timeEndPeriod(1);

@@ -27,6 +27,17 @@ def pair(index, path="hardware", tier=120):
 
 
 class Comparison(unittest.TestCase):
+    def test_scene_isolation(self):
+        motion = pair(2)
+        motion[0]["scene"] = "motion"
+        self.assertEqual(compare([motion])["scene"], "motion")
+        self.assertEqual(compare([pair(1)])["scene"], "block")
+        with self.assertRaises(ValueError):
+            compare([pair(1), motion])
+        motion[0]["scene"] = "other"
+        with self.assertRaises(ValueError):
+            compare([motion])
+
     def test_separate_paths(self):
         for tier in (60,120):
             runs = [pair(i,path,tier) for i,path in enumerate(
