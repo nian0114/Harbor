@@ -17,6 +17,7 @@ class PairSession {
     std::atomic_bool keyRequested{false};
     std::mutex mutex;
     hb_agent_pair displayed{};
+    std::array<uint8_t,16> capability{};
     HAV2 pack;
     std::deque<std::vector<uint8_t>> frames;
     std::thread worker;
@@ -46,6 +47,10 @@ class PairSession {
             } else if (state.action==HB_PAIR_GRANTED) {
                 if (!started && !link.open(state,cert,key)) break;
                 started=true;
+                {
+                    std::lock_guard lock(mutex);
+                    link.setCapability(capability);
+                }
                 auto next=GetTickCount64()+250;
                 while (!cancelled && GetTickCount64()<next) {
                     if (link.writable()) {
@@ -77,6 +82,10 @@ public:
     void cancel() { cancelled=true; }
     bool done() const { return finished; }
     void setEncoding(uint16_t value) { encoding=value; }
+    void setCapability(const std::array<uint8_t,16>& value) {
+        std::lock_guard lock(mutex);
+        capability=value;
+    }
     bool takeKeyRequest() { return keyRequested.exchange(false); }
     bool connected() const { return linked && !cancelled && !finished; }
     bool sendPicture(const std::array<uint8_t,40>& header,std::span<const uint8_t> bytes,uint16_t width,uint16_t height,

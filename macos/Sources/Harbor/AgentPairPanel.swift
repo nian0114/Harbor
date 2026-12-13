@@ -27,6 +27,9 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     private let status = NSTextField(labelWithString:"")
     private let measurements = NSTextField(labelWithString:"")
     private var stats = AgentLinkStats()
+    private let cache: AgentCapability.Cache?
+    private var capability: AgentCapability?
+    private(set) var qualified = false
     private var failure: (String,Double)?
     private func fallback(_ reason: String, since: Double = CACurrentMediaTime()) {
         failure = (reason,since)
@@ -50,7 +53,8 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
 
     func confirmTarget(_ windows: RemoteAppWindows, id: UInt32, generation: UInt64,
                        mode: RemoteDesktopSettings.VideoMode) {
-        guard !bound, mode != .native, let session, windows.source.session === session,
+        guard !bound, mode != .native, mode != .automatic || qualified,
+              let session, windows.source.session === session,
               let entry = windows.entries[id], entry.generation == generation, let source,
               grant != nil, authenticated else { return }
         let alert = NSAlert()
@@ -59,6 +63,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         alert.addButton(withTitle:L("取消"))
         alert.addButton(withTitle:L("使用共享画面"))
         guard alert.runModal() == .alertSecondButtonReturn, !bound, grant != nil,
+              mode != .automatic || qualified,
               self.source == source, let control else { return }
         let valid = { [weak windows,weak session,weak canvas = entry.canvas] in
             guard let session, let windows, let canvas, windows.source.session === session,
@@ -104,7 +109,8 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         return result.sorted()
     }
 
-    init(_ session: RdSession) {
+    init(_ session: RdSession,host: String,rail: Bool) {
+        cache = host.isEmpty ? nil : AgentCapability.Cache(root:Vault.shared.dataDir,host:host,rail:rail)
         self.session = session
         super.init()
         window.title = L("Harbor Agent 配对")
@@ -363,16 +369,36 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         stats.sample(at:now)
         if stats.expired(at:now) { fallback(L("Agent 心跳超时"),since:stats.probe ?? now); return }
         guard stats.beginProbe(at:now) else { return }
-        control.send(content:Data([2]),completion:.contentProcessed { [weak self] error in
+        let query = source != nil
+        let length = query ? 32 : 16
+        control.send(content:query ? Data([2,3]) : Data([2]),completion:.contentProcessed { [weak self] error in
             if error != nil { self?.close() }
         })
-        control.receive(minimumIncompleteLength:16,maximumLength:16) { [weak self,weak control] bytes,_,end,error in
+        control.receive(minimumIncompleteLength:length,maximumLength:length) { [weak self,weak control] bytes,_,end,error in
             guard let self, let control, self.control === control else { return }
-            guard let bytes, !end, error == nil, self.stats.accept(bytes,at:CACurrentMediaTime()) else {
+            guard let bytes, bytes.count == length, !end, error == nil,
+                  self.stats.accept(bytes.prefix(16),at:CACurrentMediaTime()) else {
                 self.fallback(L("Agent 连接中断"))
                 return
             }
             let stats = self.stats
+            if query {
+                let report = AgentCapability(bytes.suffix(16))
+                let result = report?.encoder == stats.encoder && report?.tier == stats.tier ? report : nil
+                if self.capability != result {
+                    self.capability = result
+                    self.qualified = result?.sustained == true
+                    if let result, let cache = self.cache {
+                        self.decodeQueue.async { [weak self] in
+                            let passed = (try? cache.evaluate(result)) ?? result.sustained
+                            DispatchQueue.main.async { [weak self] in
+                                guard let self, self.capability == result else { return }
+                                self.qualified = passed
+                            }
+                        }
+                    }
+                }
+            }
             let encoder = stats.encoder == 1 ? L("硬件编码") : stats.encoder == 2 ? L("软件编码") : "H.264"
             let latency = stats.p95.map { String(format:"%.1f ± %.1f ms",$0*1000,(stats.uncertainty ?? 0)*1000) } ?? "…"
             self.measurements.stringValue = String(format:"QUIC   %@   %.1f / %d FPS   %.2f Mbps   P95 %@",

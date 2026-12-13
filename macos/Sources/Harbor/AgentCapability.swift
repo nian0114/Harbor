@@ -1,0 +1,45 @@
+import Foundation
+import CryptoKit
+
+struct AgentCapability: Equatable, Codable {
+    let encoder: UInt8
+    let tier: UInt8
+    let environment: Data
+    let sustained: Bool
+
+    init?(_ reply: Data) {
+        let b = Array(reply)
+        guard b.count == 16, b[0] == 3, [1,2].contains(b[1]),
+              [30,60,120].contains(b[2]), b[3] <= 1 else { return nil }
+        encoder = b[1]
+        tier = b[2]
+        sustained = b[3] == 1
+        environment = Data(b.suffix(12))
+    }
+
+    struct Cache {
+        let file: URL
+        init(root: URL,host: String,rail: Bool) {
+            let key = SHA256.hash(data:Data(host.utf8)).map { String(format:"%02x",$0) }.joined()
+            file = root.appendingPathComponent("agent-capability-v1")
+                .appendingPathComponent(key + (rail ? "-rail.json" : "-desktop.json"))
+        }
+        func evaluate(_ current: AgentCapability) throws -> Bool {
+            guard current.environment.contains(where:{ $0 != 0 }) else { return current.sustained }
+            let previous = (try? Data(contentsOf:file)).flatMap { try? JSONDecoder().decode(AgentCapability.self,from:$0) }
+            if previous?.environment != current.environment, FileManager.default.fileExists(atPath:file.path) {
+                try FileManager.default.removeItem(at:file)
+            }
+            if current.sustained {
+                if previous != current {
+                    try FileManager.default.createDirectory(at:file.deletingLastPathComponent(),
+                        withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+                    try JSONEncoder().encode(current).write(to:file,options:.atomic)
+                }
+                return true
+            }
+            return previous?.environment == current.environment && previous?.sustained == true &&
+                current.encoder == previous?.encoder && current.tier == previous?.tier
+        }
+    }
+}

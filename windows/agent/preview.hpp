@@ -6,6 +6,8 @@
 #include <windows.graphics.directx.direct3d11.interop.h>
 #include <windows.foundation.h>
 #include <atomic>
+#include <array>
+#include <openssl/sha.h>
 #include <memory>
 #include "conversion.hpp"
 
@@ -113,6 +115,24 @@ public:
 };
 
 class Preview {
+    std::array<uint8_t,16> environment{};
+    void identifyAdapter(IDXGIAdapter* adapter) {
+        DXGI_ADAPTER_DESC desc{};
+        LARGE_INTEGER driver{};
+        constexpr wchar_t subkey[]=L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion";
+        wchar_t build[32]{};
+        DWORD revision=0,bytes=sizeof build,n=sizeof revision;
+        if (FAILED(adapter->GetDesc(&desc)) ||
+            FAILED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice),&driver)) ||
+            RegGetValueW(HKEY_LOCAL_MACHINE,subkey,L"CurrentBuildNumber",RRF_RT_REG_SZ,nullptr,build,&bytes) ||
+            RegGetValueW(HKEY_LOCAL_MACHINE,subkey,L"UBR",RRF_RT_REG_DWORD,nullptr,&revision,&n)) return;
+        uint64_t fields[]={wcstoull(build,nullptr,10),revision,desc.VendorId,desc.DeviceId,
+                           desc.SubSysId,desc.Revision,uint64_t(driver.QuadPart)};
+        if (!fields[0] || !fields[6]) return;
+        uint8_t digest[32];
+        if (SHA256(reinterpret_cast<const unsigned char*>(fields),sizeof fields,digest))
+            memcpy(environment.data()+4,digest,12);
+    }
     ComPtr<IGraphicsCaptureItem> watched;
     ComPtr<Closed> closed;
     EventRegistrationToken cookie{};
@@ -169,6 +189,15 @@ public:
     using Output=std::function<bool(std::span<const uint8_t>,uint16_t,uint16_t,uint64_t,uint64_t)>;
     Output deliver;
     bool available() const { return encoding!=nullptr; }
+    std::array<uint8_t,16> capability() const {
+        auto value=environment;
+        if (encoding) {
+            value[1]=encoding->hardware?1:2;
+            value[2]=uint8_t(encoding->tier);
+            value[3]=encoding->assessment()==probe::Trial::sustained;
+        }
+        return value;
+    }
     uint16_t encodingInfo() const {
         return encoding ? uint16_t((encoding->hardware ? 0x100 : 0x200) | encoding->tier) : 0;
     }
@@ -197,6 +226,7 @@ public:
         ComPtr<IDXGIFactory2> factory;
         HB_TRY(device.As(&gpu));
         HB_TRY(gpu->GetAdapter(&adapter));
+        identifyAdapter(adapter.Get());
         HB_TRY(adapter->GetParent(IID_PPV_ARGS(&factory)));
         DXGI_SWAP_CHAIN_DESC1 desc{};
         desc.Width=size.Width;

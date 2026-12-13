@@ -2,6 +2,8 @@
 
 ## Paired window video
 
+Byte 0x03 requests the current encoder assessment. Replies on stream 0 follow request order. The 16-byte response contains 0x03, encoder and tier as in the heartbeat, a byte equal to 1 when sustained or 0 otherwise, and the first 12 bytes of SHA-256 over seven little-endian uint64 values (Windows build, update revision, DXGI vendor ID, device ID, subsystem ID, revision and driver version). An all-zero digest disables caching. Mac segregates results by host and RDP session type, invalidates mismatched environments and requires the reported encoder and tier to agree with the heartbeat. Cached results never grant sharing permission.
+
 After the complete nonce echo, Mac may send byte 0x01 on stream 0 to request an IDR. The Agent coalesces outstanding requests before asking the active encoder for a keyframe. Unknown bytes end the link.
 
 Mac sends 0x02 on stream 0 approximately every 400 ms with at most one probe outstanding. The 16-byte response contains 0x02, encoder (0 inactive, 1 hardware, 2 software), target FPS (0 inactive, otherwise 30, 60 or 120), five zero bytes and little-endian uint64 nanoseconds in the capture clock domain. Mac ends enhancement after one second without a reply. The lowest observed RTT sample is refreshed after five seconds. Its midpoint estimates the clock offset with half the round trip as uncertainty. Displayed P95 uses capture through actual presentation for distinct frames in the latest sampling interval. Bitrate counts HAV2 records without transport overhead.

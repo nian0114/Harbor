@@ -132,6 +132,26 @@ final class AgentVideoTests: XCTestCase {
         XCTAssertFalse(stats.accept(reply,at:23))
     }
 
+    func testCapabilityCacheMatchesEnvironmentAndSession() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let cache = AgentCapability.Cache(root:root,host:"one",rail:true)
+        func sample(_ environment: UInt8,_ passed: Bool,_ rate: UInt8 = 60) throws -> AgentCapability {
+            try XCTUnwrap(AgentCapability(Data([3,1,rate,passed ? 1 : 0])+Data(repeating:environment,count:12)))
+        }
+        XCTAssertFalse(try cache.evaluate(sample(1,false)))
+        XCTAssertTrue(try cache.evaluate(sample(1,true)))
+        XCTAssertTrue(try cache.evaluate(sample(1,false)))
+        XCTAssertFalse(try cache.evaluate(sample(1,false,30)))
+        XCTAssertFalse(try AgentCapability.Cache(root:root,host:"two",rail:true).evaluate(sample(1,false)))
+        XCTAssertFalse(try AgentCapability.Cache(root:root,host:"one",rail:false).evaluate(sample(1,false)))
+        XCTAssertFalse(try cache.evaluate(sample(2,false)))
+        XCTAssertFalse(try cache.evaluate(sample(1,false)))
+        XCTAssertTrue(try cache.evaluate(sample(0,true)))
+        XCTAssertFalse(try cache.evaluate(sample(0,false)))
+        XCTAssertNil(AgentCapability(Data(repeating:0,count:16)))
+    }
+
     func testWindowIdentityEnvelope() throws {
         var header = Data("HAW1".utf8)
         header += Data([2,0,0,0, 1,0,0,0,0,0,0,0, 3,0,0,0, 4,0,0,0,

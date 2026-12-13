@@ -10733,3 +10733,6 @@ msgstr "Video presentation failed"
 
 msgid "Agent 心跳超时"
 msgstr "Agent heartbeat timed out"
+
+msgid "等待编码能力验证"
+msgstr "Waiting for encoder verification"

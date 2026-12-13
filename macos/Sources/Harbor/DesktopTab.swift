@@ -2288,7 +2288,7 @@ extension DesktopTab {
                     entries.append(VMenuEntry(L("Harbor Agent 配对"),checked:session.agentOffer != nil,validate:valid) { [weak self,weak session] in
                         guard let self, let session, self.rd === session, self.connected,
                               !self.viewOnly, !self.unattendedConnection, !session.exited else { return }
-                        if session.pairPanel == nil { session.pairPanel = AgentPairPanel(session) }
+                        if session.pairPanel == nil { session.pairPanel = AgentPairPanel(session,host:self.hostId,rail:self.remoteAppActive) }
                         session.pairPanel?.show()
                     })
                     entries.append(VMenuEntry(session.catalog.waiting ? L("取消接收 Helper 应用列表") : L("接收一次 Helper 应用列表"),
@@ -2306,7 +2306,9 @@ extension DesktopTab {
                         if let panel = rd?.pairPanel, panel.source != nil, remoteSettings.videoMode != .native {
                             let id = windows.active, generation = entry.generation
                             let bound = panel.bound
-                            entries.append(VMenuEntry(bound ? L("切回原生 RDP") : L("使用共享画面"),validate:valid) { [weak self,weak panel,weak windows] in
+                            let ready = bound || remoteSettings.videoMode == .preferAgent || panel.qualified
+                            let title = bound ? L("切回原生 RDP") : ready ? L("使用共享画面") : L("等待编码能力验证")
+                            entries.append(VMenuEntry(title,enabled:ready,validate:valid) { [weak self,weak panel,weak windows] in
                                 guard let self, let windows, let panel, self.rd?.pairPanel === panel,
                                       self.remoteAppWindows === windows, panel.bound == bound else { return }
                                 if bound { panel.close() }
