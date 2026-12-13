@@ -5,6 +5,14 @@
 
 int main() {
     using namespace probe;
+    SharedOutputCounts counts;
+    counts.record(true,120,100);
+    counts.record(true,120,100);
+    counts.record(false,60,200);
+    counts.record(false,30,300);
+    counts.record(true,120,400);
+    assert(counts.hardware[0]==2 && counts.software[1]==1 && counts.software[2]==1);
+    assert(counts.refreshes==1 && counts.hardware[1]==0 && counts.software[0]==0);
     for (bool test120 : {false,true}) {
         const auto requested=EncoderChoice::initial(test120);
         assert(requested.hardware && requested.tier==(test120 ? 120 : 60));

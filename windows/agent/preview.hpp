@@ -228,6 +228,7 @@ class Preview {
     enum class FallbackReason : uint8_t { none, initialization, failure, throughput, sourceRate };
     FallbackReason reason=FallbackReason::none;
     probe::EncoderChoice requestedChoice;
+    probe::SharedOutputCounts sharedOutputs;
     void resetEncoding(probe::EncoderChoice choice,FallbackReason cause=FallbackReason::none) {
         reason=cause;
         encoding.reset();
@@ -237,8 +238,10 @@ class Preview {
             Encoder::Sink sink;
             if (deliver) {
                 auto out=encodedSize(size.Width,size.Height);
-                sink=[this,out](auto sample,auto capture,auto encoded) {
-                    return !closed->fired && deliver(sample,out.width,out.height,capture,encoded);
+                sink=[this,out,choice](auto sample,auto capture,auto encoded) {
+                    if (closed->fired || !deliver(sample,out.width,out.height,capture,encoded)) return false;
+                    sharedOutputs.record(choice.hardware,choice.tier,capture);
+                    return true;
                 };
             }
             auto candidate=std::make_unique<LocalEncoding>(choice.hardware,choice.tier,std::move(sink));
@@ -275,6 +278,13 @@ public:
     using Output=std::function<bool(std::span<const uint8_t>,uint16_t,uint16_t,uint64_t,uint64_t)>;
     Output deliver;
     bool available() const { return encoding!=nullptr; }
+    std::wstring outputSummary() const {
+        auto counts=[](const uint64_t* values) {
+            return std::to_wstring(values[0])+L"/"+std::to_wstring(values[1])+L"/"+std::to_wstring(values[2]);
+        };
+        return L"Encoded 120/60/30 FPS   HW "+counts(sharedOutputs.hardware)+
+               L"   SW "+counts(sharedOutputs.software)+L"   Refresh "+std::to_wstring(sharedOutputs.refreshes);
+    }
     void feedback(unsigned signal) { if (encoding) encoding->feedback(signal); }
     std::array<uint8_t,16> capability() const {
         auto value=environment;
