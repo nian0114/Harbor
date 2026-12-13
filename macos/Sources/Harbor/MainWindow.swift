@@ -976,9 +976,11 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     }
     func windowDidMove(_ n:Notification) { SessionLayoutEvents.changed() }
     func setRecoveryBanner(_ banner:NSView?) {
+        let restoreFocus = recoveryBanner.map { (firstResponder as? NSView)?.isDescendant(of:$0) == true } ?? false
         recoveryBanner?.removeFromSuperview(); recoveryBanner = banner
         if let banner { contentView?.addSubview(banner) }
         refreshRemoteImmersion()
+        if restoreFocus { restoreFocusToTab() }
     }
     private(set) var frameBeforeFullScreen: NSRect?
     private(set) var enteredFullScreen = false

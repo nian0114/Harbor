@@ -49,6 +49,20 @@ final class SessionRecoveryTests: AppControllerTestCase {
         let rejected = try XCTUnwrap(FileManager.default.contentsOfDirectory(at:directory,includingPropertiesForKeys:nil).first { $0.lastPathComponent.hasPrefix("session-state-rejected-") })
         XCTAssertEqual(try Data(contentsOf:rejected),bytes)
     }
+    func testIgnoringFocusedBannerReturnsToLocalTerminal() throws {
+        let recovery=try start(layout())
+        app.win.makeKeyAndOrderFront(nil)
+        app.win.newLocalTab()
+        let terminal=try XCTUnwrap(app.win.tabs[app.win.selTab].term)
+        let ignore=try XCTUnwrap(descendants(app.win.contentView!).first {
+            $0.accessibilityIdentifier()=="session-recovery-ignore"
+        } as? HBtn)
+        XCTAssertTrue(app.win.makeFirstResponder(ignore))
+        XCTAssertTrue(app.win.firstResponder === ignore)
+        ignore.performClick(nil)
+        XCTAssertEqual(recovery.pendingTabCount,0)
+        XCTAssertTrue(app.win.firstResponder === terminal)
+    }
     func testEnglishRecoveryBanner() throws { try checkBanner("en",recover:false) }
     func testChineseRecoveryBanner() throws { try checkBanner("zh_CN",recover:true) }
     private func checkBanner(_ locale:String,recover:Bool) throws {
