@@ -96,13 +96,15 @@ int main(int argc, char **argv) {
         return 0;
     }
     int hz = 0, seconds = 0;
-    const std::string mode = argc == 5 ? argv[4] : "capture";
+    const std::string mode = argc >= 5 ? argv[4] : "capture";
+    bool record = argc == 6;
     if (argc != 1) {
-        if ((argc != 4 && argc != 5) || std::string(argv[1]) != "--measure" ||
+        if (argc < 4 || argc > 6 || std::string(argv[1]) != "--measure" ||
+            (record && (std::strcmp(argv[5],"--record") || (mode != "hardware" && mode != "software"))) ||
             (mode != "capture" && mode != "convert" && mode != "hardware" && mode != "software") ||
             ((hz=parse(argv[2])) != 30 && hz != 60 && hz != 120 && hz != 144) ||
             (seconds=parse(argv[3])) < 1 || seconds > 120) {
-            std::fputs("Usage: HarborProbe.exe [--measure 30|60|120|144 seconds [capture|convert|hardware|software]]\n",stderr);
+            std::fputs("Usage: HarborProbe.exe [--measure 30|60|120|144 seconds [capture|convert|hardware|software] [--record]]\n",stderr);
             return 2;
         }
     }
@@ -126,7 +128,7 @@ int main(int argc, char **argv) {
         const bool fine = timeBeginPeriod(1) == TIMERR_NOERROR;
         if (mode != "capture") hr = MFStartup(MF_VERSION);
         if (SUCCEEDED(hr)) {
-            hr = probe::Measurement{}.run(hz,seconds,mode);
+            hr = probe::Measurement{}.run(hz,seconds,mode,record);
             if (mode != "capture") MFShutdown();
         }
         if (fine) timeEndPeriod(1);

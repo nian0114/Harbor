@@ -35,6 +35,10 @@ processCPUPercent 取预热后测量窗口内探针进程用户态与内核态�
 
 arm64 macOS 上已通过固定工具链交叉构建和可移植测试，覆盖 NV12 行跨度、容量、时间戳乱序匹配、重复回执与在途上限。尚无 Windows 运行证据。
 
+### 录制样本
+
+单独运行 `HarborProbe.exe --measure 60 5 hardware --record` 或对应的 software 模式。当前目录独占新建 `HarborProbe.h264`，文件已存在则失败。仅接受 Annex B 起始码，写入包含预热的合成窗口编码输出。recordedFrames 大于零的轮次包含同步写盘，排除在选档数据外。中断或失败可能留下不完整文件。仅使用正常退出并经过解码、色彩和标记验证的样本，完整文件放入本地缓存。
+
 ## 阶段 F 验收状态
 
 | 证据 | 完整 RDP 桌面 | RemoteApp |

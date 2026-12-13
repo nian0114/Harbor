@@ -12,8 +12,29 @@ struct Encoder {
     unsigned credits = 0, skipped = 0, unmatched = 0;
     uint64_t bytes = 0;
     int rate = 0;
+    HANDLE recording = INVALID_HANDLE_VALUE;
+    unsigned recorded = 0;
+
+    HRESULT record(IMFSample* sample) {
+        ComPtr<IMFMediaBuffer> buffer;
+        PROBE_CHECK(sample->ConvertToContiguousBuffer(&buffer));
+        BYTE* data = nullptr;
+        DWORD size = 0, written = 0;
+        PROBE_CHECK(buffer->Lock(&data,nullptr,&size));
+        bool annexB = size >= 4 && !data[0] && !data[1] &&
+            (data[2] == 1 || (!data[2] && data[3] == 1));
+        HRESULT hr = annexB ? S_OK : MF_E_INVALIDMEDIATYPE;
+        if (annexB && !WriteFile(recording,data,size,&written,nullptr))
+            hr = HRESULT_FROM_WIN32(GetLastError());
+        PROBE_CHECK(buffer->Unlock());
+        PROBE_CHECK(hr);
+        if (written != size) return STG_E_WRITEFAULT;
+        ++recorded;
+        return S_OK;
+    }
 
     ~Encoder() {
+        if (recording != INVALID_HANDLE_VALUE) CloseHandle(recording);
         if (transform) transform->ProcessMessage(MFT_MESSAGE_COMMAND_FLUSH,0);
         if (activation) activation->ShutdownObject();
     }
@@ -114,6 +135,7 @@ struct Encoder {
         PROBE_CHECK(sample->GetTotalLength(&length));
         auto serial = pending.take(pts);
         if (!serial || !length) { ++unmatched; return S_OK; }
+        if (recording != INVALID_HANDLE_VALUE) PROBE_CHECK(record(sample.Get()));
         auto before = stats.samples;
         stats.add(serial,now());
         if (stats.samples != before) bytes += length;
