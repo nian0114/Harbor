@@ -62,12 +62,23 @@ enum Listener {
         var control: NWConnection?
         var allowance = options.initialMaxStreamsUnidirectional
         var highest: UInt64 = 0
+        let playback = split && ProcessInfo.processInfo.environment["HARBOR_TEST_QUIC_PACED"] != nil
+        var pending = [UInt64:Data]()
+        var next: UInt64 = 1
+        let output = FileHandle.standardOutput
+        let flush: () -> Void = {
+            guard playback, control != nil else { return }
+            while let part = pending.removeValue(forKey:next) {
+                output.write(part)
+                next += 1
+            }
+        }
         var reordered = 0
         var accepted = false
         let finish: () -> Void = {
             guard !accepted, frames.isEmpty, let connection = control else { return }
             accepted = true
-            print("reordered=\(reordered)")
+            if !playback { print("reordered=\(reordered)") }
             connection.send(content:Data("pong".utf8),completion:.contentProcessed { error in
                 if error != nil { exit(4) }
                 DispatchQueue.main.asyncAfter(deadline:.now()+0.3) {
@@ -90,6 +101,11 @@ enum Listener {
                         guard frames.removeValue(forKey:serial) == SHA256.hash(data:bytes+tail) else { exit(9) }
                         if serial < highest { reordered += 1 }
                         highest = max(highest,serial)
+                        if playback {
+                            pending[serial] = bytes+tail
+                            flush()
+                            guard pending.count <= 32 else { exit(11) }
+                        }
                         guard let metadata = connection.metadata(definition:NWProtocolQUIC.definition) as? NWProtocolQUIC.Metadata else { exit(10) }
                         allowance += 1
                         metadata.localMaxStreamsUnidirectional = allowance
@@ -99,12 +115,13 @@ enum Listener {
                 } else {
                     guard control == nil, split || SHA256.hash(data:bytes) == digest else { exit(3) }
                     control = connection
+                    if playback { output.write(bytes); flush() }
                     finish()
                 }
             }
         }
         listener.start(queue:.main)
-        DispatchQueue.main.asyncAfter(deadline:.now()+10) { exit(5) }
+        DispatchQueue.main.asyncAfter(deadline:.now()+(playback ? 75 : 15)) { exit(5) }
         dispatchMain()
     }
 }
