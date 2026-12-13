@@ -250,8 +250,11 @@ def trial(probe, native, report):
     resources = process_resources(report.get("macResources"))
     rdp_rate = bandwidth(report.get("macResources"), "rdpBytes")
     agent_rate = bandwidth(report.get("macResources"), "agentBytes")
+    total_rate = None
     if not rdp_rate or (not native and not agent_rate):
         issues.add("bandwidthCoverage")
+    else:
+        total_rate = rdp_rate if native else rdp_rate + agent_rate
     source_resources = process_resources(probe.get("probeResources"))
     agent_resources = process_resources(probe.get("agentResources"))
     gpu = gpu_usage(probe.get("gpuSamples"))
@@ -347,7 +350,7 @@ def trial(probe, native, report):
                 leadingSecondsMissing=leading_seconds, trailingSecondsMissing=trailing_seconds,
                 trailingFramesMissing=trailing,
                 measuredSeconds=pacing["seconds"], maxIntervalMS=longest,
-                rdpMbps=rdp_rate, agentMbps=agent_rate,
+                rdpMbps=rdp_rate, agentMbps=agent_rate, totalMbps=total_rate,
                 macResources=resources, probeResources=source_resources, agentResources=agent_resources, gpu=gpu,
                 longIntervals=pacing["longIntervalRatio"], p95MS=report.get("p95MS"),
                 p95UpperMS=report.get("p95UpperMS"), issues=sorted(issues))
@@ -422,9 +425,13 @@ def compare(pairs):
     for name in sorted(set(groups) | {"native", "hardware", "software"}):
         runs = groups.get(name, [])
         summary[name] = dict(rounds=len(runs), missing=max(0, required-len(runs)),
+                             roundsWithIssues=sum(bool(r["issues"]) for r in runs),
                              recoveryByCause=recovery_summary(runs),
                              minimumFPS=min((r["fps"] for r in runs), default=None), runs=runs)
+    impact = {name: path_delta(summary["native"], summary[name])
+              for name in ("hardware", "software") if summary["native"]["runs"] and summary[name]["runs"]}
     return dict(session=session, targetFPS=tier, scene=scene, seconds=duration, railWindows=count,
+                relativeToNative=impact,
                 sessionPolicy=policy, policyKnown=policy is not None and None not in policy.values(), paths=summary)
 
 
@@ -441,6 +448,17 @@ def window_impact(baseline, loaded):
         if values(baseline) & values(loaded):
             raise ValueError("reused marker run across window groups")
 
+    paths = {}
+    for name in ("native", "hardware", "software"):
+        before, after = baseline["paths"][name], loaded["paths"][name]
+        if before["runs"] and after["runs"]:
+            paths[name] = path_delta(before, after)
+    if not paths:
+        raise ValueError("no matching native, hardware or software trials")
+    return paths
+
+
+def path_delta(before, after):
     def median(runs, key):
         values = []
         for run in runs:
@@ -452,25 +470,18 @@ def window_impact(baseline, loaded):
             values.append(value)
         return statistics.median(values)
 
-    metrics = {key: key for key in ("fps", "rdpMbps", "agentMbps", "p95MS", "loss", "longIntervals")}
+    metrics = {key: key for key in ("fps", "rdpMbps", "agentMbps", "totalMbps", "p95MS", "loss", "longIntervals")}
     for name in ("mac", "probe", "agent"):
         metrics[name+"CPUPoints"] = name+"Resources.meanCPUPercent"
     for name in ("system", "probe", "agent"):
         for engine in ("3D", "videoEncode", "other"):
             metrics[name+"GPU"+engine+"Points"] = f"gpu.{name}.{engine}.meanPercent"
-    paths = {}
-    for name in ("native", "hardware", "software"):
-        before, after = baseline["paths"][name], loaded["paths"][name]
-        if not before["runs"] or not after["runs"]:
-            continue
-        deltas = {}
-        for label, key in metrics.items():
-            a, b = median(before["runs"], key), median(after["runs"], key)
-            deltas[label] = None if a is None or b is None else b-a
-        paths[name] = dict(missingRounds=before["missing"]+after["missing"], medianDelta=deltas)
-    if not paths:
-        raise ValueError("no matching native, hardware or software trials")
-    return paths
+    deltas = {}
+    for label, key in metrics.items():
+        a, b = median(before["runs"], key), median(after["runs"], key)
+        deltas[label] = None if a is None or b is None else b-a
+    return dict(missingRounds=before["missing"]+after["missing"],
+                roundsWithIssues=before["roundsWithIssues"]+after["roundsWithIssues"], medianDelta=deltas)
 
 
 def main():

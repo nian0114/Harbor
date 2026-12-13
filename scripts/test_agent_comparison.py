@@ -67,6 +67,31 @@ class Comparison(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "session policy"):
                 compare([first])
 
+    def test_native_path_impact(self):
+        native = [pair(i, "native") for i in range(1, 4)]
+        hardware = [pair(i) for i in range(4, 7)]
+        for (_, _, report), (rdp, agent) in zip(hardware, [(1, 9), (2, 1), (8, 2)]):
+            for sample in report["macResources"]:
+                sample["rdpBytes"] = sample["seconds"] * 125000 * rdp
+                sample["agentBytes"] = sample["seconds"] * 125000 * agent
+        result = compare(native + hardware + [pair(7, "software")])
+        impact = result["relativeToNative"]
+        self.assertEqual(impact["hardware"]["missingRounds"], 0)
+        self.assertEqual(impact["hardware"]["roundsWithIssues"], 0)
+        self.assertEqual(impact["hardware"]["medianDelta"]["totalMbps"], 9)
+        self.assertEqual(impact["hardware"]["medianDelta"]["rdpMbps"], 1)
+        self.assertIsNone(impact["hardware"]["medianDelta"]["p95MS"])
+        self.assertEqual(impact["software"]["missingRounds"], 2)
+        self.assertEqual(impact["software"]["medianDelta"]["totalMbps"], 2)
+        self.assertEqual(compare(hardware)["relativeToNative"], {})
+        del hardware[0][2]["macResources"][0]["agentBytes"]
+        impact = compare(native + hardware)["relativeToNative"]["hardware"]
+        self.assertIsNone(impact["medianDelta"]["totalMbps"])
+        self.assertEqual(impact["roundsWithIssues"], 1)
+        for sample in native[0][2]["macResources"]:
+            sample["rdpBytes"] = 0
+        self.assertIsNone(compare(native)["paths"]["native"]["runs"][0]["totalMbps"])
+
     def test_window_impact(self):
         def group(count, path="hardware"):
             rows = [pair(count*10+i, path) for i in range(3)]
