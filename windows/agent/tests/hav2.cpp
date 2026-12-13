@@ -67,6 +67,29 @@ int main(int argc,char** argv) {
     assert(!draining.expired(11499) && draining.expired(11500));
     draining.pop();
     assert(!draining.expired(60000));
+    harbor::PictureQueue aging;
+    assert(aging.push(header,key,640,480,10,11,1000));
+    aging.pop();
+    assert(aging.push(header,delta,640,480,20,21,1010));
+    assert(aging.push(header,key,640,480,30,31,1059));
+    assert(aging.discarded()==0);
+    assert(aging.push(header,key,320,240,40,41,1060));
+    assert(aging.discarded()==2 && !aging.requestKey(1061));
+    auto latest=aging.pop();
+    assert(aging.empty() && latest.at(40+6)==3 && latest.at(40+16)==2);
+    assert(aging.push(header,delta,320,240,50,51,1070));
+    assert(aging.pop().at(40+16)==3);
+    // Repeated replacement cannot extend the blocked transport's deadline.
+    assert(aging.push(header,key,320,240,60,61,2000));
+    assert(aging.push(header,key,320,240,70,71,2100));
+    assert(aging.push(header,key,320,240,80,81,2900));
+    assert(!aging.expired(2999) && aging.expired(3000));
+    harbor::PictureQueue initial;
+    assert(initial.push(header,key,640,480,1,2,0));
+    assert(initial.push(header,key,320,240,2,3,50));
+    assert(initial.expired(1000));
+    auto initialIDR=initial.pop();
+    assert(initialIDR.at(40+6)==1 && initialIDR.at(40+16)==1);
     // Pairing may sit idle before sharing. Once started, an empty queue
     // cannot distinguish a static window from a stalled capture thread.
     harbor::PictureQueue stationary;
