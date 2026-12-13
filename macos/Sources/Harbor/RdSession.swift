@@ -205,7 +205,10 @@ final class RdSession {
     }
     func setClipboard(_ policy: RemoteDesktopSettings.Clipboard) { if rd != nil { hb_rd_set_clipboard_policy(rd,policy.core) } }
     func setViewOnly(_ enabled: Bool) {
-        if enabled { catalog = .init() }
+        if enabled {
+            catalog = .init()
+            NotificationCenter.default.post(name:Self.catalogChanged,object:self)
+        }
         if rd != nil { hb_rd_set_view_only(rd,enabled) }
     }
     func setAudio(_ enabled:Bool) { if rd != nil { hb_rd_set_audio(rd,enabled) } }

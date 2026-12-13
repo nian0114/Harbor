@@ -10569,6 +10569,12 @@ msgstr "RAIL allowlist guide"
 msgid "仅适用于已部署 RDS 集合的服务器。管理员在连接代理的 PowerShell 中核对集合、别名和程序路径，确认后发布单个应用。未部署集合时可使用 Harbor Helper 逐项发布，或返回完整桌面。"
 msgstr "For servers with an RDS collection only. An administrator confirms the collection, alias and executable path in PowerShell on the connection broker to publish one app. Without a collection, use Harbor Helper to publish individual apps or return to the full desktop."
 
+msgid "Helper 应用目录刷新失败"
+msgstr "Failed to refresh the Helper app catalog"
+
+msgid "上次收到的 Helper 应用"
+msgstr "Previous Helper app catalog"
+
 msgid "应用目录已更新，请重新选择应用。"
 msgstr "The app catalog changed. Select the app again."
 

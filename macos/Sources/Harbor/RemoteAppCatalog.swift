@@ -12,13 +12,19 @@ struct RemoteAppListing {
 
 struct RemoteAppCatalogInbox {
     var waiting = false
+    private(set) var refreshFailed = false
     private(set) var entries = [RemoteAppListing]()
     var aliases: [String] { entries.compactMap(\.alias) }
 
     mutating func receive(_ text: String) {
         guard waiting else { return }
         waiting = false
-        if let items = RemoteAppCatalog.listings(text) { entries = items }
+        guard let items = RemoteAppCatalog.listings(text) else {
+            refreshFailed = true
+            return
+        }
+        refreshFailed = false
+        entries = items
     }
 }
 

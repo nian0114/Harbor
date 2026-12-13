@@ -87,15 +87,28 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
             search.sendsWholeSearchString = true
             sheet.addBody(search)
         }
+        if !available { search.stringValue = "" }
         search.isHidden = !available
+        let failure = L("Helper 应用目录刷新失败")
+        if session?.catalog.refreshFailed == true {
+            if error.stringValue.isEmpty { error.stringValue = failure }
+        } else if error.stringValue == failure {
+            error.stringValue = ""
+        }
         if sheet.window != nil { sheet.refitToContent() }
     }
     required init?(coder: NSCoder) { fatalError() }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         while menu.numberOfItems > 1 { menu.removeItem(at:1) }
-        if let entries = session?.catalog.entries, !entries.isEmpty {
-            menu.addItem(withTitle:L("本次连接的 Helper 应用"),action:nil,keyEquivalent:"").submenu = results(entries)
+        if let inbox = session?.catalog {
+            if inbox.refreshFailed {
+                menu.addItem(withTitle:L("Helper 应用目录刷新失败"),action:nil,keyEquivalent:"").isEnabled = false
+            }
+            if !inbox.entries.isEmpty {
+                let title = inbox.refreshFailed ? L("上次收到的 Helper 应用") : L("本次连接的 Helper 应用")
+                menu.addItem(withTitle:title,action:nil,keyEquivalent:"").submenu = results(inbox.entries)
+            }
         }
         guard let programs = try? favorites.load() else {
             menu.addItem(withTitle:L("无法读取收藏应用"),action:nil,keyEquivalent:"").isEnabled = false
