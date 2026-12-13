@@ -83,6 +83,8 @@ public final class SSHBoardLink {
         let old = channel
         channel = nil
         lock.unlock()
+        // Cancellation waits for the current handler, which may be polling a partial frame.
+        Darwin.shutdown(Int32(source.handle),SHUT_RDWR)
         source.cancel()
         try? old?.close()
     }

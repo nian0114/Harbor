@@ -4,6 +4,30 @@ import XCTest
 @testable import HarborKit
 
 final class BoardSocketTests:XCTestCase {
+    func testSSHCloseInterruptsPartialGreeting() throws {
+        let h=try Harness()
+        defer { h.stop() }
+        var pair=[Int32](repeating:-1,count:2)
+        guard socketpair(AF_UNIX,SOCK_STREAM,0,&pair)==0 else { return XCTFail("socketpair") }
+        defer { Darwin.close(pair[1]) }
+        let member=h.graph.members[0]
+        let link=SSHBoardLink(fd:pair[0],board:h.board,member:member.id,
+            binding:try XCTUnwrap(member.binding),sessionID:UUID(),endpoint:"test")
+        defer { link.close() }
+        var header=UInt32(128).bigEndian
+        XCTAssertEqual(Darwin.write(pair[1],&header,4),4)
+        var reader=pollfd(fd:pair[0],events:Int16(POLLIN),revents:0)
+        let deadline=Date(timeIntervalSinceNow:1)
+        repeat {
+            usleep(1000)
+        } while poll(&reader,1,0)>0 && Date()<deadline
+        XCTAssertEqual(poll(&reader,1,0),0)
+        link.close()
+        var poller=pollfd(fd:pair[1],events:Int16(POLLIN),revents:0)
+        XCTAssertEqual(poll(&poller,1,500),1)
+        XCTAssertEqual(link.state,.closed)
+    }
+
     private final class Harness {
         let root:URL,graph:CollaborationGraph,board:CollaborationBoard,rpc:BoardRPC,socket = BoardSocket()
         let credentials:[CollaborationBoard.Credential],files:[URL],path:String
