@@ -4,7 +4,9 @@
 
 截至 `182c4d53`，arm64 Mac 通过四组 Core 回归（DVC、插件、RAIL 和绘制）。插件逐字节接收 PAIR，覆盖未授权、过期确认、篡改指纹、写失败、撤销和重连。C++ 客户端通过进程内 Core 对接测试。Mac 隔离宿主 `testAgentSessionIdentity` 验证两次生成的临时指纹不同，证书摘要匹配，导入后签名和验签成功。Windows x64 交叉编译与三项 SHA-256 校验通过。
 
-这些测试未运行 Windows WTS，也未在正式窗口发起配对或发送画面。待接入双端确认、授权期间的双向证书校验和实时撤销，跨机档位 T 未定。
+双端入口已在 `a68d7ba1` 和 `5213f50e` 接入。Mac 在交互式 RDP 的视图菜单打开「Harbor Agent 配对」，选择本机局域网 IPv4 地址，发起配对。Windows 在同一会话的 Agent 窗口点击 Pair with Mac。核对两端的 Mac 和 Agent 两行 SHA-256 指纹，先在 Windows 点击 Confirm fingerprints，再在 Mac 点击「确认指纹」。未确认时限为 120 秒，Mac 关闭面板或 Windows 点击 Disconnect 可撤销。选择预览窗口与配对分别确认。
+
+本轮通过 Windows 交叉构建、Mac 隔离宿主指纹格式及签名验证、中英文目录检查。Windows WTS、双端交互和跨机撤销仍待实测。当前 Mac 监听器拒绝传入的视频流，配对不会开启共享。跨机档位 T 未定。
 
 ## Task 26 · Windows 本地预览
 

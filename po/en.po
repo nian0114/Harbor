@@ -10643,3 +10643,36 @@ msgstr "Could not create the launcher. Check the Applications folder for a name 
 
 msgid "启动入口已失效，请检查主机和收藏应用。"
 msgstr "This launcher is no longer valid. Check your host and favorite apps."
+
+msgid "确认指纹"
+msgstr "Confirm Fingerprints"
+
+msgid "发起配对"
+msgstr "Start Pairing"
+
+msgid "Harbor Agent 配对"
+msgstr "Harbor Agent Pairing"
+
+msgid "没有可用的本机 IPv4 地址"
+msgstr "No local IPv4 address available"
+
+msgid "选择 Mac 的局域网地址"
+msgstr "Select the Mac’s LAN address"
+
+msgid "停止并关闭"
+msgstr "Stop and Close"
+
+msgid "正在创建配对身份…"
+msgstr "Creating a pairing identity…"
+
+msgid "无法发起配对，请检查地址和 RDP 连接"
+msgstr "Could not start pairing. Check the address and RDP connection."
+
+msgid "已配对，尚未共享画面"
+msgstr "Paired. No video shared."
+
+msgid "请核对两端的证书指纹"
+msgstr "Compare the certificate fingerprints on both devices"
+
+msgid "正在等待 Windows Agent 确认…"
+msgstr "Waiting for confirmation in Windows Agent…"
