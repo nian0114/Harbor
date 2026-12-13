@@ -15,6 +15,11 @@
 #include <poll.h>
 #include <sys/socket.h>
 #include <sodium.h>
+#include <limits.h>
+
+#if defined(rfbEncodingExtendedClipboard) && defined(LIBVNCSERVER_HAVE_LIBZ)
+#define HB_VNC_EXTENDED_CLIPBOARD 1
+#endif
 
 typedef struct {
     rfbClient *cl;
@@ -175,6 +180,21 @@ static void vnc_got_cut(rfbClient *client, const char *text, int len)
         free(u);
     }
 }
+
+#ifdef HB_VNC_EXTENDED_CLIPBOARD
+static void vnc_got_cut_utf8(rfbClient *client, const char *text, int len)
+{
+    hb_rd *rd = rfbClientGetClientData(client, (void *)vnc_get_password);
+    if (!text || len <= 0) return;
+    if (!text[len-1]) --len;
+    if (memchr(text, 0, len)) return;
+    char *copy = strndup(text, len);
+    if (copy) {
+        hb__rd_clipboard(rd, copy);
+        free(copy);
+    }
+}
+#endif
 
 static void vnc_got_cursor(rfbClient *client, int xhot, int yhot,
                            int w, int h, int bpp)
@@ -363,6 +383,9 @@ void hb__rd_vnc_run(hb_rd *rd)
     cl->MallocFrameBuffer = vnc_malloc_fb;
     cl->GotFrameBufferUpdate = vnc_got_update;
     cl->GotXCutText = vnc_got_cut;
+#ifdef HB_VNC_EXTENDED_CLIPBOARD
+    cl->GotXCutTextUTF8 = vnc_got_cut_utf8;
+#endif
     cl->GotCursorShape = vnc_got_cursor;
     rfbClientSetClientData(cl, (void *)vnc_get_password, rd);
     pthread_mutex_lock(&be->mu);
@@ -445,6 +468,13 @@ void hb__rd_vnc_run(hb_rd *rd)
                 break;
             case RD_IN_CLIPBOARD: {
                 if (!hb__rd_clip_send(rd)) { free(in[k].text); break; }
+#ifdef HB_VNC_EXTENDED_CLIPBOARD
+                size_t bytes = strlen(in[k].text);
+                if (bytes < INT_MAX && SendClientCutTextUTF8(cl, in[k].text, (int)bytes)) {
+                    free(in[k].text);
+                    break;
+                }
+#endif
                 int l1len = 0;
                 char *l1 = utf8_to_latin1(in[k].text, &l1len);
                 if (l1) {
