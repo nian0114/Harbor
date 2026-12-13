@@ -119,14 +119,40 @@ final class ClaudeHookTests: XCTestCase {
         XCTAssertEqual(limit.source,.structured)
         var graph = CollaborationGraph()
         let member = CollaborationGraph.Member(name:"Local Claude",binding:.init(tabID:UUID(),paneID:UUID()))
-        graph.members = [member]
+        let backup = CollaborationGraph.Member(name:"Fixture backup",binding:.init(tabID:UUID(),paneID:UUID()))
+        graph.members = [member,backup]
+        var work = CollaborationGraph.Work(name:"Quota handoff")
+        work.assignments = graph.members.map { .init(memberID:$0.id) }
+        work.concurrency = 1
+        graph.works = [work]
         let board = try CollaborationBoard(directory:home.appendingPathComponent("board"),initialGraph:graph)
         defer { board.close() }
+        // Replay the observed event against a prepared board. No CLI idle
+        // assertion or prompt delivery is inferred from the headless process.
+        func ready(_ id:UUID,_ identity:UUID) throws {
+            let credential = try board.register(member:id,process:identity)
+            var state = AgentAvailability()
+            state.processIdentity = identity
+            state.connected = true
+            state.agentVerified = true
+            state.input = .idle
+            try board.updateAvailability(member:id,state,at:limit.at)
+            try board.hello(credential)
+        }
+        try ready(member.id,process.identity)
+        let original = try XCTUnwrap(try board.claim(at:limit.at).first)
+        XCTAssertEqual(original.memberID,member.id)
+        try ready(backup.id,UUID())
         try board.rateLimit(member:member.id,event:limit)
+        let takeover = try XCTUnwrap(try board.claim(at:limit.at).first)
+        XCTAssertEqual(takeover.memberID,backup.id)
+        XCTAssertEqual(takeover.workID,original.workID)
+        XCTAssertEqual(takeover.round,original.round)
         let cooldown = try XCTUnwrap(board.snapshot.availability[member.id]?.cooldown)
         XCTAssertTrue(cooldown.estimated)
         XCTAssertTrue(cooldown.active(at:limit.at))
         try board.rateLimit(member:member.id,event:limit)
         XCTAssertEqual(board.snapshot.availability[member.id]?.cooldown,cooldown)
+        XCTAssertEqual(board.snapshot.engine.runs[work.id]?.tickets,[takeover])
     }
 }
