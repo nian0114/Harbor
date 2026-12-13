@@ -1,15 +1,23 @@
 import Foundation
 
 private struct LatencyWindow {
-    private var samples = [(delay:Double,error:Double)]()
-    var count: Int { samples.count }
+    private var samples: [(delay:Double,error:Double)]
+    private(set) var count = 0
+
+    init(preallocate capacity: Int = 0) {
+        // Touch the diagnostic buffer before RSS sampling starts.
+        samples = Array(repeating:(-1,-1),count:capacity)
+    }
 
     mutating func append(_ delay:Double, error:Double) {
-        samples.append((delay,error))
+        if count < samples.count { samples[count] = (delay,error) }
+        else { samples.append((delay,error)) }
+        count += 1
     }
 
     func percentile95() -> (estimate:Double,lower:Double,upper:Double)? {
-        guard !samples.isEmpty else { return nil }
+        guard count > 0 else { return nil }
+        let samples = self.samples.prefix(count)
         let rank = Int(ceil(Double(count)*0.95))-1
         // Clock uncertainty can change which picture occupies the 95th percentile.
         return (samples.map { $0.delay }.sorted()[rank],
@@ -230,12 +238,14 @@ struct PairedFrameSample {
     private var lastStream: UInt64 = 0
     private var started = false
     private var unreadable = 0, wrongSize = 0
-    private var delays = LatencyWindow()
+    private static let latencyLimit = 500_000
+    private var delays: LatencyWindow
     private var maxError: Double?
     private var latencyOverflow = false
 
     init?(target: Int?) {
         guard let target, [60,120].contains(target) else { return nil }
+        delays = LatencyWindow(preallocate:Self.latencyLimit)
         pacing = FramePacingStats(targetFPS:target,sourceVerified:true)
     }
 
@@ -268,7 +278,7 @@ struct PairedFrameSample {
               let error = link.uncertainty else { return }
         let delay = (time-capture-offset)*1000
         guard delay >= 0 else { return }
-        guard delays.count < 500_000 else { latencyOverflow = true; return }
+        guard delays.count < Self.latencyLimit else { latencyOverflow = true; return }
         delays.append(delay,error:error*1000)
         maxError = max(maxError ?? 0,error*1000)
     }
