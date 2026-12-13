@@ -52,6 +52,8 @@ final class CollaborationWorkspace:NSObject {
     private weak var remoteToggle:HBtn?
     private weak var remoteCopy:HBtn?
     private weak var pendingCopy:HBtn?
+    private weak var manualTask:HBtn?
+    var commandPasteboard:NSPasteboard = .general
     private let deliveryMode = NSSegmentedControl(labels:[L("手动投递"),L("自动投递")],trackingMode:.selectOne,target:nil,action:nil)
     private var processDeclarations:[UUID:AgentProcessDeclaration]=[:]
     private var processDeclarationButton:HBtn?
@@ -468,11 +470,16 @@ final class CollaborationWorkspace:NSObject {
                 guard let self, self.selectedMember == id, !self.closed else { return }
                 self.synchronizeLocalRuntime()
                 guard let command=self.pendingCommand(id,binding) else { return }
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(command,forType:.string)
+                self.commandPasteboard.clearContents()
+                self.commandPasteboard.setString(command,forType:.string)
             }
             pendingCopy=copy
             append(copy)
+            let task=button(L("手动指派任务…"),id:"collaboration-manual-task") { [weak self] in
+                self?.offerTask(id,binding)
+            }
+            manualTask=task
+            append(task)
         }
         updateCommunicationStatus()
         if member.binding?.hostID == nil,member.binding != nil {
@@ -650,24 +657,65 @@ final class CollaborationWorkspace:NSObject {
         }
         modal.present(kind:"collaboration-process-declaration",in:window) { [weak self] accepted in if accepted { self?.rebuildInspector() } }
     }
-    func pendingCommand(_ id:UUID,_ binding:Graph.Binding) -> String? {
+    private func memberCommand(_ id:UUID,_ binding:Graph.Binding) -> String? {
         let snapshot=board.snapshot
         guard !closed, editor.graph.members.first(where:{ $0.id == id })?.binding == binding,
               let state=snapshot.availability[id], state.connected, state.contractAcknowledged,
-              !state.paused, snapshot.messages.contains(where:{ message in
-                  guard let receipt=message.deliveries[id] else { return false }
-                  return receipt != .acknowledged
-              }) else { return nil }
+              !state.paused else { return nil }
         if binding.hostID != nil {
             guard let (session,endpoint)=currentRemote(id,binding), let link=remoteLinks[id],
                   link.binding == binding, link.endpoint == endpoint,
                   link.sessionID == session.inputIdentity, state.processIdentity == link.sessionID,
                   let command=link.command else { return nil }
-            return command+" pending"
+            return command
         }
         guard let attachment=localRuntime.attachments[id], attachment.binding == binding,
               attachment.processIdentity == state.processIdentity else { return nil }
-        return attachment.pendingCommand
+        return attachment.command
+    }
+
+    func pendingCommand(_ id:UUID,_ binding:Graph.Binding) -> String? {
+        guard board.snapshot.messages.contains(where:{ $0.deliveries[id].map { $0 != .acknowledged } == true }),
+              let command=memberCommand(id,binding) else { return nil }
+        return command+" pending"
+    }
+
+    private func offerTask(_ id:UUID,_ binding:Graph.Binding) {
+        guard !closed, selectedMember == id, let window=view.window as? MainWindow else { return }
+        synchronizeLocalRuntime()
+        guard let command=memberCommand(id,binding), let state=board.snapshot.availability[id],
+              let process=state.processIdentity, let member=editor.graph.members.first(where:{ $0.id == id }) else { return }
+        let pasteboard=commandPasteboard
+        func copy(_ work:UUID) {
+            pasteboard.clearContents()
+            pasteboard.setString(command+" task "+work.uuidString,forType:.string)
+        }
+        if let ticket=board.snapshot.engine.runs.values.flatMap(\.tickets).first(where:{ $0.memberID == id && $0.processIdentity == process }) {
+            copy(ticket.workID)
+            return
+        }
+        guard let offer=try? board.manualOffer(member:id,process:process,at:Date()),let work=offer.ticket.instructions?.work else {
+            terminalInputFeedback(L("当前没有可手动指派的任务"),in:view)
+            return
+        }
+        let modal=HModal(title:L("确认本次指派"),width:480)
+        let message=String(format:L("成员 %@ 的输入状态未知。确认该成员可接收「%@」第 %d 轮任务？"),member.name,work.name,offer.ticket.round)
+        modal.addBody(vWrappedLabel(message,font:.systemFont(ofSize:13),token:"text"))
+        modal.addFootBtn(L("取消"),accept:false)
+        modal.addFootBtn(L("指派并复制读取命令"),style:.primary,accept:true,id:"collaboration-confirm-task")
+        modal.present(kind:"collaboration-manual-task",in:window) { [weak self] accepted in
+            guard accepted, let self, !self.closed, self.selectedMember == id else { return }
+            self.synchronizeLocalRuntime()
+            guard self.memberCommand(id,binding) == command,
+                  self.editor.graph.members.first(where:{ $0.id == id }) == member,
+                  let ticket=try? self.board.confirmManual(offer,at:Date()) else {
+                terminalInputFeedback(L("任务或成员状态已变化，请重新确认"),in:self.view)
+                return
+            }
+            copy(ticket.workID)
+            self.updateCommunicationStatus()
+            self.canvas.needsDisplay=true
+        }
     }
 
     private func updateCommunicationStatus() {
@@ -676,6 +724,10 @@ final class CollaborationWorkspace:NSObject {
         processDeclarationButton?.title=processDeclarations[id] == nil ? L("手动指定当前工具") : L("撤销手动工具确认")
         let state=board.snapshot.availability[id]
         pendingCopy?.isEnabled=editor.graph.members.first { $0.id == id }?.binding.flatMap { pendingCommand(id,$0) } != nil
+        let assigned=board.snapshot.engine.runs.values.contains { $0.tickets.contains { $0.memberID == id } }
+        manualTask?.title=assigned ? L("复制任务读取命令") : L("手动指派任务…")
+        manualTask?.isEnabled=(assigned || state?.input == .unknown) && state?.cooldown.active(at:Date()) == false &&
+            editor.graph.members.first { $0.id == id }?.binding.flatMap { memberCommand(id,$0) } != nil
         memberPauseButton?.title=state?.paused == true ? L("恢复成员") : L("暂停成员")
         memberAvailability?.stringValue=CollaborationMemberAvailability.text(state,at:Date())
         if runtimeFailure { label.stringValue=L("对讲机 · 本地通道不可用") }

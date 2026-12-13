@@ -15,6 +15,7 @@ public struct CollaborationEngine: Codable, Equatable {
     public struct Ticket: Codable, Equatable {
         public let id:UUID,workID:UUID,memberID:UUID,round:Int,processIdentity:UUID
         public let instructions:TaskInstructions?
+        public internal(set) var ownerConfirmed:Bool?
         public init(id:UUID = UUID(),workID:UUID,memberID:UUID,round:Int,processIdentity:UUID,instructions:TaskInstructions? = nil) {
             self.id=id; self.workID=workID; self.memberID=memberID; self.round=round; self.processIdentity=processIdentity
             self.instructions=instructions
@@ -188,11 +189,18 @@ public struct CollaborationEngine: Codable, Equatable {
         for id in runs.keys {
             runs[id]?.tickets.removeAll { ticket in
                 guard let state = availability[ticket.memberID] else { return true }
+                if ticket.ownerConfirmed == true {
+                    return !state.connected || !state.contractAcknowledged || state.paused ||
+                        state.input == .ended || state.cooldown.active(at:now) || state.processIdentity != ticket.processIdentity
+                }
                 return !state.canRemainAssigned(at:now) || state.processIdentity != ticket.processIdentity
             }
         }
     }
     public mutating func claim(availability:[UUID:AgentAvailability],at now:Date,only member:UUID? = nil) throws -> [Ticket] {
+        try claim(availability:availability,at:now,only:member,ownerConfirmed:false)
+    }
+    mutating func claim(availability:[UUID:AgentAvailability],at now:Date,only member:UUID?,ownerConfirmed:Bool) throws -> [Ticket] {
         reconcile(availability:availability,at:now)
         var occupied = Set(runs.values.flatMap { $0.tickets.map(\.memberID) }),claimed:[Ticket] = []
         for id in try graph.topologicalOrder() {
@@ -223,10 +231,15 @@ public struct CollaborationEngine: Codable, Equatable {
             }
             for assignment in candidates where capacity > 0 && !finished.contains(assignment.memberID) && !occupied.contains(assignment.memberID) {
                 if let member, assignment.memberID != member { continue }
-                guard let state = availability[assignment.memberID],state.canReceive(at:now),let process = state.processIdentity,
+                guard let state = availability[assignment.memberID],let process = state.processIdentity,
                       assisting || work.kind == .discussion || work.kind == .review || run.failures[assignment.memberID,default:0] < work.retryLimit else { continue }
+                if ownerConfirmed {
+                    guard member == assignment.memberID, state.connected, state.contractAcknowledged,
+                          !state.paused, !state.cooldown.active(at:now), state.input == .unknown else { continue }
+                } else if !state.canReceive(at:now) { continue }
                 let instructions=TaskInstructions(work:work,workspaceGoal:graph.goal,assignment:assignment)
-                let ticket = Ticket(workID:id,memberID:assignment.memberID,round:run.round,processIdentity:process,instructions:instructions)
+                var ticket = Ticket(workID:id,memberID:assignment.memberID,round:run.round,processIdentity:process,instructions:instructions)
+                if ownerConfirmed { ticket.ownerConfirmed = true }
                 run.tickets.append(ticket); claimed.append(ticket); occupied.insert(assignment.memberID); capacity -= 1
                 run.dispatched=(run.dispatched ?? [])+[ticket]
                 if !assisting,!run.executors.contains(assignment.memberID) { run.executors.append(assignment.memberID) }

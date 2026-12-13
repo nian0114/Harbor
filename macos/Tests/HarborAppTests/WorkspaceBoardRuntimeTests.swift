@@ -139,6 +139,29 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         XCTAssertEqual(response.messages?.map(\.id),[message.id])
         XCTAssertNotEqual(design.board.snapshot.messages.last?.deliveries[id],.acknowledged)
         XCTAssertEqual(design.pendingCommand(id,attachment.binding),command)
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        design.commandPasteboard = pasteboard
+        copy.performClick(nil)
+        XCTAssertEqual(pasteboard.string(forType:.string),command)
+        let task = try XCTUnwrap(descendants(design.view).first { $0.accessibilityIdentifier() == "collaboration-manual-task" } as? NSButton)
+        let preview = try XCTUnwrap(design.board.manualOffer(member:id,process:attachment.processIdentity,at:Date()))
+        let selectedWork = preview.ticket.workID
+        task.performClick(nil); pump()
+        let modal = try XCTUnwrap(app.win.attachedSheet?.contentView)
+        XCTAssertTrue(design.board.snapshot.engine.runs[selectedWork]?.tickets.isEmpty == true)
+        let confirm = try XCTUnwrap(descendants(modal).first { $0.accessibilityIdentifier() == "collaboration-confirm-task" } as? NSButton)
+        confirm.performClick(nil)
+        wait { app.win.attachedSheet == nil }
+        let expected = attachment.command+" task "+selectedWork.uuidString
+        XCTAssertEqual(pasteboard.string(forType:.string),expected)
+        let ticket = try XCTUnwrap(design.board.snapshot.engine.runs[selectedWork]?.tickets.first)
+        XCTAssertEqual(ticket.ownerConfirmed,true)
+        pasteboard.clearContents()
+        task.performClick(nil)
+        XCTAssertEqual(pasteboard.string(forType:.string),expected)
+        XCTAssertEqual(design.board.snapshot.engine.runs[selectedWork]?.tickets,[ticket])
+        XCTAssertFalse(design.board.snapshot.availability[id]?.canReceive(at:Date()) ?? true)
         var rows:Int32=0,cols:Int32=0; hb_vt_size(session.vt,&rows,&cols)
         let text=hb_vt_get_text(session.vt,0,0,rows-1,cols,false); defer { free(text) }
         XCTAssertTrue(text.str.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,"Preparing a contract and receiving hello must never type into the PTY")
