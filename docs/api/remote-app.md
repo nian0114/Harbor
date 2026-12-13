@@ -310,8 +310,13 @@ Read-only sessions omit those restore actions.
 For a saved program, the favorites menu can install a local launcher under
 `~/Applications/Harbor RemoteApps/` and reveal it in Finder. Drag it to the Dock
 to pin it. Its executable opens a local `.harborremoteapp` file with the Harbor
-bundle at its original location. Recreate the launcher after moving Harbor.
-Existing app bundles are never overwritten.
+bundle at its original location. After moving Harbor, choose Update Mac
+launcher in the favorites menu. Creation never overwrites an existing bundle.
+Explicit updates and removal require a matching version 2 bundle, local
+shortcut record and favorite. Unexpected files or symlinks inside the bundle
+prevent replacement. Updating preserves the existing icon if no new icon is
+selected or supplied. Moving a launcher to Trash closes its proxy and removes
+its local shortcut record while keeping the favorite.
 
 When the current session supplies window icons, the favorites menu also
 offers a window preview submenu. Selecting one embeds that icon snapshot

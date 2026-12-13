@@ -10650,6 +10650,18 @@ msgstr "Could not update favorites. Check the local data directory."
 msgid "创建 Mac 启动应用…"
 msgstr "Create Mac launcher…"
 
+msgid "更新 Mac 启动应用…"
+msgstr "Update Mac launcher…"
+
+msgid "使用窗口图标更新启动应用"
+msgstr "Update launcher with window icon"
+
+msgid "将 Mac 启动应用移到废纸篓"
+msgstr "Move Mac launcher to Trash"
+
+msgid "无法移除启动应用，请检查应用目录。"
+msgstr "Could not remove the launcher. Check the Applications folder."
+
 msgid "使用窗口图标创建启动应用"
 msgstr "Create launcher with window icon"
 
