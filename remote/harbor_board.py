@@ -126,6 +126,8 @@ def delivery_context(task, ticket):
         raise ValueError("invalid round")
     channel = uuid.UUID(task["channel"])
     recipients = list(task["peerIDs"])
+    if review and not judge:
+        recipients.extend(task.get("judgeIDs", []))
     for target in task["deliveryTargets"]:
         recipients.extend(target["memberIDs"])
     if review and task.get("repairTarget"):

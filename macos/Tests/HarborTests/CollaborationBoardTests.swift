@@ -193,22 +193,27 @@ final class CollaborationBoardTests:XCTestCase {
         work.assignments.append(.init(memberID:judge.memberID,duty:.onDemand))
         graph.works=[work]
         try board.updateGraph(graph)
-        let tickets=try board.claim(at:now)
+        func confirm(_ member:CollaborationBoard.Credential) throws {
+            var state=try XCTUnwrap(board.snapshot.availability[member.memberID])
+            state.input = .unknown
+            try board.updateAvailability(member:member.memberID,state,at:now)
+            let offer=try XCTUnwrap(board.manualOffer(member:member.memberID,process:member.processIdentity,at:now))
+            _=try board.confirmManual(offer,at:now)
+        }
         var ids=[UUID]()
         for (index,member) in credentials.prefix(2).enumerated() {
-            var check=BoardPost(channel:graph.id,workID:work.id,round:1,kind:.check,summary:"Finding \(index)")
-            check.ticketID=try XCTUnwrap(tickets.first { $0.memberID==member.memberID }).id
+            try confirm(member)
+            var check=try remoteDraft(board,member,work.id).delivery.stdin
+            XCTAssertEqual(check.kind,.check)
+            XCTAssertEqual(check.recipients,[credentials[1-index].memberID,judge.memberID])
+            check.summary="Finding \(index)"
             check.result=index==0 ? .pass : .fail
             check.evidence=[.init(kind:.code,location:"main.swift:10")]
             if index==0 { check.audience = .members; check.recipients=[credentials[1].memberID] }
             try board.post(check,credential:member,at:now)
             ids.append(check.id)
         }
-        var state=try XCTUnwrap(board.snapshot.availability[judge.memberID])
-        state.input = .unknown
-        try board.updateAvailability(member:judge.memberID,state,at:now)
-        let offer=try XCTUnwrap(board.manualOffer(member:judge.memberID,process:judge.processIdentity,at:now))
-        _=try board.confirmManual(offer,at:now)
+        try confirm(judge)
         let task=try remoteDraft(board,judge,work.id)
         XCTAssertEqual(task.reviewMessageIDs,[ids[1]])
         XCTAssertEqual(task.reviewDecisions,[ids[1].uuidString:.fail])
