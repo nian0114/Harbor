@@ -1,4 +1,4 @@
-"""Compare three 60-second marker trials per path for one Windows session."""
+"""Compare 60-second trials or hour-long marker runs for one Windows session."""
 import argparse
 import json
 import math
@@ -30,22 +30,29 @@ def path_name(native, report):
 def trial(probe, native, report):
     pacing = report["pacing"]
     tier = probe["targetFPS"]
-    if (probe["mode"] != "source" or probe["seconds"] != 60 or
+    duration = probe["seconds"]
+    if (probe["mode"] != "source" or duration not in (60, 3600) or
             (probe["width"], probe["height"]) != (1920, 1080) or tier not in (60, 120)
             or pacing["targetFPS"] != tier or pacing["sourceVerified"] is not True):
         raise ValueError("incompatible marker run")
     start = probe["startQPC100ns"]
     first, last = probe["firstSubmittedMarker"], probe["lastSubmittedMarker"]
     if not (0 < first <= last and last-first+1 == probe["submitted"] and
-            start <= probe["firstSubmitQPC100ns"] < probe["lastSubmitQPC100ns"] < start+600_000_000):
+            start <= probe["firstSubmitQPC100ns"] < probe["lastSubmitQPC100ns"] < start+duration*10_000_000):
         raise ValueError("invalid source bounds")
     issues = set() if native else set(report["receiverIssues"])
-    if probe["submitted"] < tier*60:
+    if probe["submitted"] < tier*duration:
         issues.add("sourceRate")
     if report["unreadable"] or pacing["rejected"]:
         issues.add("marker")
-    if pacing["seconds"] + 1/tier < 59:
+    if pacing["seconds"] + 1/tier < duration-1:
         issues.add("duration")
+    longest = pacing.get("maxIntervalMS")
+    if duration == 3600:
+        if longest is None or not math.isfinite(longest) or longest <= 0:
+            issues.add("missingInterval")
+        elif longest >= 1000:
+            issues.add("presentationStall")
     measured = pacing["measured"]
     if measured < 2:
         issues.add("insufficientFrames")
@@ -68,7 +75,7 @@ def trial(probe, native, report):
             issues.add("longIntervals")
         if not native:
             begin = start/1e7
-            if not (begin <= report["firstCaptureSeconds"] < report["lastCaptureSeconds"] < begin+61):
+            if not (begin <= report["firstCaptureSeconds"] < report["lastCaptureSeconds"] < begin+duration+1):
                 issues.add("clockAlignment")
     if not native:
         if report["displayEligible"] is not True:
@@ -79,7 +86,8 @@ def trial(probe, native, report):
                 or not 0 <= report.get("p95MS", -1) <= report.get("p95UpperMS", -1) <= 50):
             issues.add("latency")
     return dict(startQPC100ns=start, lastPresentationSeconds=pacing["lastTimes"].get("present"),
-                sourceHz=probe["submitted"]/60, fps=pacing["fps"], loss=pacing.get("lossRatio"),
+                sourceHz=probe["submitted"]/duration, fps=pacing["fps"], loss=pacing.get("lossRatio"),
+                measuredSeconds=pacing["seconds"], maxIntervalMS=longest,
                 longIntervals=pacing["longIntervalRatio"], p95MS=report.get("p95MS"),
                 p95UpperMS=report.get("p95UpperMS"), issues=sorted(issues))
 
@@ -97,17 +105,18 @@ def compare(pairs):
         scene = probe.get("scene", "block")
         if scene not in ("block", "motion"):
             raise ValueError("invalid probe scene")
-        configurations.add((probe["session"], probe["targetFPS"], scene))
+        configurations.add((probe["session"], probe["targetFPS"], scene, probe["seconds"]))
         groups.setdefault(path_name(native, report), []).append(trial(probe, native, report))
     if len(configurations) != 1:
-        raise ValueError("expected one session, target and scene")
-    session, tier, scene = configurations.pop()
+        raise ValueError("expected one session, target, scene and duration")
+    session, tier, scene, duration = configurations.pop()
+    required = 3 if duration == 60 else 1
     summary = {}
     for name in sorted(set(groups) | {"native", "hardware", "software"}):
         runs = groups.get(name, [])
-        summary[name] = dict(rounds=len(runs), missing=max(0, 3-len(runs)),
+        summary[name] = dict(rounds=len(runs), missing=max(0, required-len(runs)),
                              minimumFPS=min((r["fps"] for r in runs), default=None), runs=runs)
-    return dict(session=session, targetFPS=tier, scene=scene, paths=summary)
+    return dict(session=session, targetFPS=tier, scene=scene, seconds=duration, paths=summary)
 
 
 def main():

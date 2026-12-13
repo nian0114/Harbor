@@ -6,19 +6,20 @@ import unittest
 from agent_comparison import compare, read_pair
 
 
-def pair(index, path="hardware", tier=120):
+def pair(index, path="hardware", tier=120, duration=60):
     start = 100*index
-    n = 60*tier
-    probe = dict(session=1, mode="source", seconds=60, targetFPS=tier, width=1920, height=1080,
+    n = duration*tier
+    probe = dict(session=1, mode="source", seconds=duration, targetFPS=tier, width=1920, height=1080,
                  startQPC100ns=start*10**7, submitted=n, firstSubmittedMarker=tier+1,
                  lastSubmittedMarker=tier+n, firstSubmitQPC100ns=start*10**7,
-                 lastSubmitQPC100ns=(start+60)*10**7-1)
+                 lastSubmitQPC100ns=(start+duration)*10**7-1)
     pacing = dict(targetFPS=tier, sourceVerified=True, measured=n, rejected=0,
                   sourceFrames=n, lostFrames=0, longIntervals=0, longIntervalRatio=0,
-                  lossRatio=0, seconds=(n-1)/tier, fps=tier, lastTimes=dict(present=start+60))
+                  lossRatio=0, seconds=(n-1)/tier, fps=tier, lastTimes=dict(present=start+duration),
+                  maxIntervalMS=1000/tier)
     report = dict(pacing=pacing, firstMarker=tier+1, lastMarker=tier+n, unreadable=0)
     if path != "native":
-        report.update(firstCaptureSeconds=start, lastCaptureSeconds=start+59.99,
+        report.update(firstCaptureSeconds=start, lastCaptureSeconds=start+duration-0.01,
                       encoding=dict(hardware=int(path!="software"), software=int(path!="hardware"),
                                     unknown=0, unconfirmed=0, tiers=[tier]),
                       receiverIssues=[] if path=="hardware" else ["hardware"], displayEligible=True,
@@ -27,6 +28,29 @@ def pair(index, path="hardware", tier=120):
 
 
 class Comparison(unittest.TestCase):
+    def test_hourly_evidence_is_separate(self):
+        for tier in (60, 120):
+            row = pair(1, tier=tier, duration=3600)
+            result = compare([row])
+            self.assertEqual(result["seconds"], 3600)
+            hardware = result["paths"]["hardware"]
+            self.assertEqual(hardware["missing"], 0)
+            self.assertEqual(hardware["runs"][0]["sourceHz"], tier)
+            self.assertEqual(hardware["runs"][0]["issues"], [])
+            with self.assertRaises(ValueError):
+                compare([row, pair(2, tier=tier)])
+
+    def test_hourly_stalls_and_incomplete_coverage(self):
+        row = pair(1, duration=3600)
+        def issues():
+            return compare([row])["paths"]["hardware"]["runs"][0]["issues"]
+        row[2]["pacing"]["maxIntervalMS"] = 1000
+        self.assertIn("presentationStall", issues())
+        del row[2]["pacing"]["maxIntervalMS"]
+        self.assertIn("missingInterval", issues())
+        row[2].update(pair(1)[2])
+        self.assertIn("duration", issues())
+
     def test_scene_isolation(self):
         motion = pair(2)
         motion[0]["scene"] = "motion"

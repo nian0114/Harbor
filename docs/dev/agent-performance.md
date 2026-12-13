@@ -1,5 +1,13 @@
 # Agent 与 RemoteApp 帧统计
 
+## M10 一小时呈现记录
+
+在 Windows 会话中运行 `HarborProbe.exe --source 120 3600 motion`，60 档将 120 换为 60。使用 `python3 scripts/agent_comparison.py --run source.json mac.log` 对照源端输出和 Mac 呈现日志。每组只接受同一会话、档位、场景和时长。60 秒性能测试按每条路径三轮统计，3600 秒连续运行按每条路径一轮统计。`missing` 仅表示缺少的轮数，单轮异常见 `issues`。
+
+`measuredSeconds` 为预热后首尾有效呈现的间隔，`maxIntervalMS` 为最长间隔。一小时记录缺少有效最长间隔时报告 `missingInterval`，达到一秒时标记 `presentationStall` 供复查。该阈值沿用可见窗口呈现超时。仍需结合进程存活、两端内存趋势、CPU、GPU 和带宽记录评估稳定性。
+
+基于 `9734b814` 的 8 项合成报告测试通过，覆盖两档、时长混用、截断和停顿。未取得一小时跨机实测记录。
+
 ## M10 全屏运动探针
 
 Windows 会话内运行 `HarborProbe.exe --source 120 60 motion`，60 档改用 `--source 60 60 motion`。预览时完成窗口绑定，按回车开始。D3D11 从预生成纹理复制 12 条交错平移的色块带，保留原有方块和帧号标记。用于可重复的全屏运动编码负载，真实视频播放需另测。
