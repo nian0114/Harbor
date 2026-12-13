@@ -121,6 +121,8 @@ def live_trial(folder,app,adaptive,motion,expiry,loss_reset,seconds,low_latency,
             except subprocess.TimeoutExpired as exc:
                 raise RuntimeError(f"listener, viewer, client, encoder: {[p.poll() for p in processes]}") from exc
             if any(codes):
+                print(client.stdout.read(),flush=True)
+                print(encoder.stderr.read(),flush=True)
                 raise RuntimeError(f"listener, viewer, client, encoder: {codes}")
             stats,video = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
             log = encoder.stderr.read()

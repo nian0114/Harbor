@@ -90,7 +90,9 @@ struct Client : harbor::QuicClient {
         unsigned skipped = 0;
         harbor::ExpiryPolicy policy;
         const bool costAware = expiry && motion && std::getenv("HARBOR_TEST_QUIC_COST");
-        const uint64_t bytesPerSecond = motion ? 1450000 : 20000;
+        uint64_t bytesPerSecond = motion ? 1450000 : 20000;
+        uint64_t baselineBytes = 0;
+        unsigned limitedFrames = 0;
         uint64_t replacementNS = 0;
         bool resetPicture = false;
         std::vector<uint64_t> sizes(liveSeconds());
@@ -164,7 +166,17 @@ struct Client : harbor::QuicClient {
                             }
                         }
                         end += 48+payload;
-                        if (limited) available = now+(48+payload)*NGTCP2_SECONDS/bytesPerSecond;
+                        if (limited) {
+                            if (!limitedFrames && !motion && !expiry) {
+                                // Low-motion payload varies with the local hardware encoder.
+                                if (!baselineBytes) return 24;
+                                bytesPerSecond = std::min(bytesPerSecond,baselineBytes*4/5);
+                            }
+                            ++limitedFrames;
+                            available = now+(48+payload)*NGTCP2_SECONDS/bytesPerSecond;
+                        } else if (adaptive && now>=origin+NGTCP2_SECONDS && now<origin+2*NGTCP2_SECONDS) {
+                            baselineBytes += 48+payload;
+                        }
                         if (adaptive) {
                             uint64_t capture = 0;
                             memcpy(&capture,message.data()+sent+24,sizeof(capture));
@@ -235,11 +247,14 @@ struct Client : harbor::QuicClient {
                 }
                 if (received==4) {
                     if (adaptive) {
+                        printf("baselineBytes=%llu limitBytesPerSecond=%llu limitedFrames=%u\n",
+                               (unsigned long long)baselineBytes,(unsigned long long)bytesPerSecond,limitedFrames);
                         for (auto bytes : sizes) printf("%.3f ",bytes*8e-6);
                         puts("Mbps");
                         printf("reports=%u delayed=%u frames=%llu skipped=%u resets=%u requests=%u\n",
                                reports,delayedReports,(unsigned long long)frame,skipped,resets,requests);
-                        if (!frame || !ended || !reports || (expiry && !costAware ? !(skipped+resets) : !delayedReports)) return 24;
+                        if (!frame || !ended || !reports || !limitedFrames ||
+                            (expiry && !costAware ? !(skipped+resets) : !delayedReports)) return 24;
                     } else if (live) {
                         printf("resets=%u requests=%u frames=%llu\n",resets,requests,(unsigned long long)frame);
                         if (resets!=1 || requests!=1 || frame!=120*liveSeconds() || keyAt<requestAt) return 23;
