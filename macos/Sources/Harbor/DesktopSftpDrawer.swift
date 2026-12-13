@@ -131,6 +131,10 @@ final class DesktopFileTransferController {
     private func refresh() {
         guard let job else { return }
         if job.finished {
+            if let drawer, drawer.target.hostID == job.target.hostID,
+               drawer.target.endpoint == job.target.endpoint, !job.paths.isEmpty {
+                drawer.browser.panes[1].refreshAfterTransfer()
+            }
             bar?.stopAnimation(nil); bar?.isIndeterminate = false; bar?.doubleValue = job.state == .done ? 100 : 0
             label?.stringValue = job.state == .done ? String(format:L("已上传 %d 项至 %@"),job.paths.count,job.resolvedDirectory ?? "~") : job.state == .cancelled ? L("上传已取消") : (job.error ?? L("文件传输失败"))
             cancel?.titleText = L("关闭")
