@@ -403,7 +403,7 @@ final class RemoteAppLiveTests: XCTestCase {
                 }
                 XCTAssertEqual(frames,delta("submitted") - delta("repeatedDraws") +
                                delta("coalescedUpdates") + delta("awaitingDraw"))
-                print("RAIL builtin=\(displayID) maxHz=\(screen.maximumFramesPerSecond) lowPower=\(ProcessInfo.processInfo.isLowPowerModeEnabled) seconds=\(elapsed) keys=\(sent) received=\(frames) presented=\(shown) receiveFPS=\(Double(frames)/elapsed) presentedFPS=\(Double(shown)/elapsed)")
+                print("RAIL builtin=\(displayID) maxHz=\(screen.maximumFramesPerSecond) lowPower=\(ProcessInfo.processInfo.isLowPowerModeEnabled) seconds=\(elapsed) keys=\(sent) received=\(frames) presented=\(shown) receiveFPS=\(Double(frames)/elapsed) callbackHz=\(Double(shown)/elapsed) presentedFPS=\(pacing.fps) sourceVerified=\(pacing.sourceVerified)")
                 XCTAssertGreaterThan(sent,0)
                 XCTAssertGreaterThan(frames,0)
                 XCTAssertGreaterThan(shown,0)
