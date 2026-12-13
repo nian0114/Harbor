@@ -587,6 +587,10 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
             selectedLink=nil
         }
     }
+    func finishInlineEditing() -> Bool {
+        guard inline != nil else { return true }
+        return window?.makeFirstResponder(self) == true && inline == nil
+    }
     private func positionInline() {
         guard let inline, let (id,kind)=inlineTarget, let work=graph.work(id) else { return }
         let r=body(work)

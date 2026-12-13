@@ -818,6 +818,25 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         XCTAssertEqual(design.editor.graph.work(id)?.roundLimit,5)
         canvas.undo(nil); XCTAssertEqual(design.editor.graph,original)
     }
+    func testScenarioSwitchFinishesRoundEditInOriginalGraph() throws {
+        let (_,design)=try design(),canvas=design.canvas
+        let scenes:NSSegmentedControl=try find("collaboration-scenes",in:design.view)
+        let original=scenes.selectedSegment
+        let work=try XCTUnwrap(design.editor.graph.works.first)
+        canvas.fit()
+        try mouse(canvas,.leftMouseDown,canvas.viewport.screen(.init(x:work.position.x+230,y:work.position.y+330)))
+        let field:NSTextField=try find("collaboration-inline-edit",in:canvas)
+        let input=try XCTUnwrap(field.currentEditor() as? NSTextView)
+        input.insertText("5",replacementRange:NSRange(location:0,length:input.string.utf16.count))
+        scenes.selectedSegment=(original+1)%scenes.segmentCount
+        XCTAssertTrue(scenes.sendAction(scenes.action,to:scenes.target))
+        XCTAssertNotEqual(scenes.selectedSegment,original)
+        XCTAssertNil(field.superview)
+        scenes.selectedSegment=original
+        XCTAssertTrue(scenes.sendAction(scenes.action,to:scenes.target))
+        XCTAssertEqual(design.editor.graph.work(work.id)?.roundLimit,5)
+        XCTAssertEqual(design.board.snapshot.engine.graph,design.editor.graph)
+    }
     func testDenseOpposingDependenciesKeepSeparateVerticalLanes() throws {
         var graph=CollaborationGraph()
         for row in 0..<4 {

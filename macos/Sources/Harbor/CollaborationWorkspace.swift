@@ -187,6 +187,7 @@ final class CollaborationWorkspace:NSObject {
     @objc private func sceneChanged() {
         let scene=Graph.Scenario.allCases[scenes.selectedSegment]
         do {
+            guard canvas.finishInlineEditing() else { throw CollaborationError.invalidGraph }
             guard board.snapshot.engine.runs.values.allSatisfy({ $0.tickets.isEmpty }) else { throw CollaborationError.invalidGraph }
             let next=try editors[scene] ?? CollaborationEditor(Graph.preset(scene,id:editor.graph.id,label:{ $0.localizedTitle },prompt:{ $0.defaultPrompt },goal:{ $0.defaultGoal }))
             try board.updateGraph(next.graph); editors[editor.graph.scenario]=editor; editor=next; editors[scene]=next; canvas.editor=next
