@@ -161,7 +161,8 @@ int main(void)
         if(length==HB_RD_FILE_CHUNK_LIMIT){CHECK_EQ_INT(bytes[0],0);CHECK_EQ_INT(bytes[length-1],0);}free(bytes);
         hb__rd_file_offer_free(offer);
     }
-    const char *invalid[]={"CON.txt","CON .txt","aux","COM1.log","LPT\xc2\xb9.txt","bad:name.txt","trailing.","trailing ","CONIN$","CONOUT$ .txt","bad\\name.txt"};
+    const char *invalid[]={"CON.txt","CON .txt","aux","COM1.log","LPT\xc2\xb9.txt","bad:name.txt","trailing.","trailing ","CONIN$","CONOUT$ .txt","bad\\name.txt",
+                           "COM0.log","lpt0","Clock$ .txt","bad\xc2\x85name"};
     for(size_t i=0;i<sizeof invalid/sizeof *invalid;i++){
         char path[PATH_MAX];snprintf(path,sizeof path,"%s/%s",root,invalid[i]);file_at(path,"");const char *one[]={path};
         CHECK(hb__rd_file_offer_new(one,1)==NULL);unlink(path);

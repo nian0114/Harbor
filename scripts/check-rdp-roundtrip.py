@@ -52,6 +52,7 @@ def fixture(root, mib):
     root.mkdir()
     (root / "empty" / "nested").mkdir(parents=True)
     (root / "zero.txt").touch()
+    (root / "literal \ufffd.txt").write_bytes(b"Literal replacement character\n")
     (root / "\u4e2d\u6587 space").mkdir()
     (root / "\u4e2d\u6587 space" / "cafe\u0301 \U0001f30a.txt").write_bytes(b"Unicode\n")
     with (root / "multi chunk.bin").open("xb") as stream:

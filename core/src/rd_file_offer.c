@@ -43,13 +43,16 @@ static bool windows_name(const char *name,WCHAR **wide,size_t *length)
     size_t bytes=strlen(name);if(!bytes||bytes>4096||name[bytes-1]=='.'||name[bytes-1]==' ')return false;
     for(const unsigned char *p=(const unsigned char *)name;*p;p++)if(*p<32||*p==127||strchr("<>:\"/\\|?*",*p))return false;
     *wide=ConvertUtf8ToWCharAlloc(name,length);if(!*wide||!*length||*length>=260){free(*wide);*wide=NULL;return false;}
+    for(size_t i=0;i<*length;i++)if((*wide)[i]>=0x80&&(*wide)[i]<=0x9f){
+        free(*wide);*wide=NULL;return false;
+    }
     size_t base=0;while(base<*length&&(*wide)[base]!='.')base++;
     while(base>0&&(*wide)[base-1]==' ')base--;
     WCHAR upper[8]={0};for(size_t i=0;i<base&&i<7;i++){WCHAR c=(*wide)[i];upper[i]=c>='a'&&c<='z'?c-32:c;}
     bool reserved=(base==3&&((upper[0]=='C'&&upper[1]=='O'&&upper[2]=='N')||(upper[0]=='P'&&upper[1]=='R'&&upper[2]=='N')||
         (upper[0]=='A'&&upper[1]=='U'&&upper[2]=='X')||(upper[0]=='N'&&upper[1]=='U'&&upper[2]=='L')));
     if(base==4&&((upper[0]=='C'&&upper[1]=='O'&&upper[2]=='M')||(upper[0]=='L'&&upper[1]=='P'&&upper[2]=='T')))
-        reserved=reserved||(upper[3]>='1'&&upper[3]<='9')||upper[3]==0xb9||upper[3]==0xb2||upper[3]==0xb3;
+        reserved=reserved||(upper[3]>='0'&&upper[3]<='9')||upper[3]==0xb9||upper[3]==0xb2||upper[3]==0xb3;
     for(size_t i=0;i<3;i++){
         const char *device=(const char *[]){"CLOCK$","CONIN$","CONOUT$"}[i];size_t n=strlen(device);
         if(!strncasecmp(name,device,n)){

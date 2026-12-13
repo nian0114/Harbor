@@ -31,7 +31,7 @@ func validComponent(s string) bool {
 	base, _, _ := strings.Cut(s, ".")
 	base = strings.ToUpper(strings.TrimRight(base, " "))
 	switch base {
-	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
+	case "CON", "PRN", "AUX", "NUL", "CLOCK$", "CONIN$", "CONOUT$":
 		return false
 	}
 	if strings.HasPrefix(base, "COM") || strings.HasPrefix(base, "LPT") {
