@@ -137,6 +137,17 @@ static uint64_t directory_receives(hb_rd *rd,rd_rdp *be,CliprdrClientContext *cl
     CHECK_EQ_INT(stage(rd,job,&done),HB_RD_RECEIVE_FAILED);CHECK_EQ_INT(done,7);CHECK_EQ_INT(count_children(target),0);CHECK_EQ_INT(rmdir(target),0);CHECK_EQ_INT(count_children(root),0);
     chunks=wire.chunks;job=hb_rd_receive_file(rd,current,3,target);pump(rd,be);CHECK_EQ_INT(stage(rd,job,&done),HB_RD_RECEIVE_COMPLETE);CHECK_EQ_INT(done,0);
     CHECK_EQ_INT(wire.chunks,chunks);CHECK_EQ_INT(count_children(target),0);CHECK_EQ_INT(rmdir(target),0);
+    /* A competing empty directory can appear after the preflight check. */
+    job=hb_rd_receive_file(rd,current,2,target);pump(rd,be);drain(rd);
+    respond(clip,wire.chunk.streamId,(const BYTE *)"abc",3);drain(rd);
+    CHECK_EQ_INT(wire.chunk.listIndex,5);
+    CHECK_EQ_INT(mkdir(target,0700),0);
+    respond(clip,wire.chunk.streamId,(const BYTE *)"defg",4);
+    CHECK_EQ_INT(stage(rd,job,&done),HB_RD_RECEIVE_FAILED);
+    CHECK_EQ_INT(done,7);
+    CHECK_EQ_INT(count_children(root),1);
+    CHECK_EQ_INT(count_children(target),0);
+    CHECK_EQ_INT(rmdir(target),0);
     return current;
 }
 int main(void)
@@ -217,7 +228,24 @@ int main(void)
     current=directory_receives(&rd,&be,&clip,root);
     job=hb_rd_receive_file(&rd,current,2,target);pump(&rd,&be);drain(&rd);
     ChannelDisconnectedEventArgs disconnected={.name=CLIPRDR_SVC_CHANNEL_NAME,.pInterface=&clip};rdp_channel_disconnected(&context,&disconnected);
-    CHECK_EQ_INT(stage(&rd,job,NULL),HB_RD_RECEIVE_FAILED);CHECK(access(target,F_OK)!=0);CHECK_EQ_INT(rmdir(root),0);
+    CHECK_EQ_INT(stage(&rd,job,NULL),HB_RD_RECEIVE_FAILED);CHECK(access(target,F_OK)!=0);
+    CHECK_EQ_INT(count_children(root),0);
+    rdp_channel_connected(&context,&connected);
+    CHECK_EQ_INT(clip.ServerCapabilities(&clip,&caps),CHANNEL_RC_OK);
+    announce(&clip);tree_metadata(&clip);current=tree_selection(&rd);
+    job=hb_rd_receive_file(&rd,current,2,target);pump(&rd,&be);drain(&rd);
+    respond(&clip,wire.chunk.streamId,(const BYTE *)"abc",3);drain(&rd);
+    CHECK_EQ_INT(wire.chunk.listIndex,5);
+    respond(&clip,wire.chunk.streamId,(const BYTE *)"de",2);drain(&rd);
+    CHECK_EQ_INT(wire.chunk.nPositionLow,2);
+    CHECK_EQ_INT(count_children(root),1);
+    CHECK(access(target,F_OK)!=0);
+    rdp_channel_disconnected(&context,&disconnected);
+    uint64_t interrupted=0;
+    CHECK_EQ_INT(stage(&rd,job,&interrupted),HB_RD_RECEIVE_FAILED);
+    CHECK_EQ_INT(interrupted,5);
+    CHECK_EQ_INT(count_children(root),0);
+    CHECK_EQ_INT(rmdir(root),0);
     CHECK_EQ_INT(hb_rd_receive_file(NULL,current,0,target),0);rd.o.proto=HB_RD_VNC;CHECK_EQ_INT(hb_rd_receive_file(&rd,current,0,target),0);rd.o.proto=HB_RD_RDP;
     hb__rd_clip_receiver_free(be.receiver);rdp_map_del(&context);free(payload);free(rd.in_q);drain(&rd);
     close(rd.ev_r);close(rd.ev_w);close(rd.cmd_r);close(rd.cmd_w);pthread_mutex_destroy(&rd.ev_mu);pthread_mutex_destroy(&rd.in_mu);pthread_mutex_destroy(&be.clip_mu);
