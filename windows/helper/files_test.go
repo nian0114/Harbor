@@ -75,6 +75,80 @@ func TestCancelDuringClipboardReadCleansStage(t *testing.T) {
 	}
 }
 
+func deliverFiles(target string, entries []fileEntry, read fileReader, publish func(string, string) error) error {
+	folder, err := snapshotFolder(target)
+	if err != nil {
+		return err
+	}
+	return folder.deliver(entries, read, publish)
+}
+
+func TestDirectoryReplacementBeforeConfirmation(t *testing.T) {
+	base := t.TempDir()
+	target := filepath.Join(base, "destination")
+	if err := os.Mkdir(target, 0700); err != nil {
+		t.Fatal(err)
+	}
+	folder, err := snapshotFolder(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(target, filepath.Join(base, "moved")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(target, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := folder.deliver([]fileEntry{{parts: []string{"folder"}, directory: true}}, nil, os.Rename); err == nil {
+		t.Fatal("accepted replacement folder")
+	}
+	if files, err := os.ReadDir(target); err != nil || len(files) != 0 {
+		t.Fatal(files, err)
+	}
+}
+
+func TestDirectoryReplacementDuringPublication(t *testing.T) {
+	for _, replace := range []string{"target", "stage"} {
+		t.Run(replace, func(t *testing.T) {
+			base := t.TempDir()
+			target := filepath.Join(base, "destination")
+			if err := os.Mkdir(target, 0700); err != nil {
+				t.Fatal(err)
+			}
+			entries, err := parseFiles(listFixture("/first", "/second"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var stage string
+			calls := 0
+			err = deliverFiles(target, entries, nil, func(src, dst string) error {
+				calls++
+				if err := os.Rename(src, dst); err != nil || calls != 1 {
+					return err
+				}
+				stage = filepath.Dir(src)
+				move := stage
+				if replace == "target" {
+					move = target
+				}
+				if err := os.Rename(move, filepath.Join(base, "moved")); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.MkdirAll(stage, 0700); err != nil {
+					t.Fatal(err)
+				}
+				return os.WriteFile(filepath.Join(stage, "second"), []byte("unrelated"), 0600)
+			})
+			if err == nil || !strings.Contains(err.Error(), "Kept 1 of 2") || calls != 1 {
+				t.Errorf("unexpected publication: calls=%d err=%v", calls, err)
+			}
+			if data, err := os.ReadFile(filepath.Join(stage, "second")); err != nil || string(data) != "unrelated" {
+				t.Errorf("replacement changed: %q %v", data, err)
+			}
+		})
+	}
+}
+
 func TestInterruptedPublicationReportsCompletedRoots(t *testing.T) {
 	entries, err := parseFiles(listFixture("/first", "first\\child", "second", "/third"))
 	if err != nil {

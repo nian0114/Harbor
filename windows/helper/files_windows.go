@@ -152,6 +152,10 @@ func pasteFiles(target string) error {
 	if err != nil {
 		return err
 	}
+	folder, err := snapshotFolder(target)
+	if err != nil {
+		return err
+	}
 	var total int64
 	for _, e := range entries {
 		total += e.size
@@ -198,7 +202,7 @@ func pasteFiles(target string) error {
 		}
 		return moveExclusive(src, dst)
 	}
-	err = deliverFiles(target, entries, read, publish)
+	err = folder.deliver(entries, read, publish)
 	if dialog != nil {
 		syscall.SyscallN((*dialog).stop, uintptr(unsafe.Pointer(dialog)))
 	}
