@@ -85,7 +85,19 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         let helper=home.appendingPathComponent(".local/lib/harbor/harbor_board.py")
         try FileManager.default.createDirectory(at:helper.deletingLastPathComponent(),withIntermediateDirectories:true)
         let repo=URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        try FileManager.default.copyItem(at:repo.appendingPathComponent("remote/harbor_board.py"),to:helper)
+        let original = repo.appendingPathComponent("remote/harbor_board.py")
+        let wrapper = """
+        import os, runpy, sys, threading, time
+        def watch():
+            while not os.path.exists(os.path.expanduser("~/exit-helper")):
+                time.sleep(0.05)
+            os._exit(1)
+        if sys.argv[1:] == ["--stdio"]:
+            threading.Thread(target=watch,daemon=True).start()
+        runpy.run_path(os.path.join(os.path.dirname(__file__), "board_impl.py"),run_name="__main__")
+        """
+        try FileManager.default.copyItem(at:original,to:helper.deletingLastPathComponent().appendingPathComponent("board_impl.py"))
+        try wrapper.write(to:helper,atomically:true,encoding:.utf8)
         var status:Int32=0
         guard let fixture=hb_test_sshd_start_home(&status,home.path) else { throw XCTSkip("Isolated sshd unavailable: \(status)") }
         defer { hb_test_sshd_stop(fixture) }
@@ -180,6 +192,18 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath:done),(try? String(contentsOf:home.appendingPathComponent("result"))) ?? "missing result")
         XCTAssertEqual(design.board.snapshot.messages.last?.deliveries[member.id],.acknowledged)
         XCTAssertEqual(design.board.snapshot.messages.count,3)
+        let stop = home.appendingPathComponent("exit-helper")
+        try Data().write(to:stop)
+        let disconnect = Date(timeIntervalSinceNow:6)
+        while design.board.snapshot.availability[member.id]?.connected == true, Date()<disconnect { pump() }
+        XCTAssertFalse(design.board.snapshot.availability[member.id]?.connected ?? true)
+        XCTAssertTrue(ssh.session?.alive == true)
+        try FileManager.default.removeItem(at:stop)
+        try press("collaboration-ssh-board",design)
+        let restart = Date(timeIntervalSinceNow:6)
+        while design.board.snapshot.availability[member.id]?.connected != true, Date()<restart { pump() }
+        XCTAssertTrue(design.board.snapshot.availability[member.id]?.connected == true)
+        XCTAssertEqual(design.board.snapshot.messages.last?.deliveries[member.id],.acknowledged)
         XCTAssertEqual(ssh.session?.inputIdentity,identity)
         source.kill()
     }
