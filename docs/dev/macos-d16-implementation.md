@@ -135,8 +135,8 @@ Tab及全屏工具栏收敛为“画面 / 转发 / 视图 / 结束动作”。�
 |---|---|---|
 | FR-10 | ConnectionLogTests、LogsBrowserTests 覆盖六列、旧记录和筛选 | 六主题下的排序、搜索、详情与原型截图逐项对照 |
 | FR-22 | MarkdownDocumentTests、MarkdownPreviewTests 覆盖真实 PTY、Raw、置顶、退出及经校验的 SFTP 文件读取 | 快捷键矩阵及原型对照 |
-| FR-24 状态 | SessionLayoutTests 覆盖栈上限、原子替换、非法字段、符号链接和分屏比例 | 全屏重开、多窗口、多屏拔插与不同 DPI |
-| FR-24 异常退出 | 独立进程实测 SIGKILL 后先待确认，点击恢复后原分屏、标签 ID、窗格 ID 和焦点保持一致。终端已输出的随机标记未写入快照 | 覆盖范围为单窗口的两个本地窗格 |
+| FR-24 状态 | SessionLayoutTests 覆盖栈上限、原子替换、非法字段、符号链接和分屏比例 | 全屏重开、多屏拔插与不同 DPI |
+| FR-24 异常退出 | 2026-12-13 基于 `7c8729a2` 的 arm64 Debug 独立实例通过双窗口 SIGKILL 恢复。确认前原窗口和标签均未打开，确认后两个窗口的左右及上下分屏、标签顺序和选择、窗格 ID 与焦点保持一致。终端输出的随机标记未写入快照 | 本轮使用本地终端，跨屏与远程连接另验 |
 | FR-24 延迟连接 | SafeSSHRestorationTests、SafeDesktopRestorationTests 的本机用例通过 | Windows 远程连接的三项恢复用例 |
 
 2026-12-13，版本 `e16f489b`。六主题各在 1200 和 600 点宽度检查日志六列，在 1200 和 800 点宽度检查 Markdown 预览与 Raw，生成 36 张 2× 图片。另有六张协作画布与一张详情截图。抽查暗色主题时发现短文档贴底，已修复并验证两种模式首行顶部间距为 18 点。导出目录由 `HARBOR_THEME_CAPTURE_DIR` 与 `HARBOR_COLLAB_CAPTURE_DIR` 指定。完整原型视觉对照仍待完成。
