@@ -1,5 +1,13 @@
 # Agent 与 RemoteApp 帧统计
 
+## 2026-12-14 · 普通应用输入回显
+
+Task 30 基于 `38b58847`。可用同一台高速相机同时拍摄按键触发指示和内建屏幕，逐次触发可辨识的变化，例如编辑器输入一个字符。排除本地鼠标和光标闪烁。每次等到响应或统一超时后再触发，记录超时阈值、相机帧率和指示方式。使用原始拍摄时间轴，慢动作播放需还原拍摄时间。
+
+每轮 CSV 首行为 `inputBeforeMS,inputAfterMS,echoBeforeMS,echoAfterMS`。每行依次填入触发前最后一帧、触发后第一帧、回显前最后一帧、首次可见回显帧的毫秒时间戳。超时留空最后两列。运行 `python3 scripts/agent_echo.py native editor round.csv`，硬编和软编分别改用 `hardware` 和 `software`，各场景逐轮保存。
+
+`inputToEcho` 按两个转变区间的中点差估算，报告成功响应的 P50、P95 及采样上下界。上下界不涵盖指示器自身延迟或滚动快门误差。`includingMissesP95` 将超时排在末尾，分位落入超时时为 null。与采集到呈现的 50 ms 视频指标分列。三组合成测试通过，尚无真实应用录像。
+
 ## 2026-12-14 · 静止恢复呈现延迟
 
 基于 `b74c36a5` 修正计时起点。探针在首次恢复调用 Present 之前记录 `resumePresentStartQPC100ns`，返回后仍以 `resumeQPC100ns` 统计提交量。报告用前者计算恢复延迟，另列 `presentCallMS`。旧日志标记 `resumeOrigin=presentReturn`，未包含调用等待，不能与 `presentStart` 直接比较。合成测试覆盖呈现早于调用返回和时间戳逆序，21 项报告测试与 Windows x64 交叉构建通过，实机待验。
