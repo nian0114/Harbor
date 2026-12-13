@@ -440,6 +440,9 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         if stats.expired(at:now) { fallback(L("Agent 心跳超时"),since:stats.probe ?? now); return }
         guard stats.beginProbe(at:now) else { return }
         let query = source != nil
+        #if DEBUG
+        let sampling = switched && sample != nil
+        #endif
         let length = query ? 48 : 16
         control.send(content:query ? Data([2,3,3]) : Data([2]),completion:.contentProcessed { [weak self] error in
             if error != nil { self?.close() }
@@ -455,6 +458,11 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
             if query {
                 let report = AgentCapability(bytes.dropFirst(16).prefix(16))
                 let result = report?.encoder == stats.encoder && report?.tier == stats.tier ? report : nil
+                #if DEBUG
+                if sampling {
+                    self.sample?.encoding.observe(encoder:stats.encoder,tier:stats.tier,capability:result)
+                }
+                #endif
                 self.encodingFallback.stringValue = result?.fallback(bytes.suffix(16))?.label ?? ""
                 if self.capability != result {
                     self.capability = result

@@ -102,9 +102,32 @@ struct PairedFrameSample {
         }
     }
     var display = Display()
+    struct Encoding: Encodable {
+        private(set) var hardware = 0, software = 0, unknown = 0
+        private(set) var changes = 0, downshifts = 0, unconfirmed = 0
+        private(set) var tiers = Set<UInt8>()
+        private(set) var lastEncoder: UInt8?
+        private(set) var lastTier: UInt8?
+
+        mutating func observe(encoder: UInt8, tier: UInt8, capability: AgentCapability?) {
+            guard [1,2].contains(encoder), [30,60,120].contains(tier) else {
+                unknown += 1
+                return
+            }
+            if encoder == 1 { hardware += 1 } else { software += 1 }
+            if let lastEncoder, lastEncoder != encoder { changes += 1 }
+            if let lastTier, tier < lastTier { downshifts += 1 }
+            if capability?.encoder != encoder || capability?.tier != tier { unconfirmed += 1 }
+            tiers.insert(tier)
+            lastEncoder = encoder
+            lastTier = tier
+        }
+    }
+    var encoding = Encoding()
     enum LatencyVerdict: String, Encodable { case withinLimit, overLimit, inconclusive }
     struct Report: Encodable {
         let display: Display
+        let encoding: Encoding
         let displayEligible: Bool
         let pacing: FramePacingStats.Report
         let unreadable, wrongSize, latencyCount: Int
@@ -163,7 +186,7 @@ struct PairedFrameSample {
             if upper <= 50 { verdict = .withinLimit }
             else if lower > 50 { verdict = .overLimit }
         }
-        return Report(display:display,displayEligible:display.eligible,
+        return Report(display:display,encoding:encoding,displayEligible:display.eligible,
                       pacing:summary,unreadable:unreadable,wrongSize:wrongSize,
                       latencyCount:delays.count,p95MS:percentile { ms,_ in ms },maxClockErrorMS:maxError,
                       p95LowerMS:lower,p95UpperMS:upper,latencyVerdict:verdict)
