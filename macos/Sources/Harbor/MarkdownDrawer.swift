@@ -121,7 +121,14 @@ final class MarkdownDrawer: NSView {
         }
         for block in document.blocks.prefix(1000) {
             switch block {
-            case let .heading(level,value): append(text(value,size:level == 1 ? 20 : level == 2 ? 17 : 14,bold:true))
+            case let .heading(level,value):
+                append(text(value,size:level == 1 ? 20 : level == 2 ? 17 : 14,bold:true))
+                if level == 1 {
+                    let rule = NSBox()
+                    rule.boxType = .separator
+                    rule.setAccessibilityIdentifier("markdown-heading-rule")
+                    append(rule)
+                }
             case let .paragraph(value): append(text(value))
             case let .quote(value): append(text("▎ "+value,token:"text2"))
             case let .list(value): append(text(value))
@@ -161,6 +168,8 @@ final class MarkdownDrawer: NSView {
                 if rows.count > 128 || rows.contains(where:{ $0.count > 12 }) { append(text(L("内容较长，请切换 Raw 查看完整原文"),size:11,token:"text3")) }
             case let .code(language,source):
                 let copy = HBtn(L("复制代码"),style:.gray)
+                copy.sm = true
+                copy.constrainToContent()
                 copy.setAccessibilityIdentifier("markdown-copy-code")
                 copy.onTap = {
                     NSPasteboard.general.clearContents(); NSPasteboard.general.setString(source,forType:.string)
@@ -174,9 +183,14 @@ final class MarkdownDrawer: NSView {
                     }
                 }
                 code.attributedStringValue = highlighted; code.setAccessibilityIdentifier("markdown-code")
-                let stack = NSStackView(views:[header,code]); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 8
+                let divider = NSBox()
+                divider.boxType = .separator
+                divider.setAccessibilityIdentifier("markdown-code-rule")
+                let stack = NSStackView(views:[header,divider,code]); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 8
                 stack.edgeInsets = .init(top:10,left:12,bottom:12,right:12)
                 stack.wantsLayer = true; stack.layer?.hbBg = "subtle"; stack.layer?.cornerRadius = 8
+                stack.layer?.borderWidth = 1; stack.layer?.hbBorder = "line"
+                divider.widthAnchor.constraint(equalTo:stack.widthAnchor,constant:-24).isActive = true
                 header.widthAnchor.constraint(equalTo:stack.widthAnchor,constant:-24).isActive = true
                 code.widthAnchor.constraint(equalTo:stack.widthAnchor,constant:-24).isActive = true
                 append(stack)

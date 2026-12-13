@@ -42,6 +42,10 @@ final class MarkdownPreviewTests:AppControllerTestCase {
             let rightCell = try XCTUnwrap(table.cell(atColumnIndex:1,rowIndex:0).contentView)
             XCTAssertEqual(rightCell.frame.width,table.bounds.width/2,accuracy:1)
             XCTAssertGreaterThanOrEqual(rightCell.frame.height,28)
+            for id in ["markdown-heading-rule","markdown-code-rule"] {
+                let rule = try XCTUnwrap(descendants(drawer).first { $0.accessibilityIdentifier() == id })
+                XCTAssertGreaterThanOrEqual(rule.bounds.width,table.bounds.width-24)
+            }
             func checkTop(_ field:NSTextField) {
                 drawer.layoutSubtreeIfNeeded()
                 let clip = drawer.scroll.contentView
