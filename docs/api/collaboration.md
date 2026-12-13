@@ -369,6 +369,13 @@ The configuration is scoped to that socket and work. Reconnection requires
 a new configuration. Existing sessions can keep using the manual task command.
 This hook never reports PTY readiness or submits a prompt.
 
+With an active ticket, `pendingInputIDs` lists visible upstream, repair and
+review inputs with an outstanding receipt for this member. Acknowledging
+an input removes its ID from this list on the next task read. Its evidence
+remains available. Older boards can omit this field. The SSH draft provides
+`delivery.ack` for individual receipts after processing. Fetching the task
+or reading a message leaves receipts unchanged.
+
 With an active ticket, task replies include the board UUID in `channel`
 and other participants of the same work in `peerIDs`. Their role prompts
 remain private. The SSH hook adds a `delivery` draft for confirmed execution

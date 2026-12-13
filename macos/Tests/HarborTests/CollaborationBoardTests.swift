@@ -256,6 +256,7 @@ final class CollaborationBoardTests:XCTestCase {
         chat.audience = .all
         try board.post(chat,credential:credentials[0],at:now)
         XCTAssertNil(try board.task(review.id,credential:credentials[1]).upstreamMessageIDs)
+        XCTAssertNil(try board.task(review.id,credential:credentials[1]).pendingInputIDs)
         XCTAssertNil(try board.task(review.id,credential:credentials[1]).inputSummaries)
         XCTAssertNil(try board.task(review.id,credential:credentials[1]).repairTarget)
         XCTAssertEqual(try board.claim(at:now).count,2)
@@ -269,7 +270,11 @@ final class CollaborationBoardTests:XCTestCase {
         XCTAssertEqual(task.inputSummaries?.first?.hasDetail,true)
         XCTAssertFalse(String(decoding:try JSONEncoder().encode(task),as:UTF8.self).contains("Separate full report"))
         XCTAssertEqual(try board.task(review.id,credential:credentials[2]).inputSummaries,[])
+        XCTAssertEqual(task.pendingInputIDs,[delivery.id])
+        XCTAssertEqual(try board.task(review.id,credential:credentials[2]).pendingInputIDs,[])
         XCTAssertTrue(try board.acknowledge(delivery.id,credential:credentials[1]))
+        XCTAssertEqual(try board.task(review.id,credential:credentials[1]).pendingInputIDs,[])
+        XCTAssertEqual(try board.task(review.id,credential:credentials[1]).upstreamMessageIDs,[delivery.id])
         XCTAssertThrowsError(try board.read(delivery.id,credential:credentials[2]))
     }
 

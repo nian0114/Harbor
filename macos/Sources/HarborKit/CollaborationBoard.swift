@@ -489,11 +489,14 @@ public final class CollaborationBoard {
         var decisions=[UUID:CollaborationEngine.Verdict]()
         for check in checks { decisions[check.messageID]=check.verdict }
         var visibleChecks=[UUID](), visibleDecisions=[String:CollaborationEngine.Verdict]()
-        var inputs=[UUID](), feedback=[UUID]()
+        var inputs=[UUID](), feedback=[UUID](), pending=[UUID]()
         var summaries=[BoardTaskContext.InputSummary]()
         var remainingBytes=64*1024
         for message in state.messages where !message.stale && message.visible(to:member) {
             guard upstream.contains(message.id) || repairs.contains(message.id) || decisions[message.id] != nil else { continue }
+            if let receipt=message.deliveries[member], receipt != .acknowledged {
+                pending.append(message.id)
+            }
             if let verdict=decisions[message.id] {
                 visibleChecks.append(message.id)
                 visibleDecisions[message.id.uuidString]=verdict
@@ -506,6 +509,7 @@ public final class CollaborationBoard {
             }
         }
         context.inputSummaries=summaries
+        context.pendingInputIDs=pending
         if judging {
             context.reviewMessageIDs=visibleChecks
             context.reviewDecisions=visibleDecisions
