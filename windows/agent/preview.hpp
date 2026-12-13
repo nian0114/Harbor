@@ -1,5 +1,6 @@
 #pragma once
 #include "capture.hpp"
+#include "preview_bounds.hpp"
 #include <d3d11.h>
 #include <dxgi1_2.h>
 #include <windows.graphics.directx.direct3d11.interop.h>
@@ -48,6 +49,11 @@ class Preview {
     ComPtr<cap::IDirect3D11CaptureFramePool> pool;
     ComPtr<cap::IGraphicsCaptureSession> session;
     SizeInt32 size{};
+    HWND canvas = nullptr;
+    bool fit() {
+        auto rect=previewBounds(size.Width,size.Height);
+        return MoveWindow(canvas,rect.x,rect.y,rect.width,rect.height,TRUE);
+    }
     static constexpr auto format = dx::DirectXPixelFormat_B8G8R8A8UIntNormalized;
 
     template<class T> static void close(ComPtr<T>& object) {
@@ -73,6 +79,8 @@ public:
         watched=item;
         HB_TRY(item->get_Size(&size));
         if (!supported(size)) return E_INVALIDARG;
+        canvas=output;
+        if (!fit()) return E_FAIL;
         HB_TRY(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,
             D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,&device,nullptr,&context));
         ComPtr<IDXGIDevice> gpu;
@@ -116,6 +124,7 @@ public:
         if (current.Width!=size.Width || current.Height!=size.Height) {
             close(frame);
             size=current;
+            if (!fit()) return E_FAIL;
             HB_TRY(swap->ResizeBuffers(0,size.Width,size.Height,DXGI_FORMAT_UNKNOWN,0));
             return pool->Recreate(winrt.Get(),format,2,size);
         }

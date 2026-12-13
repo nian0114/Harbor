@@ -1,6 +1,15 @@
 #include "../window_identity.hpp"
+#include "../preview_bounds.hpp"
 #include <cassert>
 int main() {
+    using harbor::PreviewBounds;
+    using harbor::previewBounds;
+    static_assert(previewBounds(1920,1080)==PreviewBounds{12,197,640,360});
+    static_assert(previewBounds(720,1280)==PreviewBounds{230,197,203,360});
+    static_assert(previewBounds(2400,900)==PreviewBounds{12,257,640,240});
+    static_assert(previewBounds(1024,1024)==PreviewBounds{152,197,360,360});
+    static_assert(previewBounds(1,8192).width==1);
+    static_assert(previewBounds(8192,1).height==1);
     harbor::WindowConsent consent;
     harbor::WindowIdentity w{1,2,3,4,5};
     assert(!consent.confirm(w,w,1));
