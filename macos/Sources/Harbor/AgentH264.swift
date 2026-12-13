@@ -6,6 +6,7 @@ import CHarbor
 final class AgentH264 {
     private var session: VTDecompressionSession?
     private var format: CMVideoFormatDescription?
+    private var pixelFormat = kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
     private let invalid = CocoaError(.fileReadCorruptFile)
     deinit { if let session { VTDecompressionSessionInvalidate(session) } }
 
@@ -25,8 +26,11 @@ final class AgentH264 {
                     formatDescriptionOut:&next) == 0, let next,
                     next.dimensions.width == width, next.dimensions.height == height else { throw invalid }
                 if format != next {
+                    let full = CMFormatDescriptionGetExtension(next,extensionKey:kCMFormatDescriptionExtension_FullRangeVideo) as? Bool
+                    let outputFormat = full == true ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange :
+                        kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
                     let attributes: [CFString:Any] = [
-                        kCVPixelBufferPixelFormatTypeKey:kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                        kCVPixelBufferPixelFormatTypeKey:outputFormat,
                         kCVPixelBufferMetalCompatibilityKey:true, kCVPixelBufferIOSurfacePropertiesKey:[:]]
                     var replacement: VTDecompressionSession?
                     let spec = [kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder:true]
@@ -35,6 +39,7 @@ final class AgentH264 {
                         outputCallback:nil,decompressionSessionOut:&replacement) == 0 else { throw invalid }
                     if let session { VTDecompressionSessionInvalidate(session) }
                     session = replacement
+                    pixelFormat = outputFormat
                     format = next
                 }
             } else if packet.sps != nil || packet.pps != nil { throw invalid }
@@ -56,7 +61,7 @@ final class AgentH264 {
                 }
             guard status == 0, let output, CVPixelBufferGetIOSurface(output) != nil,
                   CVPixelBufferGetWidth(output) == width, CVPixelBufferGetHeight(output) == height,
-                  CVPixelBufferGetPixelFormatType(output) == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+                  CVPixelBufferGetPixelFormatType(output) == pixelFormat
                 else { throw invalid }
             return output
         }

@@ -1,5 +1,9 @@
 # Agent 与 RemoteApp 帧统计
 
+## 2026-12-14 · BT.709 色彩范围
+
+Task 26 基于 `76f86048`，Mac VideoToolbox 按 SPS 标记选择限幅或全范围 NV12，Metal 根据像素格式转换。用本机关键帧仅切换 VUI 范围标记，依次验证限幅、全范围、限幅输出格式及帧号。另用 IOSurface 生成两种范围共 14 组色块，Metal 输出各通道误差均不超过 2 个码值。68 项视频和渲染回归通过。尚未使用真实 Windows 编码样本验证。
+
 ## 2026-12-14 · 同会话多窗口采样
 
 在 `0d59cb9d` 基础上，运行 `python3 scripts/agent_comparison.py --baseline-run one.json one.log --run three.json three.log`，每轮分别追加一对参数。同一 Windows 会话、场景、时长与目标档位下，单窗口作为基线，多窗口至少两个。禁止跨组复用源或呈现记录。

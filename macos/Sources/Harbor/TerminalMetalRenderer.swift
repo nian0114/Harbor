@@ -9,6 +9,7 @@ final class AgentPlanes {
     let pixel: CVPixelBuffer
     let luma, chroma: CVMetalTexture
     let y, uv: MTLTexture
+    let fullRange: Bool
     init?(_ image: CVPixelBuffer, cache: CVMetalTextureCache) {
         func plane(_ index: Int, _ format: MTLPixelFormat) -> CVMetalTexture? {
             var result: CVMetalTexture?
@@ -17,7 +18,8 @@ final class AgentPlanes {
                 index,&result) == 0 else { return nil }
             return result
         }
-        guard CVPixelBufferGetPixelFormatType(image) == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+        fullRange = CVPixelBufferGetPixelFormatType(image) == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
+        guard fullRange || CVPixelBufferGetPixelFormatType(image) == kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
               let l = plane(0,.r8Unorm), let c = plane(1,.rg8Unorm),
               let y = CVMetalTextureGetTexture(l), let uv = CVMetalTextureGetTexture(c) else { return nil }
         pixel = image
@@ -106,10 +108,12 @@ final class TerminalMetalRenderer {
                 o.uv=v.uv; o.local=v.local; o.color=v.color; o.box=v.box; o.clip=v.clip; o.point=v.position; return o;
             }
             fragment float4 agent_fragment(O v [[stage_in]], texture2d<float> luma [[texture(0)]],
-                                           texture2d<float> chroma [[texture(1)]]) {
+                                           texture2d<float> chroma [[texture(1)]],
+                                           constant uint &fullRange [[buffer(0)]]) {
                 constexpr sampler s(filter::linear, address::clamp_to_edge);
-                float y = (luma.sample(s,v.uv).r*255.0-16.0)/219.0;
-                float2 c = (chroma.sample(s,v.uv).rg*255.0-128.0)/224.0;
+                float y = luma.sample(s,v.uv).r;
+                if (!fullRange) y = (y*255.0-16.0)/219.0;
+                float2 c = (chroma.sample(s,v.uv).rg*255.0-128.0)/(fullRange ? 255.0 : 224.0);
                 return float4(y+1.5748*c.y, y-0.187324*c.x-0.468124*c.y, y+1.8556*c.x, 1);
             }
             fragment float4 terminal_fragment(O v [[stage_in]], texture2d<float> atlas [[texture(0)]]) {
@@ -457,6 +461,8 @@ final class TerminalMetalRenderer {
         for batch in batches {
             if let planes = batch.video {
                 encoder.setRenderPipelineState(resources.videoPipeline)
+                var fullRange: UInt32 = planes.fullRange ? 1 : 0
+                encoder.setFragmentBytes(&fullRange,length:MemoryLayout<UInt32>.size,index:0)
                 encoder.setFragmentTexture(planes.uv,index:1)
                 command.addCompletedHandler { _ in withExtendedLifetime(planes) {} }
             } else {

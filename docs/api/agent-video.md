@@ -171,6 +171,8 @@ Pipe the encoder's stdout into `Harbor agent-video`. Add `--verify-pattern` for 
 
 The standalone VideoToolbox encoder uses codec 1 and format 2 in both headers. Rectangle count is zero. Each payload is one Annex B access unit (at most 16 MiB) with four-byte start codes. Each key has SPS and PPS followed by an IDR picture. Video is progressive High Profile 8-bit limited-range BT.709 4:2:0 with no B slices. At 30, 60 and 120 Hz the levels are 4.1, 4.2 and 5.1 respectively.
 
+The Mac receiver also accepts BT.709 full-range pictures when the SPS explicitly sets `video_full_range_flag`. The default is limited range. A parameter set change on a keyframe updates the VideoToolbox output format. Metal uses the range of each decoded NV12 pixel buffer.
+
 Run `python3 scripts/test-agent-encoder.py --fps 120 --seconds 60` on macOS. Use `--output PATH` to keep a new stream outside the repository. The fixture requires hardware compression. Its CLI takes output path (or `-` for stdout), FPS, seconds, average Mbps and one-based forced IDR index (zero disables the extra request). The validator checks the bitstream independently, including SPS cropping, VUI, slice types and the forced IDR.
 
 On 2026-12-13, arm64 macOS produced 7200 frames in 60.005 seconds at 1080p120, including IDRs at 1 and 61 and every 1200 frames thereafter. The simple marker and moving block used 0.129 Mbps of compressed payload at a configured 40 Mbps target. Two-second runs at 30 and 60 Hz passed the same checks. This measures the encoder alone.
