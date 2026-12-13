@@ -82,8 +82,14 @@ def main():
     parser.add_argument("--resize-at", type=int, default=0)
     parser.add_argument("--scene", choices=(*SCENES, "all"), default="drag")
     parser.add_argument("--rounds", type=int, default=1)
+    parser.add_argument("--require-pass", action="store_true",
+                        help="require three 60-second 1080p120 rounds per selected local update scene")
     parser.add_argument("--json", type=Path, help="write per-run metrics after each completed round")
     args = parser.parse_args()
+    if args.require_pass and (args.scene not in ("drag","scroll","all") or args.resize_at
+                              or (args.version,args.height,args.fps,args.seconds,args.rounds) != (2,1080,120,60,3)):
+        parser.error("--require-pass needs --version 2 --height 1080 --fps 120 --seconds 60 "
+                     "--rounds 3 and drag, scroll or all without resizing")
     if args.rounds < 1 or args.seconds < 1 or not 1 <= args.fps <= 240:
         parser.error("invalid timing")
     if args.version == 1 and (args.scene != "drag" or args.resize_at or args.height):
@@ -105,6 +111,11 @@ def main():
                 print(json.dumps(report,sort_keys=True),flush=True)
                 if args.json:
                     args.json.write_text(json.dumps(reports,indent=2)+"\n",encoding="utf-8")
+    if args.require_pass:
+        failures = [f"{r['scene']} round {r['round']}: {', '.join(r['unmet'])}"
+                    for r in reports if r["scene"] in ("drag","scroll") and not r["localUpdatePassed"]]
+        if failures:
+            sys.exit("\n".join(failures))
 
 
 if __name__ == "__main__":
