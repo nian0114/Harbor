@@ -11,6 +11,33 @@ final class CollaborationEngineTests:XCTestCase {
     private func availability(_ graph:CollaborationGraph) -> [UUID:AgentAvailability] {
         Dictionary(uniqueKeysWithValues:graph.members.map { ($0.id,ready()) })
     }
+    func testFirstStandbyBindingPreservesRoundButReplacementInvalidatesDownstream() throws {
+        var graph=CollaborationGraph()
+        graph.members=[.init(name:"Primary"),.init(name:"Standby")]
+        graph.members[0].binding = .init(tabID:UUID(),paneID:UUID())
+        var work=CollaborationGraph.Work(name:"Delivery")
+        work.assignments=graph.members.map { .init(memberID:$0.id) }
+        let next=CollaborationGraph.Work(name:"Next")
+        graph.works=[work,next]
+        graph.edges=[.init(from:work.id,to:next.id)]
+        var engine=try CollaborationEngine(graph:graph)
+        let tickets=try engine.claim(availability:[graph.members[0].id:ready()],at:now)
+        XCTAssertEqual(tickets.count,1)
+        let original=engine.runs
+        graph.members[1].binding = .init(tabID:UUID(),paneID:UUID())
+        try engine.updateGraph(graph)
+        XCTAssertEqual(engine.runs,original)
+        for unbind in [false,true] {
+            let previous=engine.runs
+            graph.members[1].binding = unbind ? nil : .init(tabID:UUID(),paneID:UUID())
+            try engine.updateGraph(graph)
+            for id in [work.id,next.id] {
+                XCTAssertEqual(engine.runs[id]?.round,try XCTUnwrap(previous[id]).round+1)
+                XCTAssertTrue(engine.runs[id]?.tickets.isEmpty == true)
+            }
+        }
+    }
+
     private func reviewGraph(count:Int,judges:Int) throws -> CollaborationGraph {
         var graph = CollaborationGraph()
         var review = CollaborationGraph.Work(name:"Review",kind:.review)
