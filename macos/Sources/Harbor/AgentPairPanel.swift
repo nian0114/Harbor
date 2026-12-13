@@ -155,7 +155,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         targetValid = valid
         presentationWatchdog.requestKeyframe(at:CACurrentMediaTime())
         control.send(content:Data([1]),completion:.contentProcessed { [weak self] error in
-            if error != nil { self?.close() }
+            if error != nil { self?.fallback(L("Agent 连接中断")) }
         })
     }
     private var queue = [UInt64:(data:Data, received:Double)]()
@@ -354,7 +354,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                 self.startMonitoring()
                 self.refresh()
             case .failed, .waiting:
-                if self.active { self.close() } else { self.failed() }
+                if self.active { self.fallback(L("Agent 连接中断")) } else { self.failed() }
             default: break
             }
         }
@@ -371,7 +371,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     }
 
     private func receivePicture(_ connection: NWConnection, serial: UInt64) {
-        guard serial >= next, serial-next < 8 else { close(); return }
+        guard serial >= next, serial-next < 8 else { fallback(L("视频流中断")); return }
         let id = ObjectIdentifier(connection)
         let limit = 8*1024*1024 + AgentWindowIdentity.size
         let started = CACurrentMediaTime()
@@ -416,7 +416,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                 guard let frame else { self.fallback(L("视频解码失败")); return }
                 guard self.grant != nil,
                       let meta = self.control?.metadata(definition:NWProtocolQUIC.definition) as? NWProtocolQUIC.Metadata else {
-                    self.close()
+                    self.fallback(L("Agent 连接中断"))
                     return
                 }
                 let refresh = data[data.startIndex+6] & 4 != 0
@@ -548,7 +548,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         #endif
         let length = query ? 48 : 16
         control.send(content:query ? Data([2,3,3]) : Data([2]),completion:.contentProcessed { [weak self] error in
-            if error != nil { self?.close() }
+            if error != nil { self?.fallback(L("Agent 连接中断"),since:now) }
         })
         control.receive(minimumIncompleteLength:length,maximumLength:length) { [weak self,weak control] bytes,_,end,error in
             guard let self, let control, self.control === control else { return }
@@ -614,6 +614,18 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         pending[id] = (connection,CACurrentMediaTime())
         if received { pending[id] = nil }
         streamEnded(connection)
+    }
+
+    func simulateMissingHeartbeat() {
+        control = NWConnection(host:"127.0.0.1",port:1,using:.quic(alpn:["harbor-agent-v1"]))
+        authenticated = true
+        _ = stats.beginProbe(at:CACurrentMediaTime())
+        startMonitoring()
+    }
+
+    func simulateOutOfRangePicture() {
+        let connection = NWConnection(host:"127.0.0.1",port:1,using:.quic(alpn:["harbor-agent-v1"]))
+        receivePicture(connection,serial:next+8)
     }
 
     func simulateAutomaticBinding(on canvas: RemoteAppCanvasView) {
