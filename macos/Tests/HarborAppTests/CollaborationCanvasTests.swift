@@ -238,6 +238,40 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath:done),(try? String(contentsOf:home.appendingPathComponent("result"))) ?? "missing result")
         XCTAssertEqual(design.board.snapshot.messages.last?.deliveries[member.id],.acknowledged)
         XCTAssertEqual(design.board.snapshot.messages.count,3)
+        design.synchronizeLocalRuntime()
+        try press("collaboration-manual-task",design)
+        let retryAlert=try XCTUnwrap(window.attachedSheet?.contentView)
+        let retryConfirm:NSButton=try find("collaboration-confirm-task",in:retryAlert)
+        retryConfirm.performClick(nil); pump()
+        let replacement=try XCTUnwrap(design.board.snapshot.engine.runs[work.id]?.tickets.first)
+        XCTAssertNotEqual(replacement.id,issued.id)
+        let currentCommand=try XCTUnwrap(pasteboard.string(forType:.string))
+        let suffix=" task "+work.id.uuidString
+        XCTAssertTrue(currentCommand.hasSuffix(suffix))
+        let client=String(currentCommand.dropLast(suffix.count))
+        func deliver(_ post:BoardPost) throws -> BoardRPCReply {
+            let file=home.appendingPathComponent("post.json")
+            try JSONEncoder().encode(post).write(to:file,options:.atomic)
+            let output=home.appendingPathComponent(UUID().uuidString)
+            let submit="\(client) post < \"$HOME/post.json\" > \"$HOME/post.tmp\"; mv \"$HOME/post.tmp\" \"$HOME/\(output.lastPathComponent)\"\n"
+            hb_session_write(ssh.session?.sess,submit,submit.utf8.count)
+            let deadline=Date(timeIntervalSinceNow:6)
+            while !FileManager.default.fileExists(atPath:output.path), Date()<deadline { pump() }
+            let decoder=JSONDecoder()
+            decoder.dateDecodingStrategy = .secondsSince1970
+            return try decoder.decode(BoardRPCReply.self,from:Data(contentsOf:output))
+        }
+        var completion=BoardPost(channel:design.editor.graph.id,workID:work.id,round:1,kind:.deliver,summary:"Remote delivery")
+        completion.ticketID=issued.id
+        XCTAssertEqual(try deliver(completion).error,"stale_round")
+        XCTAssertEqual(design.board.snapshot.engine.runs[work.id]?.tickets,[replacement])
+        completion.ticketID=replacement.id
+        XCTAssertEqual(try deliver(completion).message?.id,completion.id)
+        XCTAssertEqual(try deliver(completion).message?.id,completion.id)
+        XCTAssertEqual(design.board.snapshot.messages.count,4)
+        XCTAssertEqual(design.board.snapshot.engine.runs[work.id]?.phase,.passed)
+        XCTAssertEqual(design.board.snapshot.engine.runs[work.id]?.results.count,1)
+        try design.board.acknowledge(completion.id,credential:credential)
         let stop = home.appendingPathComponent("exit-helper")
         try Data().write(to:stop)
         let disconnect = Date(timeIntervalSinceNow:6)
@@ -251,7 +285,8 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         XCTAssertTrue(design.board.snapshot.availability[member.id]?.connected == true)
         XCTAssertFalse(design.board.snapshot.availability[member.id]?.contractAcknowledged ?? true)
         XCTAssertEqual(try shellState("after"),initialShell)
-        XCTAssertEqual(design.board.snapshot.messages.last?.deliveries[member.id],.acknowledged)
+        XCTAssertEqual(design.board.snapshot.messages.last?.deliveries[local.id],.acknowledged)
+        XCTAssertEqual(design.board.snapshot.messages.first { $0.id == queued.id }?.deliveries[member.id],.acknowledged)
         XCTAssertEqual(ssh.session?.inputIdentity,identity)
         source.kill()
     }
