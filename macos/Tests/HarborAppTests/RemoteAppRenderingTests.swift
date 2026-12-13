@@ -131,6 +131,9 @@ final class RemoteAppRenderingTests: XCTestCase {
     @MainActor func testStalledPresentationRestoresNativeCanvasWithinTwoSeconds() async throws {
         try await checkRecovery(stall:true,presentation:true)
     }
+    @MainActor func testHiddenRemoteAppPresentsPendingAgentFramesAfterFiveSeconds() async throws {
+        try await checkRecovery(stall:false,hidden:true)
+    }
     @MainActor func testStalledDecoderRestoresNativeCanvasWithinTwoSeconds() async throws {
         try await checkRecovery(stall:true)
     }
@@ -143,7 +146,7 @@ final class RemoteAppRenderingTests: XCTestCase {
     @MainActor func testPictureStreamEndingBeforeReceiveRestoresNative() async throws {
         try await checkRecovery(stall:false,streamEnded:true)
     }
-    @MainActor private func checkRecovery(stall: Bool, rebind: Bool = false, downgrade: Bool = false, streamEnded: Bool = false, presentation: Bool = false) async throws {
+    @MainActor private func checkRecovery(stall: Bool, rebind: Bool = false, downgrade: Bool = false, streamEnded: Bool = false, presentation: Bool = false, hidden: Bool = false) async throws {
         guard let path = ProcessInfo.processInfo.environment["HARBOR_H264_FIXTURE"] else {
             throw XCTSkip("Requires the encoder fixture")
         }
@@ -156,8 +159,9 @@ final class RemoteAppRenderingTests: XCTestCase {
         defer { s.free_() }
         let source = try XCTUnwrap(RemoteAppFramebuffer(session:s))
         let canvas = try XCTUnwrap(RemoteAppCanvasView(source:source,state:try state()))
-        let window = NSWindow(contentRect:NSRect(x:100,y:100,width:320,height:240),
-                              styleMask:.borderless,backing:.buffered,defer:false)
+        let rectFrame = NSRect(x:100,y:100,width:320,height:240)
+        let window = hidden ? RemoteAppWindow(frame:rectFrame) :
+            NSWindow(contentRect:rectFrame,styleMask:.borderless,backing:.buffered,defer:false)
         window.isReleasedWhenClosed = false
         window.contentView = canvas
         let screen = try XCTUnwrap(NSScreen.screens.first {
@@ -187,6 +191,11 @@ final class RemoteAppRenderingTests: XCTestCase {
         pixels.withUnsafeBytes { canvas.receiveSurface($0.baseAddress!,width:4,height:3) }
         var seen = false
         var presented = [UInt64]()
+        if hidden {
+            window.orderOut(nil)
+            CATransaction.flush()
+            XCTAssertFalse(window.isVisible)
+        }
         if rebind {
             XCTAssertTrue(canvas.displayAgent(image,serial:90,first:true) { _,_ in
                 XCTFail("Revoked binding delivered a presentation")
@@ -206,8 +215,18 @@ final class RemoteAppRenderingTests: XCTestCase {
                 XCTAssertTrue(canvas.displayAgent(next,serial:serial,first:false) { _,_ in })
             }
         }
+        if hidden {
+            try await Task.sleep(nanoseconds:5_200_000_000)
+            XCTAssertFalse(window.isVisible)
+            XCTAssertTrue(presented.isEmpty)
+            window.orderFrontRegardless()
+        }
         let deadline = Date().addingTimeInterval(2)
         while !seen && Date() < deadline {
+            if hidden, let event = NSApp.nextEvent(matching:.any,until:Date().addingTimeInterval(0.01),
+                                                   inMode:.default,dequeue:true) {
+                NSApp.sendEvent(event)
+            }
             CATransaction.flush()
             try await Task.sleep(nanoseconds:10_000_000)
         }
