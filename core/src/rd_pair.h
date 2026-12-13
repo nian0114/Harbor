@@ -1,6 +1,6 @@
 #ifndef HB_RD_PAIR_H
 #define HB_RD_PAIR_H
-#include <harbor/agent_pair.h>
+#include "../include/harbor/agent_pair.h"
 
 typedef struct {
     hb_agent_pair value;
