@@ -193,7 +193,7 @@ int main() {
     constexpr size_t pitch = 768;
     std::vector<uint8_t> image(HB_MARKER_HEIGHT*pitch);
     uint32_t result = 0;
-    for (uint32_t n : {1u,65536u,432000u}) {
+    for (uint32_t n : {1u,65536u,432000u,UINT32_MAX}) {
         assert(hb_marker_write(image.data(),image.size(),pitch,n));
         assert(hb_marker_read(image.data(),image.size(),pitch,&result) && result==n);
     }
