@@ -140,10 +140,10 @@ public final class ClaudeHook {
         }
         guard input != .ended else { return }
         switch event.kind {
-        case .notification:
-            // Unrelated notifications cannot end a turn or resolve a prompt.
+        case .start, .notification:
+            // A repeated SessionStart (e.g. compaction) cannot resolve a pending prompt.
             if input == .idle { input = .unknown }
-        case .start, .unknown: input = .unknown
+        case .unknown: input = .unknown
         case .completed:
             if input == .working { completedAt = Date() }
             input = .unknown

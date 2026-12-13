@@ -1,5 +1,7 @@
 # macOS ab87a43 → d16a114 增量实施
 
+Task 20（2026-12-13）基于 `63284d0a`，AppKit 测试向真实 PTY 对应的 hook 注入重复 SessionStart 和迟到的 idle_prompt，复现忙碌期间提前投递、权限红锁消失。同一会话的重复启动事件现在只使旧空闲信号失效，保留忙碌和权限等待。8 项 WorkspaceBoardRuntimeTests 和 6 项 ClaudeHookTests 通过，其中真实 Claude Code 仅验证权限等待，重复事件由测试注入。
+
 Task 22（2026-12-13）基于 `43c8872a`，`testInteractiveAutomaticHandoffAfterRateLimit` 在 Mac 隔离 PTY 运行两个交互式 Claude Code 进程，125.24 秒通过。并发上限为 1。主成员空闲后收到自动派发，本机模拟 API 返回 429，结构化事件触发冷却并释放任务。测试启动备用进程，等其空闲后，同一轮任务自动派发给备用成员。备用进程读取岗位模板并停在写文件权限确认，主进程仍在运行。测试驱动 hook 采样与通知写入，未覆盖完整界面或真实模型自主交付。
 
 Task 21（2026-12-13）基于 `b35bb692`，在 Mac 上通过本机回环中继中断隔离 sshd 的 TCP 连接。成员离线期间消息排队，重连获得新 SSH 会话，新通道需要重新 hello。通过界面复制的新命令读取断线期间的消息并回执成功。此处验证的是 SSH Shell 与远端 Python 助手，尚未验证远端 CLI 的输入状态。
