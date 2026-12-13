@@ -9,10 +9,13 @@ final class MarkdownDrawer: NSView {
     private let body = VFlippedStack()
     private let raw = NSSegmentedControl(labels:[L("渲染视图"),L("Raw 原文")],trackingMode:.selectOne,target:nil,action:nil)
     private let pin = HBtn(L("置顶"),style:.gray)
+    private let status = NSTextField(labelWithString:"")
+    private let lineCount: Int
     private(set) var pinned = false
     var onClose: (() -> Void)?
     init(document:MarkdownDocument,title:String) {
         self.document = document
+        lineCount = document.source.utf8.reduce(1) { $1 == 10 ? $0 + 1 : $0 }
         super.init(frame:.zero)
         wantsLayer = true; layer?.hbBg = "content"; layer?.borderWidth = 1; layer?.hbBorder = "line"
         setAccessibilityIdentifier("markdown-drawer")
@@ -31,20 +34,37 @@ final class MarkdownDrawer: NSView {
         body.edgeInsets = .init(top:18,left:20,bottom:26,right:20)
         body.translatesAutoresizingMaskIntoConstraints = false; scroll.documentView = body
         NSLayoutConstraint.activate([body.widthAnchor.constraint(equalTo:scroll.contentView.widthAnchor)])
-        [head,controls,scroll].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; addSubview($0) }
+        status.font = .systemFont(ofSize:11)
+        status.hbText = "text2"
+        status.setAccessibilityIdentifier("markdown-status")
+        updateStatus()
+        let copy = HBtn(L("复制原文"),style:.gray)
+        copy.setAccessibilityIdentifier("markdown-copy-source")
+        copy.onTap = { [source=document.source] in
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(source,forType:.string)
+        }
+        let foot = NSStackView(views:[status,NSView(),copy])
+        [head,controls,scroll,foot].forEach { $0.translatesAutoresizingMaskIntoConstraints = false; addSubview($0) }
         NSLayoutConstraint.activate([
             head.leadingAnchor.constraint(equalTo:leadingAnchor,constant:14),head.trailingAnchor.constraint(equalTo:trailingAnchor,constant:-14),
             head.topAnchor.constraint(equalTo:topAnchor,constant:12),head.heightAnchor.constraint(equalToConstant:30),
             controls.leadingAnchor.constraint(equalTo:head.leadingAnchor),controls.trailingAnchor.constraint(equalTo:head.trailingAnchor),
             controls.topAnchor.constraint(equalTo:head.bottomAnchor,constant:8),controls.heightAnchor.constraint(equalToConstant:26),
             scroll.leadingAnchor.constraint(equalTo:leadingAnchor),scroll.trailingAnchor.constraint(equalTo:trailingAnchor),
-            scroll.topAnchor.constraint(equalTo:controls.bottomAnchor,constant:10),scroll.bottomAnchor.constraint(equalTo:bottomAnchor)])
+            scroll.topAnchor.constraint(equalTo:controls.bottomAnchor,constant:10),scroll.bottomAnchor.constraint(equalTo:foot.topAnchor,constant:-8),
+            foot.leadingAnchor.constraint(equalTo:head.leadingAnchor),foot.trailingAnchor.constraint(equalTo:head.trailingAnchor),
+            foot.heightAnchor.constraint(equalToConstant:30),foot.bottomAnchor.constraint(equalTo:bottomAnchor,constant:-8)])
         rebuild()
     }
     required init?(coder:NSCoder) { nil }
     func togglePin() {
         pinned.toggle(); pin.titleText = pinned ? L("取消置顶") : L("置顶")
         pin.setAccessibilityValue(pinned ? "1" : "0")
+        updateStatus()
+    }
+    private func updateStatus() {
+        status.stringValue = (pinned ? L("已置顶") : L("未置顶")) + " · " + String(format:L("行数 %d"),lineCount)
     }
     @objc private func modeChanged() { rebuild() }
     func selectRaw(_ enabled:Bool) { raw.selectedSegment = enabled ? 1 : 0; rebuild() }

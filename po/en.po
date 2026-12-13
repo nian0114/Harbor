@@ -9257,6 +9257,18 @@ msgstr "Unpin"
 msgid "复制代码"
 msgstr "Copy code"
 
+msgid "复制原文"
+msgstr "Copy source"
+
+msgid "已置顶"
+msgstr "Pinned"
+
+msgid "未置顶"
+msgstr "Unpinned"
+
+msgid "行数 %d"
+msgstr "Lines %d"
+
 msgid "预览 Markdown · ⌘⇧M"
 msgstr "Preview Markdown · ⌘⇧M"
 

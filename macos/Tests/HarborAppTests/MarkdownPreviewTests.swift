@@ -48,6 +48,23 @@ final class MarkdownPreviewTests:AppControllerTestCase {
         let vt = try XCTUnwrap(leaf.session?.vt)
         let raw = try XCTUnwrap(hb_vt_get_text(vt,0,0,23,79,false)); defer { free(raw) }; return String(cString:raw)
     }
+    func testFooterCopiesExactSourceAcrossModesAndTracksPin() throws {
+        let source = "# Header\r\n\r\n  indentation\n"
+        leaf.markdown.offer(source)
+        leaf.markdown.open()
+        let drawer = try XCTUnwrap(leaf.markdown.drawer)
+        let copy = try XCTUnwrap(descendants(drawer).first { $0.accessibilityIdentifier()=="markdown-copy-source" } as? HBtn)
+        let status = try XCTUnwrap(descendants(drawer).first { $0.accessibilityIdentifier()=="markdown-status" } as? NSTextField)
+        for raw in [false,true] {
+            drawer.selectRaw(raw)
+            window.content.layoutSubtreeIfNeeded()
+            XCTAssertFalse(copy.visibleRect.isEmpty)
+            XCTAssertEqual(status.stringValue,(raw ? L("已置顶") : L("未置顶"))+" · "+String(format:L("行数 %d"),4))
+            copy.onTap?()
+            XCTAssertEqual(NSPasteboard.general.string(forType:.string),source)
+            drawer.togglePin()
+        }
+    }
     func testPillAndDrawerDoNotMutateTerminalOrStealFocusAndRawCodeCopyAreExact() throws {
         let source = "# Native preview\n\n- item\n\n| Left | Right |\n| --- | --- |\n| one | two |\n\n```swift\nlet x = 1\n  print(x)\n```\n"
         window.makeFirstResponder(leaf.term)
