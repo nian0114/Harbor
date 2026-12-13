@@ -190,7 +190,7 @@ struct Measurement {
         return S_OK;
     }
 
-    HRESULT run(int hz, int seconds, const std::string& mode) {
+    HRESULT run(int hz, int seconds, const std::string& mode, bool record) {
         LPWSTR info = nullptr;
         DWORD bytes = 0, sessionId = 0;
         if (!ProcessIdToSessionId(GetCurrentProcessId(),&sessionId) ||
@@ -204,6 +204,11 @@ struct Measurement {
         if (mode != "capture") PROBE_CHECK(converter.open(device.Get(),context.Get(),hz));
         if (mode == "hardware" || mode == "software")
             PROBE_CHECK(encoder.open(mode == "hardware",hz));
+        if (record) {
+            encoder.recording = CreateFileW(L"HarborProbe.h264",GENERIC_WRITE,0,nullptr,
+                CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+            if (encoder.recording == INVALID_HANDLE_VALUE) return HRESULT_FROM_WIN32(GetLastError());
+        }
         PROBE_CHECK(session->StartCapture());
         const auto origin = now(), start = origin+ticks, end = start+seconds*ticks;
         Cadence generated{hz,start,end}, captured{hz,start,end};
@@ -234,7 +239,8 @@ struct Measurement {
             if (hr == S_OK && !encoder.events) PROBE_CHECK(encoder.poll(encoded));
             if (hr == S_FALSE) Sleep(1);
         }
-        std::printf("{\"targetFPS\":%d,\"seconds\":%d,\"session\":%lu,"
+        if (record && !FlushFileBuffers(encoder.recording)) return HRESULT_FROM_WIN32(GetLastError());
+        std::printf("{\"recordedFrames\":%u,\"targetFPS\":%d,\"seconds\":%d,\"session\":%lu,"
                     "\"width\":%d,\"height\":%d,\"hwnd\":%llu,"
                     "\"submitted\":%u,\"submitHz\":%.4f,\"captured\":%u,\"captureHz\":%.4f,"
                     "\"captureFPS\":%.4f,\"longIntervalRatio\":%.6f,"
@@ -243,7 +249,7 @@ struct Measurement {
                     "\"encoded\":%u,\"encodeHz\":%.4f,\"encodeFPS\":%.4f,"
                     "\"encodeLongRatio\":%.6f,\"backpressure\":%u,\"unmatched\":%u,"
                     "\"encodedBytes\":%llu,\"processCPUPercent\":%s}\n",
-                    hz,seconds,sessionId,width,height,(unsigned long long)window,
+                    encoder.recorded,hz,seconds,sessionId,width,height,(unsigned long long)window,
                     generated.samples,generated.sustained(),
                     captured.samples,captured.sustained(),captured.fps(),captured.longRatio(),
                     captured.duplicates,captured.stale,invalid,mode.c_str(),
