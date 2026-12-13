@@ -13,9 +13,11 @@ final class RdpRemoteFiles {
     private struct Metadata:Decodable { let files:[Entry] }
     private final class Request {
         weak var session:RdSession?
+        let batch:UUID? // nil groups lazy pasteboard requests for the selection.
         let selection:UInt64,index:UInt32,url:URL,entry:Entry
         var completion:((Error?)->Void)?,operation:UInt64=0
-        init(session:RdSession,selection:UInt64,index:UInt32,url:URL,entry:Entry,completion:@escaping (Error?)->Void) {
+        init(session:RdSession,selection:UInt64,index:UInt32,url:URL,entry:Entry,batch:UUID?,completion:@escaping (Error?)->Void) {
+            self.batch=batch
             self.session=session;self.selection=selection;self.index=index;self.url=url;self.entry=entry;self.completion=completion
         }
         func finish(_ error:Error?) { let callback=completion;completion=nil;callback?(error) }
@@ -86,12 +88,12 @@ final class RdpRemoteFiles {
         if let pasteboardVersion,pasteboardVersion==pasteboard.changeCount { pasteboard.clearContents() };pasteboardVersion=nil
         let pending=queue;queue=[];pending.forEach { $0.finish(error) }
     }
-    @discardableResult private func enqueue(source:RdSession,selection:UInt64,index:UInt32,url:URL,token:UUID,completion:@escaping (Error?)->Void) -> Request? {
+    @discardableResult private func enqueue(source:RdSession,selection:UInt64,index:UInt32,url:URL,token:UUID,batch:UUID?=nil,completion:@escaping (Error?)->Void) -> Request? {
         guard token==lifetime,session === source,self.selection==selection,Int(index)<entries.count,queue.count<256,url.isFileURL,url.path.hasPrefix("/") else {
             completion(CocoaError(.fileReadUnknown));return nil
         }
         let entry=entries[Int(index)]
-        let request=Request(session:source,selection:selection,index:entry.index ?? index,url:url,entry:entry,completion:completion)
+        let request=Request(session:source,selection:selection,index:entry.index ?? index,url:url,entry:entry,batch:batch,completion:completion)
         queue.append(request);startNext();return request
     }
     private func startNext() {
@@ -122,8 +124,9 @@ final class RdpRemoteFiles {
     }
     private func receive(entries:[Entry],source:RdSession,selection:UInt64,token:UUID,to directory:URL) {
         var remaining=entries.count,failed=0
+        let batch=UUID()
         for (index,entry) in entries.enumerated() {
-            enqueue(source:source,selection:selection,index:UInt32(index),url:directory.appendingPathComponent(entry.name),token:token) { [weak self] error in
+            enqueue(source:source,selection:selection,index:UInt32(index),url:directory.appendingPathComponent(entry.name),token:token,batch:batch) { [weak self] error in
                 if let error,(error as? CocoaError)?.code != .userCancelled { failed += 1 };remaining -= 1
                 if remaining==0,failed>0 { self?.notice(String(format:L("%d 个远端文件未能接收"),failed)) }
             }
@@ -139,9 +142,13 @@ final class RdpRemoteFiles {
         guard let active, active.operation == operation, active.session === source else { return }
         // A newer selection can already be queued behind the old transfer.
         if session === source, selection == active.selection {
-            clipboardCancelled = true
-            let pending = queue
-            queue = []
+            if active.batch == nil { clipboardCancelled = true }
+            var pending = [Request]()
+            queue.removeAll { request in
+                guard request.batch == active.batch else { return false }
+                pending.append(request)
+                return true
+            }
             pending.forEach { $0.finish(CocoaError(.userCancelled)) }
         }
         cancel(source,operation)

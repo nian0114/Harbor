@@ -234,6 +234,53 @@ final class RdpRemoteFilesTests:AppControllerTestCase {
         XCTAssertEqual(progress.state,.provided)
     }
 
+    func testCancelPreservesOtherDestinationAndPasteboardForSameSelection() throws {
+        let second = root.appendingPathComponent("second")
+        try FileManager.default.createDirectory(at:second,withIntermediateDirectories:false)
+        offer()
+        controller.receiveAll(to:root)
+        controller.receiveAll(to:second)
+        progress.cancel()
+        var event=hb_rd_event()
+        event.type=HB_RD_EV_FILE_RECEIVE
+        event.id=1
+        event.code=Int32(HB_RD_RECEIVE_CANCELLED.rawValue)
+        controller.receive(event,from:session,publish:true)
+        XCTAssertEqual(cancelled,[1])
+        let next = try XCTUnwrap(submitted.dropFirst().first)
+        XCTAssertEqual(next.url.path,second.appendingPathComponent("payload file.bin").path)
+        try receipt(next)
+        try receipt(try XCTUnwrap(submitted.dropFirst(2).first))
+        XCTAssertEqual(submitted.map(\.index),[0,0,1])
+        XCTAssertEqual(try Data(contentsOf:next.url),Data("good".utf8))
+        XCTAssertEqual(try Data(contentsOf:second.appendingPathComponent("empty.txt")),Data())
+        onSubmit={ request in DispatchQueue.main.asyncAfter(deadline:.now()+0.05) { try? self.receipt(request) } }
+        XCTAssertEqual(try readInOtherProcess().count,2)
+        XCTAssertTrue(notices.isEmpty)
+    }
+    func testCancelPasteboardPreservesQueuedManualReceive() throws {
+        offer()
+        onSubmit = { request in DispatchQueue.main.async {
+            if request.id == 1 {
+                self.controller.receiveAll(to:self.root)
+                self.progress.cancel()
+                var event=hb_rd_event()
+                event.type=HB_RD_EV_FILE_RECEIVE
+                event.id=request.id
+                event.code=Int32(HB_RD_RECEIVE_CANCELLED.rawValue)
+                self.controller.receive(event,from:self.session,publish:true)
+            } else {
+                do { try self.receipt(request) } catch { XCTFail("Fixture write failed") }
+            }
+        } }
+        XCTAssertEqual(try readInOtherProcess(),[])
+        pump(until:{ self.progress.state == .provided },timeout:2)
+        XCTAssertEqual(cancelled,[1])
+        XCTAssertEqual(submitted.map(\.index),[0,0,1])
+        XCTAssertEqual(try Data(contentsOf:root.appendingPathComponent("payload file.bin")),Data("good".utf8))
+        XCTAssertEqual(try Data(contentsOf:root.appendingPathComponent("empty.txt")),Data())
+        XCTAssertTrue(notices.isEmpty)
+    }
     func testCancelStopsTheRemainingBatchAndAnExplicitRetryCanReceiveAgain() throws {
         offer();controller.receiveAll(to:root);XCTAssertEqual(submitted.count,1)
         progress.cancel();XCTAssertEqual(cancelled,[1]);XCTAssertEqual(progress.state,.cancelling)
