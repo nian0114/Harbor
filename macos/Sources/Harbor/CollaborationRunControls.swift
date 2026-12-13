@@ -47,6 +47,29 @@ final class CollaborationRunControls {
         guard let work=snapshot.engine.graph.work(workID),let run=snapshot.engine.runs[workID],run.phase != .passed else { return }
         let modal=HModal(title:inviting ? L("邀请按需成员") : L("人工判定"),width:560),requestID=UUID()
         modal.addBody(vWrappedLabel(work.name,font:.systemFont(ofSize:14,weight:.semibold),token:"text"))
+        if run.humanReason == .blocker {
+            let evidence = (run.results + run.verdicts).filter(\.blocker).map { result in
+                let member = snapshot.engine.graph.members.first { $0.id == result.memberID }
+                let message = snapshot.messages.first {
+                    $0.id == result.messageID && $0.workID == work.id && $0.round == run.round &&
+                        $0.sender == result.memberID && !$0.stale
+                }
+                let header = [member?.name ?? result.memberID.uuidString, message?.summary].compactMap { $0 }
+                return ([header.joined(separator:" · ")] + result.evidence).joined(separator:"\n")
+            }
+            let text = NSTextView(), scroll = NSScrollView()
+            text.isEditable=false; text.isRichText=false
+            text.font = .systemFont(ofSize:12); text.textColor=Theme.dyn("text"); text.backgroundColor=Theme.dyn("inputBg")
+            text.isHorizontallyResizable=false; text.isVerticallyResizable=true
+            text.textContainer?.widthTracksTextView=true; text.autoresizingMask=[.width]
+            text.frame = .init(x:0,y:0,width:500,height:88)
+            text.setAccessibilityIdentifier("collaboration-blocker-evidence")
+            text.string=evidence.joined(separator:"\n\n")
+            scroll.documentView=text; scroll.hasVerticalScroller=true; scroll.scrollerStyle = .overlay
+            scroll.verticalScroller=CollaborationScroller(); scroll.heightAnchor.constraint(equalToConstant:88).isActive=true
+            modal.addBody(vWrappedLabel(CollaborationEngine.HumanReason.blocker.localizedTitle,font:.systemFont(ofSize:12),token:"text2"))
+            modal.addBody(scroll)
+        }
         modal.addBody(vWrappedLabel(L("人工操作会更新工作状态并保留原因；不会代替成员提交结果或向终端输入。"),font:.systemFont(ofSize:12),token:"text2"))
         let choice=RunDecisionPicker();choice.addItems(withTitles:[L("通过当前工作"),L("退回指定工作")]);choice.setAccessibilityIdentifier("collaboration-decision-kind")
         let targets=snapshot.engine.graph.works,target=RunDecisionPicker()
