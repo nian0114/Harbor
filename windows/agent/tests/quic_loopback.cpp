@@ -5,6 +5,11 @@
 #include <thread>
 using harbor::stamp;
 
+static unsigned liveSeconds() {
+    const auto seconds=std::getenv("HARBOR_TEST_QUIC_SECONDS");
+    return seconds && !std::strcmp(seconds,"60") ? 60 : 6;
+}
+
 struct Client : harbor::QuicClient {
     int64_t stream = -1;
     size_t received = 0;
@@ -85,7 +90,7 @@ struct Client : harbor::QuicClient {
         unsigned skipped = 0;
         harbor::ExpiryPolicy policy;
         bool resetPicture = false;
-        uint64_t sizes[6]{};
+        std::vector<uint64_t> sizes(liveSeconds());
         ngtcp2_tstamp available = 0;
         const bool stress = std::getenv("HARBOR_TEST_QUIC_LOSS") != nullptr;
         unsigned packets = 0, drops = 0, delayed = 0;
@@ -154,7 +159,7 @@ struct Client : harbor::QuicClient {
                         if (adaptive) {
                             uint64_t capture = 0;
                             memcpy(&capture,message.data()+sent+24,sizeof(capture));
-                            if (capture/NGTCP2_SECONDS<6) sizes[capture/NGTCP2_SECONDS]+=48+payload;
+                            if (capture/NGTCP2_SECONDS<sizes.size()) sizes[capture/NGTCP2_SECONDS]+=48+payload;
                         }
                     }
                     else if (opened!=NGTCP2_ERR_STREAM_ID_BLOCKED) return 20;
@@ -228,7 +233,7 @@ struct Client : harbor::QuicClient {
                         if (!frame || !ended || !reports || (expiry ? !(skipped+resets) : !delayedReports)) return 24;
                     } else if (live) {
                         printf("resets=%u requests=%u frames=%llu\n",resets,requests,(unsigned long long)frame);
-                        if (resets!=1 || requests!=1 || frame!=720 || keyAt<requestAt) return 23;
+                        if (resets!=1 || requests!=1 || frame!=120*liveSeconds() || keyAt<requestAt) return 23;
                         printf("resetToRequestMS=%.3f resetToKeyMS=%.3f\n",
                                (requestAt-resetAt)/1e6,(keyAt-resetAt)/1e6);
                     }
@@ -262,7 +267,7 @@ int main(int argc,char** argv) {
             if (client.split && !strcmp(argv[4],"-")) {
                 client.live = true;
                 client.message.clear();
-                client.message.reserve(16*1024*1024);
+                client.message.reserve((liveSeconds()==60 ? 384 : 16)*1024*1024);
             } else
 #endif
             {
