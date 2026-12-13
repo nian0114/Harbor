@@ -2043,6 +2043,9 @@ extension DesktopTab {
         let reconnect = remoteSettings.colorDepth != settings.colorDepth && (connected || everConnected || onboarding?.phase == .failed)
         let upload = !remoteSettings.clipboard.sends && settings.clipboard.sends
         let metadataChanged = remoteSettings != settings
+        if remoteSettings.videoMode != settings.videoMode, rd?.pairPanel?.bound == true {
+            rd?.pairPanel?.close()
+        }
         remoteSettings = settings; settingsLoaded = true
         if metadataChanged { SessionLayoutEvents.changed() }
         rd?.setClipboard(settings.clipboard); rd?.setAudio(settings.audio && proto == "rdp")
@@ -2297,6 +2300,16 @@ extension DesktopTab {
                     if let windows = remoteAppWindows, let entry = windows.entries[windows.active] {
                         entries += [.separator,VMenuEntry(entry.state.title.isEmpty ? L("未命名窗口") : String(entry.state.title.prefix(100)),header:true)]
                         entries += windows.modeMenuEntries(windows.active,generation:entry.generation)
+                        if let panel = rd?.pairPanel, panel.source != nil, remoteSettings.videoMode != .native {
+                            let id = windows.active, generation = entry.generation
+                            let bound = panel.bound
+                            entries.append(VMenuEntry(bound ? L("切回原生 RDP") : L("使用共享画面"),validate:valid) { [weak self,weak panel,weak windows] in
+                                guard let self, let windows, let panel, self.rd?.pairPanel === panel,
+                                      self.remoteAppWindows === windows, panel.bound == bound else { return }
+                                if bound { panel.close() }
+                                else { panel.confirmTarget(windows,id:id,generation:generation,mode:self.remoteSettings.videoMode) }
+                            })
+                        }
                     }
                     entries.append(VMenuEntry(L("退出融合"),validate:valid) { [weak self] in self?.exitRemoteApp() })
                 }

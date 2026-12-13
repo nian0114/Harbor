@@ -81,6 +81,34 @@ final class RemoteAppCanvasView: RdCanvasView {
         if window.ignoresMouseEvents != ignore { window.ignoresMouseEvents = ignore }
     }
     private let renderer: TerminalMetalRenderer
+    private var enhanced: (planes:AgentPlanes,serial:UInt64)?
+    private var waitingForPresentation = false
+    func displayAgent(_ image: CVPixelBuffer, serial: UInt64, first: Bool,
+                      presented: @escaping (UInt64,Double) -> Void) -> Bool {
+        guard serial > 0, surface != nil || source.texture != nil else { return false }
+        if waitingForPresentation { return true }
+        guard let planes = renderer.planes(image) else { return false }
+        enhanced = (planes,serial)
+        if first {
+            waitingForPresentation = true
+            missedPresentations = 0
+            renderer.onFramePresented = { [weak self] seq,time in
+                guard let self, self.enhanced != nil, seq > 0, time > 0 else { return }
+                self.waitingForPresentation = false
+                presented(seq,time)
+            }
+        }
+        updateLayer()
+        return true
+    }
+    func restoreNative() {
+        guard enhanced != nil else { return }
+        enhanced = nil
+        waitingForPresentation = false
+        renderer.onFramePresented = nil
+        needsDisplay = true
+        if window != nil { updateLayer() }
+    }
     private var sample: FramePacingStats?
     func beginPacingSample(targetFPS: Int) {
         sample = FramePacingStats(targetFPS:targetFPS,sourceVerified:false)
@@ -117,7 +145,7 @@ final class RemoteAppCanvasView: RdCanvasView {
         renderer.onPresentation = { [weak self] shown in
             guard let self else { return }
             if shown { self.missedPresentations = 0; return }
-            guard self.window?.occlusionState.contains(.visible) == true,
+            guard self.waitingForPresentation || self.window?.occlusionState.contains(.visible) == true,
                   self.source.session != nil, self.missedPresentations < 8 else { return }
             self.missedPresentations += 1
             self.retryDisplay()
@@ -169,11 +197,15 @@ final class RemoteAppCanvasView: RdCanvasView {
         }
         let scale = CGAffineTransform(scaleX:CGFloat(texture.width)/CGFloat(state.width),y:CGFloat(texture.height)/CGFloat(state.height))
         let paints: [TerminalPaint] = regions.map { r in
+            if let enhanced {
+                let uv = r.applying(CGAffineTransform(scaleX:1/CGFloat(state.width),y:1/CGFloat(state.height)))
+                return .nv12Region(enhanced.planes,CGRect(x:r.minX*sx,y:r.minY*sy,width:r.width*sx,height:r.height*sy),uv:uv)
+            }
             let crop = surface == nil ? r.offsetBy(dx:CGFloat(state.x),dy:CGFloat(state.y)) : r.applying(scale)
             return .imageRegion(texture,CGRect(x:r.minX*sx,y:r.minY*sy,width:r.width*sx,height:r.height*sy),source:crop)
         }
         // Failed drawable acquisition or upload backpressure retains damage.
-        let submitted = renderer.draw(paints,background:Theme.RGBA(0,0),size:bounds.size,scale:window?.backingScaleFactor ?? 1,layer:gpu)
+        let submitted = renderer.draw(paints,background:Theme.RGBA(0,0),size:bounds.size,scale:window?.backingScaleFactor ?? 1,layer:gpu,serial:enhanced?.serial ?? 0)
         if submitted && surface != nil {
             lastSubmission = CACurrentMediaTime()
             if !awaitingDraw { repeatedDraws += 1 }
@@ -188,7 +220,10 @@ final class RemoteAppCanvasView: RdCanvasView {
         retryScheduled = true
         DispatchQueue.main.asyncAfter(deadline:.now()+0.016) { [weak self] in
             guard let self else { return }; self.retryScheduled = false
-            if self.window != nil, self.source.session != nil { self.needsDisplay = true }
+            if self.window != nil, self.source.session != nil {
+                if self.waitingForPresentation { self.updateLayer() }
+                else { self.needsDisplay = true }
+            }
         }
     }
     override func draw(_ dirty: NSRect) { updateLayer() }
