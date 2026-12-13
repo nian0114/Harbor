@@ -249,6 +249,17 @@ int main() {
         assert(!cadence.accept(90*ticks+1,tier));
         assert(cadence.accept(90*ticks+ticks/tier,tier));
         Bitrate rate(tier);
+        Bitrate fixed(tier);
+        assert(!fixed.retainFixed(101));
+        assert(!fixed.retainFixed(fixed.minimum-1));
+        assert(fixed.mbps==tier/2);
+        assert(fixed.retainFixed(fixed.ceiling()));
+        assert(fixed.mbps==(tier==120 ? 100 : tier));
+        if (tier<120) {
+            Bitrate previous(tier*2);
+            assert(!fixed.retainFixed(previous.refreshTarget(false,0)));
+            assert(fixed.retainFixed(previous.mbps));
+        }
         assert(rate.mbps==tier/2 && rate.target(0)==rate.mbps);
         assert(rate.refreshTarget(false,0)==(tier==120 ? 100 : tier));
         assert(rate.refreshTarget(false,0x10)==rate.refreshTarget(false,0));

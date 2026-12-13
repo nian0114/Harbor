@@ -135,9 +135,15 @@ struct Bitrate {
     int minimum,maximum,mbps;
     unsigned quiet=0;
     explicit Bitrate(int hz):minimum(hz/6),maximum(hz/2),mbps(maximum) {}
+    int ceiling() const { return maximum>50 ? 100 : maximum*2; }
+    bool retainFixed(int accepted) {
+        if (accepted<minimum || accepted>ceiling()) return false;
+        mbps=accepted;
+        return true;
+    }
     int refreshTarget(bool requested,unsigned pendingPressure) const {
         if (requested || (pendingPressure&7) || mbps!=maximum) return mbps;
-        return maximum>50 ? 100 : maximum*2;
+        return ceiling();
     }
     int target(unsigned signal) {
         if (signal&7) {
