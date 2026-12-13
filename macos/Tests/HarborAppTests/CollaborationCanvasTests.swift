@@ -89,11 +89,12 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         return result
     }
 
-    private func startSSHClaude(_ executable:String,home:URL,ssh:SSHTab,launch:String,client:String,template:BoardPost) throws -> LoopbackHTTPServer {
+    private func startSSHClaude(_ executable:String,home:URL,ssh:SSHTab,launch:String,template:BoardPost) throws -> LoopbackHTTPServer {
         let scriptURL=home.appendingPathComponent("deliver.sh")
         let initial=try XCTUnwrap(template.ticketID)
         let deliveryCommand="sh "+scriptURL.path
-        try "\(client) post < \"$HOME/delivery.json\"\n".write(to:scriptURL,atomically:true,encoding:.utf8)
+        let submit = #""$HARBOR_SSH_BOARD_PYTHON" -I "$HARBOR_SSH_BOARD_CLIENT" --socket "$HARBOR_SSH_BOARD_SOCKET" post"#
+        try "\(submit) < \"$HOME/delivery.json\"\n".write(to:scriptURL,atomically:true,encoding:.utf8)
         let server=try LoopbackHTTPServer { request in
             guard request.path.hasPrefix("/v1/messages"),
                   let body=try? JSONSerialization.jsonObject(with:request.body) as? [String:Any],
@@ -155,7 +156,29 @@ final class CollaborationCanvasTests:AppControllerTestCase {
                 } else {
                     if let reviewID { post.id=reviewID }
                     else {
-                        post.id=UUID()
+                        struct Assignment:Decodable {
+                            struct Delivery:Decodable { let command:String,stdin:BoardPost }
+                            let delivery:Delivery
+                        }
+                        let marker="Current Harbor assignment (JSON): "
+                        func assignment(_ value:Any) -> Assignment? {
+                            if let items=value as? [Any] {
+                                return items.reversed().lazy.compactMap(assignment).first
+                            }
+                            if let block=value as? [String:Any],let body=block["text"] ?? block["content"] {
+                                return assignment(body)
+                            }
+                            guard let text=value as? String else { return nil }
+                            for part in text.components(separatedBy:marker).dropFirst().reversed() {
+                                guard let line=part.split(separator:"\n").first,
+                                      let task=try? JSONDecoder().decode(Assignment.self,from:Data(line.utf8)),
+                                      task.delivery.stdin.ticketID==post.ticketID else { continue }
+                                return task
+                            }
+                            return nil
+                        }
+                        guard let draft=assignment(messages)?.delivery,draft.command==submit else { return .init(status:400) }
+                        post=draft.stdin
                         post.summary=answer
                         guard (try? JSONEncoder().encode(post).write(to:file,options:.atomic)) != nil
                         else { return .init(status:500) }
@@ -464,7 +487,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         completion.ticketID=replacement.id
         let claude=ProcessInfo.processInfo.environment["HARBOR_TEST_SSH_CLAUDE"]
         let server=try claude.map { executable in
-            try startSSHClaude(executable,home:home,ssh:ssh,launch:launch,client:client,template:completion)
+            try startSSHClaude(executable,home:home,ssh:ssh,launch:launch,template:completion)
         }
         defer { server?.stop() }
         let reviewerCLI=Process(), input=Pipe()

@@ -453,11 +453,14 @@ public final class CollaborationBoard {
         guard var work = state.engine.graph.work(id),let assignment = work.assignments.first(where:{ $0.memberID == member }) else { throw CollaborationError.unauthorized }
         let ticket=state.engine.runs[id]?.tickets.first { $0.memberID == member }
         // Other members' private role drafts are not part of this member's task.
+        let peers=work.assignments.filter { $0.duty == .participant && $0.memberID != member }.map(\.memberID)
         work.assignments = [assignment]
         let frozen=ticket?.instructions
         var context=BoardTaskContext(work:frozen?.work ?? work,workspaceGoal:frozen?.workspaceGoal ?? state.engine.graph.goal,
                                      assignment:frozen?.assignment ?? assignment,ticket:ticket)
         guard ticket != nil else { return context }
+        context.channel=state.engine.graph.id
+        context.peerIDs=peers
         if let actionID = state.engine.runs[id]?.sharedRepairID {
             context.ownerRepairReason = state.ownerActions?.first {
                 $0.id == actionID && $0.kind == .repair && $0.targetID == id && $0.sharedWithRepairTeam == true
