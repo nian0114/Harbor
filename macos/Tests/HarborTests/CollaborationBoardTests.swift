@@ -249,6 +249,7 @@ final class CollaborationBoardTests:XCTestCase {
             decoder.dateDecodingStrategy = .secondsSince1970
             return try decoder.decode(BoardRPCReply.self,from:bytes)
         }
+        XCTAssertEqual(try call(remote,.post,post:proposal(graph)).error,"unauthorized")
         XCTAssertTrue(try call(remote,.hello).ok)
         XCTAssertEqual(try call(remote,.status).status?.memberID,member)
         XCTAssertFalse(try XCTUnwrap(board.snapshot.availability[member]).canReceive(at:now))
@@ -260,6 +261,11 @@ final class CollaborationBoardTests:XCTestCase {
         XCTAssertEqual(try call(remote,.ack,id:queued.id).error,"unauthorized")
         try remote.close()
         XCTAssertFalse(try XCTUnwrap(board.snapshot.availability[member]).contractAcknowledged)
+        for operation in [BoardRPCRequest.Operation.status,.pending,.list] {
+            XCTAssertEqual(try call(replacement,operation).error,"unauthorized")
+        }
+        XCTAssertEqual(try call(replacement,.read,id:queued.id).error,"unauthorized")
+        XCTAssertEqual(try call(replacement,.ack,id:queued.id).error,"unauthorized")
         XCTAssertTrue(try call(replacement,.hello).ok)
         XCTAssertEqual(try call(replacement,.pending).messages?.map(\.id),[queued.id])
         XCTAssertTrue(try call(replacement,.ack,id:queued.id).ok)

@@ -185,6 +185,13 @@ public final class CollaborationBoard {
         var difference:UInt8 = 0; for i in first.indices { difference |= first[i] ^ second[i] }
         guard difference == 0 else { throw CollaborationError.unauthorized }; return credential.memberID
     }
+    func requireSSHHello(_ credential:Credential) throws {
+        lock.lock(); defer { lock.unlock() }
+        let member = try authenticate(credential)
+        guard state.availability[member]?.contractAcknowledged == true else {
+            throw CollaborationError.unauthorized
+        }
+    }
     public func hello(_ credential:Credential) throws {
         lock.lock(); defer { lock.unlock() }; let member = try authenticate(credential)
         try commit { $0.availability[member]?.contractAcknowledged = true }
