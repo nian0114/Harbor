@@ -1,5 +1,23 @@
 import Foundation
 
+private struct LatencyWindow {
+    private var samples = [(delay:Double,error:Double)]()
+    var count: Int { samples.count }
+
+    mutating func append(_ delay:Double, error:Double) {
+        samples.append((delay,error))
+    }
+
+    func percentile95() -> (estimate:Double,lower:Double,upper:Double)? {
+        guard !samples.isEmpty else { return nil }
+        let rank = Int(ceil(Double(count)*0.95))-1
+        // Clock uncertainty can change which picture occupies the 95th percentile.
+        return (samples.map { $0.delay }.sorted()[rank],
+                samples.map { max(0,$0.delay-$0.error) }.sorted()[rank],
+                samples.map { $0.delay+$0.error }.sorted()[rank])
+    }
+}
+
 struct AgentLinkStats {
     private(set) var encoder: UInt8 = 0
     private(set) var tier: UInt8 = 0
@@ -10,9 +28,10 @@ struct AgentLinkStats {
     private var last: UInt64 = 0
     private var start: Double?
     private var bytes = 0, frames = 0
-    private var delays = [Double]()
+    private var delays = LatencyWindow()
     private(set) var fps = 0.0, mbps = 0.0
     private(set) var p95: Double?
+    private(set) var p95Error: Double?
     var uncertainty: Double? { sync?.error }
     func pressureOffset(at time: Double) -> Double? {
         // Keep clock uncertainty small compared with the 15 ms congestion threshold.
@@ -66,9 +85,9 @@ struct AgentLinkStats {
         guard serial > last, now > 0 else { return }
         frames += 1
         last = serial
-        if let capture = captures.removeValue(forKey:serial), let sync {
+        if let capture = captures.removeValue(forKey:serial), let sync, hasRecentSync(at:now) {
             let delay = now-capture-sync.offset
-            if delay >= 0 { delays.append(delay) }
+            if delay >= 0 { delays.append(delay,error:sync.error) }
         }
     }
 
@@ -78,10 +97,12 @@ struct AgentLinkStats {
         guard elapsed >= 1 else { return }
         fps = Double(frames)/elapsed
         mbps = Double(bytes)*8e-6/elapsed
-        p95 = delays.isEmpty ? nil : delays.sorted()[Int(ceil(Double(delays.count)*0.95))-1]
+        let bounds = delays.percentile95()
+        p95 = bounds?.estimate
+        p95Error = bounds.map { max($0.estimate-$0.lower,$0.upper-$0.estimate) }
         frames = 0
         bytes = 0
-        delays.removeAll(keepingCapacity:true)
+        delays = LatencyWindow()
         self.start = now
     }
 }
@@ -158,7 +179,7 @@ struct PairedFrameSample {
     private var lastStream: UInt64 = 0
     private var started = false
     private var unreadable = 0, wrongSize = 0
-    private var delays = [(ms:Double,error:Double)]()
+    private var delays = LatencyWindow()
     private var maxError: Double?
     private var latencyOverflow = false
 
@@ -195,20 +216,15 @@ struct PairedFrameSample {
         let delay = (time-capture-offset)*1000
         guard delay >= 0 else { return }
         guard delays.count < 500_000 else { latencyOverflow = true; return }
-        delays.append((delay,error*1000))
+        delays.append(delay,error:error*1000)
         maxError = max(maxError ?? 0,error*1000)
     }
 
     var report: Report {
         let summary = pacing.report
-        let rank = Int(ceil(Double(delays.count)*0.95))-1
-        func percentile(_ value: (Double,Double) -> Double) -> Double? {
-            guard rank >= 0, !latencyOverflow else { return nil }
-            return delays.map { value($0.ms,$0.error) }.sorted()[rank]
-        }
-        // Clock uncertainty can change which picture occupies the 95th percentile.
-        let lower = percentile { max(0,$0-$1) }
-        let upper = percentile { $0+$1 }
+        let bounds = latencyOverflow ? nil : delays.percentile95()
+        let lower = bounds?.lower
+        let upper = bounds?.upper
         var verdict = LatencyVerdict.inconclusive
         if let lower, let upper, delays.count == summary.measured, unreadable == 0, wrongSize == 0 {
             if upper <= 50 { verdict = .withinLimit }
@@ -232,7 +248,7 @@ struct PairedFrameSample {
                       firstCaptureSeconds:firstCaptureSeconds,lastCaptureSeconds:lastCaptureSeconds,
                       receiverIssues:issues,display:display,encoding:encoding,displayEligible:display.eligible,
                       pacing:summary,unreadable:unreadable,wrongSize:wrongSize,
-                      latencyCount:delays.count,p95MS:percentile { ms,_ in ms },maxClockErrorMS:maxError,
+                      latencyCount:delays.count,p95MS:bounds?.estimate,maxClockErrorMS:maxError,
                       p95LowerMS:lower,p95UpperMS:upper,latencyVerdict:verdict)
     }
 }
