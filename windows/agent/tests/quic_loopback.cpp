@@ -1,41 +1,11 @@
-#ifdef _WIN32
-#include <winsock2.h>
-#include <ws2tcpip.h>
-#else
-#include <arpa/inet.h>
-#include <sys/socket.h>
-#include <unistd.h>
-#endif
-#include <ngtcp2/ngtcp2.h>
-#include <ngtcp2/ngtcp2_crypto.h>
-#include <ngtcp2/ngtcp2_crypto_ossl.h>
-#include <openssl/rand.h>
-#include <openssl/ssl.h>
-#include <openssl/err.h>
-#include <chrono>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
+#include "../quic_client.hpp"
 #include <fstream>
 #include <vector>
 #include "../picture.hpp"
 #include <thread>
+using harbor::stamp;
 
-static ngtcp2_tstamp stamp() {
-    using namespace std::chrono;
-    return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
-}
-
-static void randomBytes(uint8_t* bytes, size_t length, const ngtcp2_rand_ctx*) {
-    if (RAND_bytes(bytes,length)!=1) std::abort();
-}
-
-struct Client {
-    ngtcp2_conn* conn = nullptr;
-    ngtcp2_crypto_ossl_ctx* adapter = nullptr;
-    SSL_CTX* ctx = nullptr;
-    SSL* tls = nullptr;
-    ngtcp2_crypto_conn_ref ref{};
+struct Client : harbor::QuicClient {
     int64_t stream = -1;
     size_t received = 0;
     bool split = false;
@@ -44,55 +14,22 @@ struct Client {
     bool ended = false;
     ngtcp2_tstamp resetAt = 0, requestAt = 0, keyAt = 0;
     std::vector<uint8_t> message{'p','i','n','g'};
-    ~Client() {
-        if (tls) SSL_set_app_data(tls,nullptr);
-        if (conn) ngtcp2_conn_del(conn);
-        SSL_free(tls);
-        if (adapter) ngtcp2_crypto_ossl_ctx_del(adapter);
-        SSL_CTX_free(ctx);
-    }
 
-    bool setup(ngtcp2_path& path, const char* pin, const char* protocol) {
-        ctx = SSL_CTX_new(TLS_client_method());
-        if (!ctx || !SSL_CTX_load_verify_locations(ctx,pin,nullptr) ||
-            !SSL_CTX_use_certificate_file(ctx,"client.pem",SSL_FILETYPE_PEM) ||
-            !SSL_CTX_use_PrivateKey_file(ctx,"client.key",SSL_FILETYPE_PEM)) return false;
-        SSL_CTX_set_verify(ctx,SSL_VERIFY_PEER,nullptr);
-        tls = SSL_new(ctx);
-        auto length = strlen(protocol);
-        if (!tls || length > 255 || !SSL_set1_host(tls,"localhost") ||
-            !SSL_set_tlsext_host_name(tls,"localhost")) return false;
-        uint8_t alpn[256]{};
-        alpn[0] = uint8_t(length);
-        memcpy(alpn+1,protocol,length);
-        if (SSL_set_alpn_protos(tls,alpn,length+1) ||
-            ngtcp2_crypto_ossl_configure_client_session(tls) ||
-            ngtcp2_crypto_ossl_ctx_new(&adapter,tls)) return false;
-        ref.user_data = this;
-        ref.get_conn = [](ngtcp2_crypto_conn_ref* r){ return static_cast<Client*>(r->user_data)->conn; };
-        SSL_set_app_data(tls,&ref);
-        SSL_set_connect_state(tls);
-        ngtcp2_callbacks cb{};
-        cb.client_initial = ngtcp2_crypto_client_initial_cb;
-        cb.recv_crypto_data = ngtcp2_crypto_recv_crypto_data_cb;
-        cb.encrypt = ngtcp2_crypto_encrypt_cb;
-        cb.decrypt = ngtcp2_crypto_decrypt_cb;
-        cb.hp_mask = ngtcp2_crypto_hp_mask_cb;
-        cb.recv_retry = ngtcp2_crypto_recv_retry_cb;
-        cb.rand = randomBytes;
-        cb.update_key = ngtcp2_crypto_update_key_cb;
-        cb.delete_crypto_aead_ctx = ngtcp2_crypto_delete_crypto_aead_ctx_cb;
-        cb.delete_crypto_cipher_ctx = ngtcp2_crypto_delete_crypto_cipher_ctx_cb;
-        cb.version_negotiation = ngtcp2_crypto_version_negotiation_cb;
-        cb.get_path_challenge_data2 = ngtcp2_crypto_get_path_challenge_data2_cb;
-        cb.get_new_connection_id2 = [](ngtcp2_conn*,ngtcp2_cid* cid,ngtcp2_stateless_reset_token* token,
-                                        size_t size,void*) {
-            cid->datalen = size;
-            randomBytes(cid->data,size,nullptr);
-            randomBytes(token->data,sizeof(token->data),nullptr);
-            return 0;
+    bool setup(ngtcp2_path& path,const char* pinFile,const char* protocol) {
+        auto readLeaf=[](const char* filename) {
+            BIO* file=BIO_new_file(filename,"r");
+            X509* cert=file ? PEM_read_bio_X509(file,nullptr,nullptr,nullptr) : nullptr;
+            BIO_free(file);
+            return cert;
         };
-        cb.recv_stream_data = [](ngtcp2_conn*,uint32_t,int64_t id,uint64_t offset,const uint8_t* bytes,
+        X509* leaf=readLeaf(pinFile);
+        X509* cert=readLeaf("client.pem");
+        BIO* file=BIO_new_file("client.key","r");
+        EVP_PKEY* key=file ? PEM_read_bio_PrivateKey(file,nullptr,nullptr,nullptr) : nullptr;
+        BIO_free(file);
+        uint8_t expected[32];
+        unsigned n=0;
+        auto receive = [](ngtcp2_conn*,uint32_t,int64_t id,uint64_t offset,const uint8_t* bytes,
                                  size_t size,void* context,void*) -> int {
             auto& client = *static_cast<Client*>(context);
             if (id != client.stream || offset != client.received+client.requests+client.reports)
@@ -111,25 +48,17 @@ struct Client {
                 --size;
             }
 #endif
-            if (size > 4-client.received || (size && memcmp(bytes,"pong"+client.received,size)))
+            if (size > 4-client.received || (size && memcmp(bytes,&"pong"[client.received],size)))
                 return NGTCP2_ERR_CALLBACK_FAILURE;
             client.received += size;
             return 0;
         };
-        ngtcp2_cid src{},dst{};
-        src.datalen = dst.datalen = 12;
-        randomBytes(src.data,12,nullptr);
-        randomBytes(dst.data,12,nullptr);
-        ngtcp2_settings settings;
-        ngtcp2_settings_default(&settings);
-        settings.initial_ts = stamp();
-        ngtcp2_transport_params params;
-        ngtcp2_transport_params_default(&params);
-        params.initial_max_data = params.initial_max_stream_data_bidi_local = 65536;
-        if (ngtcp2_conn_client_new(&conn,&dst,&src,&path,NGTCP2_PROTO_VER_V1,
-                                   &cb,&settings,&params,nullptr,this)) return false;
-        ngtcp2_conn_set_tls_native_handle(conn,adapter);
-        return true;
+        bool ok=leaf && cert && key && X509_digest(leaf,EVP_sha256(),expected,&n) && n==32 &&
+            initialize(path,cert,key,expected,protocol,receive,this);
+        X509_free(leaf);
+        X509_free(cert);
+        EVP_PKEY_free(key);
+        return ok;
     }
 
     int run(int port, const char* pin, const char* protocol) {
