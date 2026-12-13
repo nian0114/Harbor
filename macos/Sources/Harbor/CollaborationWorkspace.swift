@@ -507,7 +507,7 @@ final class CollaborationWorkspace:NSObject {
               hb_session_input_generation(session.sess) == generation,
               hook.sample(observation,inputGeneration:generation)?.input == .idle else { return false }
         let line=hint+"\r"
-        line.withCString { hb_session_write(session.sess,$0,line.utf8.count) }
+        guard line.withCString({ hb_session_queue_notice(session.sess,generation,$0,line.utf8.count) }) else { return false }
         sentNotices[attachment.directory,default:[]].insert(notice)
         if case .message(let message)=notice { try board.delivered(message,to:id) }
         return true

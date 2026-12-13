@@ -1409,6 +1409,36 @@ void hb_session_set_history(hb_session *s, bool on)
     }
 }
 
+bool hb_session_queue_notice(hb_session *s, uint64_t generation, const char *data, size_t len)
+{
+    if (!s || !data || !len || len > 4096)
+        return false;
+    pthread_mutex_lock(&s->mu);
+    bool ready = !s->exited && !s->want_close && !s->wq_len && s->input_generation == generation;
+    if (ready && s->wq_cap < len) {
+        uint8_t *next = realloc(s->wq, len);
+        if (next) {
+            s->wq = next;
+            s->wq_cap = len;
+        } else {
+            ready = false;
+        }
+    }
+    if (ready) {
+        memcpy(s->wq, data, len);
+        s->wq_len = len;
+        s->input_generation++;
+        if (s->watch)
+            hb_watch_input(s->watch, hb_now_ms());
+    }
+    pthread_mutex_unlock(&s->mu);
+    if (ready) {
+        char w = 'w';
+        while (write(s->cmd_w, &w, 1) < 0 && errno == EINTR) {}
+    }
+    return ready;
+}
+
 void hb_session_write(hb_session *s, const char *data, size_t len)
 {
     char w = 'w';

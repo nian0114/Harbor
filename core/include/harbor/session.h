@@ -142,6 +142,9 @@ typedef struct { hb_input_state state; uint64_t revision; } hb_input_snapshot;
 hb_input_snapshot hb_session_input_state(hb_session *s);
 /* Local input events, including those not yet echoed by a remote PTY. */
 uint64_t hb_session_input_generation(hb_session *s);
+/* Queue a short PTY notice only if no local input intervened. A successful
+ * enqueue does not acknowledge receipt by the foreground program. */
+bool hb_session_queue_notice(hb_session *s, uint64_t generation, const char *data, size_t len);
 /* Current visible edit prefix at an idle/common shell prompt. malloc'd;
  * NULL for sensitive/busy/unknown layouts. Does not record history. */
 char *hb_session_input_prefix(hb_session *s);
