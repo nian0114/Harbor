@@ -31,6 +31,16 @@ struct AgentCapability: Equatable, Codable {
     let sustained: Bool
     struct Size: Codable, Equatable {
         let width, height: Int
+
+        func accepts(_ reply: Data, encoder: UInt8, tier: UInt8) -> Bool {
+            let bytes = Array(reply)
+            guard bytes.count == 16, bytes[1] == encoder, bytes[2] == tier else { return false }
+            // Older senders answer the third query with another assessment.
+            if bytes[0] == 3 { return true }
+            return bytes[0] == 4 && bytes[3] == 1 && bytes[8...].allSatisfy { $0 == 0 } &&
+                Int(bytes[4]) + 256 * Int(bytes[5]) == width &&
+                Int(bytes[6]) + 256 * Int(bytes[7]) == height
+        }
     }
     let size: Size?
 

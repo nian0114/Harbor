@@ -586,8 +586,8 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         #if DEBUG
         let sampling = switched && sample != nil
         #endif
-        let length = query ? 48 : 16
-        control.send(content:query ? Data([2,3,3]) : Data([2]),completion:.contentProcessed { [weak self] error in
+        let length = query ? 64 : 16
+        control.send(content:query ? Data([2,3,3,3]) : Data([2]),completion:.contentProcessed { [weak self] error in
             if error != nil { self?.fallback(L("Agent 连接中断"),since:now) }
         })
         control.receive(minimumIncompleteLength:length,maximumLength:length) { [weak self,weak control] bytes,_,end,error in
@@ -598,7 +598,8 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                 return
             }
             let stats = self.stats
-            if query && revision == self.sizeRevision {
+            if query && revision == self.sizeRevision,
+               self.decodedSize?.accepts(bytes.suffix(16),encoder:stats.encoder,tier:stats.tier) == true {
                 let report = AgentCapability(bytes.dropFirst(16).prefix(16),size:self.decodedSize)
                 let result = report?.encoder == stats.encoder && report?.tier == stats.tier ? report : nil
                 #if DEBUG
@@ -606,7 +607,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                     self.sample?.encoding.observe(encoder:stats.encoder,tier:stats.tier,capability:result)
                 }
                 #endif
-                self.updateCapability(result,extensionReply:bytes.suffix(16))
+                self.updateCapability(result,extensionReply:bytes.dropFirst(32).prefix(16))
             }
             let encoder = stats.encoder == 1 ? L("硬件编码") : stats.encoder == 2 ? L("软件编码") : "H.264"
             let latency = stats.p95.map { String(format:"%.1f ± %.1f ms",$0*1000,(stats.p95Error ?? 0)*1000) } ?? "…"

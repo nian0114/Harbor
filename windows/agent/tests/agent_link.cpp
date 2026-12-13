@@ -6,21 +6,25 @@ int main(int argc,char** argv) {
     assert(argc==3 && !ngtcp2_crypto_ossl_init());
     {
         harbor::AgentLink link;
-        link.setCapability({3,1,120,7,42});
+        link.setCapability({3,1,120,7,42},{1920,1080});
         auto standalone=link.testHeartbeat(3);
         assert(standalone[1]==1 && standalone[2]==120 && standalone[3]==1);
         auto first=link.testHeartbeat(2);
         assert(first[1]==1 && first[2]==120);
-        link.setCapability({3,2,60,4,19});
+        link.setCapability({3,2,60,4,19},{640,360});
         auto report=link.testHeartbeat(3);
         assert(report[1]==1 && report[2]==120 && report[3]==1 && report[4]==42);
         auto reason=link.testHeartbeat(3);
         assert(reason[1]==1 && reason[2]==120 && reason[3]==7 && reason[4]==42);
+        const std::array<uint8_t,16> hd{4,1,120,1,128,7,56,4};
+        assert(link.testHeartbeat(3)==hd);
         assert(link.testHeartbeat(3)[2]==60);
         auto second=link.testHeartbeat(2);
         assert(second[1]==2 && second[2]==60);
         assert(link.testHeartbeat(3)[3]==0);
         assert(link.testHeartbeat(3)[3]==4);
+        const std::array<uint8_t,16> small{4,2,60,1,128,2,104,1};
+        assert(link.testHeartbeat(3)==small);
     }
     auto leaf=[](const char* name) {
         BIO* file=BIO_new_file(name,"r");
@@ -45,7 +49,7 @@ int main(int argc,char** argv) {
     assert(X509_digest(server,EVP_sha256(),grant.mac,&n) && n==32);
     {
         harbor::AgentLink link;
-        link.setCapability({3,1,60,7,4,5,6,7,8,9,10,11,12,13,14,15});
+        link.setCapability({3,1,60,7,4,5,6,7,8,9,10,11,12,13,14,15},{1920,1080});
         grant.action=HB_PAIR_WAIT;
         assert(!link.open(grant,client,key));
         grant.action=HB_PAIR_GRANTED;

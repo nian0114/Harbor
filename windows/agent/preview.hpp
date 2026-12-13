@@ -311,6 +311,7 @@ public:
                L"   SW "+counts(sharedOutputs.software)+L"   Refresh "+std::to_wstring(sharedOutputs.refreshes);
     }
     void feedback(unsigned signal) { if (encoding) encoding->feedback(signal); }
+    EncodedSize outputSize() const { return encodedSize(size.Width,size.Height); }
     std::array<uint8_t,16> capability() const {
         auto value=environment;
         if (encoding) {

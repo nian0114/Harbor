@@ -17,6 +17,7 @@ class PairSession {
     std::mutex mutex;
     hb_agent_pair displayed{};
     std::array<uint8_t,16> capability{};
+    EncodedSize dimensions{};
     PictureQueue frames;
     std::thread worker;
 
@@ -49,7 +50,7 @@ class PairSession {
                 while (!cancelled && GetTickCount64()<next) {
                     {
                         std::lock_guard lock(mutex);
-                        link.setCapability(capability);
+                        link.setCapability(capability,dimensions);
                         auto now=GetTickCount64();
                         if (frames.expired(now)) { cancelled=true; break; }
                         if (frames.requestKey(now)) keyRequested=true;
@@ -78,10 +79,11 @@ public:
     }
     void cancel() { cancelled=true; }
     bool done() const { return finished; }
-    void captureTick(const std::array<uint8_t,16>& value) {
+    void captureTick(const std::array<uint8_t,16>& value, EncodedSize output) {
         std::lock_guard lock(mutex);
         frames.captureTick(GetTickCount64());
         capability=value;
+        dimensions=output;
     }
     bool takeKeyRequest() { return keyRequested.exchange(false); }
     unsigned takeFeedback() { return pressure.exchange(0); }
