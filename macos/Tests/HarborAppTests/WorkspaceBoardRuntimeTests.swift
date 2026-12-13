@@ -364,7 +364,9 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         XCTAssertEqual(hello.terminationStatus,0)
         try design.board.setAutomatic(true)
         let deadline=Date(timeIntervalSinceNow:85)
-        var phases=Set<String>()
+        var phases=[String]()
+        var lastPhase=""
+        let started=ProcessInfo.processInfo.systemUptime
         var confirmed=false
         while Date()<deadline, leaf.session?.alive == true {
             pump()
@@ -405,7 +407,17 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
                     XCTAssertTrue(snapshot.engine.runs[workID]?.tickets.isEmpty == true)
                     return (leaf,attachment.processIdentity)
                 }
-                phases.insert("\(state.input) verified=\(state.agentVerified) hello=\(state.contractAcknowledged) tickets=\(snapshot.engine.runs.values.flatMap(\.tickets).count)")
+                let current=design.localRuntime.attachments[id]
+                let binding=current == nil ? "missing" : current?.directory == attachment.directory ? "original" : "replaced"
+                let phase="\(state.input) verified=\(state.agentVerified) hello=\(state.contractAcknowledged) binding=\(binding) tickets=\(snapshot.engine.runs[workID]?.tickets.count ?? 0)"
+                if phase != lastPhase {
+                    lastPhase=phase
+                    let foreground=leaf.session?.foregroundAgentProcess
+                    let identity=foreground == nil ? "unresolved" : foreground?.identity == attachment.processIdentity ? "original" : "replaced"
+                    let ms=Int((ProcessInfo.processInfo.systemUptime-started)*1000)
+                    phases.append("\(ms)ms \(phase) foreground=\(identity)")
+                    if phases.count>48 { phases.removeFirst() }
+                }
                 if !state.agentVerified && deadline.timeIntervalSinceNow < 70 { break }
             }
             if let run=snapshot.engine.runs[workID],run.phase == .passed {
