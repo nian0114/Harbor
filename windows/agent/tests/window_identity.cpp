@@ -25,6 +25,13 @@ int main() {
     assert(!consent.confirm({}, {},0));
     auto generation = consent.confirm(w,w,2);
     assert(consent.valid(generation,w));
+    // A minimized window produces no usable identity. Restoring the same HWND
+    // cannot resume the previous capture without a new confirmation.
+    assert(!consent.valid(generation,{}));
+    consent.stop();
+    assert(!consent.valid(generation,w));
+    generation = consent.confirm(w,w,2);
+    assert(consent.valid(generation,w));
     for (auto other : {harbor::WindowIdentity{2,2,3,4,5},{1,1,3,4,5},{1,2,4,4,5},
                        {1,2,3,3,5},{1,2,3,4,6}}) {
         assert(!consent.valid(generation,other));
