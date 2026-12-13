@@ -19,6 +19,8 @@ done
     shasum -a 256 "${apps[@]}" > SHA256SUMS
     cmp SHA256SUMS "$src/SHA256SUMS"
 )
+source "$root/scripts/windows-version.sh"
+check_windows_versions "$stage/input" "$stage"
 for file in "${apps[@]}"; do
     app=${file%.exe}
     "$tool" sign -h sha256 -certs "$2" -key "$3" -n "$app" \
