@@ -132,7 +132,9 @@ final class RemoteAppLauncherTests: XCTestCase {
         let other = ["id":String(repeating:"b",count:64),"name":"Editor","path":"C:\\Editor.exe"]
         var inbox = RemoteAppCatalogInbox()
         inbox.waiting = true
-        inbox.receive(try envelope([paint,paint,other]))
+        var duplicateAlias = other
+        duplicateAlias["alias"] = "PAINT"
+        inbox.receive(try envelope([paint,paint,duplicateAlias,other]))
         XCTAssertEqual(inbox.entries.count,2)
         let entry = try XCTUnwrap(inbox.entries.first)
         XCTAssertTrue(entry.matches(localizedName) && entry.matches("paint") && entry.matches("MSPAINT.EXE"))
