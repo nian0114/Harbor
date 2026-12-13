@@ -145,10 +145,13 @@ final class RemoteAppRenderingTests: XCTestCase {
     @MainActor func testAutomaticBindingRestoresNativeOnUnverifiedDowngrade() async throws {
         try await checkRecovery(stall:false,downgrade:true)
     }
+    @MainActor func testAutomaticBindingPreservesEncoderReasonAfterClosingPanel() async throws {
+        try await checkRecovery(stall:false,downgrade:true,reportedReason:.throughput)
+    }
     @MainActor func testPictureStreamEndingBeforeReceiveRestoresNative() async throws {
         try await checkRecovery(stall:false,streamEnded:true)
     }
-    @MainActor private func checkRecovery(stall: Bool, rebind: Bool = false, downgrade: Bool = false, streamEnded: Bool = false, presentation: Bool = false, hidden: Bool = false) async throws {
+    @MainActor private func checkRecovery(stall: Bool, rebind: Bool = false, downgrade: Bool = false, streamEnded: Bool = false, presentation: Bool = false, hidden: Bool = false, reportedReason: AgentCapability.Fallback? = nil) async throws {
         guard let path = ProcessInfo.processInfo.environment["HARBOR_H264_FIXTURE"] else {
             throw XCTSkip("Requires the encoder fixture")
         }
@@ -268,10 +271,11 @@ final class RemoteAppRenderingTests: XCTestCase {
             panel.simulateAutomaticBinding(on:canvas)
             panel.updateCapability(try report(60,0))
             XCTAssertTrue(panel.qualified && panel.bound)
-            panel.updateCapability(try report(30,0))
+            let detail = reportedReason.map { Data([3,1,30,$0.rawValue << 1])+Data(repeating:1,count:12) } ?? Data()
+            panel.updateCapability(try report(30,0),extensionReply:detail)
             XCTAssertFalse(panel.qualified || panel.bound)
             XCTAssertNil(s.pairPanel)
-            XCTAssertEqual(s.agentFallback?.reason,L("等待编码能力验证"))
+            XCTAssertEqual(s.agentFallback?.reason,reportedReason?.label ?? L("等待编码能力验证"))
         } else {
             s.agentFallback = AgentFallback("fixture",canvas:canvas)
         }
