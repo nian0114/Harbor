@@ -2282,6 +2282,9 @@ extension DesktopTab {
                 }]
             if supportsRemoteApp {
                 if let session = rd, connected, !viewOnly, !unattendedConnection {
+                    if let fallback = session.agentFallback, session.pairPanel?.bound != true {
+                        entries.append(VMenuEntry(fallback.label,header:true))
+                    }
                     entries.append(VMenuEntry(L("Harbor Agent 配对"),checked:session.agentOffer != nil,validate:valid) { [weak self,weak session] in
                         guard let self, let session, self.rd === session, self.connected,
                               !self.viewOnly, !self.unattendedConnection, !session.exited else { return }

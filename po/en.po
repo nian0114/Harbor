@@ -10712,3 +10712,24 @@ msgstr "Hardware encoding"
 
 msgid "软件编码"
 msgstr "Software encoding"
+
+msgid "Agent 连接中断"
+msgstr "Agent disconnected"
+
+msgid "视频流中断"
+msgstr "Video stream interrupted"
+
+msgid "窗口身份变化"
+msgstr "Window identity changed"
+
+msgid "视频解码失败"
+msgstr "Video decoding failed"
+
+msgid "画面比例不匹配"
+msgstr "Aspect ratio mismatch"
+
+msgid "画面呈现失败"
+msgstr "Video presentation failed"
+
+msgid "Agent 心跳超时"
+msgstr "Agent heartbeat timed out"

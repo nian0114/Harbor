@@ -101,11 +101,20 @@ final class RemoteAppCanvasView: RdCanvasView {
         updateLayer()
         return true
     }
-    func restoreNative() {
+    func restoreNative(onPresented: ((Double) -> Void)? = nil) {
         guard enhanced != nil else { return }
         enhanced = nil
         waitingForPresentation = false
         renderer.onFramePresented = nil
+        if let onPresented {
+            var reported = false
+            renderer.onFramePresented = { [weak self] serial,time in
+                guard let self, self.enhanced == nil, serial == 0, time > 0, !reported else { return }
+                reported = true
+                self.renderer.onFramePresented = nil
+                onPresented(time)
+            }
+        }
         needsDisplay = true
         if window != nil { updateLayer() }
     }
