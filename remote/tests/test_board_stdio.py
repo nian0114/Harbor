@@ -1,5 +1,6 @@
 import json
 import os
+import shlex
 from pathlib import Path
 import socket
 import struct
@@ -61,6 +62,33 @@ class BoardStdioTests(unittest.TestCase):
         self.bridge.stdin.close()
         self.assertEqual(self.bridge.wait(timeout=3), 0)
         self.assertFalse(self.path.parent.exists())
+
+    def test_claude_requires_explicit_prompt_and_current_confirmed_work(self):
+        work = str(uuid.uuid4())
+        settings = json.loads(subprocess.check_output(
+            self.command + ["--socket", str(self.path), "claude-settings", work]))
+        hook = shlex.split(settings["hooks"]["UserPromptSubmit"][0]["hooks"][0]["command"])
+        def run(prompt):
+            return subprocess.check_output(hook, timeout=3, input=json.dumps(
+                {"hook_event_name": "UserPromptSubmit", "prompt": prompt}).encode())
+        self.assertEqual(run("Harbor task draft"), b"")
+        for ticket in (None, {"ownerConfirmed": False, "workID": work},
+                       {"ownerConfirmed": True, "workID": str(uuid.uuid4())}):
+            with subprocess.Popen(hook, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as client:
+                client.stdin.write(b'{"hook_event_name":"UserPromptSubmit","prompt":"Harbor task"}')
+                client.stdin.close()
+                self.assertEqual(json.loads(board.read_frame(self.bridge.stdout.fileno())),
+                                 {"version": 1, "operation": "task", "id": work})
+                reply = {"ok": True, "task": {"ticket": ticket, "workspaceGoal": "private"}}
+                self.bridge.stdin.write(board.frame(json.dumps(reply).encode()))
+                self.bridge.stdin.flush()
+                self.assertEqual(client.wait(timeout=3), 0)
+                output = client.stdout.read()
+                self.assertEqual(json.loads(output)["decision"], "block")
+                self.assertNotIn(b"private", output)
+        self.bridge.stdin.close()
+        self.assertEqual(self.bridge.wait(timeout=3), 0)
+        self.assertEqual(json.loads(run("Harbor task"))["decision"], "block")
 
     def test_disconnect_during_partial_request(self):
         with socket.socket(socket.AF_UNIX) as client:

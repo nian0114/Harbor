@@ -323,6 +323,25 @@ The remote member calls `python3 -I harbor_board.py --socket PATH OPERATION`.
 the reply is written to stdout. Programs running under the same remote Unix
 account can access its private socket, so the bridge requires a trusted account.
 
+### Opt-in remote Claude Code task context
+
+After SSH hello and manual assignment, use the same socket and work UUID
+as the copied task command. For a new Claude session on that host, run
+
+```sh
+settings=$(python3 -I "$HOME/.local/lib/harbor/harbor_board.py" --socket "$socket" claude-settings "$work") &&
+  claude --settings "$settings"
+```
+
+Only the exact prompt `Harbor task` triggers the UserPromptSubmit hook.
+It fetches the current owner-confirmed ticket via the existing task RPC,
+including repair context on later rounds. This sends the task to the configured
+model provider. Other prompts do not query the board. Missing assignments,
+socket loss, or task JSON above 64,000 UTF-8 bytes block the special prompt.
+The configuration is scoped to that socket and work. Reconnection requires
+a new configuration. Existing sessions can keep using the manual task command.
+This hook never reports PTY readiness or submits a prompt.
+
 ## Local Claude Code events
 
 New local Claude members launched by Harbor use a per-launch inline
