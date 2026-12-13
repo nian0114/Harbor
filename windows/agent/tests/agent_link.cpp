@@ -28,7 +28,7 @@ int main(int argc,char** argv) {
     {
         harbor::AgentLink link;
         link.setEncoding(0x100|60);
-        link.setCapability({3,1,60,1,4,5,6,7,8,9,10,11,12,13,14,15});
+        link.setCapability({3,1,60,7,4,5,6,7,8,9,10,11,12,13,14,15});
         grant.action=HB_PAIR_WAIT;
         assert(!link.open(grant,client,key));
         grant.action=HB_PAIR_GRANTED;

@@ -30,14 +30,19 @@ class AgentLink : private QuicClient {
         if (id==link.stream) link.acknowledged=offset+length;
         return 0;
     }
+    bool previousCapability=false;
     bool heartbeat(uint8_t type) {
         if (16*(replies+1)-acknowledged>=sizeof heartbeats) return false;
         auto& reply=heartbeats[replies++%heartbeats.size()];
         if (type==3) {
             reply=capability;
             reply[0]=3;
+            // A single query retains the original boolean assessment byte.
+            if (!previousCapability) reply[3]&=1;
+            previousCapability=true;
             return true;
         }
+        previousCapability=false;
         reply.fill(0);
         reply[0]=2;
         reply[1]=uint8_t(encoding>>8);

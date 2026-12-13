@@ -30,11 +30,12 @@ final class AgentFallback {
 
 final class AgentPairPanel: NSObject, NSWindowDelegate {
     private weak var session: RdSession?
-    private let window = NSWindow(contentRect: NSRect(x:0,y:0,width:640,height:238),
+    private let window = NSWindow(contentRect: NSRect(x:0,y:0,width:640,height:262),
                                   styleMask:[.titled,.closable], backing:.buffered, defer:false)
     private let addresses = NSPopUpButton()
     private let status = NSTextField(labelWithString:"")
     private let measurements = NSTextField(labelWithString:"")
+    private let encodingFallback = NSTextField(labelWithString:"")
     private var stats = AgentLinkStats()
     private var pressure = AgentPressure()
     private var timings = [UInt64:FramePacingStats.Times]()
@@ -153,11 +154,12 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         fingerprints.isSelectable = true
         measurements.font = .monospacedDigitSystemFont(ofSize:12,weight:.regular)
         let layout: [(NSView,NSRect)] = [
-            (addresses,NSRect(x:18,y:182,width:270,height:30)),
-            (start,NSRect(x:292,y:182,width:150,height:30)),
-            (status,NSRect(x:20,y:144,width:600,height:24)),
-            (fingerprints,NSRect(x:20,y:80,width:600,height:54)),
-            (measurements,NSRect(x:20,y:54,width:600,height:22)),
+            (addresses,NSRect(x:18,y:206,width:270,height:30)),
+            (start,NSRect(x:292,y:206,width:150,height:30)),
+            (status,NSRect(x:20,y:168,width:600,height:24)),
+            (fingerprints,NSRect(x:20,y:104,width:600,height:54)),
+            (measurements,NSRect(x:20,y:78,width:600,height:22)),
+            (encodingFallback,NSRect(x:20,y:54,width:600,height:22)),
             (approve,NSRect(x:292,y:18,width:165,height:32)),
             (stop,NSRect(x:460,y:18,width:162,height:32))]
         for (view,frame) in layout {
@@ -394,8 +396,8 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         if stats.expired(at:now) { fallback(L("Agent 心跳超时"),since:stats.probe ?? now); return }
         guard stats.beginProbe(at:now) else { return }
         let query = source != nil
-        let length = query ? 32 : 16
-        control.send(content:query ? Data([2,3]) : Data([2]),completion:.contentProcessed { [weak self] error in
+        let length = query ? 48 : 16
+        control.send(content:query ? Data([2,3,3]) : Data([2]),completion:.contentProcessed { [weak self] error in
             if error != nil { self?.close() }
         })
         control.receive(minimumIncompleteLength:length,maximumLength:length) { [weak self,weak control] bytes,_,end,error in
@@ -407,8 +409,9 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
             }
             let stats = self.stats
             if query {
-                let report = AgentCapability(bytes.suffix(16))
+                let report = AgentCapability(bytes.dropFirst(16).prefix(16))
                 let result = report?.encoder == stats.encoder && report?.tier == stats.tier ? report : nil
+                self.encodingFallback.stringValue = result?.fallback(bytes.suffix(16))?.label ?? ""
                 if self.capability != result {
                     self.capability = result
                     self.qualified = result?.sustained == true

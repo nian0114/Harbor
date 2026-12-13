@@ -10752,6 +10752,15 @@ msgstr "Hardware encoding"
 msgid "软件编码"
 msgstr "Software encoding"
 
+msgid "编码降级：编码器初始化失败"
+msgstr "Encoding fallback due to encoder initialization failure"
+
+msgid "编码降级：编码器运行错误"
+msgstr "Encoding fallback due to an encoder error"
+
+msgid "编码降级：编码速度未达目标帧率"
+msgstr "Encoding fallback because the encoder missed the target frame rate"
+
 msgid "Agent 连接中断"
 msgstr "Agent disconnected"
 
