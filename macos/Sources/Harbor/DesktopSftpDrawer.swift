@@ -110,7 +110,7 @@ final class DesktopFileTransferController {
         self.surface = surface; self.context = context; self.unavailable = unavailable; self.saveDirectory = saveDirectory
     }
     @discardableResult func drop(_ urls:[URL]) -> Bool {
-        guard let context = context(),let surface = surface() else { unavailable(); return false }
+        guard let context = context(),let surface = surface() else { invalidate(); unavailable(); return false }
         guard job?.finished != false else { terminalInputFeedback(L("上传正在进行，请等待或取消当前任务"),in:surface); return false }
         job?.dispose(); pill?.removeFromSuperview()
         let job = SessionUploadJob(target:context.target,urls:urls,directory:context.directory,window:surface.window)
@@ -147,7 +147,7 @@ final class DesktopFileTransferController {
         }
     }
     func showDrawer() {
-        guard let context = context(),let surface = surface() else { unavailable(); return }
+        guard let context = context(),let surface = surface() else { invalidate(); unavailable(); return }
         if drawer?.target.endpoint != context.target.endpoint || drawer?.target.hostID != context.target.hostID { drawer?.dispose(); drawer?.removeFromSuperview(); drawer = nil }
         let drawer = drawer ?? DesktopSftpDrawer(target:context.target,directory:context.directory,saveDirectory:saveDirectory)
         self.drawer = drawer
