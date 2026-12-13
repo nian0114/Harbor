@@ -132,6 +132,7 @@ class HBtn: FocusVisibleButton {
     var style: Style = .gray { didSet { restyle() } }
     var sm = false { didSet { restyle() } }
     var icon: String? { didSet { restyle() } }
+    var iconTintToken: String? { didSet { needsDisplay=true } }
     var iconSizeOverride: CGFloat? { didSet { restyle() } }
     var titleText = "" { didSet { restyle() } }
     private var hovered = false
@@ -217,7 +218,7 @@ class HBtn: FocusVisibleButton {
         let textWidth = text.width
         var x=(bounds.width-textWidth-iconWidth-gap)/2
         if let icon {
-            hbIcon(icon,size: iconWidth,tint: color).draw(in: NSRect(x: x,y: (bounds.height-iconWidth)/2,width: iconWidth,height: iconWidth))
+            hbIcon(icon,size: iconWidth,tint: iconTintToken.map { Theme.dyn($0) } ?? color).draw(in: NSRect(x: x,y: (bounds.height-iconWidth)/2,width: iconWidth,height: iconWidth))
             x+=iconWidth+gap
         }
         if !titleText.isEmpty {

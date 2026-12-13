@@ -29,7 +29,37 @@ final class CollaborationMemberPool:NSScrollView {
 
 final class CollaborationMemberChip:HBtn,NSDraggingSource {
     private let payload:CollaborationMemberDrag
-    init(name:String,channel:UUID,member:UUID) {
+    private let bound:Bool
+    private var lastState:AgentAvailability?
+    private var lastRemaining:TimeInterval?
+    var memberID:UUID { payload.member }
+    func updateStatus(_ observation:AgentAvailability?,at now:Date) {
+        let state=bound ? (observation ?? AgentAvailability()) : nil
+        let remaining=state?.cooldown.availableAt.map { max(0,ceil($0.timeIntervalSince(now))) }
+        guard icon == nil || state != lastState || remaining != lastRemaining else { return }
+        lastState=state
+        lastRemaining=remaining
+        let marker:(String,String)
+        if let state {
+            if !state.connected || state.input == .ended { marker=("plug","text3") }
+            else if state.input == .permission { marker=("lock","red") }
+            else if state.paused || state.cooldown.active(at:now) { marker=("clock","amber") }
+            else if !state.agentVerified || state.input == .unknown { marker=("terminal","text2") }
+            else if state.input == .working { marker=("refresh","blue") }
+            else { marker=("check","green") }
+        } else { marker=("user","text3") }
+        if icon != marker.0 { icon=marker.0 }
+        if iconTintToken != marker.1 { iconTintToken=marker.1 }
+        let status=state.map { CollaborationMemberAvailability.text($0,at:now) } ?? L("计划成员 · 尚未绑定终端")
+        let text=titleText+"\n"+status
+        if toolTip != text {
+            toolTip=text
+            setAccessibilityHelp(status)
+            setAccessibilityValue(status)
+        }
+    }
+    init(name:String,channel:UUID,member:UUID,bound:Bool) {
+        self.bound=bound
         payload = .init(channel:channel,member:member)
         super.init(frame:.zero); titleText=name; style = .gray; configureChrome(); layer?.cornerRadius=16; constrainToContent(minimumWidth:96)
     }
