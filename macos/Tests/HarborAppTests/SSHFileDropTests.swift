@@ -144,7 +144,7 @@ final class SSHFileDropTests:AppControllerTestCase {
     func testSameNameDropKeepsBothSourcesInOrder() throws {
         let other = root.appendingPathComponent("other")
         try FileManager.default.createDirectory(at:other,withIntermediateDirectories:true)
-        let first = root.appendingPathComponent("报告 ①.txt"),second = other.appendingPathComponent(first.lastPathComponent)
+        let first = root.appendingPathComponent("\u{62A5}\u{544A} ①.txt"),second = other.appendingPathComponent(first.lastPathComponent)
         try Data("first".utf8).write(to:first)
         try Data("second".utf8).write(to:second)
         XCTAssertTrue(ssh.fileDrop.drop([first,second,first],point:NSPoint(x:30,y:100),option:false))
