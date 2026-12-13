@@ -47,13 +47,15 @@ struct ExpiryPolicy {
     bool waitingForIDR = false;
     bool congested = false;
 
-    Delivery decide(Picture kind, uint64_t queuedNS, bool idr) {
+    Delivery decide(Picture kind, uint64_t queuedNS, bool idr, uint64_t replacementNS=0) {
         if (idr) waitingForIDR = false;
         if (waitingForIDR) return Delivery::send;
         if (queuedNS <= 8333333) congested = false;
         if (idr) return Delivery::send;
         auto action = delivery(kind,queuedNS);
         if (action == Delivery::reset) {
+            // Don't replace a short backlog with a much larger recovery picture.
+            if (queuedNS < replacementNS && queuedNS < 100000000) return Delivery::send;
             if (congested) return Delivery::send;
             waitingForIDR = congested = true;
         }

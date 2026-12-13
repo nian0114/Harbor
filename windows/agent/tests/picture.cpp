@@ -22,6 +22,10 @@ int main() {
     assert(delivery(Picture::reference,25000000)==Delivery::reset);
     assert(delivery(Picture::protectedUnit,1000000000)==Delivery::send);
     ExpiryPolicy policy;
+    assert(policy.decide(Picture::reference,99999999,false,500000000)==Delivery::send);
+    assert(policy.decide(Picture::disposable,30000000,false,500000000)==Delivery::skip);
+    assert(ExpiryPolicy{}.decide(Picture::reference,100000000,false,500000000)==Delivery::reset);
+    assert(ExpiryPolicy{}.decide(Picture::reference,40000000,false,40000000)==Delivery::reset);
     assert(policy.decide(Picture::reference,30000000,false)==Delivery::reset);
     assert(policy.decide(Picture::reference,100,false)==Delivery::send);
     assert(policy.decide(Picture::protectedUnit,30000000,true)==Delivery::send);

@@ -89,6 +89,9 @@ struct Client : harbor::QuicClient {
         size_t skipEnd = 0;
         unsigned skipped = 0;
         harbor::ExpiryPolicy policy;
+        const bool costAware = expiry && motion && std::getenv("HARBOR_TEST_QUIC_COST");
+        const uint64_t bytesPerSecond = motion ? 1450000 : 20000;
+        uint64_t replacementNS = 0;
         bool resetPicture = false;
         std::vector<uint64_t> sizes(liveSeconds());
         ngtcp2_tstamp available = 0;
@@ -136,6 +139,8 @@ struct Client : harbor::QuicClient {
                         ++frame;
                         if (resetAt && !keyAt && (message[sent+6]&1)) keyAt = stamp();
                         if (expiry) {
+                            if (costAware && (message[sent+6]&1))
+                                replacementNS = (48ULL+payload)*NGTCP2_SECONDS/bytesPerSecond;
                             uint64_t encoded = 0;
                             memcpy(&encoded,message.data()+sent+32,sizeof(encoded));
                             if (encoded>now) return 25;
@@ -145,7 +150,8 @@ struct Client : harbor::QuicClient {
                                 bool successor = message.size()-sent-48-payload >= 48;
                                 auto kind = message[sent+6] || !successor ? harbor::Picture::protectedUnit :
                                     harbor::classify({message.data()+sent+48,payload});
-                                auto action = policy.decide(kind,now-encoded-baseline,message[sent+6]&1);
+                                auto action = policy.decide(kind,now-encoded-baseline,message[sent+6]&1,
+                                                            limited ? replacementNS : 0);
                                 if (action==harbor::Delivery::skip) {
                                     skipEnd = sent+48+payload;
                                     message[sent+6]=8;
@@ -158,7 +164,7 @@ struct Client : harbor::QuicClient {
                             }
                         }
                         end += 48+payload;
-                        if (limited) available = now+(48+payload)*NGTCP2_SECONDS/(motion ? 1450000 : 20000);
+                        if (limited) available = now+(48+payload)*NGTCP2_SECONDS/bytesPerSecond;
                         if (adaptive) {
                             uint64_t capture = 0;
                             memcpy(&capture,message.data()+sent+24,sizeof(capture));
@@ -233,7 +239,7 @@ struct Client : harbor::QuicClient {
                         puts("Mbps");
                         printf("reports=%u delayed=%u frames=%llu skipped=%u resets=%u requests=%u\n",
                                reports,delayedReports,(unsigned long long)frame,skipped,resets,requests);
-                        if (!frame || !ended || !reports || (expiry ? !(skipped+resets) : !delayedReports)) return 24;
+                        if (!frame || !ended || !reports || (expiry && !costAware ? !(skipped+resets) : !delayedReports)) return 24;
                     } else if (live) {
                         printf("resets=%u requests=%u frames=%llu\n",resets,requests,(unsigned long long)frame);
                         if (resets!=1 || requests!=1 || frame!=120*liveSeconds() || keyAt<requestAt) return 23;

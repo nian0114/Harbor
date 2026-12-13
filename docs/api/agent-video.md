@@ -67,6 +67,13 @@ Live runs end with the sender writing an eight-byte little-endian final frame nu
 
 ### Expiry experiment
 
+With `--motion-expiry --cost-aware`, the loopback sender estimates the time
+to transmit the last keyframe at the simulated bottleneck rate. While rate
+limited, it defers a reference reset until queue age reaches that estimate
+or 100 ms, whichever comes first, subject to the existing 25 ms minimum.
+Disposable skip rules are unchanged. This experiment uses the known test
+rate and does not set live Windows transport policy.
+
 Only the live `--expiry` trial enables HAV2 flag 8. It represents an omitted non-reference H.264 picture with zero payload, unchanged dimensions and the next wire sequence. The viewer advances its wire cursor without counting a decoded picture. Ordinary HAV2 readers reject this flag. IDR, parameter sets and unknown NAL types remain protected. For ordinary slices, any nonzero nal_ref_idc makes the picture a reference.
 
 The 120 Hz experiment measures delay above the minimum difference between local send and encoder completion timestamps. With a successor queued, a disposable picture may be omitted at 12.5 ms. A reference may trigger a reset at 25 ms. Another reference reset requires an IDR and a queue delay of at most one frame period.

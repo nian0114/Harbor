@@ -70,10 +70,13 @@ def playback(folder, app, fixture, seconds):
                 process.wait()
 
 
-def live_trial(folder,app,adaptive,motion,expiry,loss_reset,seconds,low_latency):
+def live_trial(folder,app,adaptive,motion,expiry,loss_reset,seconds,low_latency,cost_aware):
     env = dict(os.environ,HARBOR_VIDEO_JSON="1",HARBOR_VIDEO_FEEDBACK="1",HARBOR_VIDEO_SCENE="drag")
     env["HARBOR_TEST_QUIC_SECONDS"] = str(seconds)
     env.pop("HARBOR_TEST_LOW_LATENCY",None)
+    env.pop("HARBOR_TEST_QUIC_COST",None)
+    if cost_aware:
+        env["HARBOR_TEST_QUIC_COST"] = "1"
     if low_latency:
         env["HARBOR_TEST_LOW_LATENCY"] = "1"
     frames = seconds*120
@@ -130,7 +133,7 @@ def live_trial(folder,app,adaptive,motion,expiry,loss_reset,seconds,low_latency)
                     keys = [r["keyBytes"] for r in rows if "keyFrame" in r]
                     if not keys or min(keys) <= 0:
                         raise RuntimeError("missing motion keyframe sizes")
-                    print(json.dumps(dict(lowLatency=low_latency,maxKeyBytes=max(keys))))
+                    print(json.dumps(dict(lowLatency=low_latency,costAware=cost_aware,maxKeyBytes=max(keys))))
                 if not (feedback["reports"] and (expiry or feedback["reductions"]) and video["visible"]
                         and not video["pendingRecoveries"] and len(video["recoveryMS"])==video["idrRequests"]
                         and stats["sourceVerified"] and video["rejectedPictures"]==0
@@ -179,9 +182,13 @@ def main():
                       help="combine high motion with deadline-based picture recovery")
     mode.add_argument("--expiry",action="store_true")
     parser.add_argument("--seconds",type=int,choices=(6,60),default=6)
+    parser.add_argument("--cost-aware",action="store_true",
+                        help="consider recovery picture transfer time before resetting references")
     parser.add_argument("--low-latency",action="store_true",
                         help="request VideoToolbox low latency rate control for high motion")
     args = parser.parse_args()
+    if args.cost_aware and not args.motion_expiry:
+        parser.error("--cost-aware requires --motion-expiry")
     args.motion = args.motion or args.motion_expiry
     if args.low_latency and not args.motion:
         parser.error("--low-latency requires --motion or --motion-expiry")
@@ -222,7 +229,7 @@ def main():
             run("clang","-O2","-fobjc-arc","-framework","VideoToolbox","-framework","CoreVideo",
                 "-framework","CoreMedia","-framework","Foundation",ROOT/"macos/Tests/AgentVideoEncoder/main.m",
                 "-o","encode")
-            live_trial(folder,args.app,args.adaptive,args.motion,args.expiry,args.loss_reset,args.seconds,args.low_latency)
+            live_trial(folder,args.app,args.adaptive,args.motion,args.expiry,args.loss_reset,args.seconds,args.low_latency,args.cost_aware)
             return
         if args.app:
             run("python3", ROOT/"scripts/test-agent-encoder.py","--fps","120","--seconds",str(args.seconds),"--output",fixture)
