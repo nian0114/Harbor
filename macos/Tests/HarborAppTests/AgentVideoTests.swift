@@ -84,6 +84,30 @@ final class AgentVideoTests: XCTestCase {
         XCTAssertEqual(result.display.samples,4)
     }
 
+    func testIdleResourceSamplesDoNotCountAsPresentations() throws {
+        var sample = try XCTUnwrap(PairedFrameSample(target:120))
+        let link = AgentLinkStats()
+        func present(_ serial: UInt64, _ time: Double) {
+            sample.submit(serial,marker:UInt32(serial),hd:true,times:.init())
+            sample.presented(serial,at:time,link:link,rdpBytes:100,agentBytes:200)
+        }
+        sample.sampleResources(at:1,rdpBytes:0,agentBytes:0)
+        present(1,2)
+        present(2,3)
+        for time in stride(from:8,through:43,by:5) {
+            sample.sampleResources(at:Double(time),rdpBytes:100,agentBytes:200)
+        }
+        XCTAssertEqual(sample.report.macResources.count,9)
+        XCTAssertEqual(sample.report.pacing.measured,1)
+        present(3,43.01)
+        present(4,43.02)
+        let pacing = sample.report.pacing
+        XCTAssertEqual(pacing.beforeMaxInterval,2)
+        XCTAssertEqual(pacing.afterMaxInterval,3)
+        XCTAssertEqual(pacing.maxIntervalMS,40010,accuracy:0.01)
+        XCTAssertEqual(pacing.lostFrames,0)
+    }
+
     func testPairedSampleUsesVisibleMarkersAndIgnoresTransportSequenceGaps() throws {
         XCTAssertNil(PairedFrameSample(target:90))
         var sample = try XCTUnwrap(PairedFrameSample(target:120))

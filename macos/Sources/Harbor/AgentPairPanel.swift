@@ -709,6 +709,8 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         #if DEBUG
         if switched {
             MainActor.assumeIsolated { self.sample?.display.observe(window:self.target?.window) }
+            sample?.sampleResources(at:CACurrentMediaTime(),rdpBytes:session?.rd.map { hb_rd_rdp_received($0) },
+                                    agentBytes:receivedVideoBytes)
         }
         #endif
         if let start = decodeWatchdog.expiredStart(at:CACurrentMediaTime()) {

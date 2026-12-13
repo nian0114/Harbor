@@ -19,6 +19,7 @@ struct FramePacingStats {
         let sourceVerified: Bool
         let shown, measured, longIntervals, rejected: Int
         let seconds, fps, longIntervalRatio, maxIntervalMS: Double
+        let beforeMaxInterval, afterMaxInterval: UInt64?
         let sourceFrames: UInt64?
         let lostFrames: UInt64?
         let lossRatio: Double?
@@ -39,6 +40,7 @@ struct FramePacingStats {
     private var lastTimes = Times()
     private var gaps: UInt64 = 0
     private var maxIntervalMS = 0.0
+    private var beforeMaxInterval, afterMaxInterval: UInt64?
     private var shown = 0, measured = 0, longIntervals = 0, rejected = 0
 
     init(targetFPS: Int, sourceVerified: Bool) {
@@ -63,6 +65,7 @@ struct FramePacingStats {
                 return false
             }
         }
+        let previousSerial = lastSerial
         lastSerial = serial
         if let tier = times.tier, [30,60,120].contains(tier) { targetFPS = tier }
         lastTimes = times
@@ -73,7 +76,12 @@ struct FramePacingStats {
         if start == nil {
             start = time
         } else {
-            maxIntervalMS = max(maxIntervalMS,(time-previous)*1000)
+            let interval = (time-previous)*1000
+            if interval > maxIntervalMS {
+                maxIntervalMS = interval
+                beforeMaxInterval = previousSerial
+                afterMaxInterval = serial
+            }
             if time > previous + 1.5/Double(targetFPS) { longIntervals += 1 }
             gaps += step-1
         }
@@ -94,6 +102,7 @@ struct FramePacingStats {
                       seconds:seconds,fps:seconds > 0 ? intervals/seconds : 0,
                       longIntervalRatio:intervals > 0 ? Double(longIntervals)/intervals : 0,
                       maxIntervalMS:maxIntervalMS,
+                      beforeMaxInterval:beforeMaxInterval,afterMaxInterval:afterMaxInterval,
                       sourceFrames:expected,lostFrames:expected == nil ? nil : lost,
                       lossRatio:expected.map { Double(lost)/Double($0) },lastTimes:lastTimes)
     }

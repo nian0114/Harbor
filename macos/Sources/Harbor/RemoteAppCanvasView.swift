@@ -14,6 +14,7 @@ final class NativeRailSample {
     }
     private var pacing: FramePacingStats
     private var resources = MarkerResources()
+    private var resourceTimer: Timer?
     weak var session: RdSession?
     private var firstMarker, lastMarker, previous: UInt32?
     private var unreadable = 0, duplicates = 0
@@ -53,7 +54,15 @@ final class NativeRailSample {
         previous = marker
         if pacing.record(serial:UInt64(marker),at:time) {
             resources.observe(at:time,rdpBytes:session?.rd.map { hb_rd_rdp_received($0) })
-            if firstMarker == nil { firstMarker = marker }
+            if firstMarker == nil {
+                firstMarker = marker
+                let timer = Timer(timeInterval:0.5,repeats:true) { [weak self] _ in
+                    guard let self else { return }
+                    self.resources.observe(at:CACurrentMediaTime(),rdpBytes:self.session?.rd.map { hb_rd_rdp_received($0) })
+                }
+                resourceTimer = timer
+                RunLoop.main.add(timer,forMode:.common)
+            }
             lastMarker = marker
         }
     }
@@ -62,6 +71,7 @@ final class NativeRailSample {
                unreadable:unreadable,duplicates:duplicates)
     }
     deinit {
+        resourceTimer?.invalidate()
         if armed, let data = try? JSONEncoder().encode(report) {
             print("Native RAIL marker " + String(decoding:data,as:UTF8.self))
         }
