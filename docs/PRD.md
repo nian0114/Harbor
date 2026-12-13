@@ -346,7 +346,7 @@ macOS 会话录制回放：显式同意后选择新 `.hbr` 文件，录制当前
   - **融合窗口模式（Coherence / Seamless，基于 RDP RAIL `MS-RDPERP`，V1.1 规划 / 桌面端）**：
     - **技术选型与调研参考**：参照开源原生方案（如 `PaddyDu/WinInMac` 的 `FreeRDP 3 + Metal + RAIL` 架构实践），直接通过 `FreeRDP 3` 的 `MS-RDPERP`（RAIL）虚拟通道同步远端单个应用窗口的创建、几何位置、Z-order、高清图标与局部重绘，去掉远端桌面壁纸与任务栏，使远端应用直接以无边框原生窗口混排在本地桌面上，并与 Harbor 既有 SSH 回环穿透隧道天然联动（四态无缝切换：**Tab 内嵌 ↔ 独立窗口 ↔ 融合窗口 ↔ 独立全屏**）。
     - **三级渐进降级策略（L1 → L2 → L3）**：
-      1. **L1（零 Agent 原生 RAIL，首选）**：Windows 10/11 Pro / Enterprise / Server 无需安装远端 Agent 即可直连启动 RAIL；若 Windows Pro 触发 `RAIL_EXEC_E_NOT_IN_ALLOWLIST`，客户端自动弹出修复引导，提供「一键复制提权 PowerShell 命令」（写入 `HKLM\...\TSAppAllowList\fDisabledAllowList = 1`），且当该主机关联了 SSH 通道时支持**经 SSH 一键自动配置**。
+      1. **L1（零 Agent 原生 RAIL，首选）**：支持 RemoteApp 的主机可直接启动已发布应用。应用不在白名单时提供逐应用发布引导。已部署 RDS 集合时由管理员手动确认发布单个应用，保留已有发布和整机白名单。Harbor 不自动修改策略。未部署集合时提供 Helper 和整桌路径。
       2. **L2（可选轻量 Harbor Helper）**：用户逐项确认应用发布，保留已有发布项和整机白名单。Helper 负责应用目录、高清图标与文件辅助，画面与窗口同步继续走原生 RAIL。用户可在当前连接一次性接收目录，按应用名、别名或路径搜索，选择已发布应用后确认启动。目录图标供收藏项创建 Dock 代理使用。保留剪贴板别名导入。Windows 应用发现、图标提取和 DVC 传输待实机联验。
          Helper 的撤销范围限于具备归属记录且内容未变的发布项。用户逐项确认后事务提交，保留手动发布项和旧版无记录项。版本、哈希、签名验签与卸载方式见[Windows Helper 说明](dev/windows-helper.md)。
       3. **L3（不支持 RAIL 的主机优雅降级）**：针对 Windows 家庭版（系统未开放原生 RDP/RAIL）、Linux xrdp（RAIL 支持残缺）与 VNC 主机，自动平滑降级为「独立窗口模式（整桌）」并明确提示原因；远期视需求再评估单窗口采集编码 Agent 或 `xpra` 桥接。

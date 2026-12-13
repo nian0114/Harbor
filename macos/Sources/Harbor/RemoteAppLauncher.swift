@@ -13,6 +13,8 @@ final class RemoteAppLauncher {
     private let send: (RemoteAppLaunchRequest) -> UInt64
     private var invalidated = false
     private(set) var pendingID: UInt64?
+    private(set) var deniedProgram: String?
+    private var pendingProgram: String?
     private(set) var status: String?
     private(set) var modal: HModal?
     var onChange: (() -> Void)?
@@ -52,6 +54,8 @@ final class RemoteAppLauncher {
                 error.stringValue = L("当前会话尚未就绪或正在等待启动回执，请稍后重试。")
                 sheet?.refitToContent(); return false
             }
+            self.pendingProgram = request.program
+            self.deniedProgram = nil
             self.pendingID = id; self.status = L("正在等待新应用的启动回执…"); self.onChange?()
             return true
         }
@@ -61,6 +65,7 @@ final class RemoteAppLauncher {
     }
     func receive(_ event: hb_rd_event) {
         guard !invalidated, isCurrent(), event.type == HB_RD_EV_RAIL, event.id != 0, event.id == pendingID else { return }
+        defer { if pendingID == nil { pendingProgram = nil } }
         switch event.code {
         case Int32(HB_RD_RAIL_APP_STARTED.rawValue):
             pendingID = nil; status = L("服务端已接受新应用启动；窗口由远端继续更新。")
@@ -78,7 +83,7 @@ final class RemoteAppLauncher {
                 case "request_revoked": status = L("新应用启动请求已撤销；已打开的窗口保持运行。")
                 default: status = L("新应用未能启动；已打开的窗口保持运行。")
                 }
-                if key == "not_in_allowlist" { onPolicy?() }
+                if key == "not_in_allowlist" { deniedProgram = pendingProgram; onPolicy?() }
             }
         default: return
         }
@@ -86,6 +91,7 @@ final class RemoteAppLauncher {
     }
     func invalidate() {
         invalidated = true; modal?.dismiss(false); modal = nil
+        pendingProgram = nil; deniedProgram = nil
         pendingID = nil; status = nil; onChange = nil; onPolicy = nil
     }
 }

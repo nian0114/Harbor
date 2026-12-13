@@ -2566,7 +2566,14 @@ extension DesktopTab {
     @objc private func showRemoteAppPolicy() {
         guard remoteAppActive, !dead, remoteAppModal == nil, remoteAppLauncher?.modal == nil else { return }
         let modal = HModal(title:L("RAIL 白名单引导"),width:560)
-        modal.addBody(vWrappedLabel(L("仅在服务器返回应用不在白名单时使用。下方操作只复制命令；请由 Windows 管理员在远端提权 PowerShell 中执行。该命令允许 RAIL 启动未列入白名单的应用，会放宽整台主机的 RemoteApp 策略。"),font:.systemFont(ofSize:12),token:"text2"))
+        if let program = remoteAppLauncher?.deniedProgram ?? remoteAppRequest?.program {
+            let target = NSTextField(labelWithString:program)
+            target.lineBreakMode = .byTruncatingMiddle
+            target.toolTip = program
+            target.isSelectable = true
+            modal.addBody(target)
+        }
+        modal.addBody(vWrappedLabel(L("仅适用于已部署 RDS 集合的服务器。管理员在连接代理的 PowerShell 中核对集合、别名和程序路径，确认后发布单个应用。未部署集合时可使用 Harbor Helper 逐项发布，或返回完整桌面。"),font:.systemFont(ofSize:12),token:"text2"))
         let command = RemoteAppPolicy.allowListCommand
         let text = NSTextField(wrappingLabelWithString:command); text.isSelectable = true; modal.addBody(text)
         modal.addFootBtn(L("关闭"),accept:false)
@@ -2579,5 +2586,15 @@ extension DesktopTab {
 }
 
 enum RemoteAppPolicy {
-    static let allowListCommand = "New-Item -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Terminal Server\\TSAppAllowList' -Force | Out-Null; New-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Terminal Server\\TSAppAllowList' -Name 'fDisabledAllowList' -Value 1 -PropertyType DWord -Force | Out-Null"
+    static let allowListCommand = """
+    & {
+      $collection = Read-Host 'RDS collection'
+      $alias = Read-Host 'RemoteApp alias'
+      $path = Read-Host 'Full path to executable'
+      if (!$collection.Trim() -or !$alias.Trim() -or !$path.Trim()) { return }
+      if ((Read-Host "Publish $path as $alias in $collection? Type YES") -ceq 'YES') {
+        New-RDRemoteApp -CollectionName $collection -Alias $alias -DisplayName $alias -FilePath $path -CommandLineSetting DoNotAllow
+      }
+    }
+    """
 }

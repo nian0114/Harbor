@@ -362,6 +362,28 @@ final class RemoteAppLauncherTests: XCTestCase {
         launcher.modal?.dismiss(false); pump(); XCTAssertNil(launcher.modal); XCTAssertEqual(sent,1)
         available = false; launcher.present(in:window); XCTAssertNil(launcher.modal)
     }
+    func testPublicationGuideUsesOnlyMatchingDeniedProgram() throws {
+        let window = window()
+        let launcher = RemoteAppLauncher(isCurrent:{ true },available:{ true },send:{ _ in 41 })
+        defer { launcher.invalidate(); window.close() }
+        var targets = [String]()
+        launcher.onPolicy = { [weak launcher] in targets.append(launcher?.deniedProgram ?? "") }
+        launcher.present(in:window); pump()
+        try field(launcher,"program").stringValue = "||Editor"
+        try submit(launcher)
+        receipt(launcher,id:41,stage:HB_RD_RAIL_EXEC_FAILED,key:"execute_response_timeout")
+        receipt(launcher,id:40,stage:HB_RD_RAIL_EXEC_FAILED,key:"not_in_allowlist")
+        XCTAssertTrue(targets.isEmpty)
+        receipt(launcher,id:41,stage:HB_RD_RAIL_EXEC_FAILED,key:"not_in_allowlist")
+        XCTAssertEqual(targets,["||Editor"])
+        XCTAssertTrue(launcher.canLaunch)
+        let command = RemoteAppPolicy.allowListCommand
+        XCTAssertTrue(command.contains("New-RDRemoteApp"))
+        XCTAssertTrue(command.contains("-ceq 'YES'"))
+        XCTAssertTrue(command.contains("-CommandLineSetting DoNotAllow"))
+        XCTAssertFalse(command.contains("||Editor"))
+        XCTAssertFalse(command.contains("fDisabledAllowList"))
+    }
     func testUnknownResultsKeepReservationAndOnlyTheMatchingLateReceiptAllowsAnotherLaunch() throws {
         for key in ["execute_response_timeout","execute_send_failed"] {
             let window = window(); var sent: UInt64 = 0
