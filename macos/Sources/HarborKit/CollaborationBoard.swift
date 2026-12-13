@@ -450,10 +450,18 @@ public final class CollaborationBoard {
         }
         let repairs=Set(state.engine.runs[id]?.repairMessageIDs ?? [])
         var inputs=[UUID](), feedback=[UUID]()
+        var summaries=[BoardTaskContext.InputSummary]()
+        var remainingBytes=64*1024
         for message in state.messages where !message.stale && message.visible(to:member) {
+            guard upstream.contains(message.id) || repairs.contains(message.id) else { continue }
             if upstream.contains(message.id) { inputs.append(message.id) }
             if repairs.contains(message.id) { feedback.append(message.id) }
+            if summaries.count < 32, message.summary.utf8.count <= remainingBytes {
+                summaries.append(.init(id:message.id,kind:message.kind,summary:message.summary,hasDetail:message.detailHash != nil))
+                remainingBytes -= message.summary.utf8.count
+            }
         }
+        context.inputSummaries=summaries
         context.upstreamMessageIDs=inputs
         context.repairMessageIDs=feedback
         return context

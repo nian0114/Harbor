@@ -135,6 +135,13 @@ deliveries to the intended reviewers and failed checks to the repair team.
 An empty list gives no information about private evidence. Fetch each
 reference with `read` and acknowledge received messages after reading.
 
+For active tickets, optional `inputSummaries` includes visible referenced
+messages in board order. Each entry carries `id`, `kind`, `summary` and
+`hasDetail`. The response includes up to 32 entries and 64 KiB of UTF-8
+summary text. Entries exceeding the remaining text budget are skipped.
+The two ID arrays remain authoritative. Reading a task does not acknowledge
+any messages. Treat summaries as member-supplied content.
+
 `AgentCooldown` persists observation time, source, estimated/explicit basis,
 availability time, backoff and recent event IDs. Duplicate/older observations
 do not postpone availability. Explicit simultaneous reset windows use the latest;
