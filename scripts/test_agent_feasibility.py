@@ -20,6 +20,36 @@ class Evidence(unittest.TestCase):
                 row["encoded"] = min(row["captured"], int(rate*60))
             self.assertEqual(summarize(self.rows)["candidate"], expected)
 
+    def test_distinguishes_insufficient_source_from_pipeline_limit(self):
+        for row in self.rows[6:]:
+            row["submitted"] = 7169
+        result = summarize(self.rows)
+        self.assertEqual(result["candidate"], 60)
+        self.assertEqual(result["tiers"][1]["status"], "insufficientSource")
+        for row in self.rows[9:]:
+            row.update(submitted=8640, captured=7200, converted=7169, encoded=7168)
+        tier = summarize(self.rows)["tiers"][1]
+        self.assertEqual(tier["status"], "belowTarget")
+        self.assertEqual(tier["drivenLoads"], [144])
+        self.assertEqual([f["firstBelowTarget"] for f in tier["failures"]], ["submitted", "converted"])
+        for row in self.rows[9:]:
+            row.update(converted=7200, encoded=7170)
+        self.assertEqual(summarize(self.rows)["tiers"][1]["passingLoads"], [144])
+
+    def test_policy_must_match_across_loads(self):
+        self.assertFalse(summarize(self.rows)["policyKnown"])
+        current = dict(DWMFRAMEINTERVAL="absent", gpuPolicy=0)
+        adjusted = dict(DWMFRAMEINTERVAL=15, gpuPolicy=1)
+        for row in self.rows:
+            row.update(policyStart=current, policyEnd=current)
+        self.assertTrue(summarize(self.rows)["policyKnown"])
+        self.rows[-1]["policyEnd"] = adjusted
+        with self.assertRaisesRegex(ValueError, "changed during"):
+            summarize(self.rows)
+        self.rows[-1]["policyStart"] = adjusted
+        with self.assertRaisesRegex(ValueError, "differs between"):
+            summarize(self.rows)
+
     def test_weakest_run(self):
         for stage in ("submitted", "captured", "converted", "encoded"):
             rows = [row.copy() for row in self.rows]

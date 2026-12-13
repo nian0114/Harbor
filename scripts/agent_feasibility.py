@@ -2,6 +2,7 @@
 import argparse
 import json
 from pathlib import Path
+from agent_comparison import session_policy
 
 LOADS = (30, 60, 120, 144)
 
@@ -27,7 +28,7 @@ def validate_markers(row):
 def summarize(rows):
     groups = {hz: [] for hz in LOADS}
     starts = set()
-    mode = session = None
+    mode = session = policy = None
     for row in rows:
         if not isinstance(row, dict):
             raise ValueError("expected a probe JSON object")
@@ -36,6 +37,10 @@ def summarize(rows):
                     "invalidMarkers"):
             if type(row.get(key)) is not int or row[key] < 0:
                 raise ValueError(f"invalid {key}")
+        current = session_policy(row)
+        if starts and policy != current:
+            raise ValueError("session policy differs between trials")
+        policy = current
         if mode is None:
             mode, session = row.get("mode"), row["session"]
         if (row.get("mode") != mode or mode not in ("hardware", "software", "dxgi")
@@ -51,17 +56,34 @@ def summarize(rows):
         starts.add(start)
         groups[row["targetFPS"]].append(row)
     report = []
-    candidate = None
     for hz, runs in groups.items():
         if len(runs) != 3:
             raise ValueError(f"{hz} FPS requires three runs")
         rates = {key: min(run[key] for run in runs)/60
                  for key in ("submitted", "captured", "converted", "encoded")}
         report.append(dict(targetFPS=hz, minimumHz=rates))
-        for tier in (60, 120):
-            if hz >= tier and min(rates.values()) >= tier - 0.5:
-                candidate = max(candidate or 0, tier)
-    return dict(mode=mode, session=session, candidate=candidate, loads=report)
+    candidate = None
+    tiers = []
+    for tier in (60, 120):
+        driven, passed, failures = [], [], []
+        for load in report:
+            hz, rates = load["targetFPS"], load["minimumHz"]
+            if hz < tier:
+                continue
+            stage = next((key for key in ("submitted", "captured", "converted", "encoded")
+                          if rates[key] < tier-0.5), None)
+            if stage != "submitted":
+                driven.append(hz)
+            if stage:
+                failures.append(dict(targetFPS=hz, firstBelowTarget=stage, minimumHz=rates[stage]))
+            else:
+                passed.append(hz)
+        if passed:
+            candidate = tier
+        status = "candidate" if passed else "belowTarget" if driven else "insufficientSource"
+        tiers.append(dict(tier=tier, status=status, drivenLoads=driven, passingLoads=passed, failures=failures))
+    return dict(mode=mode, session=session, candidate=candidate, loads=report, tiers=tiers,
+                sessionPolicy=policy, policyKnown=policy is not None and None not in policy.values())
 
 
 def main():
