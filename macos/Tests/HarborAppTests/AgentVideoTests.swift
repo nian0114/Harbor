@@ -319,6 +319,25 @@ final class AgentVideoTests: XCTestCase {
         XCTAssertGreaterThan(stats.fps,0)
     }
 
+    func testClockWindowKeepsNextBestSampleWhenFastestExpires() throws {
+        var link = AgentLinkStats()
+        func heartbeat(_ sent:Double, _ received:Double, _ remote:UInt64, tier:UInt8 = 120) {
+            var reply = Data([2,1,tier,0,0,0,0,0])
+            withUnsafeBytes(of:remote.littleEndian) { reply.append(contentsOf:$0) }
+            XCTAssertTrue(link.beginProbe(at:sent))
+            XCTAssertTrue(link.accept(reply,at:received))
+        }
+        heartbeat(20,20.002,10_001_000_000)
+        heartbeat(24,24.004,14_002_000_000)
+        heartbeat(25,25.05,15_001_000_000,tier:60)
+        XCTAssertEqual(link.tier,60)
+        XCTAssertEqual(try XCTUnwrap(link.uncertainty),0.002,accuracy:1e-8)
+        XCTAssertEqual(try XCTUnwrap(link.pressureOffset(at:25.06)),10,accuracy:1e-8)
+        heartbeat(29.1,29.16,19_130_000_000)
+        XCTAssertNil(link.pressureOffset(at:29.17))
+        XCTAssertEqual(try XCTUnwrap(link.uncertainty),0.025,accuracy:1e-8)
+    }
+
     func testPairedPressureTracksClockDriftWithoutHidingCongestion() {
         var link = AgentLinkStats(), pressure = AgentPressure()
         for second in 0...3601 {
