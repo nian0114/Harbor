@@ -6,6 +6,30 @@ import XCTest
 @testable import Harbor
 
 final class RemoteAppLiveTests: XCTestCase {
+    func testTimingKeepsFirstEventAndExcludesPeerStrings() throws {
+        var timing = DesktopConnectionTiming(start:10)
+        var event = hb_rd_event()
+        event.text = strdup("sensitive")
+        event.text2 = strdup("technical detail")
+        defer { free(event.text); free(event.text2) }
+        event.type = HB_RD_EV_STAGE
+        event.code = Int32(HB_RD_STAGE_HANDSHAKE.rawValue)
+        timing.receive(event,at:10.01)
+        event.type = HB_RD_EV_RAIL
+        event.code = Int32(HB_RD_RAIL_WINDOW_FRAME.rawValue)
+        timing.receive(event,at:10.15)
+        timing.receive(event,at:10.25)
+        event.type = HB_RD_EV_ERROR
+        event.code = Int32(HB_RD_ERR_TIMEOUT.rawValue)
+        timing.receive(event,at:11)
+        event.code = Int32(HB_RD_ERR_DISCONNECTED.rawValue)
+        timing.receive(event,at:12)
+        XCTAssertEqual(timing.elapsedMS,["handshake":10,"windowFrame":150,"error":1000])
+        XCTAssertEqual(timing.errorCode,Int32(HB_RD_ERR_TIMEOUT.rawValue))
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with:JSONEncoder().encode(timing)) as? [String:Any])
+        XCTAssertEqual(Set(json.keys),["errorCode","elapsedMS"])
+    }
+
     func testPublishedWindowsPresent() throws {
         let env = ProcessInfo.processInfo.environment
         guard env["HARBOR_RAIL_LIVE"] == "1" else { throw XCTSkip("Requires the live Windows Helper fixture") }
@@ -44,6 +68,11 @@ final class RemoteAppLiveTests: XCTestCase {
             }
         } } }
         defer { session.onEvent = nil; session.stopSource(); session.close(); session.free_() }
+        defer {
+            if let bytes = try? JSONEncoder().encode(session.timing) {
+                print("RAIL timing \(String(decoding:bytes,as:UTF8.self))")
+            }
+        }
         let windows = try XCTUnwrap(RemoteAppWindows(session:session,
             origin:CGPoint(x:screen.visibleFrame.minX,y:screen.visibleFrame.maxY),pixelsPerPoint:2))
         defer { windows.invalidate() }
@@ -65,13 +94,13 @@ final class RemoteAppLiveTests: XCTestCase {
                 surfaceUpdates += event.total
             }
             if event.type == HB_RD_EV_ERROR {
-                print("RAIL connection error code=\(event.code) detail=\(event.text2.map { String(cString:$0) } ?? "unspecified")")
+                print("RAIL connection error code=\(event.code)")
                 failures += 1
             }
             if event.type == HB_RD_EV_RAIL {
                 if event.code == Int32(HB_RD_RAIL_APP_STARTED.rawValue) { accepted.insert(event.id) }
                 if event.code == Int32(HB_RD_RAIL_EXEC_FAILED.rawValue) {
-                    print("RAIL execute failure=\(event.text.map { String(cString:$0) } ?? "unspecified")")
+                    print("RAIL execute failure")
                     failures += 1
                 }
             }

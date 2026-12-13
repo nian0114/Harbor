@@ -3,6 +3,46 @@ import CHarbor
 import HarborKit
 import Dispatch
 
+struct DesktopConnectionTiming: Encodable {
+    private let start: TimeInterval
+    private(set) var elapsedMS: [String:Int] = [:]
+    private(set) var errorCode: Int32?
+    private enum CodingKeys: CodingKey { case elapsedMS, errorCode }
+
+    init(start: TimeInterval = ProcessInfo.processInfo.systemUptime) { self.start = start }
+
+    mutating func receive(_ event: hb_rd_event, at time: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        let key: String
+        switch event.type {
+        case HB_RD_EV_STAGE:
+            switch event.code {
+            case Int32(HB_RD_STAGE_TRANSPORT.rawValue): key = "transport"
+            case Int32(HB_RD_STAGE_HANDSHAKE.rawValue): key = "handshake"
+            case Int32(HB_RD_STAGE_AUTHENTICATION.rawValue): key = "authentication"
+            default: return
+            }
+        case HB_RD_EV_CONNECTED: key = "connected"
+        case HB_RD_EV_FRAME: key = "desktopFrame"
+        case HB_RD_EV_RAIL:
+            switch event.code {
+            case Int32(HB_RD_RAIL_READY.rawValue): key = "ready"
+            case Int32(HB_RD_RAIL_APP_STARTED.rawValue): key = "started"
+            case Int32(HB_RD_RAIL_WINDOW.rawValue): key = "window"
+            case Int32(HB_RD_RAIL_WINDOW_FRAME.rawValue): key = "windowFrame"
+            case Int32(HB_RD_RAIL_EXEC_FAILED.rawValue): key = "execFailed"
+            case Int32(HB_RD_RAIL_UNAVAILABLE.rawValue): key = "unavailable"
+            default: return
+            }
+        case HB_RD_EV_ERROR: key = "error"
+        case HB_RD_EV_EXIT: key = "exit"
+        default: return
+        }
+        guard time >= start, elapsedMS[key] == nil else { return }
+        if event.type == HB_RD_EV_ERROR { errorCode = event.code }
+        elapsedMS[key] = Int(((time-start)*1000).rounded())
+    }
+}
+
 /// 一个远程桌面会话：event_fd → DispatchSourceRead 主队列消费
 ///（镜像 Session 之于 hb_session；hb_rd 的内部 worker 独占驱动
 /// libvncclient/FreeRDP，主线程只取事件与取帧）。
@@ -12,6 +52,7 @@ final class RdSession {
     var onEvent: ((hb_rd_event) -> Void)?
     var exited = false
     private(set) var catalog = RemoteAppCatalogInbox()
+    private(set) var timing = DesktopConnectionTiming()
 
     func allowCatalog(_ allow: Bool) {
         guard let rd, !exited else { return }
@@ -37,6 +78,7 @@ final class RdSession {
         guard rd != nil else { return }
         var ev = hb_rd_event()
         while rd != nil && hb_rd_next_event(rd, &ev) {
+            timing.receive(ev)
             if ev.type == HB_RD_EV_EXIT {
                 exited = true
                 catalog = .init()
