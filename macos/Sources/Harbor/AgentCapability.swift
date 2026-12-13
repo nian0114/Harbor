@@ -21,7 +21,7 @@ struct AgentCapability: Equatable, Codable {
         var bytes = Data(extensionReply)
         let code = bytes[3] >> 1
         bytes[3] &= 1
-        guard AgentCapability(bytes) == self else { return nil }
+        guard AgentCapability(bytes,size:size) == self else { return nil }
         return Fallback(rawValue:code)
     }
 
@@ -29,15 +29,20 @@ struct AgentCapability: Equatable, Codable {
     let tier: UInt8
     let environment: Data
     let sustained: Bool
+    struct Size: Codable, Equatable {
+        let width, height: Int
+    }
+    let size: Size?
 
     private var identifiable: Bool { environment.contains { $0 != 0 } }
 
     func canReuse(_ previous: AgentCapability?) -> Bool {
-        identifiable && previous?.environment == environment &&
+        identifiable && previous?.size == size && previous?.environment == environment &&
             previous?.encoder == encoder && previous?.tier == tier
     }
 
-    init?(_ reply: Data) {
+    init?(_ reply: Data, size: Size? = nil) {
+        self.size = size
         let b = Array(reply)
         guard b.count == 16, b[0] == 3, [1,2].contains(b[1]),
               [30,60,120].contains(b[2]), b[3] <= 1 else { return nil }

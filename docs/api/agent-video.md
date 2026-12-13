@@ -40,6 +40,8 @@ submission through acknowledgement. Control traffic cannot extend it.
 
 Mac discards the prior sustained result as soon as a valid assessment changes encoder, tier or environment, even while the new trial is still running. An all-zero digest clears the stored result and permits only the current live assessment.
 
+Mac associates assessments with the decoded pixel width and height observed when sending the heartbeat. It discards the assessment if the decoded dimensions change before the reply, even if they later return to the same values. This local cache key does not change the wire format. Entries without dimensions cannot qualify a sized stream. On resize, automatic mode retains the binding and shows native content until qualification and a fresh keyframe.
+
 For downgrade diagnostics Mac sends 0x02 0x03 0x03 and reads three 16-byte replies.
 The sender snapshots the encoder, tier, trial result and environment at 0x02.
 The next two assessments use that snapshot even across separate QUIC reads.

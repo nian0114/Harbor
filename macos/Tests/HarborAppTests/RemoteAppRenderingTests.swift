@@ -164,7 +164,10 @@ final class RemoteAppRenderingTests: XCTestCase {
     @MainActor func testOutOfRangePictureReportsVideoInterruption() async throws {
         try await checkRecovery(stall:false,interruption:.outOfRange)
     }
-    private enum Interruption { case heartbeat, outOfRange }
+    @MainActor func testResizeRestoresNativeUntilMatchingTrialPasses() async throws {
+        try await checkRecovery(stall:false,interruption:.resize)
+    }
+    private enum Interruption { case heartbeat, outOfRange, resize }
     @MainActor private func checkRecovery(stall: Bool, rebind: Bool = false, downgrade: Bool = false, streamEnded: Bool = false, presentation: Bool = false, hidden: Bool = false, reportedReason: AgentCapability.Fallback? = nil, interruption: Interruption? = nil) async throws {
         guard let path = ProcessInfo.processInfo.environment["HARBOR_H264_FIXTURE"] else {
             throw XCTSkip("Requires the encoder fixture")
@@ -272,8 +275,28 @@ final class RemoteAppRenderingTests: XCTestCase {
             let panel = AgentPairPanel(s,host:"",rail:true)
             s.pairPanel = panel
             panel.simulateAutomaticBinding(on:canvas)
-            if interruption == .heartbeat { panel.simulateMissingHeartbeat() }
-            else { panel.simulateOutOfRangePicture() }
+            switch interruption {
+            case .heartbeat: panel.simulateMissingHeartbeat()
+            case .outOfRange: panel.simulateOutOfRangePicture()
+            case .resize:
+                let small = AgentCapability.Size(width:640,height:360)
+                let large = AgentCapability.Size(width:1920,height:1080)
+                func result(_ size: AgentCapability.Size,_ pass: UInt8) throws -> AgentCapability {
+                    try XCTUnwrap(AgentCapability(Data([3,1,120,pass])+Data(repeating:1,count:12),size:size))
+                }
+                panel.observeSize(small)
+                let original = try XCTUnwrap(s.agentFallback)
+                panel.updateCapability(try result(small,1))
+                XCTAssertTrue(panel.qualified)
+                panel.observeSize(large)
+                XCTAssertTrue(s.agentFallback === original)
+                panel.updateCapability(try result(small,1))
+                panel.updateCapability(try result(large,0))
+                XCTAssertTrue(panel.bound && panel.awaitingResizeTrial && !panel.qualified)
+                panel.updateCapability(try result(large,1))
+                XCTAssertTrue(panel.bound && !panel.awaitingResizeTrial && panel.qualified)
+                XCTAssertTrue(s.pairPanel === panel)
+            }
         } else if streamEnded {
             let panel = AgentPairPanel(s,host:"",rail:true)
             s.pairPanel = panel
@@ -309,7 +332,7 @@ final class RemoteAppRenderingTests: XCTestCase {
             try await Task.sleep(nanoseconds:10_000_000)
         }
         let elapsed = try XCTUnwrap(s.agentFallback?.milliseconds)
-        if let interruption {
+        if let interruption, interruption != .resize {
             XCTAssertEqual(s.agentFallback?.reason,interruption == .heartbeat ? L("Agent 心跳超时") : L("视频流中断"))
             if interruption == .heartbeat { XCTAssertGreaterThanOrEqual(elapsed,1000) }
             XCTAssertNil(s.pairPanel)
@@ -320,6 +343,7 @@ final class RemoteAppRenderingTests: XCTestCase {
             XCTAssertNil(s.pairPanel)
         }
         XCTAssertLessThan(elapsed,2000)
+        if interruption == .resize { s.pairPanel?.close() }
         XCTAssertEqual(layer.maximumDrawableCount,nativeCount)
         print("Agent native presentation recovery ms=\(elapsed)")
         XCTAssertTrue(window.contentView === canvas)

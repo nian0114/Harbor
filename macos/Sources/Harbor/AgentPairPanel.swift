@@ -109,6 +109,9 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     private let cache: AgentCapability.Cache?
     private var capability: AgentCapability?
     private var capabilityRevision: UInt64 = 0
+    private var decodedSize: AgentCapability.Size?
+    private var sizeRevision: UInt64 = 0
+    private(set) var awaitingResizeTrial = false
     private(set) var qualified = false
     private var failure: (String,Double)?
     private func fallback(_ reason: String, since: Double = CACurrentMediaTime()) {
@@ -153,6 +156,10 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         self.mode = mode
         target = entry.canvas
         targetValid = valid
+        requestKeyframe(control)
+    }
+
+    private func requestKeyframe(_ control: NWConnection) {
         presentationWatchdog.requestKeyframe(at:CACurrentMediaTime())
         control.send(content:Data([1]),completion:.contentProcessed { [weak self] error in
             if error != nil { self?.fallback(L("Agent 连接中断")) }
@@ -430,7 +437,8 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                         self.decodeNext()
                     }
                 }
-                guard latestDecoded.shouldPresentPaired(serial,flags:data[data.startIndex+6]) else { return }
+                self.observeSize(.init(width:CVPixelBufferGetWidth(frame.0),height:CVPixelBufferGetHeight(frame.0)))
+                guard !self.awaitingResizeTrial, latestDecoded.shouldPresentPaired(serial,flags:data[data.startIndex+6]) else { return }
                 if !refresh { self.timings[serial] = frame.1 }
                 if self.timings.count > 32 { self.timings = self.timings.filter { serial-$0.key < 16 } }
                 if let valid = self.targetValid {
@@ -470,6 +478,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                             guard let self, !self.switched, self.firstAgentSerial == seq,
                                   self.targetValid?() == true, self.grant != nil else { return }
                             self.switched = true
+                            self.session?.agentFallback = nil
                             #if DEBUG
                             self.sample?.display.observe(window:self.target?.window)
                             #endif
@@ -479,15 +488,15 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                         }) else { self.fallback(L("画面呈现失败")); return }
                     }
                 }
-                if !self.switched && self.viewer == nil {
+                if !self.bound && self.viewer == nil {
                     self.viewer = AgentVideo.pairedWindow { [weak self] in self?.close() }
+                    guard self.viewer != nil else { self.close(); return }
                     self.viewer?.onPairedPresentation = { [weak self] seq,time in
                         self?.presented(seq,at:time,bound:false)
                     }
                     self.status.stringValue = L("正在接收共享窗口画面")
                 }
-                if !self.switched {
-                    guard let viewer = self.viewer else { self.close(); return }
+                if !self.switched, let viewer = self.viewer {
                     viewer.display(frame.0,serial:serial,timing:frame.1)
                 }
             }
@@ -510,7 +519,35 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         }
     }
 
+    func observeSize(_ size: AgentCapability.Size) {
+        guard decodedSize != size else { return }
+        decodedSize = size
+        sizeRevision &+= 1
+        capabilityRevision &+= 1
+        capability = nil
+        qualified = false
+        guard bound, mode == .automatic else { return }
+        awaitingResizeTrial = true
+        if firstAgentSerial != nil || switched {
+            session?.agentFallback = AgentFallback(L("等待编码能力验证"),canvas:target)
+        }
+        switched = false
+        firstAgentSerial = nil
+        presentationWatchdog = AgentPresentationWatchdog()
+        viewer?.dismiss()
+        viewer = nil
+        status.stringValue = L("等待编码能力验证")
+    }
+
+    private func resumeAfterResize() {
+        guard awaitingResizeTrial, qualified, let control else { return }
+        guard targetValid?() == true else { fallback(L("窗口身份变化")); return }
+        awaitingResizeTrial = false
+        requestKeyframe(control)
+    }
+
     func updateCapability(_ result: AgentCapability?, extensionReply: Data = Data()) {
+        guard result == nil || result?.size == decodedSize else { return }
         let reason = result?.fallback(extensionReply)?.label
         encodingFallback.stringValue = reason ?? ""
         guard capability != result else { return }
@@ -527,10 +564,13 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                 DispatchQueue.main.async { [weak self] in
                     guard let self, self.capabilityRevision == revision, passed else { return }
                     self.qualified = true
+                    self.resumeAfterResize()
                 }
             }
         }
-        if bound && mode == .automatic && !qualified {
+        if awaitingResizeTrial {
+            resumeAfterResize()
+        } else if bound && mode == .automatic && !qualified {
             fallback(reason ?? L("等待编码能力验证"))
         }
     }
@@ -541,7 +581,8 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         stats.sample(at:now)
         if stats.expired(at:now) { fallback(L("Agent 心跳超时"),since:stats.probe ?? now); return }
         guard stats.beginProbe(at:now) else { return }
-        let query = source != nil
+        let query = source != nil && decodedSize != nil
+        let revision = sizeRevision
         #if DEBUG
         let sampling = switched && sample != nil
         #endif
@@ -557,8 +598,8 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                 return
             }
             let stats = self.stats
-            if query {
-                let report = AgentCapability(bytes.dropFirst(16).prefix(16))
+            if query && revision == self.sizeRevision {
+                let report = AgentCapability(bytes.dropFirst(16).prefix(16),size:self.decodedSize)
                 let result = report?.encoder == stats.encoder && report?.tier == stats.tier ? report : nil
                 #if DEBUG
                 if sampling {
@@ -628,6 +669,8 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     }
 
     func simulateAutomaticBinding(on canvas: RemoteAppCanvasView) {
+        control = NWConnection(host:"127.0.0.1",port:1,using:.quic(alpn:["harbor-agent-v1"]))
+        switched = true
         mode = .automatic
         target = canvas
         targetValid = { true }
