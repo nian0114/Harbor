@@ -123,11 +123,11 @@ func streamFile(obj **dataObject, index int, size int64, dst io.Writer, check fu
 }
 
 func moveExclusive(src, dst string) error {
-	a, err := windows.UTF16PtrFromString(src)
+	a, err := windows.UTF16PtrFromString(movePath(src))
 	if err != nil {
 		return err
 	}
-	b, err := windows.UTF16PtrFromString(dst)
+	b, err := windows.UTF16PtrFromString(movePath(dst))
 	if err != nil {
 		return err
 	}

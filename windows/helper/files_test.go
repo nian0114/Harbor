@@ -168,6 +168,23 @@ func deliverFiles(target string, entries []fileEntry, read fileReader, publish f
 	return folder.deliver(entries, read, publish, func() error { return nil })
 }
 
+func TestMovePath(t *testing.T) {
+	short := "C:\\root\\" + strings.Repeat("界", 251)
+	long := short + "x"
+	supplementary := "D:\\root\\" + strings.Repeat("\U00020000", 126)
+	unc := "\\\\server\\share\\" + strings.Repeat("a", 245)
+	for input, want := range map[string]string{
+		short:         short,
+		long:          "\\\\?\\" + long,
+		supplementary: "\\\\?\\" + supplementary,
+		unc:           "\\\\?\\UNC\\" + unc[2:],
+	} {
+		if got := movePath(input); got != want || movePath(got) != want {
+			t.Errorf("movePath(%q) = %q, want %q", input, got, want)
+		}
+	}
+}
+
 func TestStopWhileStagingEmptyItems(t *testing.T) {
 	for _, reason := range []error{errors.New("cancelled"), errors.New("clipboard changed")} {
 		t.Run(reason.Error(), func(t *testing.T) {
