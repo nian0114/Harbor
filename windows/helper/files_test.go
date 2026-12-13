@@ -165,7 +165,47 @@ func deliverFiles(target string, entries []fileEntry, read fileReader, publish f
 	if err != nil {
 		return err
 	}
-	return folder.deliver(entries, read, publish)
+	return folder.deliver(entries, read, publish, func() error { return nil })
+}
+
+func TestStopWhileStagingEmptyItems(t *testing.T) {
+	for _, reason := range []error{errors.New("cancelled"), errors.New("clipboard changed")} {
+		t.Run(reason.Error(), func(t *testing.T) {
+			base := t.TempDir()
+			folder, err := snapshotFolder(base)
+			if err != nil {
+				t.Fatal(err)
+			}
+			entries := []fileEntry{
+				{parts: []string{"root"}, directory: true},
+				{parts: []string{"root", "empty"}},
+				{parts: []string{"root", "later"}, directory: true},
+			}
+			check := func() error {
+				files, err := os.ReadDir(base)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(files) == 0 {
+					return nil
+				}
+				root := filepath.Join(base, files[0].Name(), "root")
+				if _, err := os.Stat(filepath.Join(root, "later")); err == nil {
+					t.Fatal("created another item after cancellation")
+				}
+				if _, err := os.Stat(filepath.Join(root, "empty")); err == nil {
+					return reason
+				}
+				return nil
+			}
+			if err := folder.deliver(entries, nil, os.Rename, check); err != reason {
+				t.Fatal(err)
+			}
+			if files, err := os.ReadDir(base); err != nil || len(files) != 0 {
+				t.Fatal(files, err)
+			}
+		})
+	}
 }
 
 func TestDirectoryReplacementBeforeConfirmation(t *testing.T) {
@@ -184,7 +224,7 @@ func TestDirectoryReplacementBeforeConfirmation(t *testing.T) {
 	if err := os.Mkdir(target, 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := folder.deliver([]fileEntry{{parts: []string{"folder"}, directory: true}}, nil, os.Rename); err == nil {
+	if err := folder.deliver([]fileEntry{{parts: []string{"folder"}, directory: true}}, nil, os.Rename, func() error { return nil }); err == nil {
 		t.Fatal("accepted replacement folder")
 	}
 	if files, err := os.ReadDir(target); err != nil || len(files) != 0 {
