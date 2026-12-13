@@ -397,7 +397,8 @@ struct Measurement {
         if (sourceOnly) {
             std::fputs("Select the probe window, then press Enter there to start or Esc to cancel.\n",stderr);
             uint32_t preview=0;
-            auto due=now();
+            const auto previewStart=now();
+            auto due=previewStart;
             bool ready=false;
             while (!ready) {
                 MSG msg{};
@@ -408,11 +409,11 @@ struct Measurement {
                 }
                 if (!IsWindow(window)) return E_ABORT;
                 if (ready) break;
-                if (now()<due) { Sleep(1); continue; }
+                const auto current=now();
+                if (current<due) { Sleep(1); continue; }
                 auto hr=render(++preview,true);
                 if (FAILED(hr)) return hr;
-                due+=ticks/hz;
-                if (due<now()) due=now();
+                due=previewStart+nextFrameDeadline(current-previewStart,hz);
             }
         } else PROBE_CHECK(session->StartCapture());
         const auto origin = now(), start = origin+ticks, end = start+seconds*ticks;
@@ -439,8 +440,7 @@ struct Measurement {
                 HRESULT hr = render(++serial);
                 if (hr != S_OK) return FAILED(hr) ? hr : E_FAIL;
                 generated.add(serial,now(),&submissions);
-                next = origin+((t-origin)*hz/ticks+1)*ticks/hz;
-                if (next <= t) next += ticks/hz;
+                next = origin+nextFrameDeadline(t-origin,hz);
             }
             if (sourceOnly) {
                 if (t >= nextSample && t < end) {
