@@ -216,6 +216,35 @@ final class AgentVideoTests: XCTestCase {
         }
     }
 
+    func testLiveLatencyKeepsSampledClockBoundsAndExcludesExpiredSync() throws {
+        var stats = AgentLinkStats()
+        stats.sample(at:20)
+        func heartbeat(_ sent:Double, _ error:Double) {
+            XCTAssertTrue(stats.beginProbe(at:sent))
+            var reply = Data([2,1,60,0,0,0,0,0])
+            withUnsafeBytes(of:UInt64(((sent+error-10)*1e9).rounded()).littleEndian) { reply.append(contentsOf:$0) }
+            XCTAssertTrue(stats.accept(reply,at:sent+2*error))
+        }
+        func frame(_ serial:UInt64, _ time:Double, _ delay:Double) {
+            stats.decoded(serial:serial,capture:time-10-delay,size:100)
+            stats.presented(serial,at:time)
+        }
+        heartbeat(20,0.010)
+        for i in 1...18 { frame(UInt64(i),20.03+Double(i)*0.02,0.010) }
+        frame(19,20.45,0.030)
+        heartbeat(20.5,0.001)
+        frame(20,20.6,0.032)
+        stats.sample(at:21)
+        // P95 is 30 ms. The lower bound is 20 ms and the upper is 33 ms.
+        XCTAssertEqual(try XCTUnwrap(stats.p95),0.030,accuracy:0.000001)
+        XCTAssertEqual(try XCTUnwrap(stats.p95Error),0.010,accuracy:0.000001)
+        frame(21,27,0.035)
+        stats.sample(at:28)
+        XCTAssertNil(stats.p95)
+        XCTAssertNil(stats.p95Error)
+        XCTAssertGreaterThan(stats.fps,0)
+    }
+
     func testPairedPressureTracksClockDriftWithoutHidingCongestion() {
         var link = AgentLinkStats(), pressure = AgentPressure()
         for second in 0...3601 {

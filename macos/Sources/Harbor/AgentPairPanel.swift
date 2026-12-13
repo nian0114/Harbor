@@ -499,7 +499,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                 self.updateCapability(result)
             }
             let encoder = stats.encoder == 1 ? L("硬件编码") : stats.encoder == 2 ? L("软件编码") : "H.264"
-            let latency = stats.p95.map { String(format:"%.1f ± %.1f ms",$0*1000,(stats.uncertainty ?? 0)*1000) } ?? "…"
+            let latency = stats.p95.map { String(format:"%.1f ± %.1f ms",$0*1000,(stats.p95Error ?? 0)*1000) } ?? "…"
             self.measurements.stringValue = String(format:"QUIC   %@   %.1f / %d FPS   %.2f Mbps   P95 %@",
                                                     encoder,stats.fps,Int(stats.tier),stats.mbps,latency)
         }
