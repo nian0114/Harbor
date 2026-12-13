@@ -286,6 +286,14 @@ int main() {
     assert(stats.longIntervals==1 && stats.longRatio()==0.5);
     assert(stats.fps()>79 && stats.sustained()==3);
     for (int hz : {30,60,120,144}) {
+        int64_t deadline=0;
+        for (int slot=1;slot<=3600*hz;++slot) {
+            deadline=nextFrameDeadline(deadline,hz);
+            assert(deadline*hz>=slot*ticks && (deadline-1)*hz<slot*ticks);
+            assert(nextFrameDeadline(deadline-1,hz)==deadline);
+            assert(nextFrameDeadline(deadline+ticks/(2*hz),hz)==nextFrameDeadline(deadline,hz));
+        }
+        assert(deadline==3600*ticks);
         Cadence s{hz,0,60*ticks};
         for (int n=0;n<hz*60;++n) s.add(n+1,n*ticks/hz);
         assert(s.sustained()==hz && s.longRatio()==0);
