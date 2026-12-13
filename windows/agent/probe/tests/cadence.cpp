@@ -12,6 +12,15 @@ int main() {
     assert(assess(60,4*ticks,120,119,false)==Trial::sustained);
     assert(assess(60,4*ticks,80,80,true)==Trial::slower);
     assert(assess(30,4*ticks,60,58,false)==Trial::unavailable);
+    TrialWindow window;
+    window.update(60,2*ticks,0,0,0);
+    assert(window.result==Trial::measuring);
+    window.update(60,600*ticks,1,1,0);
+    assert(window.result==Trial::insufficientSource);
+    window.update(60,602*ticks,121,121,0);
+    assert(window.result==Trial::sustained && window.fps==60);
+    window.update(60,604*ticks,241,201,0);
+    assert(window.result==Trial::slower && window.fps==40);
     uint8_t rows[]{1,2,0,3,4,0,5,6,0}, compact[6]{};
     assert(packNV12(compact,6,rows,3,2,2) && compact[4]==5 && compact[5]==6);
     assert(!packNV12(compact,6,rows,3,1,2));
