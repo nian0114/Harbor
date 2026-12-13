@@ -354,6 +354,7 @@ struct Measurement {
         GPUTrace gpu;
         if (sourceOnly) gpu.begin(start,agentPID,agent.handle);
         Cadence generated{hz,start,end}, captured{hz,start,end};
+        std::vector<uint32_t> submissions(seconds);
         converted = encoded = generated;
         ProcessCPU baseline, finalCPU;
         uint32_t serial = 0;
@@ -372,7 +373,7 @@ struct Measurement {
             if (t < end && t >= next) {
                 HRESULT hr = render(++serial);
                 if (hr != S_OK) return FAILED(hr) ? hr : E_FAIL;
-                generated.add(serial,now());
+                generated.add(serial,now(),&submissions);
                 next = origin+((t-origin)*hz/ticks+1)*ticks/hz;
                 if (next <= t) next += ticks/hz;
             }
@@ -415,6 +416,10 @@ struct Measurement {
                     encoded.fps(),encoded.longRatio(),encoder.skipped,encoder.unmatched,encoder.bytes,
                     finalCPU.percent(baseline).c_str());
         if (sourceOnly) {
+            std::fputs(",\"submittedPerSecond\":[",stdout);
+            for (size_t i=0;i<submissions.size();++i)
+                std::printf("%s%u",i?",":"",submissions[i]);
+            std::putchar(']');
             std::fputs(",\"probeResources\":",stdout);
             probeTrace.print();
             gpu.print(agentPID!=0);

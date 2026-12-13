@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <cstring>
+#include <vector>
 
 namespace probe {
 struct SharedOutputCounts {
@@ -226,7 +227,7 @@ struct Cadence {
     int64_t firstTime = 0, lastTime = 0;
     uint32_t first = 0;
 
-    void add(uint32_t id, int64_t time) {
+    void add(uint32_t id, int64_t time, std::vector<uint32_t>* perSecond=nullptr) {
         if (time < start || time >= end || !id) return;
         if (id == last) {
             ++duplicates;
@@ -241,6 +242,7 @@ struct Cadence {
         ++samples;
         lastTime = time;
         last = id;
+        if (perSecond) ++perSecond->at((time-start)/ticks);
     }
 
     double fps() const {
