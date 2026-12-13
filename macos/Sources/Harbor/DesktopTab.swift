@@ -902,6 +902,10 @@ final class DesktopTab: TermTab, ConnDelegate {
             },available:{ [weak r] in r?.canLaunchRemoteApp == true },send:{ [weak r] request in r?.launchRemoteApp(request) ?? 0 })
             launcher.favorites = remoteAppFavorites
             launcher.session = r
+            launcher.catalogAllowed = { [weak self] in
+                guard let self else { return false }
+                return !self.viewOnly && !self.unattendedConnection
+            }
             launcher.windows = windows
             launcher.onChange = { [weak self] in self?.refreshRemoteAppStatus() }
             launcher.onPolicy = { [weak self] in

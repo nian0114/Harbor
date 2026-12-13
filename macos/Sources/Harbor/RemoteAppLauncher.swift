@@ -7,6 +7,7 @@ import HarborKit
 final class RemoteAppLauncher {
     var favorites: RemoteAppFavorites?
     weak var session: RdSession?
+    var catalogAllowed: () -> Bool = { false }
     weak var windows: RemoteAppWindows?
     private let isCurrent: () -> Bool
     private let available: () -> Bool
@@ -31,7 +32,13 @@ final class RemoteAppLauncher {
         program.setAccessibilityIdentifier("remote-app-add-program"); arguments.setAccessibilityIdentifier("remote-app-add-arguments"); directory.setAccessibilityIdentifier("remote-app-add-directory")
         let error = vWrappedLabel("",font:.systemFont(ofSize:12),token:"red")
         let picker = favorites.map { RemoteAppFavoritesMenu($0,sheet:sheet,program:program,arguments:arguments,directory:directory,error:error,windows:windows,session:session) }
-        if let picker { sheet.addBody(picker) }
+        if let picker {
+            picker.catalogAllowed = { [weak self,weak sheet] in
+                guard let self, let sheet, self.modal === sheet else { return false }
+                return self.canLaunch && self.catalogAllowed()
+            }
+            sheet.addBody(picker)
+        }
         sheet.addBody(formLabeledGroup(L("远端应用（必填）"),input:formField(program)))
         sheet.addBody(formLabeledGroup(L("启动参数（可选）"),input:formField(arguments)))
         sheet.addBody(formLabeledGroup(L("工作目录（可选）"),input:formField(directory)))

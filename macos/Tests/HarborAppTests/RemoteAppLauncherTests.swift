@@ -183,6 +183,53 @@ final class RemoteAppLauncherTests: XCTestCase {
         XCTAssertNil(RemoteAppCatalog.listings(try envelope(Array(repeating:other,count:257))))
     }
 
+    func testLauncherControlsCatalogReceptionOnlyWhileAllowed() throws {
+        let window = window()
+        window.makeKeyAndOrderFront(nil)
+        var options = hb_rd_opts()
+        options.proto = HB_RD_RDP
+        options.port = 3389
+        let session = "127.0.0.1".withCString { options.host = $0; return RdSession(opts:&options) }
+        let launcher = RemoteAppLauncher(isCurrent:{ true },available:{ true },send:{ _ in XCTFail("stale launch"); return 1 })
+        defer { launcher.invalidate(); window.close(); session.free_() }
+        launcher.session = session
+        launcher.favorites = RemoteAppFavorites(dataDir:FileManager.default.temporaryDirectory,hostID:UUID().uuidString)
+        var allowed = true
+        launcher.catalogAllowed = { allowed }
+        launcher.present(in:window)
+        let modal = try XCTUnwrap(launcher.modal)
+        let picker = try XCTUnwrap(descendants(modal).compactMap { $0 as? RemoteAppFavoritesMenu }.first)
+        let menu = try XCTUnwrap(picker.menu)
+        func invoke(_ title:String) throws {
+            picker.menuNeedsUpdate(menu)
+            let item = try XCTUnwrap(menu.item(withTitle:title))
+            menu.performActionForItem(at:menu.index(of:item))
+        }
+        let receive = L("接收一次 Helper 应用列表")
+        let catalog = "HarborRemoteApps/1 WyJDYWxjIl0="
+        try invoke(receive)
+        XCTAssertTrue(session.catalog.waiting)
+        try invoke(L("取消接收 Helper 应用列表"))
+        session.receiveCatalog(catalog)
+        XCTAssertTrue(session.catalog.entries.isEmpty)
+        try invoke(receive)
+        session.receiveCatalog(catalog)
+        XCTAssertFalse(session.catalog.waiting)
+        picker.results(session.catalog.entries).performActionForItem(at:0)
+        try invoke(receive)
+        try invoke(L("清除本次连接的 Helper 应用列表"))
+        session.receiveCatalog(catalog)
+        XCTAssertTrue(session.catalog.entries.isEmpty)
+        XCTAssertFalse(try XCTUnwrap(modal.permitsDismissal)(true))
+        picker.menuNeedsUpdate(menu)
+        let old = try XCTUnwrap(menu.item(withTitle:receive))
+        allowed = false
+        menu.performActionForItem(at:menu.index(of:old))
+        XCTAssertFalse(session.catalog.waiting)
+        picker.menuNeedsUpdate(menu)
+        XCTAssertNil(menu.item(withTitle:receive))
+    }
+
     func testCatalogArrivesAfterLaunchFormAndReplacesOldMenu() throws {
         var options = hb_rd_opts()
         options.proto = HB_RD_RDP
