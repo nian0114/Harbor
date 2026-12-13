@@ -52,6 +52,7 @@ final class CollaborationWorkspace:NSObject {
     private var remoteLinks:[UUID:SSHBoardLink] = [:]
     private weak var remoteToggle:HBtn?
     private weak var remoteCopy:HBtn?
+    private weak var remoteClaudeCopy:HBtn?
     private weak var pendingCopy:HBtn?
     private weak var manualTask:HBtn?
     var commandPasteboard:NSPasteboard = .general
@@ -494,6 +495,19 @@ final class CollaborationWorkspace:NSObject {
             }
             manualTask=task
             append(task)
+            if binding.hostID != nil, member.tool == .claude {
+                let launch=button(L("复制 Claude 启动命令"),id:"collaboration-ssh-claude") { [weak self] in
+                    guard let self, self.selectedMember == id, !self.closed else { return }
+                    self.synchronizeLocalRuntime()
+                    guard let command=self.remoteClaudeCommand(id,binding) else { return }
+                    self.commandPasteboard.clearContents()
+                    self.commandPasteboard.setString(command,forType:.string)
+                }
+                launch.toolTip=L("用于远端新会话。提交 Harbor task 会将当前任务和返工摘要发送给模型服务。")
+                launch.setAccessibilityHelp(launch.toolTip)
+                remoteClaudeCopy=launch
+                append(launch)
+            }
         }
         updateCommunicationStatus()
         if member.binding?.hostID == nil,member.binding != nil {
@@ -721,6 +735,15 @@ final class CollaborationWorkspace:NSObject {
         return attachment.command
     }
 
+    private func remoteClaudeCommand(_ id:UUID,_ binding:Graph.Binding) -> String? {
+        guard binding.hostID != nil, editor.graph.members.contains(where:{ $0.id == id && $0.tool == .claude && $0.binding == binding }),
+              let command=memberCommand(id,binding), let link=currentRemoteLink(id,binding),
+              let ticket=board.snapshot.engine.runs.values.lazy.flatMap(\.tickets).first(where:{
+                  $0.memberID == id && $0.processIdentity == link.sessionID && $0.ownerConfirmed == true
+              }) else { return nil }
+        return "(settings=$(\(command) claude-settings \(ticket.workID.uuidString)) && claude --settings \"$settings\")"
+    }
+
     func pendingCommand(_ id:UUID,_ binding:Graph.Binding) -> String? {
         guard board.snapshot.messages.contains(where:{ $0.deliveries[id].map { $0 != .acknowledged } == true }),
               let command=memberCommand(id,binding) else { return nil }
@@ -801,6 +824,7 @@ final class CollaborationWorkspace:NSObject {
             let connection=link?.state
             remoteToggle?.title=connection == nil || connection == .closed ? L("连接远端对讲机") : L("断开远端对讲机")
             remoteCopy?.isEnabled=link?.command != nil
+            remoteClaudeCopy?.isEnabled=remoteClaudeCommand(id,binding) != nil
             switch connection {
             case nil: label.stringValue=L("对讲机 · 远端通道待接入")
             case .connecting: label.stringValue=L("对讲机 · 正在连接远端助手")

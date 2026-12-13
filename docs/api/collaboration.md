@@ -325,8 +325,10 @@ account can access its private socket, so the bridge requires a trusted account.
 
 ### Opt-in remote Claude Code task context
 
-After SSH hello and manual assignment, use the same socket and work UUID
-as the copied task command. For a new Claude session on that host, run
+After SSH hello and manual assignment, select the SSH Claude member and
+choose **Copy Claude Launch Command**. Run it in a POSIX shell on that host
+to start a new Claude session. Harbor does not submit it to the existing PTY.
+The equivalent command uses the socket and work UUID from the task command.
 
 ```sh
 settings=$(python3 -I "$HOME/.local/lib/harbor/harbor_board.py" --socket "$socket" claude-settings "$work") &&
