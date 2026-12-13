@@ -186,6 +186,23 @@ class Comparison(unittest.TestCase):
         with self.assertRaises(ValueError):
             compare([row])
 
+    def test_source_loss_counts_leading_and_trailing_frames(self):
+        for path in ("native", "hardware"):
+            for trailing in (41, 42):
+                probe, native, report = pair(1, path)
+                report["firstMarker"] += 30
+                report["lastMarker"] -= trailing
+                count = probe["submitted"] - 30 - trailing
+                report["pacing"].update(measured=count, sourceFrames=count, seconds=(count-1)/120)
+                if not native:
+                    report["latencyCount"] = count
+                run = compare([(probe, native, report)])["paths"][path]["runs"][0]
+                self.assertEqual("loss" in run["issues"], trailing == 42)
+                self.assertEqual(run["loss"], (30+trailing)/7200)
+                self.assertEqual(run["intervalLoss"], 0)
+                self.assertEqual(run["leadingFramesMissing"], 30)
+                self.assertEqual(run["trailingFramesMissing"], trailing)
+
     def test_alignment(self):
         probe, native, report = pair(1)
         report["lastCaptureSeconds"] += 100
