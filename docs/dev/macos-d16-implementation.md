@@ -136,6 +136,8 @@ Go 目录样本与内建屏联合首跑动态呈现失败一次，未复现。�
 
 2026-12-13 Task 21 已实现 [SSH Board 通道](../api/collaboration.md) 的 Core 传输、Python 3 远端助手与 Mac 成员身份绑定。隔离 sshd 同一连接上验证助手缺失、两次开关、hello、256 KiB 响应、原 PTY 输出和 SSH 主会话关闭。AppKit 工作区测试从成员详情显式开启通道，本地 Board 成员与真实 SSH 终端中的助手完成 hello、双向消息与回执、断开，原 PTY 身份不变。权限测试另覆盖重连及旧通道撤销。跨机联验、远端 CLI 进程与空闲状态验证待完成。
 
+2026-12-13 基于 `e807b5e5` 在本机隔离 sshd 运行 `HARBOR_TEST_SSH_CLAUDE=$(which claude) python3 scripts/test-macos-controllers.py --build-dir .cache/prd-macos-audit --filter CollaborationCanvasTests/testAdoptingRenamedSSH` 通过。手动指派后，测试驱动把两轮 Board 任务交给同一 Claude Code 进程，回环模拟 API 核对首轮票据、返工票据与检查反馈 ID。助手提交 CLI 输出，本地检查先退回再通过，原 Shell PID 和含空格工作目录保持。未设置环境变量时沿用脚本交付。此测试未验证跨机、真实模型、前台进程识别或自动派发。
+
 2026-12-13 Task 20 已增加 [Board 未确认消息分页](../api/collaboration.md) 与幂等回执。成员重连后可用 `board pending` 主动拉取，按 UUID 去重。Board 本机测试覆盖已确认游标、接收人范围、撤销和重复确认。Claude Code 2.1.197 在隔离目录使用本机 HTTP 429 服务，真实 CLI 已回传工作中与限流信号。工作区支持手动和自动投递。真实 PTY 加测试 CLI、合成状态事件验证了忙碌保护、空闲带入、真实 hello、任务票据及重复通知抑制。真实 Claude 交互空闲和完整任务闭环、SSH 远端通道待完成。
 
 2026-12-13 Task 19 已加入 [Helper 桌面与资源管理器目录接收入口](windows-helper.md)。Windows OLE 和 Shell 接口已交叉编译，文件树校验、分块读取后的完整性、冲突清理、目录 URL 与歧义拒绝已做本机测试。反向传输保留文件剪贴板。Windows 实机落盘与鼠标目标、其他协议的 UI 补验仍在进行。
@@ -181,7 +183,7 @@ Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper �
 | 2882ba5 | Markdown 胶囊和阅读抽屉 | FR-22 | 预览、Raw、置顶 | Markdown 抽屉 | MarkdownPreviewTests | 真实 PTY 通过 | 验证通过 |
 | 2882ba5 | Markdown 路径读取 | FR-22 | 本地与 SFTP | 路径直达 | MarkdownDocumentTests | 真实 SSH 读取通过 | 验证通过 |
 | 2882ba5 | 多成员工作画布 | FR-23 | 依赖图和检查节点 | 四场景 | CollaborationCanvasTests | 两档缩放下交叉线选择、删除与撤销通过。8 节点反向依赖图 2× 截图复核通过，4 条纵线独立可选，同排水平段无重叠 | 验证通过 |
-| 2882ba5 | 多 PTY 任务运行 | FR-23 | 本地任务通知与 SSH Board 通道 | 模拟调度 | WorkspaceBoardRuntimeTests、CollaborationCanvasTests | 隔离 sshd 双向消息通过，远端 CLI 自动派发待验 | 实现中 |
+| 2882ba5 | 多 PTY 任务运行 | FR-23 | 本地任务通知与 SSH Board 通道 | 模拟调度 | WorkspaceBoardRuntimeTests、CollaborationCanvasTests | 隔离 sshd 双向消息及真实 Claude Code 手动指派、返工通过，远端 CLI 自动派发待验 | 实现中 |
 | 2bffc4b | 岗位与 Prompt | FR-23 | 成员配置和预览 | 岗位模板 | CollaborationGraphTests、ClaudeHookTests | Claude Code 2.1.197 打印模式及交互模式均收到岗位模板，交互式 task 返回当前票据和对应提示词，真实模型自主运行待验 | 已实现待验证 |
 | 2bffc4b | CLI 输出契约 | FR-23 | board 回执和 Claude hooks | Q8 | CollaborationBoardTests、ClaudeHookTests | 真实 CLI 的 Stop 与 429 通过回环验证，交互式空闲、输入失效、权限等待、双成员收发和离线补收通过，模型自主调度待验 | 已实现待验证 |
 | 24abaa7 | 服务条款与人工确认 | FR-23 | 未知输入状态保护、成员栏权限提醒 | Q9 | AgentCollaborationEntryTests、WorkspaceBoardRuntimeTests、ClaudeHookTests | 真实 PTY 注入权限事件，红锁、无障碍提示、迟到空闲不投递通过。真实交互 Claude Code 权限等待通过，完整界面联验待验 | 已实现待验证 |

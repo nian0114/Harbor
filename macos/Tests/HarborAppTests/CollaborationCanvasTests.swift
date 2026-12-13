@@ -1,5 +1,6 @@
 import AppKit
 import HarborKit
+import HarborNetworkTestSupport
 import CHarbor
 import HarborFrameTestSupport
 import XCTest
@@ -79,6 +80,84 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         XCTAssertTrue(restored.ws.focusedLeaf?.session?.alive == true)
         XCTAssertNotEqual(restored.ws.focusedLeaf?.session?.inputIdentity,original)
     }
+    private func cliResult(_ home:URL,_ name:String,expected:String) throws -> String {
+        let path=home.appendingPathComponent(name+".result")
+        let deadline=Date(timeIntervalSinceNow:25)
+        while !FileManager.default.fileExists(atPath:path.path),Date()<deadline { pump() }
+        let result=try String(contentsOf:path)
+        XCTAssertEqual(result,expected)
+        return result
+    }
+
+    private func startSSHClaude(_ executable:String,home:URL,ssh:SSHTab,command:String,ticket:UUID) throws -> LoopbackHTTPServer {
+        let server=try LoopbackHTTPServer { request in
+            guard request.path.hasPrefix("/v1/messages"),
+                  let body=try? JSONSerialization.jsonObject(with:request.body) as? [String:Any],
+                  let last=(body["messages"] as? [[String:Any]])?.last,
+                  let data=try? JSONSerialization.data(withJSONObject:last) else { return .init(status:404) }
+            let prompt=String(decoding:data,as:UTF8.self)
+            let answer:String
+            if let expected=try? Data(contentsOf:home.appendingPathComponent("repair.json")),
+               let task=try? JSONDecoder().decode(BoardRPCReply.self,from:expected).task,
+               let current=task.ticket?.id, let feedback=task.repairMessageIDs?.first {
+                answer=prompt.contains(current.uuidString) && prompt.contains(feedback.uuidString)
+                    ? "corrected-delivery" : "missing-repair-context"
+            } else {
+                answer=prompt.contains(ticket.uuidString) ? "initial-delivery" : "missing-ticket"
+            }
+            let events=[
+                #"{"type":"message_start","message":{"id":"msg_test","type":"message","role":"assistant","model":"claude-sonnet-4-6","content":[],"stop_reason":null,"usage":{"input_tokens":12,"output_tokens":0}}}"#,
+                #"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
+                #"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\#(answer)"}}"#,
+                #"{"type":"content_block_stop","index":0}"#,
+                #"{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":4}}"#,
+                #"{"type":"message_stop"}"#
+            ]
+            struct Event:Decodable { let type:String }
+            let stream=events.compactMap { json -> String? in
+                guard let event=try? JSONDecoder().decode(Event.self,from:Data(json.utf8)) else { return nil }
+                return "event: \(event.type)\ndata: \(json)\n\n"
+            }.joined()
+            return .init(headers:["Content-Type":"text/event-stream"],body:Data(stream.utf8))
+        }
+        let script=#"""
+        import json, os, pathlib, subprocess, time, signal, sys
+        root=pathlib.Path.home()
+        exe=(root/"cli-path").read_text()
+        env=dict(HOME=str(root), CLAUDE_CONFIG_DIR=str(root), PATH=os.path.dirname(exe)+":/usr/bin:/bin",
+                 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", ANTHROPIC_API_KEY="local-fixture",
+                 ANTHROPIC_BASE_URL="\#(server.baseURL)")
+        args=[exe,"-p","--model","claude-sonnet-4-6","--tools","","--verbose",
+              "--input-format","stream-json","--output-format","stream-json"]
+        with subprocess.Popen(args,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) as child:
+            try:
+                signal.signal(signal.SIGALRM,lambda *_: sys.exit(1))
+                signal.alarm(50)
+                for name,source in [("first","issued.json"),("second","repair.json")]:
+                    while not (root/source).exists():
+                        time.sleep(.05)
+                    task=json.loads((root/source).read_text())["task"]
+                    msg=dict(type="user",message=dict(role="user",content=json.dumps(task)))
+                    print(json.dumps(msg),file=child.stdin,flush=True)
+                    for line in child.stdout:
+                        event=json.loads(line)
+                        if event["type"]=="result":
+                            assert not event["is_error"]
+                            (root/"result.tmp").write_text(event["result"])
+                            (root/"result.tmp").replace(root/(name+".result"))
+                            break
+                    else:
+                        raise RuntimeError("CLI exited before result")
+            finally:
+                child.terminate()
+        """#
+        try script.write(to:home.appendingPathComponent("runner.py"),atomically:true,encoding:.utf8)
+        try executable.write(to:home.appendingPathComponent("cli-path"),atomically:true,encoding:.utf8)
+        let start="\(command) > \"$HOME/issued.json\" && python3 -I \"$HOME/runner.py\" > \"$HOME/runner.log\" 2>&1 &\n"
+        hb_session_write(ssh.session?.sess,start,start.utf8.count)
+        return server
+    }
+
     func testAdoptingRenamedSSHReusesActualSessionAndNamesFollowTheOriginalTabBothWays() throws {
         let home=URL(fileURLWithPath:"/tmp/hb-board-"+UUID().uuidString)
         try FileManager.default.createDirectory(at:home,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
@@ -318,6 +397,12 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         XCTAssertEqual(try deliver(completion).error,"stale_round")
         XCTAssertEqual(design.board.snapshot.engine.runs[work.id]?.tickets,[replacement])
         completion.ticketID=replacement.id
+        let claude=ProcessInfo.processInfo.environment["HARBOR_TEST_SSH_CLAUDE"]
+        let server=try claude.map { executable in
+            try startSSHClaude(executable,home:home,ssh:ssh,command:currentCommand,ticket:replacement.id)
+        }
+        defer { server?.stop() }
+        if server != nil { completion.summary=try cliResult(home,"first",expected:"initial-delivery") }
         XCTAssertEqual(try deliver(completion).message?.id,completion.id)
         XCTAssertEqual(try deliver(completion).message?.id,completion.id)
         XCTAssertEqual(design.board.snapshot.messages.count,4)
@@ -359,6 +444,11 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         completion.id=UUID()
         completion.round=repair.round
         completion.ticketID=repair.id
+        if server != nil {
+            completion.summary=try cliResult(home,"second",expected:"corrected-delivery")
+            XCTAssertEqual(try shellState("after-cli"),initialShell)
+            print("SSH Claude Code verified both tickets, repair feedback and original shell state")
+        }
         XCTAssertEqual(try deliver(completion).message?.id,completion.id)
         try design.board.acknowledge(completion.id,credential:credential)
         _=try check(.pass)
