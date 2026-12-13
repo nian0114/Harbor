@@ -97,6 +97,24 @@ Tab及全屏工具栏收敛为“画面 / 转发 / 视图 / 结束动作”。�
 
 补齐AppKit的menu-equivalent阶段：仅当前焦点在远程画布且透传开启时消费快捷键，避免Cmd-T/Cmd-K先执行本机工作台动作；表单/认证sheet继续使用本机快捷键。切换透传时释放远端已按下的Super和字母，避免按键卡住。回归修前4条断言失败，修后6项焦点/输入测试通过；相关菜单和独立窗口11项合并回归也通过。日志：`passthrough-before.log`、`passthrough-after.log`、`passthrough-final.log`。
 
+## M7 阅读与恢复验收矩阵
+
+2026-12-13，版本 `d00ce5b8`，macOS arm64 Debug，隔离数据目录与本机 sshd。HarborKit 17 项通过；AppKit 20 项中 17 项通过，3 项 Windows RDP 用例因未配置实机环境跳过。
+
+| 范围 | 本轮证据 | 仍需核对 |
+|---|---|---|
+| FR-10 | ConnectionLogTests、LogsBrowserTests 覆盖六列、旧记录和筛选 | 六主题下的排序、搜索、详情与原型截图逐项对照 |
+| FR-22 | MarkdownDocumentTests、MarkdownPreviewTests 覆盖真实 PTY、Raw、置顶、退出及经校验的 SFTP 文件读取 | 六主题及快捷键矩阵 |
+| FR-24 状态 | SessionLayoutTests 覆盖栈上限、原子替换、非法字段、符号链接和分屏比例 | 全屏重开、多窗口、多屏拔插与不同 DPI |
+| FR-24 异常退出 | 独立进程实测 SIGKILL 后先待确认，点击恢复后原分屏、标签 ID、窗格 ID 和焦点保持一致。终端已输出的随机标记未写入快照 | 覆盖范围为单窗口的两个本地窗格 |
+| FR-24 延迟连接 | SafeSSHRestorationTests、SafeDesktopRestorationTests 的本机用例通过 | Windows 远程连接的三项恢复用例 |
+
+进程测试只对脚本启动的独立实例发信号。使用带开发接口的 Debug 应用复现。
+
+```sh
+python3 scripts/test-macos-crash-recovery.py --app .cache/prd-macos-audit/Harbor.app
+```
+
 ## FR-24 快照与模型基础
 
 `SessionLayout`只表示窗口几何、Tab/分屏身份与标题、主机引用、当前目录、SFTP路径及桌面配置；没有终端输出、密码或私钥字段。`SessionLayoutStore`读写设备本地`session-state.json`，以0600临时文件、fsync及原子rename替换；读取拒绝符号链接、超过2MiB、未知版本及无效树。启动标记使用`clean_exit`，保留上次布局再置为false。最近关闭栈仅在内存中保存20项，成功安装恢复视图后才消费记录。
