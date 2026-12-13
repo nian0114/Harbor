@@ -2441,6 +2441,7 @@ extension DesktopTab {
         modal.present(kind:"remote-app-launch",in:view.window) { [weak self] accepted in
             guard let self else { return }; self.remoteAppModal = nil
             guard accepted, let request, !self.dead, !self.viewOnly else { return }
+            if self.remoteAppRequest != request { self.stopShortcut() }
             self.remoteAppRequest = request; self.remoteAppFailure = nil
             self.remoteAppFallbackReason = nil
             self.remoteAppStatus = L("正在协商 RemoteApp…")

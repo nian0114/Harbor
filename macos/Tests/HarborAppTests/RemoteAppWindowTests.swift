@@ -713,6 +713,29 @@ final class RemoteAppWindowTests: XCTestCase {
     }
     private func pump() { RunLoop.current.run(until:Date().addingTimeInterval(0.08)) }
     private func descendants(_ v: NSView) -> [NSView] { [v]+v.subviews.flatMap(descendants) }
+    func testChangingRemoteProgramReleasesShortcutOnlyAfterConfirmation() throws {
+        let object = try XCTUnwrap(hb_obj_new("host")); defer { hb_obj_free(object) }
+        hb_obj_set_str(object,"proto","rdp"); hb_obj_set_str(object,"address","fixture.invalid")
+        XCTAssertEqual(hb_vault_put(Vault.shared.vault,object),HB_OK)
+        let id = hb_obj_id(object).str; defer { Vault.shared.delete(id) }
+        let window = MainWindow(startServices:false)
+        let tab = DesktopTab(hostId:id,title:"RemoteApp",launch:try XCTUnwrap(RemoteAppLaunchRequest(program:"||original")))
+        let key = UUID().uuidString
+        tab.shortcutKey = key
+        window.tabs.append(tab); window.strip.tabs = window.tabs; window.select(window.tabs.count-1)
+        window.makeKeyAndOrderFront(nil); pump()
+        defer { (window.attachedSheet?.contentView as? HModal)?.dismiss(false); tab.kill(); window.close() }
+        for accept in [false,true] {
+            tab.configureRemoteApp(); pump()
+            let modal = try XCTUnwrap(window.attachedSheet?.contentView as? HModal)
+            let field = try XCTUnwrap(descendants(modal).first { $0.accessibilityIdentifier() == "remote-app-program" } as? NSTextField)
+            field.stringValue = "||replacement"
+            modal.dismiss(accept); pump()
+            XCTAssertEqual(tab.remoteAppRequest?.program,accept ? "||replacement" : "||original")
+            XCTAssertEqual(tab.shortcutKey,accept ? nil : key)
+        }
+    }
+
     func testLaunchSheetKeepsInvalidDraftAndCancelDoesNotRequestAConnection() throws {
         _ = NSApplication.shared
         let object = try XCTUnwrap(hb_obj_new("host")); defer { hb_obj_free(object) }
