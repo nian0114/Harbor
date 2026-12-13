@@ -55,6 +55,22 @@ func TestStableClipboard(t *testing.T) {
 	}
 }
 
+func TestReceivePromptListsOnlyRoots(t *testing.T) {
+	entries := []fileEntry{{parts: []string{"\u6587 folder"}, directory: true}, {parts: []string{"\u6587 folder", "child"}}}
+	for _, name := range []string{"one", "two", "three", "four", "five", "six", "seven"} {
+		entries = append(entries, fileEntry{parts: []string{name}})
+	}
+	prompt := receivePrompt(entries, 1<<32+4, "target")
+	for _, value := range []string{"9 clipboard entries", "4294967300 bytes", "target", "Folder  \"\u6587 folder\"", "File  \"five\"", "2 more top-level items"} {
+		if !strings.Contains(prompt, value) {
+			t.Fatal(prompt)
+		}
+	}
+	if strings.Contains(prompt, "child") || strings.Contains(prompt, "six") {
+		t.Fatal(prompt)
+	}
+}
+
 func listFixture(names ...string) []byte {
 	b := make([]byte, 4+592*len(names))
 	le := binary.LittleEndian

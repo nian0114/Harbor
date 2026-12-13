@@ -172,7 +172,7 @@ func pasteFiles(target string) error {
 	for _, e := range entries {
 		total += e.size
 	}
-	if message(fmt.Sprintf("Receive %d clipboard entries (%d bytes) in this folder?\n\n%s\n\nExisting files will be preserved.", len(entries), total, target), 0x124) != 6 {
+	if message(receivePrompt(entries, total, target), 0x124) != 6 {
 		return nil
 	}
 	if sequence() != before {
