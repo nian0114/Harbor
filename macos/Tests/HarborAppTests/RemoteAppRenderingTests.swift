@@ -56,6 +56,14 @@ final class RemoteAppRenderingTests: XCTestCase {
         window.displayIfNeeded()
         CATransaction.flush()
         try await Task.sleep(nanoseconds:150_000_000)
+        // XCTest runs the main queue without the application's event loop.
+        let visibilityDeadline = Date().addingTimeInterval(1)
+        while !window.occlusionState.contains(.visible), Date() < visibilityDeadline {
+            if let event = NSApp.nextEvent(matching:.any,until:Date().addingTimeInterval(0.01),
+                                           inMode:.default,dequeue:true) {
+                NSApp.sendEvent(event)
+            }
+        }
         defer { window.close() }
         let frame = window.frame
         let responder = window.firstResponder
@@ -89,6 +97,13 @@ final class RemoteAppRenderingTests: XCTestCase {
         }
         if !seen { XCTFail("visibility=\(window.occlusionState.rawValue) bounds=\(canvas.bounds) layer=\(String(describing:canvas.imageLayer?.frame)) \(canvas.presentationDiagnostics)") }
         if rebind { try await Task.sleep(nanoseconds:100_000_000) }
+        var display = PairedFrameSample.Display()
+        display.observe(window:canvas.window)
+        let screenID = try XCTUnwrap(screen.deviceDescription[.init("NSScreenNumber")] as? NSNumber)
+        XCTAssertEqual(display.ids,[screenID.uint32Value])
+        XCTAssertEqual(display.minimumMaxHz,screen.maximumFramesPerSecond)
+        XCTAssertFalse(display.hidden || display.clipped)
+        print("Agent display evidence \(String(decoding:try JSONEncoder().encode(display),as:UTF8.self))")
         XCTAssertEqual(presented,stall || rebind ? [1] : [1,3])
         pixels = [UInt8](repeating:255,count:48)
         pixels.withUnsafeBytes { canvas.receiveSurface($0.baseAddress!,width:4,height:3) }
