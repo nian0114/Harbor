@@ -36,6 +36,7 @@ struct Client {
     ngtcp2_crypto_conn_ref ref{};
     int64_t stream = -1;
     size_t received = 0;
+    bool split = false;
     std::vector<uint8_t> message{'p','i','n','g'};
     ~Client() {
         if (tls) SSL_set_app_data(tls,nullptr);
@@ -120,7 +121,8 @@ struct Client {
         ngtcp2_path path{{(sockaddr*)&local,size},{(sockaddr*)&peer,sizeof(peer)},nullptr};
         if (!setup(path,pin,protocol)) return 2;
         auto deadline = stamp()+4*NGTCP2_SECONDS;
-        size_t sent = 0;
+        size_t sent = 0, end = split ? 16 : message.size();
+        int64_t picture = -1;
         uint8_t packet[65536];
         while (stamp()<deadline) {
             if (stream < 0 && ngtcp2_conn_get_handshake_completed(conn)) {
@@ -128,8 +130,20 @@ struct Client {
                 if (ngtcp2_conn_open_bidi_stream(conn,&stream,nullptr)) return 4;
             }
             ngtcp2_ssize used = 0;
-            auto n = ngtcp2_conn_write_stream(conn,nullptr,nullptr,packet,1350,&used,0,
-                sent<message.size() ? stream : -1,message.data()+sent,stream<0 ? 0 : message.size()-sent,stamp());
+            if (split && sent==end && sent<message.size()) {
+                if (message.size()-sent < 48 || memcmp(message.data()+sent,"HAV2",4)) return 18;
+                uint32_t payload = 0;
+                memcpy(&payload,message.data()+sent+40,sizeof(payload));
+                if (!payload || payload>message.size()-sent-48) return 19;
+                picture = -1;
+                int opened = ngtcp2_conn_open_uni_stream(conn,&picture,nullptr);
+                if (!opened) end += 48+payload;
+                else if (opened!=NGTCP2_ERR_STREAM_ID_BLOCKED) return 20;
+            }
+            const auto current = sent==end ? -1 : picture>=0 ? picture : stream;
+            auto n = ngtcp2_conn_write_stream(conn,nullptr,nullptr,packet,1350,&used,
+                current>=0 && current==picture ? NGTCP2_WRITE_STREAM_FLAG_FIN : 0,
+                current,message.data()+sent,current<0 ? 0 : end-sent,stamp());
             if (n<0) return 5;
             if (used>0) sent+=used;
             if (n && send(fd,(const char*)packet,n,0)!=n) return 6;
@@ -151,12 +165,13 @@ struct Client {
             }
             if (ngtcp2_conn_handle_expiry(conn,stamp())) return 10;
         }
+        fprintf(stderr,"timeout sent=%zu of %zu stream=%lld\n",sent,message.size(),(long long)picture);
         return 11;
     }
 };
 
 int main(int argc,char** argv) {
-    if (argc!=4 && argc!=5) return 12;
+    if (argc<4 || argc>6) return 12;
 #ifdef _WIN32
     WSADATA wsa{};
     if (WSAStartup(MAKEWORD(2,2),&wsa)) return 13;
@@ -165,7 +180,8 @@ int main(int argc,char** argv) {
     int result;
     {
         Client client;
-        if (argc==5) {
+        if (argc>=5) {
+            client.split = argc==6 && !strcmp(argv[5],"split");
             std::ifstream file(argv[4],std::ios::binary|std::ios::ate);
             if (!file || file.tellg()<64 || file.tellg()>16*1024*1024) return 16;
             client.message.resize(file.tellg());

@@ -16,10 +16,14 @@ enum Listener {
         let key = SecKeyCreateWithData(try data("key.der") as CFData,attributes as CFDictionary,nil)!
         let identity = SecIdentityCreate(nil,certificate,key)!
         let expected = SHA256.hash(data:try data(CommandLine.arguments[1]))
-        let fixture = CommandLine.arguments.count == 3 ? try data(CommandLine.arguments[2]) : Data("ping".utf8)
+        let split = CommandLine.arguments.count == 4
+        let fixture = CommandLine.arguments.count >= 3 ? try data(CommandLine.arguments[2]) : Data("ping".utf8)
         guard fixture.count <= 16*1024*1024 else { exit(6) }
         let digest = SHA256.hash(data:fixture)
         let options = NWProtocolQUIC.Options(alpn:["harbor-test"])
+        options.initialMaxStreamsUnidirectional = 32
+        options.initialMaxStreamDataUnidirectional = 1024*1024
+        options.initialMaxData = 16*1024*1024
         let tls = options.securityProtocolOptions
         sec_protocol_options_set_local_identity(tls,sec_identity_create(identity)!)
         sec_protocol_options_set_peer_authentication_required(tls,true)
@@ -43,22 +47,60 @@ enum Listener {
             default: break
             }
         }
+        var frames = [UInt64:SHA256.Digest]()
+        if split {
+            var offset = 16
+            while offset < fixture.count {
+                guard fixture.count-offset >= 48 else { exit(7) }
+                let length = fixture.withUnsafeBytes { Int(UInt32(littleEndian:$0.loadUnaligned(fromByteOffset:offset+40,as:UInt32.self))) }
+                let end = offset+48+length
+                guard length > 0, end <= fixture.count else { exit(7) }
+                frames[UInt64(frames.count+1)] = SHA256.hash(data:fixture[offset..<end])
+                offset = end
+            }
+        }
+        var control: NWConnection?
+        var allowance = options.initialMaxStreamsUnidirectional
+        var highest: UInt64 = 0
+        var reordered = 0
         var accepted = false
+        let finish: () -> Void = {
+            guard !accepted, frames.isEmpty, let connection = control else { return }
+            accepted = true
+            print("reordered=\(reordered)")
+            connection.send(content:Data("pong".utf8),completion:.contentProcessed { error in
+                if error != nil { exit(4) }
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.3) {
+                    connection.cancel()
+                    listener.cancel()
+                    exit(0)
+                }
+            })
+        }
         listener.newConnectionHandler = { connection in
             connection.start(queue:.main)
-            connection.receive(minimumIncompleteLength:fixture.count,maximumLength:fixture.count) { bytes,_,_,error in
+            let count = split ? 16 : fixture.count
+            connection.receive(minimumIncompleteLength:count,maximumLength:count) { bytes,_,_,error in
                 guard !accepted, bytes != nil else { connection.cancel(); return }
-                guard error == nil, let bytes, bytes.count == fixture.count,
-                      SHA256.hash(data:bytes) == digest else { exit(3) }
-                accepted = true
-                connection.send(content:Data("pong".utf8),completion:.contentProcessed { error in
-                    if error != nil { exit(4) }
-                    DispatchQueue.main.asyncAfter(deadline:.now()+0.3) {
+                guard error == nil, let bytes, bytes.count == count else { exit(3) }
+                if split && bytes != fixture.prefix(16) {
+                    connection.receive(minimumIncompleteLength:1024*1024,maximumLength:1024*1024) { tail,_,done,error in
+                        guard error == nil, done, let tail, tail.count >= 32 else { exit(8) }
+                        let serial = tail.withUnsafeBytes { UInt64(littleEndian:$0.loadUnaligned(as:UInt64.self)) }
+                        guard frames.removeValue(forKey:serial) == SHA256.hash(data:bytes+tail) else { exit(9) }
+                        if serial < highest { reordered += 1 }
+                        highest = max(highest,serial)
+                        guard let metadata = connection.metadata(definition:NWProtocolQUIC.definition) as? NWProtocolQUIC.Metadata else { exit(10) }
+                        allowance += 1
+                        metadata.localMaxStreamsUnidirectional = allowance
                         connection.cancel()
-                        listener.cancel()
-                        exit(0)
+                        finish()
                     }
-                })
+                } else {
+                    guard control == nil, split || SHA256.hash(data:bytes) == digest else { exit(3) }
+                    control = connection
+                    finish()
+                }
             }
         }
         listener.start(queue:.main)
