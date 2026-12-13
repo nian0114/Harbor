@@ -18,6 +18,30 @@ extension PairedFrameSample.Display {
 }
 #endif
 
+struct AgentPresentationWatchdog {
+    private var submitted: UInt64 = 0
+    private var shown: UInt64 = 0
+    private var waitingSince: Double?
+
+    mutating func submit(_ serial: UInt64, at now: Double) {
+        guard serial > submitted else { return }
+        submitted = serial
+        if waitingSince == nil { waitingSince = now }
+    }
+
+    mutating func present(_ serial: UInt64, at now: Double) {
+        guard serial > shown, serial <= submitted else { return }
+        shown = serial
+        waitingSince = shown == submitted ? nil : now
+    }
+
+    mutating func expiredStart(at now: Double, visible: Bool) -> Double? {
+        guard visible, submitted > shown else { waitingSince = nil; return nil }
+        guard let waitingSince else { self.waitingSince = now; return nil }
+        return now-waitingSince >= 1 ? waitingSince : nil
+    }
+}
+
 struct AgentDecodeWatchdog {
     var started: Double?
 
@@ -121,6 +145,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     private var next: UInt64 = 1
     private var credit = 8
     private var decodeWatchdog = AgentDecodeWatchdog()
+    private var presentationWatchdog = AgentPresentationWatchdog()
     private var stalledSince: Double?
     private let decoder = AgentPictureDecoder()
     private let decodeQueue = DispatchQueue(label:"harbor.agent.decode",qos:.userInteractive)
@@ -393,7 +418,9 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                                 times:timing)
                         }
                         #endif
+                        self.presentationWatchdog.submit(serial,at:CACurrentMediaTime())
                         guard target.displayAgent(frame.0,serial:serial,first:first,presented:{ [weak self] seq,time in
+                            self?.presentationWatchdog.present(seq,at:CACurrentMediaTime())
                             #if DEBUG
                             if let self { self.sample?.presented(seq,at:time,link:self.stats) }
                             #endif
@@ -539,11 +566,12 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         targetValid = { true }
     }
 
-    func simulateStalledDecode(on canvas: RemoteAppCanvasView) {
+    func simulateStalledDecode(on canvas: RemoteAppCanvasView, presentation: Bool = false) {
         target = canvas
         targetValid = { true }
         switched = true
-        decodeWatchdog.started = CACurrentMediaTime()
+        if presentation { presentationWatchdog.submit(1,at:CACurrentMediaTime()) }
+        else { decodeWatchdog.started = CACurrentMediaTime() }
         startMonitoring()
     }
     #endif
@@ -556,6 +584,11 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         #endif
         if let start = decodeWatchdog.expiredStart(at:CACurrentMediaTime()) {
             fallback(L("视频解码失败"),since:start)
+            return
+        }
+        let visible = target?.window?.occlusionState.contains(.visible) == true
+        if let start = presentationWatchdog.expiredStart(at:CACurrentMediaTime(),visible:visible) {
+            fallback(L("画面呈现失败"),since:start)
             return
         }
         heartbeat()

@@ -96,6 +96,24 @@ final class RemoteAppRenderingTests: XCTestCase {
     @MainActor func testPairedPicturePreservesNativeCanvasAndLatestSurface() async throws {
         try await checkRecovery(stall:false)
     }
+    func testPresentationDeadlineRequiresVisiblePendingFramesAndForwardProgress() {
+        var monitor = AgentPresentationWatchdog()
+        monitor.submit(1,at:1)
+        monitor.submit(2,at:1.9)
+        XCTAssertEqual(monitor.expiredStart(at:2,visible:true),1)
+        monitor.present(1,at:2.1)
+        monitor.present(1,at:3)
+        XCTAssertNil(monitor.expiredStart(at:3,visible:true))
+        XCTAssertEqual(monitor.expiredStart(at:3.2,visible:true),2.1)
+        XCTAssertNil(monitor.expiredStart(at:4,visible:false))
+        XCTAssertNil(monitor.expiredStart(at:60,visible:true))
+        XCTAssertEqual(monitor.expiredStart(at:61,visible:true),60)
+        monitor.present(2,at:62)
+        XCTAssertNil(monitor.expiredStart(at:120,visible:true))
+    }
+    @MainActor func testStalledPresentationRestoresNativeCanvasWithinTwoSeconds() async throws {
+        try await checkRecovery(stall:true,presentation:true)
+    }
     @MainActor func testStalledDecoderRestoresNativeCanvasWithinTwoSeconds() async throws {
         try await checkRecovery(stall:true)
     }
@@ -108,7 +126,7 @@ final class RemoteAppRenderingTests: XCTestCase {
     @MainActor func testPictureStreamEndingBeforeReceiveRestoresNative() async throws {
         try await checkRecovery(stall:false,streamEnded:true)
     }
-    @MainActor private func checkRecovery(stall: Bool, rebind: Bool = false, downgrade: Bool = false, streamEnded: Bool = false) async throws {
+    @MainActor private func checkRecovery(stall: Bool, rebind: Bool = false, downgrade: Bool = false, streamEnded: Bool = false, presentation: Bool = false) async throws {
         guard let path = ProcessInfo.processInfo.environment["HARBOR_H264_FIXTURE"] else {
             throw XCTSkip("Requires the encoder fixture")
         }
@@ -190,7 +208,7 @@ final class RemoteAppRenderingTests: XCTestCase {
         pixels.withUnsafeBytes { canvas.receiveSurface($0.baseAddress!,width:4,height:3) }
         if stall {
             s.pairPanel = AgentPairPanel(s,host:"",rail:true)
-            s.pairPanel?.simulateStalledDecode(on:canvas)
+            s.pairPanel?.simulateStalledDecode(on:canvas,presentation:presentation)
         } else if streamEnded {
             let panel = AgentPairPanel(s,host:"",rail:true)
             s.pairPanel = panel
@@ -227,7 +245,7 @@ final class RemoteAppRenderingTests: XCTestCase {
         let elapsed = try XCTUnwrap(s.agentFallback?.milliseconds)
         if stall {
             XCTAssertGreaterThanOrEqual(elapsed,1000)
-            XCTAssertEqual(s.agentFallback?.reason,L("视频解码失败"))
+            XCTAssertEqual(s.agentFallback?.reason,presentation ? L("画面呈现失败") : L("视频解码失败"))
             XCTAssertNil(s.pairPanel)
         }
         XCTAssertLessThan(elapsed,2000)
