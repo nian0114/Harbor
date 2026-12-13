@@ -2,22 +2,27 @@
 from pathlib import Path
 import subprocess
 import tempfile
+import time
 
 ROOT = Path(__file__).resolve().parents[1]
 CLIENT = ROOT / ".cache/windows-agent/quic-mac-1.26.0/client"
 
 
-def check(folder, pin, protocol, expected, client="client.der", fixture=None):
+def check(folder, pin, protocol, expected, client="client.der", fixture=None, split=False):
     extra = [fixture] if fixture else []
+    if split:
+        extra.append("split")
     server = subprocess.Popen(["./listener",client,*extra], cwd=folder, stdout=subprocess.PIPE, text=True)
     try:
         port = int(server.stdout.readline())
+        started = time.monotonic()
         result = subprocess.run([CLIENT, str(port), pin, protocol,*extra], cwd=folder, timeout=6)
-        print(pin, protocol, result.returncode, flush=True)
+        elapsed = (time.monotonic()-started)*1000
         if expected:
             result.check_returncode()
             if server.wait(timeout=3):
                 raise RuntimeError(f"listener failed: {server.returncode}")
+            print("split" if split else "ordered", f"{elapsed:.1f} ms",server.stdout.read().strip())
         elif result.returncode != 9:
             raise RuntimeError("unexpected result for rejected connection")
     finally:
@@ -44,7 +49,9 @@ def main():
         check(folder, "server.pem", "invalid-test", False)
         fixture = Path(folder)/"video.hav2"
         run("python3", ROOT/"scripts/test-agent-encoder.py", "--fps","120","--seconds","2","--output",fixture)
-        check(folder, "server.pem", "harbor-test", True, fixture=fixture)
+        for _ in range(3):
+            check(folder, "server.pem", "harbor-test", True, fixture=fixture)
+            check(folder, "server.pem", "harbor-test", True, fixture=fixture, split=True)
 
 
 if __name__ == "__main__":
