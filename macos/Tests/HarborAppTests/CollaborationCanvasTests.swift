@@ -152,8 +152,22 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         let local=CollaborationGraph.Member(name:"Local peer",binding:.init(tabID:UUID(),paneID:UUID()))
         var work=CollaborationGraph.Work(name:"Round trip")
         work.assignments=[local.id,member.id].map { .init(memberID:$0) }
-        design.change { graph in graph.members.append(local); graph.works.append(work) }
+        let checker=CollaborationGraph.Member(name:"Local reviewer",binding:.init(tabID:UUID(),paneID:UUID()))
+        var review=CollaborationGraph.Work(name:"Check delivery",kind:.review)
+        review.assignments=[.init(memberID:checker.id)]
+        review.reworkTarget=work.id
+        design.change { graph in
+            graph.members.append(contentsOf:[local,checker])
+            graph.works.append(contentsOf:[work,review])
+            graph.edges.append(.init(from:work.id,to:review.id))
+        }
         let credential=try design.board.register(member:local.id,process:UUID())
+        let checkCredential=try design.board.register(member:checker.id,process:UUID())
+        var reviewer=AgentAvailability()
+        reviewer.connected=true
+        reviewer.processIdentity=checkCredential.processIdentity
+        try design.board.updateAvailability(member:checker.id,reviewer,at:Date())
+        try design.board.hello(checkCredential)
         try design.board.hello(credential)
         try press("collaboration-ssh-board",design)
         let ready=Date(timeIntervalSinceNow:6)
@@ -207,6 +221,10 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         XCTAssertEqual(task.ticket?.id,issued.id)
         XCTAssertEqual(task.ticket?.memberID,member.id)
         XCTAssertEqual(task.ticket?.ownerConfirmed,true)
+        func reviewOffer() throws -> CollaborationBoard.ManualOffer? {
+            try design.board.manualOffer(member:checker.id,process:checkCredential.processIdentity,at:Date())
+        }
+        XCTAssertNil(try reviewOffer())
         try press("collaboration-ssh-board",design)
         XCTAssertFalse(design.board.snapshot.availability[member.id]?.connected ?? true)
         XCTAssertTrue(design.board.snapshot.engine.runs[work.id]?.tickets.isEmpty == true)
@@ -263,6 +281,8 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         }
         var completion=BoardPost(channel:design.editor.graph.id,workID:work.id,round:1,kind:.deliver,summary:"Remote delivery")
         completion.ticketID=issued.id
+        completion.audience = .members
+        completion.recipients=[local.id,checker.id]
         XCTAssertEqual(try deliver(completion).error,"stale_round")
         XCTAssertEqual(design.board.snapshot.engine.runs[work.id]?.tickets,[replacement])
         completion.ticketID=replacement.id
@@ -272,6 +292,34 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         XCTAssertEqual(design.board.snapshot.engine.runs[work.id]?.phase,.passed)
         XCTAssertEqual(design.board.snapshot.engine.runs[work.id]?.results.count,1)
         try design.board.acknowledge(completion.id,credential:credential)
+        func check(_ verdict:CollaborationEngine.Verdict) throws {
+            let offer=try XCTUnwrap(reviewOffer())
+            XCTAssertEqual(offer.ticket.workID,review.id)
+            let ticket=try design.board.confirmManual(offer,at:Date())
+            var result=BoardPost(channel:design.editor.graph.id,workID:review.id,round:ticket.round,kind:.check,summary:"Review delivery")
+            result.ticketID=ticket.id
+            result.result=verdict
+            result.evidence=[.init(kind:.message,location:completion.id.uuidString)]
+            try design.board.post(result,credential:checkCredential,at:Date())
+        }
+        try check(.fail)
+        XCTAssertEqual(design.board.snapshot.engine.runs[work.id]?.failures[member.id],1)
+        XCTAssertNil(try reviewOffer())
+        design.synchronizeLocalRuntime()
+        try press("collaboration-manual-task",design)
+        let repairAlert=try XCTUnwrap(window.attachedSheet?.contentView)
+        let repairConfirm:NSButton=try find("collaboration-confirm-task",in:repairAlert)
+        repairConfirm.performClick(nil); pump()
+        let repair=try XCTUnwrap(design.board.snapshot.engine.runs[work.id]?.tickets.first)
+        XCTAssertEqual(repair.round,replacement.round+1)
+        completion.id=UUID()
+        completion.round=repair.round
+        completion.ticketID=repair.id
+        XCTAssertEqual(try deliver(completion).message?.id,completion.id)
+        try design.board.acknowledge(completion.id,credential:credential)
+        try check(.pass)
+        XCTAssertEqual(design.board.snapshot.engine.runs[review.id]?.phase,.passed)
+        XCTAssertEqual(design.board.snapshot.engine.runs[work.id]?.failures[member.id],0)
         let stop = home.appendingPathComponent("exit-helper")
         try Data().write(to:stop)
         let disconnect = Date(timeIntervalSinceNow:6)
@@ -285,7 +333,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         XCTAssertTrue(design.board.snapshot.availability[member.id]?.connected == true)
         XCTAssertFalse(design.board.snapshot.availability[member.id]?.contractAcknowledged ?? true)
         XCTAssertEqual(try shellState("after"),initialShell)
-        XCTAssertEqual(design.board.snapshot.messages.last?.deliveries[local.id],.acknowledged)
+        XCTAssertEqual(design.board.snapshot.messages.first { $0.id == completion.id }?.deliveries[local.id],.acknowledged)
         XCTAssertEqual(design.board.snapshot.messages.first { $0.id == queued.id }?.deliveries[member.id],.acknowledged)
         XCTAssertEqual(ssh.session?.inputIdentity,identity)
         source.kill()
