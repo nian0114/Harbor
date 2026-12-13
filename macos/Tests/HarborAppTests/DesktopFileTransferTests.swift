@@ -156,6 +156,80 @@ final class DesktopFileTransferTests:AppControllerTestCase {
         }
     }
 
+    func testLiveVNCClipboardDirections() throws {
+        try exerciseClipboard(extended:false)
+        try exerciseClipboard(extended:true)
+    }
+    private func exerciseClipboard(extended:Bool) throws {
+        guard let path = ProcessInfo.processInfo.environment["HARBOR_VNC_FIXTURE"] else {
+            throw XCTSkip("Set HARBOR_VNC_FIXTURE to the loopback test server")
+        }
+        let server = Process(), pipe = Pipe()
+        server.executableURL = URL(fileURLWithPath:path)
+        server.environment = ["HARBOR_VNC_CLIP_TEST":extended ? "extended" : "legacy"]
+        server.standardOutput = pipe
+        try server.run()
+        defer {
+            if server.isRunning { server.terminate() }
+            server.waitUntilExit()
+        }
+        var options = hb_rd_opts()
+        options.proto = HB_RD_VNC
+        options.audio = true
+        options.width = 1920
+        options.height = 1080
+        options.port = try XCTUnwrap(Int32(String(decoding:pipe.fileHandleForReading.availableData,as:UTF8.self)
+            .trimmingCharacters(in:.whitespacesAndNewlines)))
+        let rd = try XCTUnwrap("127.0.0.1".withCString { host in
+            "fixture".withCString { password in
+                options.host = host
+                options.password = password
+                return hb_rd_new(&options)
+            }
+        })
+        defer { hb_rd_close(rd); hb_rd_free(rd) }
+        var texts = [String]()
+        func waitForBlock(_ index:Int?) throws {
+            let deadline = Date(timeIntervalSinceNow:5)
+            while Date() < deadline {
+                var event = hb_rd_event()
+                while hb_rd_next_event(rd,&event) {
+                    defer { hb_rd_event_clear(&event) }
+                    if event.type == HB_RD_EV_CLIPBOARD { texts.append(event.text.str) }
+                    if event.type == HB_RD_EV_FRAME {
+                        var pixels: UnsafePointer<UInt8>?
+                        var w:Int32 = 0, h:Int32 = 0, stride:Int32 = 0
+                        guard hb_rd_fb_lock(rd,&pixels,&w,&h,&stride) else { continue }
+                        defer { hb_rd_fb_unlock(rd) }
+                        XCTAssertEqual(w,640)
+                        XCTAssertEqual(h,480)
+                        guard let index else { return }
+                        guard let pixels, w == 640, h == 480 else { continue }
+                        let offset = 16*Int(stride)+(index*32+16)*4
+                        if pixels[offset] > 64 {
+                            XCTAssertGreaterThan(pixels[offset],230,"Unexpected client text in round \(index)")
+                            return
+                        }
+                    }
+                }
+                RunLoop.main.run(until:Date(timeIntervalSinceNow:0.01))
+            }
+            XCTFail("VNC server did not acknowledge round \(String(describing:index))")
+            throw CocoaError(.fileReadUnknown)
+        }
+        try waitForBlock(nil)
+        for (i,policy) in [HB_RD_CLIP_BOTH,HB_RD_CLIP_SEND,HB_RD_CLIP_RECEIVE,HB_RD_CLIP_NONE].enumerated() {
+            texts.removeAll()
+            hb_rd_set_clipboard_policy(rd,policy)
+            hb_rd_clipboard(rd,extended ? "\u{4e2d}\u{1f30a}" : "caf\u{e9}")
+            hb_rd_key(rd,UInt32(49+i),0,true)
+            hb_rd_key(rd,UInt32(49+i),0,false)
+            try waitForBlock(i)
+            XCTAssertEqual(texts,i == 0 || i == 2 ? [extended ? "\u{6587}\u{1f30a}" : "ol\u{e9}"] : [])
+        }
+        XCTAssertEqual(hb_rd_audio_bytes(rd),0)
+    }
+
     func testLiveVNCDirect() throws { try exerciseVNC(tunnel:false) }
     func testLiveVNCTunnel() throws { try exerciseVNC(tunnel:true) }
     private func exerciseVNC(tunnel:Bool) throws {
