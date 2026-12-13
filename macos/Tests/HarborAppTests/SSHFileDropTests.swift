@@ -141,16 +141,36 @@ final class SSHFileDropTests:AppControllerTestCase {
         let prefix = try XCTUnwrap(hb_session_input_prefix(ssh.session?.sess)); defer { free(prefix) }
         XCTAssertEqual(String(cString:prefix),try XCTUnwrap(TerminalFileDrop.text(paths:renamed.paths)).trimmingCharacters(in:.whitespaces))
     }
+    func testSameNameDropKeepsBothSourcesInOrder() throws {
+        let other = root.appendingPathComponent("other")
+        try FileManager.default.createDirectory(at:other,withIntermediateDirectories:true)
+        let first = root.appendingPathComponent("报告 ①.txt"),second = other.appendingPathComponent(first.lastPathComponent)
+        try Data("first".utf8).write(to:first)
+        try Data("second".utf8).write(to:second)
+        XCTAssertTrue(ssh.fileDrop.drop([first,second,first],point:NSPoint(x:30,y:100),option:false))
+        let job = try XCTUnwrap(ssh.fileDrop.job)
+        settle { job.finished }
+        XCTAssertEqual(job.state,.done,job.error ?? "")
+        XCTAssertEqual(Set(job.paths).count,2)
+        XCTAssertEqual(try job.paths.map { try Data(contentsOf:URL(fileURLWithPath:$0)) },[Data("first".utf8),Data("second".utf8)])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath:destination.path).count,2)
+    }
     func testCancellationDrainsNativeRequestsAndRemovesPartialDestination() throws {
         let file = root.appendingPathComponent("cancel.bin")
         FileManager.default.createFile(atPath:file.path,contents:nil)
         let handle = try FileHandle(forWritingTo:file); try handle.truncate(atOffset:64*1024*1024); try handle.close()
-        let job = SessionUploadJob(target:.init(hostID:ssh.conn.hostId,quickTarget:ssh.conn.quickTarget,endpoint:ssh.conn.verifiedEndpointIdentity),urls:[file],directory:destination.path,window:window)
+        let other = root.appendingPathComponent("other")
+        try FileManager.default.createDirectory(at:other,withIntermediateDirectories:true)
+        let queued = other.appendingPathComponent(file.lastPathComponent)
+        try Data("queued".utf8).write(to:queued)
+        let job = SessionUploadJob(target:.init(hostID:ssh.conn.hostId,quickTarget:ssh.conn.quickTarget,endpoint:ssh.conn.verifiedEndpointIdentity),urls:[file,queued],directory:destination.path,window:window)
         defer { job.dispose() }
         var requested = false
         job.onChange = { if job.state == .uploading,!requested { requested = true; job.cancel() } }
         job.start(); settle { job.finished }
         XCTAssertTrue(requested); XCTAssertEqual(job.state,.cancelled)
+        XCTAssertEqual(job.items[1].request,0)
+        XCTAssertTrue(job.items[1].skipped)
         XCTAssertTrue(job.paths.isEmpty)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath:destination.path),[])
         XCTAssertTrue(ssh.session?.alive == true)
