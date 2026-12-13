@@ -65,6 +65,12 @@ func main() {
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 	if len(os.Args) > 1 {
+		if len(os.Args) == 3 && os.Args[1] == "--publish-agent" {
+			if err := publishAgent(os.Args[2]); err != nil {
+				message(err.Error(), 0x10)
+			}
+			return
+		}
 		if len(os.Args) == 2 && os.Args[1] == "--receive-pointer" {
 			if err := pastePointer(); err != nil {
 				message(err.Error(), 0x10)

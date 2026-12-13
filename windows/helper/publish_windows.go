@@ -90,6 +90,26 @@ func publish(app systemApp, path string) error {
 	})
 }
 
+func publishAgent(digest string) error {
+	root, err := windows.KnownFolderPath(windows.FOLDERID_ProgramFilesX64, 0)
+	if err != nil {
+		return err
+	}
+	existing, err := publishedApps()
+	if err != nil {
+		return err
+	}
+	return offerAgent(root, digest, existing, func(alias, path string) bool {
+		return message(fmt.Sprintf("Publish %s for remote users on this PC?\n\n%s\nSHA-256: %s\n\nCommand-line arguments are disabled. Sharing still requires separate confirmation.", alias, path, digest), 0x124) == 6
+	}, func(app systemApp, path string) error {
+		if err := publish(app, path); err != nil {
+			return fmt.Errorf("Could not publish Harbor.Agent. Administrator access is required.\n%w", err)
+		}
+		message("Harbor.Agent published.", 0x40)
+		return nil
+	})
+}
+
 func offerPublication(existing []string) {
 	dir, err := windows.GetSystemDirectory()
 	if err != nil {
