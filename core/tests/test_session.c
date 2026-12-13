@@ -834,7 +834,9 @@ static void test_input_context(void)
     hb_vt_feed(vt, idle, strlen(idle));
     CHECK(hb_session_input_state(s).state == HB_INPUT_IDLE);
     CHECK(hb_session_input_state(s).revision > first.revision);
+    uint64_t before_write = hb_session_input_generation(s);
     hb_session_write(s, "sleep 1\n", 8);
+    CHECK(hb_session_input_generation(s) > before_write);
     CHECK(wait_input(s, HB_INPUT_BUSY));
     CHECK(wait_input(s, HB_INPUT_IDLE));
     const char *secret = "read -s -p 'Password: ' value\n";

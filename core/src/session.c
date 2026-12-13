@@ -92,6 +92,7 @@ struct hb_session {
     int input_row, input_col;
     uint64_t input_pushed;
     uint64_t input_revision;
+    uint64_t input_generation;
     hb_input_state input_last_state;
     pid_t input_last_foreground;
     bool osc133_seen;            /* 见过任一 'B' → OSC 133 路径接管 */
@@ -561,9 +562,19 @@ static void sess_feed_output(hb_session *s, const char *bytes, size_t len)
 static void watch_input(hb_session *s)
 {
     pthread_mutex_lock(&s->mu);
+    s->input_generation++;
     if (s->watch)
         hb_watch_input(s->watch, hb_now_ms());
     pthread_mutex_unlock(&s->mu);
+}
+
+uint64_t hb_session_input_generation(hb_session *s)
+{
+    if (!s) return 0;
+    pthread_mutex_lock(&s->mu);
+    uint64_t generation = s->input_generation;
+    pthread_mutex_unlock(&s->mu);
+    return generation;
 }
 
 /* 排空命中队列并更新建议轮询时刻；session 线程每轮循环后调用。 */

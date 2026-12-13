@@ -131,6 +131,30 @@ final class SSHFileDropTests:AppControllerTestCase {
         XCTAssertEqual(job.state,.done)
         XCTAssertEqual(try Data(contentsOf:destination.appendingPathComponent(file.lastPathComponent)),Data("auto".utf8))
     }
+    func testEditingAndClearingDuringUploadRequiresManualInsertion() throws {
+        Vault.shared.setSetting("ssh_drop_mode","upload")
+        Vault.shared.setSetting("ssh_drop_insert_paths","1")
+        let file = root.appendingPathComponent("manual.txt")
+        try Data("manual".utf8).write(to:file)
+        XCTAssertTrue(ssh.fileDrop.drop([file],point:NSPoint(x:10,y:100),option:false))
+        let job = try XCTUnwrap(ssh.fileDrop.job)
+        XCTAssertFalse(job.finished)
+        let session = try XCTUnwrap(ssh.session)
+        hb_session_write(session.sess,"x\u{7f}",2)
+        settle { job.finished }
+        XCTAssertEqual(job.state,.done)
+        func prefix() -> String? {
+            guard let raw = hb_session_input_prefix(session.sess) else { return nil }
+            defer { free(raw) }
+            return String(cString:raw)
+        }
+        let generation = hb_session_input_generation(session.sess)
+        ssh.fileDrop.insertPaths(automatic:true)
+        XCTAssertEqual(hb_session_input_generation(session.sess),generation)
+        XCTAssertEqual(prefix(),"")
+        ssh.fileDrop.insertPaths(automatic:false)
+        settle { prefix()?.contains("manual.txt") == true }
+    }
     func testAutomaticUploadKeepsAnInputLineTheUserEditedDuringTransfer() throws {
         Vault.shared.setSetting("ssh_drop_mode","upload"); Vault.shared.setSetting("ssh_drop_insert_paths","1")
         let file = root.appendingPathComponent("do-not-insert.txt"); try Data("auto".utf8).write(to:file)
