@@ -1338,8 +1338,15 @@ static bool rdp_run_attempt(hb_rd *rd, bool force_32)
     freerdp_client_add_dynamic_channel(s, 1, (const char *[]){ "HarborAgent" });
 #endif
 
-    HANDLE wake = CreateFileDescriptorEventA(NULL, FALSE, FALSE,
-                                             rd->cmd_r, WINPR_FD_READ);
+    /* WinPR 3.32 on macOS copies the initial fd into both pipe slots but
+     * detaches only the read slot on CloseHandle. Attach after creation so
+     * the write slot stays invalid and hb_rd_free alone owns cmd_r. */
+    HANDLE wake = CreateFileDescriptorEventA(NULL, FALSE, FALSE, -1, WINPR_FD_READ);
+    if (!wake || SetEventFileDescriptor(wake, rd->cmd_r, WINPR_FD_READ) < 0) {
+        hb__rd_error(rd, HB_RD_ERR_PROTOCOL, HB_TR("无法创建 FreeRDP 上下文"),
+                     "command event setup failed");
+        goto out;
+    }
     if (hb__rd_closing(rd))
         goto out;
     if(!apply_remote_application(s,&rd->o)){
