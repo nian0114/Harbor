@@ -163,6 +163,7 @@ def trial(probe, native, report):
         elif longest >= 1000:
             issues.add("presentationStall")
     measured = pacing["measured"]
+    leading = trailing = loss = None
     if measured < 2:
         issues.add("insufficientFrames")
     else:
@@ -176,9 +177,12 @@ def trial(probe, native, report):
             raise ValueError("inconsistent Mac frame counts")
         if lo < first or hi > last:
             issues.add("markerAlignment")
+        else:
+            leading, trailing = lo-first, last-hi
+            loss = (leading+pacing["lostFrames"]+trailing)/probe["submitted"]
         if pacing["fps"] < tier-0.5:
             issues.add("fps")
-        if pacing["lossRatio"] >= 0.01:
+        if pacing["lossRatio"] >= 0.01 or (loss is not None and loss >= 0.01):
             issues.add("loss")
         if pacing["longIntervalRatio"] >= 0.01:
             issues.add("longIntervals")
@@ -195,7 +199,9 @@ def trial(probe, native, report):
                 or not 0 <= report.get("p95MS", -1) <= report.get("p95UpperMS", -1) <= 50):
             issues.add("latency")
     return dict(startQPC100ns=start, lastPresentationSeconds=pacing["lastTimes"].get("present"),
-                sourceHz=probe["submitted"]/duration, fps=pacing["fps"], loss=pacing.get("lossRatio"),
+                sourceHz=probe["submitted"]/duration, fps=pacing["fps"], loss=loss,
+                intervalLoss=pacing.get("lossRatio"), leadingFramesMissing=leading,
+                trailingFramesMissing=trailing,
                 measuredSeconds=pacing["seconds"], maxIntervalMS=longest,
                 rdpMbps=rdp_rate, agentMbps=agent_rate,
                 macResources=resources, probeResources=source_resources, agentResources=agent_resources, gpu=gpu,
