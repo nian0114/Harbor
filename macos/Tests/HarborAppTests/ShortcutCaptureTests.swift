@@ -5,6 +5,21 @@ import XCTest
 @testable import Harbor
 
 final class ShortcutCaptureTests: XCTestCase {
+    func testRestoringMarkdownShortcutResolvesReopenConflict() throws {
+        let kit = ShortcutKit.shared
+        for (index,row) in kit.rows.enumerated() {
+            XCTAssertNil(ShortcutTable.conflict(kit.rows,skip:index,key:row.key,mods:row.mods),row.id)
+        }
+        let preview = try XCTUnwrap(kit.rows.firstIndex { $0.id == "markdown-preview" })
+        let reopen = try XCTUnwrap(kit.rows.firstIndex { $0.id == "reopen-tab" })
+        kit.commit(reopen,accel:"cmd+shift+m")
+        XCTAssertEqual(kit.rows[preview].key,"")
+        kit.apply(preview,accel:nil)
+        kit.reload()
+        XCTAssertEqual(kit.rows[preview].key,"m")
+        XCTAssertEqual(kit.rows[reopen].key,"")
+    }
+
     private var saved: [String] = []
     override func setUp() {
         _ = NSApplication.shared
