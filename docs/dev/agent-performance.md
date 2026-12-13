@@ -58,9 +58,9 @@
 
 ## M10 配对窗口诊断
 
-原生 RAIL 对照组使用 Debug 版 Harbor，启动时设置 `HARBOR_RAIL_MARKER_FPS=120` 或 `60`，保持原生画面模式。通过 RemoteApp 打开下面的纯渲染探针，先让等待动画在 Mac 显示，再按回车。关闭窗口后读取标准输出 `Native RAIL marker ` 后的 JSON。仅支持 1920×1080 独立窗口图面，须实际呈现过等待标记才输出。没有报告时该轮缺乏证据。共享桌面裁剪和缩放后的其他图面尺寸尚未覆盖。
+原生 RAIL 对照组使用 Debug 版 Harbor，启动时设置 `HARBOR_RAIL_MARKER_FPS=120` 或 `60`，保持原生画面模式。通过 RemoteApp 打开下面的纯渲染探针，先让等待动画在 Mac 显示，再按回车。关闭窗口后读取标准输出 `Native RAIL marker ` 后的 JSON。支持 1920×1080 独立图面或共享桌面中的 1920×1080 窗口，须实际呈现过等待标记才输出。没有报告时该轮缺乏证据。
 
-采样在纹理上传成功后记录源标记，随对应 Metal 命令的实际呈现回调计数。重复呈现单列为 `duplicates`，不增加有效帧数。检查 `unreadable`、`pacing.rejected`、首尾标记与测量时长。独立的原生和 Agent 测试使用同档位，分别核对 Windows 探针输出。
+采样在绘制命令中从实际纹理复制 128×32 标记区域，随对应 Metal 命令的实际呈现回调计数。共享桌面按窗口原点偏移。标记未完整落在单个可见矩形中时计为不可读。重复呈现单列为 `duplicates`，不增加有效帧数。检查 `unreadable`、`pacing.rejected`、首尾标记与测量时长。独立的原生和 Agent 测试使用同档位，分别核对 Windows 探针输出。
 
 在 Windows RDP 会话内运行 `HarborProbe.exe --source 120 60`。第一项可选 60 或 120 FPS，第二项可选 60 或 3600 秒。探针只渲染，不另启 WGC 采集或 MF 编码。等待时动画持续运动，标记固定为 `0xffffffff`。完成共享和 RemoteApp 绑定后，在探针窗口按回车，帧号从 1 开始，预热 1 秒后按指定时长测量。Esc 取消。Mac 配对报告忽略正式帧之前的等待标记，首个正式呈现帧开始预热。
 

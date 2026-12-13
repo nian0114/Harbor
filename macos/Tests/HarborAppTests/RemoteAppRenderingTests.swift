@@ -8,10 +8,18 @@ import XCTest
 
 final class RemoteAppRenderingTests: XCTestCase {
     @MainActor func testNativeRailMarkersFollowPresentedSurfaces() async throws {
+        try await checkMarkers(shared:false)
+    }
+    @MainActor func testNativeRailMarkersFollowSharedDesktopCrop() async throws {
+        try await checkMarkers(shared:true)
+    }
+    @MainActor private func checkMarkers(shared: Bool) async throws {
         let s = session()
         defer { s.free_() }
         let source = try XCTUnwrap(RemoteAppFramebuffer(session:s))
-        let canvas = try XCTUnwrap(RemoteAppCanvasView(source:source,state:try state()))
+        let canvas = try XCTUnwrap(RemoteAppCanvasView(source:source,state:try state([
+            "width":1920,"height":1080,"client_width":1920,"client_height":1080,
+            "visibility_known":shared,"visibility":[[0,0,1920,1080]]])))
         let sample = try XCTUnwrap(NativeRailSample(target:120))
         canvas.nativeSample = sample
         let window = NSWindow(contentRect:NSRect(x:100,y:100,width:480,height:270),
@@ -31,13 +39,19 @@ final class RemoteAppRenderingTests: XCTestCase {
         }
         XCTAssertTrue(window.occlusionState.contains(.visible))
         try await Task.sleep(nanoseconds:150_000_000)
-        var pixels = [UInt8](repeating:0,count:1920*1080*4)
+        let width = shared ? 2048 : 1920, height = shared ? 1100 : 1080
+        var pixels = [UInt8](repeating:0,count:width*height*4)
         func show(_ marker: UInt32) async throws {
             let before = canvas.presentedFrames
             pixels.withUnsafeMutableBufferPointer { data in
-                let offset = (64*1920+64)*4
-                XCTAssertTrue(hb_marker_write(data.baseAddress!+offset,data.count-offset,1920*4,marker))
-                canvas.receiveSurface(data.baseAddress!,width:1920,height:1080)
+                let offset = (shared ? 65*width+66 : 64*width+64)*4
+                XCTAssertTrue(hb_marker_write(data.baseAddress!+offset,data.count-offset,width*4,marker))
+                if !shared { canvas.receiveSurface(data.baseAddress!,width:width,height:height) }
+            }
+            if shared {
+                let region = CGRect(x:66,y:65,width:128,height:32)
+                publish(s,pixels:pixels,width:width,height:height,rect:region)
+                source.damage(region)
             }
             canvas.updateLayer()
             CATransaction.flush()
@@ -59,6 +73,14 @@ final class RemoteAppRenderingTests: XCTestCase {
         XCTAssertEqual(report.pacing.measured,2)
         XCTAssertGreaterThanOrEqual(report.duplicates,1)
         XCTAssertEqual(report.unreadable,0)
+        if shared {
+            canvas.state = try state(["width":1920,"height":1080,"client_width":1920,"client_height":1080,
+                                      "visibility":[[256,0,1920,1080]]])
+            try await show(124)
+            XCTAssertEqual(sample.report.lastMarker,123)
+            XCTAssertEqual(sample.report.pacing.measured,2)
+            XCTAssertGreaterThan(sample.report.unreadable,0)
+        }
     }
     private enum FixtureError: Error { case invalidState }
     func testDecodeDeadlineOnlyAppliesToInFlightPictures() {
