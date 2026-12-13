@@ -211,6 +211,20 @@ final class CollaborationEngineTests:XCTestCase {
         try complete(replacement,.pass,engine:&engine)
         XCTAssertEqual(engine.runs[work.id]?.phase,.passed)
     }
+    func testReplacementResolvesBlockedDelivery() throws {
+        let graph = try repairGraph(), work = graph.works[0].id
+        var engine = try CollaborationEngine(graph:graph), states = availability(graph)
+        let original = try XCTUnwrap(try engine.claim(availability:states,at:now).first)
+        try complete(original,.blocked,engine:&engine)
+        XCTAssertEqual(engine.runs[work]?.phase,.blocked)
+        states[original.memberID]?.connected = false
+        let substitute = try XCTUnwrap(try engine.claim(availability:states,at:now).first)
+        XCTAssertNotEqual(substitute.memberID,original.memberID)
+        try complete(substitute,.pass,engine:&engine)
+        XCTAssertEqual(engine.runs[work]?.phase,.passed)
+        XCTAssertEqual(engine.runs[work]?.results.map(\.memberID),[substitute.memberID])
+        XCTAssertEqual(engine.runs[work]?.dispatched?.map(\.id),[original.id,substitute.id])
+    }
     func testParallelDeliveryWaitsForAnActualReplacement() throws {
         for kind in [CollaborationGraph.WorkKind.execution, .audit] {
             var graph = try repairGraph()

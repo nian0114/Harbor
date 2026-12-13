@@ -260,7 +260,10 @@ public struct CollaborationEngine: Codable, Equatable {
                 if !assisting {
                     if let index = run.executors.firstIndex(of:assignment.memberID) ??
                         run.executors.firstIndex(where:vacancies.contains) {
-                        vacancies.remove(run.executors[index])
+                        let previous = run.executors[index]
+                        if vacancies.remove(previous) != nil, previous != assignment.memberID {
+                            run.results.removeAll { $0.memberID == previous && $0.verdict == .blocked }
+                        }
                         run.executors[index] = assignment.memberID
                     } else {
                         run.executors.append(assignment.memberID)
