@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <optional>
+#include <array>
 
 namespace harbor {
 struct WindowIdentity {
@@ -8,6 +9,19 @@ struct WindowIdentity {
     uint32_t session, pid, thread;
     uint64_t created;
     bool operator==(const WindowIdentity&) const = default;
+    std::array<uint8_t,40> header(uint64_t generation) const {
+        std::array<uint8_t,40> bytes{'H','A','W','1'};
+        auto put=[&](int offset,uint64_t value,int length) {
+            for (int i=0;i<length;i++) bytes[offset+i]=uint8_t(value>>(8*i));
+        };
+        put(4,session,4);
+        put(8,handle,8);
+        put(16,pid,4);
+        put(20,thread,4);
+        put(24,created,8);
+        put(32,generation,8);
+        return bytes;
+    }
 };
 
 class WindowConsent {

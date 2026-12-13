@@ -17,6 +17,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     private var control: NWConnection?
     private var authenticated = false
     private var viewer: AgentVideo?
+    private(set) var source: AgentWindowIdentity?
     private var queue = [UInt64:Data]()
     private var next: UInt64 = 1
     private var credit = 8
@@ -127,7 +128,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     private func listen(_ ip: IPv4Address,_ identity: AgentSessionIdentity) {
         let options = NWProtocolQUIC.Options(alpn:["harbor-agent-v1"])
         options.initialMaxStreamsUnidirectional = credit
-        options.initialMaxStreamDataUnidirectional = 8*1024*1024
+        options.initialMaxStreamDataUnidirectional = 8*1024*1024 + AgentWindowIdentity.size
         options.initialMaxData = 16*1024*1024
         let tls = options.securityProtocolOptions
         guard let local = sec_identity_create(identity.identity) else { failed(); return }
@@ -202,13 +203,15 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     private func receivePicture(_ connection: NWConnection, serial: UInt64) {
         guard serial >= next, serial-next < 8 else { close(); return }
         let id = ObjectIdentifier(connection)
-        let limit = 8*1024*1024
+        let limit = 8*1024*1024 + AgentWindowIdentity.size
         connection.receive(minimumIncompleteLength:limit+1,maximumLength:limit+1) { [weak self,weak connection] data,_,end,error in
             guard let self, let connection, self.pending.removeValue(forKey:id) != nil else { return }
             connection.cancel()
             guard self.grant != nil, end, error == nil, let data, data.count <= limit,
+                  let identity = AgentWindowIdentity(data), self.source == nil || self.source == identity,
                   self.queue[serial] == nil else { self.close(); return }
-            self.queue[serial] = data
+            self.source = identity
+            self.queue[serial] = data.dropFirst(AgentWindowIdentity.size)
             self.decodeNext()
         }
     }

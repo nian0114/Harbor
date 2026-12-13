@@ -2,7 +2,9 @@
 
 ## Paired window video
 
-After [PAIR and the stream 0 nonce exchange](dvc.md), the user separately selects and confirms one window. Each client unidirectional stream carries one HAV2 picture and ends with FIN. Stream ID `2 + 4 × (sequence − 1)` carries that sequence. This profile implies the HAV2 preamble for H.264 NV12, maximum 1920 × 1080, nominal 60 Hz. Do not send a preamble on stream 0. The actual software encoder may run at 30 Hz. Timestamps are nanoseconds in the sender’s monotonic clock domain.
+After [PAIR and the stream 0 nonce exchange](dvc.md), the user separately selects and confirms one window. Each client unidirectional stream carries a 40-byte HAW1 window header followed by one HAV2 picture and ends with FIN. Stream ID `2 + 4 × (sequence − 1)` carries that sequence. This profile implies the HAV2 preamble for H.264 NV12, maximum 1920 × 1080, nominal 60 Hz. Do not send a preamble on stream 0. The actual software encoder may run at 30 Hz. Timestamps are nanoseconds in the sender’s monotonic clock domain.
+
+The header starts with ASCII HAW1 followed by little-endian session ID (32 bits), HWND (64), process ID (32), thread ID (32), process creation FILETIME (64), and consent generation (64). All fields must be nonzero and identical throughout one grant. Never infer a RAIL mapping from a title or numeric HWND alone. The 8 MiB picture limit excludes these 40 bytes.
 
 Each record is at most 8 MiB including the header. A first picture or resize requires SPS, PPS and IDR. The sender queues up to three pictures and retains at most eight in-flight buffers until acknowledged. The Mac returns stream credit after decoding in order. A missing picture with later complete pictures waiting for two seconds terminates sharing. Idle windows do not trigger this check. Closing the viewer revokes pairing.
 

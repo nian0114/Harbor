@@ -153,9 +153,9 @@ void start(HWND parent,bool share=false) {
     target=selected;
     preview=std::make_unique<harbor::Preview>();
     sharing=share;
-    if (sharing) preview->deliver=[](auto bytes,auto width,auto height,auto capture,auto encoded) {
+    if (sharing) preview->deliver=[header=id.header(token)](auto bytes,auto width,auto height,auto capture,auto encoded) {
         return sharing && pairing && consent.valid(token,identify(target)) &&
-            pairing->sendPicture(bytes,width,height,capture,encoded);
+            pairing->sendPicture(header,bytes,width,height,capture,encoded);
     };
     encoding=share || (mfReady && SendMessageW(encodeBox,BM_GETCHECK,0,0)==BST_CHECKED);
     nextUpdate=0;

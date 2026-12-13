@@ -1,6 +1,25 @@
 import Foundation
 import CoreVideo
 
+struct AgentWindowIdentity: Equatable {
+    let session, pid, thread: UInt32
+    let handle, created, generation: UInt64
+    static let size = 40
+    init?(_ data: Data) {
+        guard data.count >= Self.size, data.starts(with:"HAW1".utf8) else { return nil }
+        func field<T: FixedWidthInteger>(_ offset: Int) -> T {
+            data.withUnsafeBytes { T(littleEndian:$0.loadUnaligned(fromByteOffset:offset,as:T.self)) }
+        }
+        session = field(4)
+        handle = field(8)
+        pid = field(16)
+        thread = field(20)
+        created = field(24)
+        generation = field(32)
+        guard session != 0, handle != 0, pid != 0, thread != 0, created != 0, generation != 0 else { return nil }
+    }
+}
+
 final class AgentPictureDecoder {
     private final class Input {
         // Paired v1 always uses H.264 NV12, at most 1920x1080.

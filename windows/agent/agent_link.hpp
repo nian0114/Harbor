@@ -59,7 +59,7 @@ public:
             ngtcp2_conn_get_streams_uni_left(conn)>0;
     }
     bool submit(std::vector<uint8_t>&& frame) {
-        if (!writable() || frame.empty() || frame.size()>8*1024*1024) return false;
+        if (!writable() || frame.empty() || frame.size()>8*1024*1024+40) return false;
         int64_t id=-1;
         if (ngtcp2_conn_open_uni_stream(conn,&id,nullptr)) return false;
         retained+=frame.size();
