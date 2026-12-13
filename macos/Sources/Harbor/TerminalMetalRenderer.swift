@@ -245,6 +245,9 @@ final class TerminalMetalRenderer {
     /// Compositor outcome, delivered on the main queue.
     var onPresentation: ((Bool) -> Void)?
     var onFramePresented: ((UInt64, CFTimeInterval) -> Void)?
+    #if DEBUG
+    var inspectFrame: ((MTLCommandBuffer) -> (CFTimeInterval) -> Void)?
+    #endif
     var deviceName: String { resources.device.name }
     init?() {
         guard let device = MTLCreateSystemDefaultDevice() else { return nil }
@@ -303,11 +306,20 @@ final class TerminalMetalRenderer {
         encode(paints, background: background, size: size, scale: scale, texture: drawable.texture, command: command)
         let statistics = statistics, semaphore = inFlight, state = presentationState, callback = onPresentation
         let presented = onFramePresented
+        #if DEBUG
+        let inspect = inspectFrame?(command)
+        #endif
         state.record("submitted")
         drawable.addPresentedHandler { frame in
             PageSwitchTrace.presented(switchSequence:switchSequence,frame:serial,time:frame.presentedTime)
             state.record(frame.presentedTime > 0 ? "presented" : "skipped")
             statistics.presented(at:frame.presentedTime,serial:serial)
+            #if DEBUG
+            if let inspect {
+                let time = frame.presentedTime
+                DispatchQueue.main.async { inspect(time) }
+            }
+            #endif
             if let presented {
                 let time = frame.presentedTime
                 DispatchQueue.main.async { presented(serial,time) }

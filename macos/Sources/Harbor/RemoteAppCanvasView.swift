@@ -19,11 +19,20 @@ final class NativeRailSample {
         guard let target, [60,120].contains(target) else { return nil }
         pacing = FramePacingStats(targetFPS:target,sourceVerified:true)
     }
-    static func marker(_ bytes: UnsafeRawPointer) -> UInt32? {
-        var value: UInt32 = 0
-        let offset = (64*1920+64)*4
-        return hb_marker_read(bytes.advanced(by:offset).assumingMemoryBound(to:UInt8.self),
-                              1920*1080*4-offset,1920*4,&value) ? value : nil
+    func inspect(_ texture: MTLTexture, x: Int, y: Int, command: MTLCommandBuffer) -> (Double) -> Void {
+        let stride = 128*4, length = stride*32
+        guard x >= 0, y >= 0, x+128 <= texture.width, y+32 <= texture.height,
+              let buffer = texture.device.makeBuffer(length:length,options:.storageModeShared),
+              let blit = command.makeBlitCommandEncoder() else { return { self.presented(nil,at:$0) } }
+        blit.copy(from:texture,sourceSlice:0,sourceLevel:0,sourceOrigin:MTLOrigin(x:x,y:y,z:0),
+                  sourceSize:MTLSize(width:128,height:32,depth:1),to:buffer,destinationOffset:0,
+                  destinationBytesPerRow:stride,destinationBytesPerImage:length)
+        blit.endEncoding()
+        return { time in
+            var value: UInt32 = 0
+            let valid = hb_marker_read(buffer.contents().assumingMemoryBound(to:UInt8.self),length,stride,&value)
+            self.presented(valid ? value : nil,at:time)
+        }
     }
     func presented(_ marker: UInt32?, at time: Double) {
         guard time > 0 else { return }
@@ -70,7 +79,6 @@ final class RemoteAppCanvasView: RdCanvasView {
     private(set) var surface: MTLTexture?
     #if DEBUG
     var nativeSample = NativeRailSample(target:ProcessInfo.processInfo.environment["HARBOR_RAIL_MARKER_FPS"].flatMap(Int.init))
-    private var nativeMarker: UInt32?
     #endif
     private var pending: (bytes:Data,width:Int,height:Int)?
     private var awaitingDraw = false
@@ -108,11 +116,6 @@ final class RemoteAppCanvasView: RdCanvasView {
         guard let texture = reuse ? surface : renderer.makeFramebufferTexture(width:width,height:height),
               renderer.uploadFramebuffer(bytes,stride:width*4,to:texture,region:region) else { return false }
         lastUploadRegion = region
-        #if DEBUG
-        if nativeSample != nil {
-            nativeMarker = width == 1920 && height == 1080 ? NativeRailSample.marker(bytes) : nil
-        }
-        #endif
         surface = texture
         if !reuse {
             regionSize = nil
@@ -290,17 +293,22 @@ final class RemoteAppCanvasView: RdCanvasView {
         }
         // Failed drawable acquisition or upload backpressure retains damage.
         #if DEBUG
-        let original = renderer.onFramePresented
-        if enhanced == nil, surface != nil, let nativeSample {
-            renderer.onFramePresented = { [nativeMarker] serial,time in
-                original?(serial,time)
-                nativeSample.presented(nativeMarker,at:time)
+        if enhanced == nil, let nativeSample {
+            let x = surface == nil ? Int(state.x) : 0
+            let y = surface == nil ? Int(state.y) : 0
+            let hd = surface == nil ? state.width == 1920 && state.height == 1080 :
+                texture.width == 1920 && texture.height == 1080
+            let marker = CGRect(x:64,y:64,width:128,height:32)
+            let visible = regions.contains { $0.contains(surface == nil ? marker : marker.applying(scale.inverted())) }
+            renderer.inspectFrame = { command in
+                guard hd && visible else { return { nativeSample.presented(nil,at:$0) } }
+                return nativeSample.inspect(texture,x:x+64,y:y+64,command:command)
             }
         }
         #endif
         let submitted = renderer.draw(paints,background:Theme.RGBA(0,0),size:bounds.size,scale:window?.backingScaleFactor ?? 1,layer:gpu,serial:enhanced?.serial ?? 0)
         #if DEBUG
-        renderer.onFramePresented = original
+        renderer.inspectFrame = nil
         #endif
         if submitted && surface != nil {
             lastSubmission = CACurrentMediaTime()

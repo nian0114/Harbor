@@ -1,5 +1,7 @@
 # macOS ab87a43 → d16a114 增量实施
 
+Task 14、30（2026-12-13）基于 `dbca42bc`，Debug 原生 RAIL 采样已覆盖共享桌面。Mac 合成 2048×1100 桌面，在偏移 (2,1) 的 1080p 窗口局部更新，Metal 呈现回调确认重复、跳帧与遮挡计数。16 项 RemoteAppRenderingTests 通过，Windows 原生实机对照仍待采集。
+
 Task 14、30（2026-12-13）基于 `1d4705af`，Debug 版原生 RAIL 独立窗口支持按探针标记统计有效呈现。Mac 上用合成 1080p 图面和实际 Metal 呈现回调，预热后提交 121、121、123，计入两帧和一个缺口。15 项 RemoteAppRenderingTests 通过。未使用 Windows 实机，原生帧率基线仍待采集。
 
 Task 30（2026-12-13）基于 `4feefac4`，增加 Windows 探针手动开始的纯渲染模式，支持 60 秒及 3600 秒时长。Mac 配对诊断忽略等待标记。25 项 AgentVideoTests、保留标记读写、三个 Windows 程序交叉编译和哈希检查通过。Windows 按键、实际帧率及长时间稳定性仍待实测。
