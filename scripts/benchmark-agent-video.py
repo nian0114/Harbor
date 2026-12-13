@@ -50,6 +50,10 @@ def run(agent, args, scene):
     expected = 1 if scene == "static" else args.seconds*args.fps
     if report["sent"] != expected or report["received"] != expected or not report["sourceVerified"]:
         raise RuntimeError("incomplete source sequence")
+    if not 0 <= report["shown"] <= expected:
+        raise RuntimeError("inconsistent presented frame count")
+    report["unpresentedFrames"] = expected - report["shown"]
+    report["wholeRunLossRatio"] = report["unpresentedFrames"] / expected
     if scene == "static" and (report["shown"] != 1 or not report["visible"]):
         raise RuntimeError("static frame was not visibly presented")
     if scene in ("drag","scroll") and not args.resize_at:
@@ -61,6 +65,7 @@ def run(agent, args, scene):
             "fps": report["fps"] >= 119.5,
             "intervals": report["longIntervalRatio"] < .01,
             "loss": report.get("lossRatio",1) < .01,
+            "wholeRunLoss": report["wholeRunLossRatio"] < .01,
         }
         report["unmet"] = [name for name, passed in checks.items() if not passed]
         report["localUpdatePassed"] = not report["unmet"]
