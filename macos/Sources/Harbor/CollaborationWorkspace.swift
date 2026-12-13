@@ -116,7 +116,7 @@ final class CollaborationWorkspace:NSObject {
         deliveryMode.selectedSegment=board.snapshot.automatic ? 1 : 0
         deliveryMode.controlSize = .small
         deliveryMode.setAccessibilityIdentifier("collaboration-delivery-mode")
-        let top=NSStackView(views:[title,NSView(),scenes,deliveryMode,terminalButton]); top.spacing=12
+        let top=NSStackView(views:[title,NSView(),scenes,deliveryMode,terminalButton]); top.spacing=6
         goal.target=self; goal.action=#selector(goalChanged); goal.setAccessibilityIdentifier("collaboration-goal")
         goalDelegate=CollaborationEditDelegate { [weak self] value in self?.change { $0.goal=value } }; goal.delegate=goalDelegate
         let goalBox=formField(goal,placeholder:L("输入协作目标与约束"))

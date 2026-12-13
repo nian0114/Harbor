@@ -340,6 +340,17 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         XCTAssertNil(canvas.selectedWork);XCTAssertNil(canvas.selectedLink,"Retained accessibility elements cannot select removed routes")
     }
     func testCompactWorkspaceKeepsControlsReachableWithInspectorOpen() throws {
+        try checkCompactWorkspace(prefix:"")
+    }
+    func testCompactWorkspaceEnglishControls() throws {
+        let saved = (Lang.appliedChoice,Lang.activeCode,Lang.table)
+        defer { Lang.apply(saved.0.rawValue,preferredLanguages:[saved.1],enTable:saved.2) }
+        let bundleRoot=Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+        Lang.apply("en",bundle:try XCTUnwrap(Bundle(url:bundleRoot.appendingPathComponent("Harbor.app"))))
+        XCTAssertEqual(L("查看终端"),"View terminals")
+        try checkCompactWorkspace(prefix:"en-")
+    }
+    private func checkCompactWorkspace(prefix:String) throws {
         let (_,design)=try design()
         try scene(2,design)
         window.setContentSize(.init(width:900,height:640))
@@ -359,7 +370,8 @@ final class CollaborationCanvasTests:AppControllerTestCase {
                 try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
                 let bitmap=try XCTUnwrap(design.view.bitmapImageRepForCachingDisplay(in:design.view.bounds))
                 design.view.cacheDisplay(in:design.view.bounds,to:bitmap)
-                try XCTUnwrap(bitmap.representation(using:.png,properties:[:])).write(to:directory.appendingPathComponent(inspecting ? "compact-inspector.png" : "compact.png"))
+                let filename=prefix+(inspecting ? "compact-inspector.png" : "compact.png")
+                try XCTUnwrap(bitmap.representation(using:.png,properties:[:])).write(to:directory.appendingPathComponent(filename))
             }
             for name in ["scenes","delivery-mode","terminal","add","next","parallel","undo","redo","arrange"] {
                 let control:NSControl=try find("collaboration-"+name,in:design.view)
