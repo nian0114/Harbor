@@ -106,6 +106,21 @@ func parseFiles(data []byte) ([]fileEntry, error) {
 
 type fileReader func(index int, size int64, dst io.Writer) error
 
+// MoveFileW receives absolute paths from filepath.Join, outside Go's long path handling.
+func movePath(path string) string {
+	if len(path) < 260 || len(utf16.Encode([]rune(path))) < 260 ||
+		strings.HasPrefix(path, "\\\\?\\") || strings.HasPrefix(path, "\\\\.\\") {
+		return path
+	}
+	if strings.HasPrefix(path, "\\\\") {
+		return "\\\\?\\UNC\\" + path[2:]
+	}
+	if path[1:3] == ":\\" {
+		return "\\\\?\\" + path
+	}
+	return path
+}
+
 func copyClipboardStream(dst io.Writer, size int64, read func([]byte) (int, error), check func() error, advance func(int)) error {
 	buf := make([]byte, min(size, 1<<20))
 	for size > 0 {
