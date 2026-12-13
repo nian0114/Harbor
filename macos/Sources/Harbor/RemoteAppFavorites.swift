@@ -65,7 +65,20 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
         menu?.delegate = self
         menu?.autoenablesItems = false
         setAccessibilityIdentifier("remote-app-favorites")
-        if session?.catalog.entries.isEmpty == false {
+        if session != nil {
+            NotificationCenter.default.addObserver(self,selector:#selector(catalogChanged(_:)),
+                                                   name:RdSession.catalogChanged,object:nil)
+            refreshSearch()
+        }
+    }
+    @objc private func catalogChanged(_ notification: Notification) {
+        guard let owner = notification.object as? RdSession, owner === session else { return }
+        refreshSearch()
+    }
+    private func refreshSearch() {
+        guard let sheet else { return }
+        let available = session?.catalog.entries.isEmpty == false
+        if available && search.superview == nil {
             search.placeholderString = L("搜索 Helper 应用、路径或别名")
             search.setAccessibilityIdentifier("remote-app-catalog-search")
             search.target = self
@@ -74,6 +87,8 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
             search.sendsWholeSearchString = true
             sheet.addBody(search)
         }
+        search.isHidden = !available
+        if sheet.window != nil { sheet.refitToContent() }
     }
     required init?(coder: NSCoder) { fatalError() }
 
@@ -152,7 +167,7 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
             item.image = entry.icon?.image
             item.toolTip = entry.path
             if let alias = entry.alias {
-                item.representedObject = "||" + alias
+                item.representedObject = session == nil ? ("||" + alias) as Any : entry as Any
             } else {
                 item.action = nil
                 let publication = NSMenu()
@@ -194,7 +209,18 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
     }
 
     @objc private func choose(_ sender: NSMenuItem) {
-        guard let path = sender.representedObject as? String else { return }
+        let path: String
+        if let entry = sender.representedObject as? RemoteAppListing {
+            guard let alias = entry.alias, session?.catalog.entries.contains(where:{
+                $0.id == entry.id && $0.alias == alias && $0.path == entry.path
+            }) == true else {
+                error.stringValue = L("应用目录已更新，请重新选择应用。")
+                sheet?.refitToContent()
+                return
+            }
+            path = "||" + alias
+        } else if let value = sender.representedObject as? String { path = value }
+        else { return }
         window?.makeFirstResponder(nil)
         program.stringValue = path
         arguments.stringValue = ""
