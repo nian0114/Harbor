@@ -1,5 +1,7 @@
 # macOS ab87a43 → d16a114 增量实施
 
+Task 20（2026-12-13）基于 `8ba2a5bb`，Claude Code 2.1.197 在交互式 PTY 启动时报告无效 Hook，移除 `Interrupt` 注册后进入正常交互。测试只确认本次新建的空项目目录，本机 HTTP 服务模拟 Write 请求，真实 CLI 通过 PermissionRequest 通知 Harbor，连续一秒保持待确认，未批准写入且目标文件不存在。50 项模型与 CLI 测试通过。交互式多成员自动派发仍待验证。
+
 Task 20（实现中，2026-12-13）基于 `48d8162a`，复现 Claude Code 的无关通知后接迟到空闲事件导致忙碌和权限等待均被误判为空闲。修复后 49 项模型与 CLI 测试、32 项 AppKit 测试通过。真实 PTY 注入事件后保持权限锁且不投递，尚待真实交互式权限弹窗联验。
 
 Task 21、22（实现中，2026-12-13）在 `ea022711` 的两轮 CLI 测试上，改用 [board task](../api/collaboration.md) 的当前票据查询上游交付和退回消息，覆盖非收件人隔离、无关消息过滤及回执去重。48 项模型与 CLI 回归通过，另有 1 项本机隔离 sshd 联验通过，原 SSH 终端读取第二轮返工票据并核对退回消息 ID。Claude Code 以打印模式对接模拟服务，测试程序负责人工领票和传递消息，交互式自主调度仍待验收。
@@ -100,7 +102,7 @@ Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper �
 | 2882ba5 | 多 PTY 任务运行 | FR-23 | 本地任务通知与 SSH Board 通道 | 模拟调度 | WorkspaceBoardRuntimeTests、CollaborationCanvasTests | 隔离 sshd 双向消息通过，远端 CLI 自动派发待验 | 实现中 |
 | 2bffc4b | 岗位与 Prompt | FR-23 | 成员配置和预览 | 岗位模板 | CollaborationGraphTests、ClaudeHookTests | Claude Code 2.1.197 打印模式回环请求含岗位模板与任务 ID，交互式成员自主读取待验 | 已实现待验证 |
 | 2bffc4b | CLI 输出契约 | FR-23 | board 回执和 Claude hooks | Q8 | CollaborationBoardTests、ClaudeHookTests | 真实 CLI 的 Stop 与 429 均通过回环验证，交互空闲待验 | 实现中 |
-| 24abaa7 | 服务条款与人工确认 | FR-23 | 未知输入状态保护、成员栏权限提醒 | Q9 | AgentCollaborationEntryTests、WorkspaceBoardRuntimeTests | 真实 PTY 注入权限事件，红锁、无障碍提示、迟到空闲不投递通过。真实交互 CLI 权限等待待验 | 实现中 |
+| 24abaa7 | 服务条款与人工确认 | FR-23 | 未知输入状态保护、成员栏权限提醒 | Q9 | AgentCollaborationEntryTests、WorkspaceBoardRuntimeTests、ClaudeHookTests | 真实 PTY 注入权限事件，红锁、无障碍提示、迟到空闲不投递通过。真实交互 Claude Code 权限等待通过，完整界面联验待验 | 已实现待验证 |
 | 24abaa7 | 按需成员与调度 | FR-23 | 备用成员、冷却 | Q10 | CollaborationEngineTests、ClaudeHookTests | 两个真实 Claude Code 进程同一 board 人工指派接替通过，交互式自动接替待验 | 实现中 |
 | 3ec6c3d | 画布主题和停靠设置 | FR-23 | 协作画布抽屉 | 主题切换 | CollaborationCanvasTests | 6 套主题 × 900/1440 点窗口的 12 张 Retina 截图复核通过。画布与设置窗不重叠，滚动后关闭按钮位置保持 | 验证通过 |
 | 3ec6c3d | 缩放与成员拖移删除 | FR-23 | 画布交互 | 滚轮与拖动 | CollaborationCanvasTests、CollaborationViewportTests | Mac AppKit 窗口滚轮锚点、按需成员拖移与 Option 复制、同成员跨工作悬停删除及撤销通过 | 验证通过 |

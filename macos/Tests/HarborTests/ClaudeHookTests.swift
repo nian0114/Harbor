@@ -1,3 +1,4 @@
+import Darwin
 import XCTest
 import HarborNetworkTestSupport
 @testable import HarborKit
@@ -116,6 +117,112 @@ final class ClaudeHookTests: XCTestCase {
         let event = try XCTUnwrap(sample.limit)
         hook.receive(.init(session:"a",kind:.rateLimit),pid:41,birth:12)
         XCTAssertEqual(hook.sample(process,inputGeneration:0)?.limit,event)
+    }
+
+    func testInteractiveClaudePermissionWait() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let executable = env["HARBOR_TEST_CLAUDE"], let harbor = env["HARBOR_TEST_EXECUTABLE"] else {
+            throw XCTSkip("Set HARBOR_TEST_CLAUDE and HARBOR_TEST_EXECUTABLE to test the installed CLI")
+        }
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+        let home = directory.resolvingSymlinksInPath()
+        defer { try? FileManager.default.removeItem(at:home) }
+        let project = home.appendingPathComponent("project")
+        try FileManager.default.createDirectory(at:project,withIntermediateDirectories:false)
+        let canonical = try XCTUnwrap(realpath(project.path,nil))
+        defer { free(canonical) }
+        let workspace = String(cString:canonical)
+        let config: [String:Any] = ["hasCompletedOnboarding":true,"theme":"dark"]
+        try JSONSerialization.data(withJSONObject:config).write(to:home.appendingPathComponent(".claude.json"))
+        let hook = try ClaudeHook()
+        let events = [
+            #"{"type":"message_start","message":{"id":"msg_local","type":"message","role":"assistant","model":"claude-sonnet-4-6","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":0}}}"#,
+            #"{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_local","name":"Write","input":{}}}"#,
+            #"{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"file_path\":\"fixture.txt\",\"content\":\"fixture\"}"}}"#,
+            #"{"type":"content_block_stop","index":0}"#,
+            #"{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":4}}"#,
+            #"{"type":"message_stop"}"#
+        ]
+        let stream = try events.map { json in
+            let event = try XCTUnwrap(JSONSerialization.jsonObject(with:Data(json.utf8)) as? [String:Any])
+            return "event: \(try XCTUnwrap(event["type"] as? String))\ndata: \(json)\n\n"
+        }.joined()
+        let server = try LoopbackHTTPServer { request in
+            guard request.path.hasPrefix("/v1/messages") else { return .init(status:404) }
+            return .init(headers:["Content-Type":"text/event-stream"],body:Data(stream.utf8))
+        }
+        defer { server.stop() }
+        var launch = AgentLaunchConfiguration()
+        launch.directory = project.path
+        launch.modelID = "claude-sonnet-4-6"
+        launch.customArguments = ["--setting-sources","","--tools","Write","--","Create fixture.txt"]
+        let bin = URL(fileURLWithPath:executable).deletingLastPathComponent().path
+        let plan = try AgentLaunchPlan.prepare(tool:.claude,configuration:launch,
+            inherited:["HOME":home.path,"CLAUDE_CONFIG_DIR":home.path,"PATH":bin+":/usr/bin:/bin",
+                       "TERM":"xterm-256color","CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC":"1"],
+            profile:[.init(key:"ANTHROPIC_BASE_URL",value:server.baseURL),.init(key:"ANTHROPIC_AUTH_TOKEN",secretID:"test")],
+            secret:{ _ in "local-fixture" })
+        let configured = try hook.configure(plan,executable:harbor)
+        var master:Int32 = -1, slave:Int32 = -1
+        var size = winsize(ws_row:40,ws_col:120,ws_xpixel:0,ws_ypixel:0)
+        guard openpty(&master,&slave,nil,nil,&size) == 0 else { throw POSIXError(.EIO) }
+        defer { close(master); close(slave) }
+        let terminal = FileHandle(fileDescriptor:slave,closeOnDealloc:false)
+        let child = Process()
+        child.executableURL = URL(fileURLWithPath:executable)
+        child.currentDirectoryURL = project
+        child.arguments = Array(configured.arguments.dropFirst())
+        child.environment = configured.environment
+        child.standardInput = terminal
+        child.standardOutput = terminal
+        child.standardError = terminal
+        try child.run()
+        defer {
+            if child.isRunning { kill(child.processIdentifier,SIGKILL) }
+            child.waitUntilExit()
+        }
+        var mib: [Int32] = [CTL_KERN,KERN_PROC,KERN_PROC_PID,child.processIdentifier]
+        var info = kinfo_proc(), count = MemoryLayout<kinfo_proc>.size
+        XCTAssertEqual(sysctl(&mib,4,&info,&count,nil,0),0)
+        let start = info.kp_proc.p_starttime
+        let process = try XCTUnwrap(AgentProcessObservation(sessionID:UUID(),pid:Int64(child.processIdentifier),
+            birth:UInt64(start.tv_sec)*1_000_000 + UInt64(start.tv_usec),name:"claude"))
+        var fd = pollfd(fd:master,events:Int16(POLLIN),revents:0)
+        var buffer = [UInt8](repeating:0,count:8192)
+        let deadline = ContinuousClock.now + .seconds(12)
+        var transcript = Data()
+        var confirmed = false
+        var permissionSince: ContinuousClock.Instant?
+        while child.isRunning && ContinuousClock.now < deadline {
+            if poll(&fd,1,50) > 0 {
+                let n = read(master,&buffer,buffer.count)
+                if n > 0 && !confirmed {
+                    transcript.append(contentsOf:buffer.prefix(n))
+                    guard transcript.count < 65536 else { return XCTFail("Unexpected startup output") }
+                }
+                if !confirmed {
+                    let text = String(decoding:transcript,as:UTF8.self)
+                        .replacingOccurrences(of:#"\x1b\[[0-9;?]*[A-Za-z]"#,with:"",options:.regularExpression)
+                        .filter { !$0.isWhitespace }
+                    if text.contains("Accessingworkspace:"+workspace), text.contains("Yes,Itrustthisfolder"),
+                       text.contains("Entertoconfirm") {
+                        confirmed = true
+                        Thread.sleep(forTimeInterval:0.4)
+                        XCTAssertEqual(write(master,"\r",1),1)
+                    }
+                }
+            }
+            let state = hook.sample(process,inputGeneration:0)?.input
+            if let permissionSince {
+                guard state == .permission else { return XCTFail("Permission wait cleared without a decision") }
+                guard ContinuousClock.now - permissionSince >= .seconds(1) else { continue }
+                XCTAssertFalse(FileManager.default.fileExists(atPath:project.appendingPathComponent("fixture.txt").path))
+                return
+            }
+            if state == .permission { permissionSince = .now }
+        }
+        XCTFail("No sustained permission wait. Workspace confirmed: \(confirmed), CLI running: \(child.isRunning)")
     }
 
     func testLocalClaudeStartup() throws {
