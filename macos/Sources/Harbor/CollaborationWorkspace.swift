@@ -39,6 +39,7 @@ final class CollaborationWorkspace:NSObject {
     private let goal=NSTextField(),inspector=NSStackView(),inspectorBody=CollaborationInspectorStack(),inspectorTitle=NSTextField(labelWithString:"")
     private let inspectorScroll=NSScrollView()
     private let members=NSStackView(),poolScroll=CollaborationMemberPool()
+    private weak var libraryButton:HBtn?
     let terminalButton=HBtn(L("查看终端"),style:.primary)
     private var selectedWork:UUID?,selectedMember:UUID?,roleMember:UUID?
     private var actions:[ObjectIdentifier:()->Void]=[:],delegates:[NSObject]=[]
@@ -156,6 +157,7 @@ final class CollaborationWorkspace:NSObject {
         members.widthAnchor.constraint(greaterThanOrEqualTo:poolScroll.contentView.widthAnchor).isActive=true
         let add=button(L("新建成员"),id:"collaboration-new-member") { [weak self] in self?.addMember() }
         let library=button(L("成员库"),id:"collaboration-members") { [weak self] in self?.showLibrary() }
+        libraryButton=library
         let bottom=NSStackView(views:[add,library,poolScroll]); bottom.spacing=8; bottom.edgeInsets = .init(top:4,left:12,bottom:4,right:12)
         for child in [top,goalBox,content,bottom] { child.translatesAutoresizingMaskIntoConstraints=false; view.addSubview(child) }
         NSLayoutConstraint.activate([
@@ -734,6 +736,17 @@ final class CollaborationWorkspace:NSObject {
 
     private func updateMemberChips() {
         let states=board.snapshot.availability, now=Date()
+        let waiting=permissionMembers(states)
+        let icon=waiting.isEmpty ? "user" : "lock"
+        if libraryButton?.icon != icon {
+            libraryButton?.icon=icon
+            libraryButton?.iconTintToken=waiting.isEmpty ? nil : "red"
+        }
+        let help=waiting.isEmpty ? L("成员库") : L("等待权限确认")+" · "+waiting.map(\.name).joined(separator:", ")
+        if libraryButton?.toolTip != help {
+            libraryButton?.toolTip=help
+            libraryButton?.setAccessibilityHelp(help)
+        }
         for case let chip as CollaborationMemberChip in members.arrangedSubviews {
             chip.updateStatus(states[chip.memberID],at:now)
         }
@@ -915,10 +928,36 @@ final class CollaborationWorkspace:NSObject {
         let member=Graph.Member(name:L("新成员")); change { $0.members.append(member) }
         if editor.graph.members.contains(where:{ $0.id == member.id }) { showMember(member.id) }
     }
-    private func showLibrary() {
+    private func permissionMembers(_ states:[UUID:AgentAvailability]) -> [Graph.Member] {
+        editor.graph.members.filter { member in
+            guard member.binding != nil, let state=states[member.id] else { return false }
+            return state.connected && state.input == .permission
+        }
+    }
+    func memberMenu() -> NSMenu {
         let menu=NSMenu(); menu.addItem(withTitle:L("新建成员"),action:#selector(libraryNew),keyEquivalent:"").target=self
+        let waiting=permissionMembers(board.snapshot.availability)
+        if !waiting.isEmpty {
+            menu.addItem(.separator())
+            for member in waiting {
+                let item=NSMenuItem(title:L("等待权限确认")+" · "+member.name,action:#selector(libraryPermission(_:)),keyEquivalent:"")
+                item.image=hbIcon("lock",size:16,tint:Theme.dyn("red"))
+                item.target=self
+                item.representedObject=member.id
+                menu.addItem(item)
+            }
+            menu.addItem(.separator())
+        }
         for member in editor.graph.members { let item=NSMenuItem(title:member.name,action:#selector(librarySelect(_:)),keyEquivalent:""); item.target=self; item.representedObject=member.id; menu.addItem(item) }
-        menu.popUp(positioning:nil,at:.init(x:14,y:40),in:view)
+        return menu
+    }
+    private func showLibrary() {
+        memberMenu().popUp(positioning:nil,at:.init(x:14,y:40),in:view)
+    }
+    @objc private func libraryPermission(_ item:NSMenuItem) {
+        guard let id=item.representedObject as? UUID,
+              let binding=permissionMembers(board.snapshot.availability).first(where:{ $0.id == id })?.binding else { return }
+        focusMemberTerminal(id,binding)
     }
     @objc private func libraryNew() { addMember() }
     @objc private func librarySelect(_ item:NSMenuItem) { if let id=item.representedObject as? UUID { showMember(id) } }

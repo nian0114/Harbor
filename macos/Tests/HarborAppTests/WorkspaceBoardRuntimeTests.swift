@@ -90,6 +90,8 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         let mode=try XCTUnwrap(descendants(design.view).first { $0.accessibilityIdentifier()=="collaboration-delivery-mode" } as? NSSegmentedControl)
         XCTAssertEqual(mode.selectedSegment,0)
         let chip=try XCTUnwrap(descendants(design.view).compactMap { $0 as? CollaborationMemberChip }.first { $0.memberID == id })
+        let library=try XCTUnwrap(descendants(design.view).first { $0.accessibilityIdentifier() == "collaboration-members" } as? HBtn)
+        let libraryWidth=library.bounds.width
         send(.start);send(.idle);pump()
         XCTAssertEqual(chip.icon,"check")
         let width=chip.bounds.width
@@ -105,6 +107,14 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         XCTAssertTrue(lines().isEmpty)
         send(.permission);send(.idle);pump()
         XCTAssertEqual(chip.icon,"lock")
+        XCTAssertEqual(library.icon,"lock")
+        XCTAssertEqual(library.bounds.width,libraryWidth)
+        let menu=design.memberMenu()
+        let index=try XCTUnwrap(menu.items.firstIndex { $0.title.hasPrefix(L("等待权限确认")) })
+        menu.performActionForItem(at:index)
+        pump()
+        XCTAssertTrue(app.win.tabs[app.win.selTab] === source)
+        app.win.selectTab(tab)
         XCTAssertEqual(chip.iconTintToken,"red")
         XCTAssertEqual(chip.bounds.width,width)
         XCTAssertTrue(chip.toolTip?.contains(L("等待权限确认")) == true)
@@ -119,6 +129,9 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         app.win.selectTab(tab)
         send(.unknown);send(.idle)
         wait { lines().count == 1 }
+        XCTAssertEqual(library.icon,"user")
+        menu.performActionForItem(at:index)
+        XCTAssertTrue(app.win.tabs[app.win.selTab] === tab)
         XCTAssertEqual(lines().first.map(String.init),attachment.introduction)
         send(.unknown);send(.idle);pump()
         XCTAssertEqual(lines().count,1)
