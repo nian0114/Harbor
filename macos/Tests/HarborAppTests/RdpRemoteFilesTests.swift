@@ -197,6 +197,24 @@ final class RdpRemoteFilesTests:AppControllerTestCase {
         XCTAssertEqual(try Data(contentsOf:root.appendingPathComponent("payload file.bin")),Data("good".utf8))
         XCTAssertEqual(try Data(contentsOf:root.appendingPathComponent("empty.txt")),Data())
     }
+    func testCancelOfPreviousSelectionPreservesNewlyQueuedFiles() throws {
+        offer(42)
+        controller.receiveAll(to:root)
+        offer(43)
+        controller.receiveAll(to:root)
+        XCTAssertEqual(submitted.map { $0.selection },[42])
+        progress.cancel()
+        XCTAssertEqual(cancelled,[1])
+        var event=hb_rd_event()
+        event.type=HB_RD_EV_FILE_RECEIVE;event.id=1;event.code=Int32(HB_RD_RECEIVE_CANCELLED.rawValue)
+        controller.receive(event,from:session,publish:true)
+        XCTAssertEqual(submitted.map { $0.selection },[42,43])
+        try receipt(try XCTUnwrap(submitted.dropFirst().first))
+        XCTAssertEqual(submitted.map { $0.selection },[42,43,43])
+        try receipt(try XCTUnwrap(submitted.last))
+        XCTAssertEqual(progress.state,.provided)
+    }
+
     func testCancelStopsTheRemainingBatchAndAnExplicitRetryCanReceiveAgain() throws {
         offer();controller.receiveAll(to:root);XCTAssertEqual(submitted.count,1)
         progress.cancel();XCTAssertEqual(cancelled,[1]);XCTAssertEqual(progress.state,.cancelling)
