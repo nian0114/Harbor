@@ -16,6 +16,9 @@ enum Listener {
         let key = SecKeyCreateWithData(try data("key.der") as CFData,attributes as CFDictionary,nil)!
         let identity = SecIdentityCreate(nil,certificate,key)!
         let expected = SHA256.hash(data:try data(CommandLine.arguments[1]))
+        let fixture = CommandLine.arguments.count == 3 ? try data(CommandLine.arguments[2]) : Data("ping".utf8)
+        guard fixture.count <= 16*1024*1024 else { exit(6) }
+        let digest = SHA256.hash(data:fixture)
         let options = NWProtocolQUIC.Options(alpn:["harbor-test"])
         let tls = options.securityProtocolOptions
         sec_protocol_options_set_local_identity(tls,sec_identity_create(identity)!)
@@ -43,9 +46,10 @@ enum Listener {
         var accepted = false
         listener.newConnectionHandler = { connection in
             connection.start(queue:.main)
-            connection.receive(minimumIncompleteLength:4,maximumLength:4) { bytes,_,_,error in
+            connection.receive(minimumIncompleteLength:fixture.count,maximumLength:fixture.count) { bytes,_,_,error in
                 guard !accepted, bytes != nil else { connection.cancel(); return }
-                guard error == nil, bytes == Data("ping".utf8) else { exit(3) }
+                guard error == nil, let bytes, bytes.count == fixture.count,
+                      SHA256.hash(data:bytes) == digest else { exit(3) }
                 accepted = true
                 connection.send(content:Data("pong".utf8),completion:.contentProcessed { error in
                     if error != nil { exit(4) }
