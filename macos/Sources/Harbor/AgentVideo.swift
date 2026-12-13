@@ -6,11 +6,18 @@ import QuartzCore
 struct AgentPressure {
     private var baseline = Double.infinity
     private var lastOffset: Double?
+    private var lastSourceTime: Double?
     private var start = 0.0
     private var samples = 0, delayed = 0, busy = 0
 
     mutating func observe(_ times: FramePacingStats.Times, presented: Double, offset: Double? = nil) -> UInt8? {
         guard let encode = times.encode, let receive = times.receive, presented >= receive else { return nil }
+        // Discard a partial sample across source idle time, but keep transport stalls observable.
+        let sourceTime = times.capture ?? encode
+        if let lastSourceTime, sourceTime-lastSourceTime >= 0.5 {
+            samples = 0; delayed = 0; busy = 0
+        }
+        lastSourceTime = sourceTime
         // Move the minimum transit time with the clocks, preserving any queue buildup.
         if let offset {
             if let previous = lastOffset { baseline += offset-previous }
