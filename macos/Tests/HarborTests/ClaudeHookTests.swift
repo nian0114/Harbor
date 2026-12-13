@@ -68,6 +68,14 @@ final class ClaudeHookTests: XCTestCase {
     }
 
     func testLocalClaudeStartup() throws {
+        try runLocalClaude(rateLimited:true)
+    }
+
+    func testLocalClaudeSuccessfulTurn() throws {
+        try runLocalClaude(rateLimited:false)
+    }
+
+    private func runLocalClaude(rateLimited:Bool) throws {
         let env = ProcessInfo.processInfo.environment
         guard let executable = env["HARBOR_TEST_CLAUDE"], let harbor = env["HARBOR_TEST_EXECUTABLE"] else {
             throw XCTSkip("Set HARBOR_TEST_CLAUDE and HARBOR_TEST_EXECUTABLE to test the installed CLI")
@@ -76,24 +84,47 @@ final class ClaudeHookTests: XCTestCase {
         try FileManager.default.createDirectory(at:home,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
         defer { try? FileManager.default.removeItem(at:home) }
         let hook = try ClaudeHook()
-        let server = try LoopbackHTTPServer { _ in
-            .init(status:429,json:#"{"type":"error","error":{"type":"rate_limit_error","message":"Rate limit exceeded"}}"#,
+        struct Event:Decodable { let type:String }
+        let stream = try [
+            #"{"type":"message_start","message":{"id":"msg_local","type":"message","role":"assistant","model":"claude-sonnet-4-6","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":0}}}"#,
+            #"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
+            #"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"harbor-loopback-ok"}}"#,
+            #"{"type":"content_block_stop","index":0}"#,
+            #"{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":4}}"#,
+            #"{"type":"message_stop"}"#
+        ].map { json in
+            let event = try JSONDecoder().decode(Event.self,from:Data(json.utf8))
+            return "event: \(event.type)\ndata: \(json)\n\n"
+        }.joined()
+        let server = try LoopbackHTTPServer { request in
+            guard request.path.hasPrefix("/v1/messages") else { return .init(status:404) }
+            if !rateLimited { return .init(headers:["Content-Type":"text/event-stream"],body:Data(stream.utf8)) }
+            return .init(status:429,json:#"{"type":"error","error":{"type":"rate_limit_error","message":"Rate limit exceeded"}}"#,
                   headers:["x-should-retry":"false"])
         }
         defer { server.stop() }
-        let plan = AgentLaunchPlan(arguments:[executable,"-p","--setting-sources","","--no-session-persistence","hello"],
-                                   environment:["HOME":home.path,"CLAUDE_CONFIG_DIR":home.path,
-                                                "PATH":"/usr/bin:/bin","ANTHROPIC_BASE_URL":server.baseURL,
-                                                "ANTHROPIC_API_KEY":"local-fixture","CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC":"1"],
-                                   directory:home.path)
+        var config=AgentLaunchConfiguration()
+        config.directory=home.path
+        config.modelID="claude-sonnet-4-6"
+        let template=AgentPromptTemplate(name:"Review API",role:.backend,prompt:"Review the Harbor fixture API contract.")
+        try template.validate()
+        config.customArguments=["-p","--setting-sources","","--no-session-persistence","--tools",""]
+        let bin=URL(fileURLWithPath:executable).deletingLastPathComponent().path
+        let plan=try AgentLaunchPlan.prepare(tool:.claude,configuration:config,
+            inherited:["HOME":home.path,"CLAUDE_CONFIG_DIR":home.path,"PATH":bin+":/usr/bin:/bin",
+                       "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC":"1"],
+            profile:[.init(key:"ANTHROPIC_BASE_URL",value:server.baseURL),.init(key:"ANTHROPIC_API_KEY",secretID:"test")],
+            secret:{ _ in "local-fixture" })
         let configured = try hook.configure(plan,executable:harbor)
         let child = Process()
         child.executableURL = URL(fileURLWithPath:executable)
         child.currentDirectoryURL = home
         child.arguments = Array(configured.arguments.dropFirst())
         child.environment = configured.environment
-        child.standardInput = FileHandle.nullDevice
-        child.standardOutput = FileHandle.nullDevice
+        let input=Pipe()
+        child.standardInput = input
+        let output=Pipe()
+        child.standardOutput = output
         child.standardError = FileHandle.nullDevice
         try child.run()
         defer {
@@ -106,6 +137,29 @@ final class ClaudeHookTests: XCTestCase {
         let start = info.kp_proc.p_starttime
         let process = try XCTUnwrap(AgentProcessObservation(sessionID:UUID(),pid:Int64(child.processIdentifier),
             birth:UInt64(start.tv_sec)*1_000_000 + UInt64(start.tv_usec),name:"claude"))
+        var workflow=CollaborationGraph()
+        let actor=CollaborationGraph.Member(name:"API reviewer",binding:.init(tabID:UUID(),paneID:UUID()))
+        var job=CollaborationGraph.Work(name:"Check local API")
+        job.assignments=[.init(memberID:actor.id,role:template.role,prompt:template.prompt,
+                               templateVersion:template.version,templateID:template.id,templateName:template.name)]
+        workflow.members=[actor]
+        workflow.works=[job]
+        let inbox=try CollaborationBoard(directory:home.appendingPathComponent("inbox"),initialGraph:workflow)
+        defer { inbox.close() }
+        let identity=try inbox.register(member:actor.id,process:process.identity)
+        var observation=AgentAvailability()
+        observation.connected=true
+        observation.processIdentity=process.identity
+        try inbox.updateAvailability(member:actor.id,observation,at:Date())
+        try inbox.hello(identity)
+        let preview=try XCTUnwrap(inbox.manualOffer(member:actor.id,process:process.identity,at:Date()))
+        let ticket=try inbox.confirmManual(preview,at:Date())
+        let task=try inbox.task(job.id,credential:identity)
+        XCTAssertEqual(task.assignment.templateID,template.id)
+        XCTAssertEqual(task.ticket?.id,ticket.id)
+        // The test harness carries the manual task to the print-mode CLI.
+        input.fileHandleForWriting.write(try JSONEncoder().encode(task))
+        input.fileHandleForWriting.closeFile()
         let deadline = Date().addingTimeInterval(12)
         var working = false
         while Date() < deadline, child.isRunning {
@@ -115,6 +169,30 @@ final class ClaudeHookTests: XCTestCase {
             Thread.sleep(forTimeInterval:0.01)
         }
         XCTAssertTrue(working)
+        if !rateLimited {
+            guard !child.isRunning else { return XCTFail("CLI did not finish a loopback turn") }
+            XCTAssertEqual(child.terminationStatus,0)
+            let answer=String(decoding:output.fileHandleForReading.readDataToEndOfFile(),as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines)
+            XCTAssertEqual(answer,"harbor-loopback-ok")
+            let request=try XCTUnwrap(server.requests.first { $0.path.hasPrefix("/v1/messages") })
+            let body=try XCTUnwrap(JSONSerialization.jsonObject(with:request.body) as? [String:Any])
+            XCTAssertEqual(body["model"] as? String,config.modelID)
+            let messages=try XCTUnwrap(body["messages"] as? [[String:Any]])
+            let user=try XCTUnwrap(messages.last { $0["role"] as? String == "user" })
+            let text=String(decoding:try JSONSerialization.data(withJSONObject:user),as:UTF8.self)
+            XCTAssertTrue(text.contains(template.prompt))
+            XCTAssertTrue(text.contains(ticket.id.uuidString))
+            XCTAssertFalse(text.contains(identity.token))
+            let sample=try XCTUnwrap(hook.sample(process,inputGeneration:0))
+            XCTAssertNotNil(sample.completedAt)
+            XCTAssertNil(sample.limit)
+            XCTAssertNotEqual(sample.input,.idle)
+            var delivery=BoardPost(channel:workflow.id,workID:job.id,round:ticket.round,kind:.deliver,summary:answer)
+            delivery.ticketID=ticket.id
+            try inbox.post(delivery,credential:identity,at:Date())
+            XCTAssertEqual(inbox.snapshot.engine.runs[job.id]?.phase,.passed)
+            return
+        }
         let limit = try XCTUnwrap(hook.sample(process,inputGeneration:0)?.limit)
         XCTAssertEqual(limit.source,.structured)
         var graph = CollaborationGraph()

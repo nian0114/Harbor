@@ -4,7 +4,7 @@ import Darwin
 /// Bounded loopback-only HTTP fixture. It never forwards requests or obtains
 /// production credentials; callers supply synthetic responses and assertions.
 public final class LoopbackHTTPServer:@unchecked Sendable {
-    public struct Request { public let method:String,path:String,headers:[String:String] }
+    public struct Request { public let method:String,path:String,headers:[String:String],body:Data }
     public struct Response {
         public var status:Int,headers:[String:String],body:Data,delay:TimeInterval,omitLength:Bool
         public init(status:Int=200,headers:[String:String]=[:],body:Data=Data(),delay:TimeInterval=0,omitLength:Bool=false) {
@@ -59,16 +59,19 @@ public final class LoopbackHTTPServer:@unchecked Sendable {
         }
         // Do not close a socket with unread POST data. A reset can mask the
         // fixture's response status, especially for CLI requests with tools.
+        var body=Data()
         if let length=headers["content-length"] {
             guard let total=Int(length), (0...4*1024*1024).contains(total) else { return }
-            var remaining=total-(bytes.count-boundary.upperBound)
+            body.append(bytes[boundary.upperBound...].prefix(total))
+            var remaining=total-body.count
             while remaining>0 {
                 let n=recv(client,&buffer,min(remaining,buffer.count),0)
                 guard n>0 else { return }
+                body.append(contentsOf:buffer.prefix(n))
                 remaining-=n
             }
         }
-        let request=Request(method:String(first[0]),path:String(first[1]),headers:headers)
+        let request=Request(method:String(first[0]),path:String(first[1]),headers:headers,body:body)
         lock.lock();seen.append(request);lock.unlock();let response=respond(request)
         if response.delay>0 { Thread.sleep(forTimeInterval:min(2,response.delay)) }
         var lines=["HTTP/1.1 \(response.status) Fixture","Connection: close"]
