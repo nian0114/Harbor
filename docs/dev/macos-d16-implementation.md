@@ -1,5 +1,7 @@
 # macOS ab87a43 → d16a114 增量实施
 
+2026-12-13 Task 20 已增加 [Board 未确认消息分页](../api/collaboration.md) 与幂等回执。成员重连后可用 `board pending` 主动拉取，按 UUID 去重。Board 本机测试覆盖已确认游标、接收人范围、撤销和重复确认。官方 CLI 空闲信号、自动投递及 SSH 远端通道待完成。
+
 2026-12-13 Task 19 已加入 [Helper 桌面与资源管理器目录接收入口](windows-helper.md)。Windows OLE 和 Shell 接口已交叉编译，文件树校验、分块读取后的完整性、冲突清理、目录 URL 与歧义拒绝已做本机测试。反向传输保留文件剪贴板。Windows 实机落盘与鼠标目标、其他协议的 UI 补验仍在进行。
 
 2026-12-13 Task 18 已完成[生产 Core 文件目录回环](rdp-file-roundtrip.md)，包括超过 2 GiB 的文件、空目录、冲突和中断清理。真实 Windows 目录双向往返及 Finder 粘贴待验证。

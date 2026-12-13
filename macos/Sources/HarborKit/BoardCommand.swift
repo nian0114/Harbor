@@ -33,7 +33,7 @@ public enum BoardCommand {
             guard let verb = positionals.first,let operation = BoardRPCRequest.Operation(rawValue:verb),
                   let path = flags["--socket"]?.first ?? environment["HARBOR_BOARD_SOCKET"],
                   let credentialPath = flags["--credential"]?.first ?? environment["HARBOR_BOARD_CREDENTIAL"] else { throw Failure.arguments }
-            let allowed = operation == .post ? common.union(postFlags) : operation == .list ? common.union(["--after"]) : common
+            let allowed = operation == .post ? common.union(postFlags) : [.list,.pending].contains(operation) ? common.union(["--after"]) : common
             guard Set(flags.keys).isSubset(of:allowed) else { throw Failure.arguments }
             let bytes = try readFile(credentialPath,maximum:4096,privateFile:true)
             let credential = try JSONDecoder().decode(CollaborationBoard.Credential.self,from:bytes)

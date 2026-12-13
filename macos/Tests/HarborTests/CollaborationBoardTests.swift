@@ -105,6 +105,42 @@ final class CollaborationBoardTests:XCTestCase {
         try Data("tampered".utf8).write(to:detailFile)
         XCTAssertThrowsError(try board.read(message.id,credential:credentials[1]))
     }
+    func testPendingPagesOnlyReplayUnacknowledgedRecipientMessages() throws {
+        let (graph,_,board,credentials) = try fixture()
+        let rpc = BoardRPC(board:board)
+        var mutations = 0
+        rpc.didMutate = { mutations += 1 }
+        func call(_ request:BoardRPCRequest) throws -> BoardRPCReply {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .secondsSince1970
+            return try decoder.decode(BoardRPCReply.self,from:rpc.handle(JSONEncoder().encode(request)))
+        }
+        let recipient = graph.members[1].id
+        let ids = try (0..<11).map { _ -> UUID in
+            var post = proposal(graph)
+            post.audience = .members
+            post.recipients = [recipient]
+            return try board.post(post,credential:credentials[0],at:now).id
+        }
+        try board.delivered(ids[0],to:recipient)
+        var pending = BoardRPCRequest(operation:.pending,credential:credentials[1])
+        XCTAssertEqual(try call(pending).messages?.map(\.id),Array(ids.prefix(10)))
+        XCTAssertEqual(try call(.init(operation:.pending,credential:credentials[0])).messages,[])
+        XCTAssertEqual(try call(.init(operation:.pending,credential:credentials[2])).messages,[])
+        var ack = BoardRPCRequest(operation:.ack,credential:credentials[1])
+        ack.id = ids[9]
+        XCTAssertTrue(try call(ack).ok)
+        XCTAssertTrue(try call(ack).ok)
+        XCTAssertEqual(mutations,1)
+        XCTAssertEqual(try call(pending).messages?.map(\.id),ids.filter { $0 != ids[9] })
+        pending.after = ids[9]
+        XCTAssertEqual(try call(pending).messages?.map(\.id),[ids[10]])
+        var hidden = pending
+        hidden.credential = credentials[2]
+        XCTAssertEqual(try call(hidden).error,"unauthorized")
+        try board.revoke(member:recipient)
+        XCTAssertEqual(try call(pending).error,"unauthorized")
+    }
     func testInvalidTypedMessagesEvidenceAndRecipientsNeverAppend() throws {
         let (graph,_,board,credentials) = try fixture()
         var request = proposal(graph); request.summary = String(repeating:"x",count:201)
