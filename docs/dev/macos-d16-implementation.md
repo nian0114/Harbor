@@ -135,18 +135,21 @@ Tab及全屏工具栏收敛为“画面 / 转发 / 视图 / 结束动作”。�
 |---|---|---|
 | FR-10 | ConnectionLogTests、LogsBrowserTests 覆盖六列、旧记录和筛选 | 六主题下的排序、搜索、详情与原型截图逐项对照 |
 | FR-22 | MarkdownDocumentTests、MarkdownPreviewTests 覆盖真实 PTY、Raw、置顶、退出及经校验的 SFTP 文件读取 | 快捷键矩阵及原型对照 |
-| FR-24 状态 | SessionLayoutTests 11 项通过，覆盖栈上限、原子替换、非法字段、符号链接、分屏比例及全屏标志兼容 | 多屏拔插与不同 DPI |
+| FR-24 状态 | SessionLayoutTests 13 项通过，覆盖栈上限、原子替换、非法字段、符号链接、分屏比例、全屏标志兼容与跨屏定位 | 实际多屏拔插与不同 DPI |
 | FR-24 原生全屏 | 2026-12-13 基于 `52f2cdeb` 的 arm64 Debug 实例连续三轮通过双窗口 SIGKILL 测试。主窗口收到全屏完成通知后终止进程，确认恢复后重新进入全屏，退出后普通窗口位置和大小与原值一致 | 同时恢复多个全屏空间待验证 |
 | FR-24 异常退出 | 2026-12-13 基于 `7c8729a2` 的 arm64 Debug 独立实例通过双窗口 SIGKILL 恢复。确认前原窗口和标签均未打开，确认后两个窗口的左右及上下分屏、标签顺序和选择、窗格 ID 与焦点保持一致。终端输出的随机标记未写入快照 | 本轮使用本地终端，跨屏与远程连接另验 |
 | FR-24 延迟连接 | SafeSSHRestorationTests、SafeDesktopRestorationTests 的本机用例通过 | Windows 远程连接的三项恢复用例 |
 
 2026-12-13，版本 `e16f489b`。六主题各在 1200 和 600 点宽度检查日志六列，在 1200 和 800 点宽度检查 Markdown 预览与 Raw，生成 36 张 2× 图片。另有六张协作画布与一张详情截图。抽查暗色主题时发现短文档贴底，已修复并验证两种模式首行顶部间距为 18 点。导出目录由 `HARBOR_THEME_CAPTURE_DIR` 与 `HARBOR_COLLAB_CAPTURE_DIR` 指定。完整原型视觉对照仍待完成。
 
+2026-12-13，基于 `e0289890` 的 arm64 Debug 应用在内建 2× 屏上通过普通、原生全屏与模拟拔屏三种双窗口恢复。模拟拔屏在 SIGKILL 后改写隔离快照，分别放置完全离屏和标题栏离屏的超大窗口。确认恢复后 AppKit 检查两个窗口均完整落在可见区域。真实显示器拔插和混合 DPI 待验。
+
 进程测试只对脚本启动的独立实例发信号。使用带开发接口的 Debug 应用复现。
 
 ```sh
 python3 scripts/test-macos-crash-recovery.py --app .cache/prd-macos-audit/Harbor.app
 python3 scripts/test-macos-crash-recovery.py --app .cache/prd-macos-audit/Harbor.app --fullscreen
+python3 scripts/test-macos-crash-recovery.py --app .cache/prd-macos-audit/Harbor.app --removed-display
 ```
 
 ## FR-24 快照与模型基础

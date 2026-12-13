@@ -351,6 +351,12 @@ final class DevServer {
         case "ime-commit": return cmdIme(arg, commit: true)
         case "resize":  return cmdResize(arg)
         case "newtab":  win?.newLocalTab(); return "OK"
+        case "recovery-visible":
+            guard let app = NSApp.delegate as? App else { return "ERR no app" }
+            let visible = app.mainWindows.filter { window in
+                window.isVisible && NSScreen.screens.contains { $0.visibleFrame.contains(window.frame) }
+            }
+            return String(visible.count)
         case "recovery-fullscreen":
             guard let win else { return "ERR no window" }
             if arg == "toggle" { win.toggleFullScreen(nil); return "OK" }
