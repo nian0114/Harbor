@@ -339,6 +339,37 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         canvas.select(nil);_=destination.accessibilityPerformPress();_=branch.accessibilityPerformPress()
         XCTAssertNil(canvas.selectedWork);XCTAssertNil(canvas.selectedLink,"Retained accessibility elements cannot select removed routes")
     }
+    func testCompactWorkspaceKeepsControlsReachableWithInspectorOpen() throws {
+        let (_,design)=try design()
+        try scene(2,design)
+        window.setContentSize(.init(width:900,height:640))
+        pump()
+        for inspecting in [false,true] {
+            if inspecting { design.canvas.select(try XCTUnwrap(design.editor.graph.works.first?.id)); pump() }
+            design.canvas.fit()
+            let root=try XCTUnwrap(window.contentView)
+            XCTAssertLessThanOrEqual(root.bounds.width,900)
+            if inspecting {
+                let close:NSButton=try find("collaboration-inspector-close",in:design.view)
+                XCTAssertFalse(close.isHiddenOrHasHiddenAncestor)
+                XCTAssertFalse(close.visibleRect.isEmpty)
+            }
+            if let path=ProcessInfo.processInfo.environment["HARBOR_COLLAB_CAPTURE_DIR"] {
+                let directory=URL(fileURLWithPath:path)
+                try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+                let bitmap=try XCTUnwrap(design.view.bitmapImageRepForCachingDisplay(in:design.view.bounds))
+                design.view.cacheDisplay(in:design.view.bounds,to:bitmap)
+                try XCTUnwrap(bitmap.representation(using:.png,properties:[:])).write(to:directory.appendingPathComponent(inspecting ? "compact-inspector.png" : "compact.png"))
+            }
+            for name in ["scenes","delivery-mode","terminal","add","next","parallel","undo","redo","arrange"] {
+                let control:NSControl=try find("collaboration-"+name,in:design.view)
+                XCTAssertFalse(control.isHiddenOrHasHiddenAncestor,name)
+                XCTAssertTrue(control.visibleRect.insetBy(dx:-1,dy:-1).contains(control.bounds),"\(name) \(control.visibleRect) of \(control.bounds)")
+                let point=control.convert(.init(x:control.bounds.midX,y:control.bounds.midY),to:root.superview)
+                XCTAssertTrue(root.hitTest(point)?.isDescendant(of:control) == true,name)
+            }
+        }
+    }
     func testAllSixApplicationThemesRenderWithFixedInspectorHeaderAndCenteredFit() throws {
         let (_,design)=try design(); try scene(2,design)
         let old=Theme.appThemeID,mode=Theme.mode; defer { Theme.appThemeID=old; Theme.mode=mode; Theme.reapply() }
