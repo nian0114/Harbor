@@ -7,6 +7,7 @@
 namespace harbor {
 class HAV2 {
     uint64_t sequence=0;
+    uint64_t lastCapture=0;
     uint16_t width=0,height=0;
     static void put(std::vector<uint8_t>& data,size_t offset,uint64_t value,size_t n) {
         for (size_t i=0;i<n;i++) data[offset+i]=uint8_t(value>>(8*i));
@@ -46,16 +47,20 @@ public:
             if (data.size()>limit) return {};
         }
         bool resized=width!=w || height!=h;
+        bool refresh=sequence && capture==lastCapture && !resized;
+        if (refresh && !idr) return {};
         if (!begin || sample.size()-zeros<=begin+1 || idr==delta || (resized && !idr)) return {};
         data.insert(data.end(),sample.begin()+begin,sample.end());
         if (data.size()>limit) return {};
         data[0]='H'; data[1]='A'; data[2]='V'; data[3]='2';
         data[4]=48;
-        data[6]=(idr?1:0)|(resized && sequence?2:0);
+        data[6]=(idr?1:0)|(resized && sequence?2:0)|(refresh?4:0);
         data[8]=1; data[9]=2;
         put(data,10,width=w,2);
         put(data,12,height=h,2);
-        put(data,16,++sequence,8);
+        if (!refresh) ++sequence;
+        lastCapture=capture;
+        put(data,16,sequence,8);
         put(data,24,capture,8);
         put(data,32,encoded,8);
         put(data,40,data.size()-48,4);

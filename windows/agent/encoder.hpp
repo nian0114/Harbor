@@ -152,7 +152,7 @@ struct Encoder {
         return transform->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM,0);
     }
 
-    HRESULT push(IMFMediaBuffer* data, uint32_t serial,int64_t captured=0) {
+    HRESULT push(IMFMediaBuffer* data, uint32_t serial,int64_t captured=0,bool refresh=false) {
         if (events && !credits) { ++skipped; return S_OK; }
         ComPtr<IMFSample> input;
         MF_CHECK(MFCreateSample(&input));
@@ -164,7 +164,7 @@ struct Encoder {
         if (hr == MF_E_NOTACCEPTING) { ++skipped; return S_OK; }
         MF_CHECK(hr);
         if (events) --credits;
-        return pending.submit(pts,serial,captured) ? S_OK : MF_E_BUFFERTOOSMALL;
+        return pending.submit(pts,serial,captured,refresh) ? S_OK : MF_E_BUFFERTOOSMALL;
     }
 
     HRESULT pull(Cadence& stats) {
@@ -190,7 +190,8 @@ struct Encoder {
         MF_CHECK(sample->GetSampleTime(&pts));
         MF_CHECK(sample->GetTotalLength(&length));
         int64_t captured=0;
-        auto serial = pending.take(pts,&captured);
+        bool refresh=false;
+        auto serial = pending.take(pts,&captured,&refresh);
         if (!serial || !length) { ++unmatched; return S_OK; }
         if (recording != INVALID_HANDLE_VALUE) MF_CHECK(record(sample.Get()));
         if (sink) {
@@ -204,6 +205,7 @@ struct Encoder {
             MF_CHECK(buffer->Unlock());
             if (!ok) return E_ABORT;
         }
+        if (refresh) return S_OK;
         auto before = stats.samples;
         stats.add(serial,now());
         if (stats.samples != before) bytes += length;

@@ -34,9 +34,9 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     private func presented(_ serial: UInt64,at time: Double) {
         guard time > 0, serial > lastPresentation, authenticated, let control else { return }
         lastPresentation = serial
+        guard let timing = timings.removeValue(forKey:serial) else { return }
         stats.presented(serial,at:time)
-        guard let timing = timings.removeValue(forKey:serial),
-              let signal = pressure.observe(timing,presented:time) else { return }
+        guard let signal = pressure.observe(timing,presented:time) else { return }
         control.send(content:Data([signal]),completion:.contentProcessed { [weak self] error in
             if error != nil { self?.fallback(L("Agent 连接中断")) }
         })
@@ -320,8 +320,9 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                     self.close()
                     return
                 }
-                self.stats.decoded(serial:serial,capture:frame.1.capture,size:data.count)
-                self.timings[serial] = frame.1
+                let refresh = data[data.startIndex+6] & 4 != 0
+                self.stats.decoded(serial:serial,capture:refresh ? nil : frame.1.capture,size:data.count)
+                if !refresh { self.timings[serial] = frame.1 }
                 if self.timings.count > 32 { self.timings = self.timings.filter { serial-$0.key < 16 } }
                 if let valid = self.targetValid {
                     guard valid(), let target = self.target else { self.fallback(L("窗口身份变化")); return }

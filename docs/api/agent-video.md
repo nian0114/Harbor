@@ -2,6 +2,8 @@
 
 ## Paired window video
 
+After 500 ms without a new picture the Agent requests one IDR using the last NV12 sample. It temporarily raises the target bitrate if the encoder accepts the change. An explicit IDR request may repeat the same picture again, including while idle. These refreshes use flags 5, the preceding HAV2 sequence, capture timestamp and dimensions. QUIC stream ordinals still advance for every record. Mac includes refresh bytes in throughput but excludes these presentations from FPS, delay and pressure samples. The local benchmark keeps its single-refresh rule.
+
 Mac sends pressure bytes 0x10 through 0x13 on stream 0 after presentation. Bit 0 indicates increased transit delay and bit 1 indicates presentation backlog. The sender also counts queue drops as pressure. Adjust at most once per 500 ms. Reduce to 75% on pressure, down to tier/6 Mbps. After three quiet reports increase by 2 Mbps per report up to the initial tier/2 Mbps. If Media Foundation rejects changing the mean bitrate, retain the last accepted setting and indicate fixed bitrate on Windows.
 
 When a fourth picture arrives before the three queued pictures have been submitted, the Agent discards the unsent queue and waits for a self-contained IDR. It requests a keyframe at most every 250 ms. After one second without recovery it ends sharing. Already submitted streams remain intact. Resume from the next transport sequence and compute the resize flag relative to the last submitted size. Transport sequence numbers cannot measure source frame loss. Use the decoded probe marker.

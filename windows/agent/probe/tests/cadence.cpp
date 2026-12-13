@@ -16,6 +16,16 @@ int main() {
     assert(packNV12(compact,6,rows,3,2,2) && compact[4]==5 && compact[5]==6);
     assert(!packNV12(compact,6,rows,3,1,2));
     Pending pending;
+    IdleRefresh idle;
+    assert(!idle.due(ticks));
+    idle.update(123,ticks);
+    assert(!idle.due(ticks+ticks/2-1) && idle.due(ticks+ticks/2));
+    idle.sent();
+    assert(!idle.due(100*ticks));
+    idle.requested=true;
+    assert(idle.due(100*ticks));
+    idle.update(456,101*ticks);
+    assert(!idle.due(101*ticks) && idle.capture==456);
     for (int tier : {30,60,120}) {
         CaptureCadence cadence;
         for (int i=0;i<60*tier;i++) {
