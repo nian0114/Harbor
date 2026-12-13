@@ -38,17 +38,7 @@ static int encoderCount(UINT32 flags) {
     return int(n);
 }
 
-static HRESULT captureItem(HWND window, IGraphicsCaptureItem **item) {
-    constexpr wchar_t type[] = L"Windows.Graphics.Capture.GraphicsCaptureItem";
-    HSTRING name{};
-    HRESULT hr = WindowsCreateString(type, ARRAYSIZE(type)-1, &name);
-    if (FAILED(hr)) return hr;
-    ComPtr<IGraphicsCaptureItemInterop> factory;
-    hr = RoGetActivationFactory(name, IID_PPV_ARGS(&factory));
-    WindowsDeleteString(name);
-    if (FAILED(hr)) return hr;
-    return factory->CreateForWindow(window, IID_PPV_ARGS(item));
-}
+#include "../capture.hpp"
 
 #include "measurement.hpp"
 

@@ -191,15 +191,8 @@ struct Measurement {
     }
 
     HRESULT run(int hz, int seconds, const std::string& mode, bool record) {
-        LPWSTR info = nullptr;
-        DWORD bytes = 0, sessionId = 0;
-        if (!ProcessIdToSessionId(GetCurrentProcessId(),&sessionId) ||
-            !WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE,sessionId,
-                WTSClientProtocolType,&info,&bytes)) return HRESULT_FROM_WIN32(GetLastError());
-        const bool remote = info && bytes >= sizeof(USHORT) &&
-            *reinterpret_cast<USHORT*>(info) == WTS_PROTOCOL_TYPE_RDP;
-        WTSFreeMemory(info);
-        if (!remote) return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+        DWORD sessionId = 0;
+        PROBE_CHECK(remoteSession(sessionId));
         PROBE_CHECK(setup());
         if (mode != "capture") PROBE_CHECK(converter.open(device.Get(),context.Get(),hz));
         if (mode == "hardware" || mode == "software")
