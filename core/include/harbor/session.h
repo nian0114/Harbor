@@ -145,6 +145,8 @@ uint64_t hb_session_input_generation(hb_session *s);
 /* Current visible edit prefix at an idle/common shell prompt. malloc'd;
  * NULL for sensitive/busy/unknown layouts. Does not record history. */
 char *hb_session_input_prefix(hb_session *s);
+/* Conservative automatic paste check, including text at/after the cursor. */
+bool hb_session_input_empty(hb_session *s);
 /* HOSTKEY 事件应答：accept 是否信任并继续（未知=TOFU 记入，变更=强制继续）。 */
 void hb_session_hostkey_reply(hb_session *s, bool accept);
 /* PROMPT 事件应答：secret 会复制进锁定内存并在用完即擦；NULL = 取消连接。 */
