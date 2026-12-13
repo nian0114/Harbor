@@ -477,7 +477,10 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
         if dragKind == 3,let member=dragMember {
             if moved,let target=graph.works.reversed().first(where:{ Self.rect($0).contains(point) }) {
                 let copy=event.modifierFlags.contains(.option),source=dragSource
-                change { try $0.assign(member,to:target.id,from:source,copy:copy) }
+                let existing=target.assignments.first { $0.memberID == member }
+                let original=source.flatMap { graph.work($0)?.assignments.first { $0.memberID == member } }
+                let duty=existing?.duty ?? (target.kind == .review ? original?.duty : nil) ?? .participant
+                change { try $0.assign(member,to:target.id,duty:duty,from:source,copy:copy) }
             } else if !moved { onSelectMember?(member) }
         }
         if dragKind == 4,moved,let (source,rework)=pending {
