@@ -1,5 +1,7 @@
 # macOS ab87a43 → d16a114 增量实施
 
+Task 20、22（2026-12-13）基于 `6d0da216`，两个本机成员使用独立交互式 Claude Code 终端和同一任务板。发送方通过助手发问后退出，接收方读取、确认、重复回复。发送方以新进程重新 hello，pending 仅返回该回复，读取并确认后队列为空，接收方进程身份保持不变。52 项回归通过。本机模拟服务指定工具调用，未验证真实模型自主调度。
+
 Task 20（2026-12-13）基于 `937f6d0c` 扩展交互式回执测试。Claude Code 依次执行 hello、read、两次 ack、两次相同 ID 的回复 post 和 pending。回环服务核对两次回复返回相同的消息对象，任务板只保留原始问题和一条发给提问成员的回复，回复关联原消息，已确认的问题未再进入待处理列表。该测试使用单个真实 CLI 和模拟发送者。
 
 Task 20（2026-12-13）基于 `2e30b2d8`，真实交互式 Claude Code 2.1.197 在隔离 PTY 通过 Bash 调用临时成员助手 hello、read 和 ack。本机模拟服务仅在 RPC 成功且读取的消息 ID 与随机摘要一致后要求 ack。任务板确认成员已接受通信契约，指定消息的回执为 acknowledged。52 项回归通过。发送者由测试程序模拟，工具调用顺序由回环服务指定，多成员自主调度待验。
@@ -109,7 +111,7 @@ Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper �
 | 2882ba5 | 多成员工作画布 | FR-23 | 依赖图和检查节点 | 四场景 | CollaborationCanvasTests | 两档缩放下交叉线选择、删除与撤销通过。8 节点反向依赖图 2× 截图复核通过，4 条纵线独立可选，同排水平段无重叠 | 验证通过 |
 | 2882ba5 | 多 PTY 任务运行 | FR-23 | 本地任务通知与 SSH Board 通道 | 模拟调度 | WorkspaceBoardRuntimeTests、CollaborationCanvasTests | 隔离 sshd 双向消息通过，远端 CLI 自动派发待验 | 实现中 |
 | 2bffc4b | 岗位与 Prompt | FR-23 | 成员配置和预览 | 岗位模板 | CollaborationGraphTests、ClaudeHookTests | Claude Code 2.1.197 打印模式回环请求含岗位模板与任务 ID，交互式成员自主读取待验 | 已实现待验证 |
-| 2bffc4b | CLI 输出契约 | FR-23 | board 回执和 Claude hooks | Q8 | CollaborationBoardTests、ClaudeHookTests | 真实 CLI 的 Stop 与 429 通过回环验证，交互式空闲、输入失效、权限等待及模拟服务驱动的 hello、read、ack 通过，多成员联验待验 | 已实现待验证 |
+| 2bffc4b | CLI 输出契约 | FR-23 | board 回执和 Claude hooks | Q8 | CollaborationBoardTests、ClaudeHookTests | 真实 CLI 的 Stop 与 429 通过回环验证，交互式空闲、输入失效、权限等待、双成员收发和离线补收通过，模型自主调度待验 | 已实现待验证 |
 | 24abaa7 | 服务条款与人工确认 | FR-23 | 未知输入状态保护、成员栏权限提醒 | Q9 | AgentCollaborationEntryTests、WorkspaceBoardRuntimeTests、ClaudeHookTests | 真实 PTY 注入权限事件，红锁、无障碍提示、迟到空闲不投递通过。真实交互 Claude Code 权限等待通过，完整界面联验待验 | 已实现待验证 |
 | 24abaa7 | 按需成员与调度 | FR-23 | 备用成员、冷却 | Q10 | CollaborationEngineTests、ClaudeHookTests | 两个真实 Claude Code 进程同一 board 人工指派接替通过，交互式自动接替待验 | 实现中 |
 | 3ec6c3d | 画布主题和停靠设置 | FR-23 | 协作画布抽屉 | 主题切换 | CollaborationCanvasTests | 6 套主题 × 900/1440 点窗口的 12 张 Retina 截图复核通过。画布与设置窗不重叠，滚动后关闭按钮位置保持 | 验证通过 |

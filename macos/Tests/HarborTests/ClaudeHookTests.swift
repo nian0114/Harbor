@@ -131,7 +131,17 @@ final class ClaudeHookTests: XCTestCase {
         try runInteractiveClaude(awaitIdle:false,receipt:true)
     }
 
-    private func runInteractiveClaude(awaitIdle:Bool,receipt:Bool = false) throws {
+    private struct Question {
+        let board: CollaborationBoard
+        let sender: CollaborationGraph.Member
+        let recipient: CollaborationGraph.Member
+        let work: CollaborationGraph.Work
+        let messageID: UUID
+        let marker: String
+        var resumeReply: UUID? = nil
+    }
+
+    private func runInteractiveClaude(awaitIdle:Bool,receipt:Bool = false,question:Question? = nil) throws {
         let env = ProcessInfo.processInfo.environment
         guard let executable = env["HARBOR_TEST_CLAUDE"], let harbor = env["HARBOR_TEST_EXECUTABLE"] else {
             throw XCTSkip("Set HARBOR_TEST_CLAUDE and HARBOR_TEST_EXECUTABLE to test the installed CLI")
@@ -168,13 +178,22 @@ final class ClaudeHookTests: XCTestCase {
             #"{"type":"content_block_stop","index":0}"#,
             #"{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":4}}"#
         ])
-        let messageID = UUID()
-        let marker = UUID().uuidString
+        let messageID = question?.messageID ?? UUID()
+        let marker = question?.marker ?? UUID().uuidString
         let replyID = UUID()
-        var work = CollaborationGraph.Work(name:"Review fixture")
+        var work = question?.work ?? CollaborationGraph.Work(name:"Review fixture")
         let ack = "./board ack \(messageID.uuidString)"
         let postReply = "./board post --id \(replyID.uuidString) --work \(work.id.uuidString) --round 1 --kind reply --summary received --reply-to \(messageID.uuidString) --to work"
-        let commands = ["./board hello","./board read \(messageID.uuidString)",ack,ack,postReply,postReply,"./board pending"]
+        let postQuestion = "./board post --id \(messageID.uuidString) --work \(work.id.uuidString) --round 1 --kind question --summary \(marker) --to work"
+        let commands: [String]
+        if let id = question?.resumeReply {
+            commands = ["./board hello","./board pending","./board read \(id.uuidString)","./board ack \(id.uuidString)","./board pending"]
+        } else if question != nil {
+            commands = ["./board hello",postQuestion]
+        } else {
+            commands = ["./board hello","./board read \(messageID.uuidString)",ack,ack,postReply,postReply,"./board pending"]
+        }
+        let resumeID = question?.resumeReply
         let calls = try commands.enumerated().map { index, command in
             let input = String(decoding:try JSONEncoder().encode(["command":command]),as:UTF8.self)
             let encoded = String(decoding:try JSONEncoder().encode(input),as:UTF8.self)
@@ -203,10 +222,18 @@ final class ClaudeHookTests: XCTestCase {
                     return try? decoder.decode(BoardRPCReply.self,from:Data(text.utf8))
                 }
                 let succeeded = replies.count == step && replies.allSatisfy { $0.ok && $0.version == 1 }
-                let read = step < 2 || (succeeded && replies[1].message?.id == messageID && replies[1].message?.summary == marker)
-                let posted = step < 5 || (succeeded && replies[4].message?.id == replyID)
-                let retried = step < 6 || (succeeded && replies[5].message == replies[4].message)
-                let answer = valid && succeeded && read && posted && retried && step < calls.count ? calls[step] : reply
+                var proceed = valid && succeeded && step < calls.count
+                if proceed, let resumeID {
+                    if step >= 2 { proceed = replies[1].messages?.map(\.id) == [resumeID] }
+                    if step >= 3 {
+                        proceed = proceed && replies[2].message?.id == resumeID && replies[2].message?.replyTo == messageID
+                    }
+                } else if proceed {
+                    if step >= 2 { proceed = replies[1].message?.id == messageID && replies[1].message?.summary == marker }
+                    if step >= 5 { proceed = proceed && replies[4].message?.id == replyID }
+                    if step >= 6 { proceed = proceed && replies[5].message == replies[4].message }
+                }
+                let answer = proceed ? calls[step] : reply
                 return .init(headers:["Content-Type":"text/event-stream"],body:Data(answer.utf8))
             }
             let answer = awaitIdle && !String(decoding:request.body,as:UTF8.self).contains("Harbor assignment ") ? reply : stream
@@ -219,7 +246,7 @@ final class ClaudeHookTests: XCTestCase {
         launch.customArguments = ["--setting-sources","","--tools","Write","--",awaitIdle ? "Say ready" : "Create fixture.txt"]
         if receipt {
             launch.customArguments = ["--setting-sources","","--tools","Bash","--allowedTools"] +
-                commands.map { "Bash(\($0))" } + ["--","Receive the local fixture message"]
+                commands.map { "Bash(\($0))" } + ["--",question == nil ? "Receive the local fixture message" : "Send the local fixture question"]
         }
         let bin = URL(fileURLWithPath:executable).deletingLastPathComponent().path
         let plan = try AgentLaunchPlan.prepare(tool:.claude,configuration:launch,
@@ -254,18 +281,22 @@ final class ClaudeHookTests: XCTestCase {
             birth:UInt64(start.tv_sec)*1_000_000 + UInt64(start.tv_usec),name:"claude"))
         var fd = pollfd(fd:master,events:Int16(POLLIN),revents:0)
         var buffer = [UInt8](repeating:0,count:8192)
-        let deadline = ContinuousClock.now + .seconds(awaitIdle ? 80 : 12)
         var generation: UInt64 = 0
-        var graph = CollaborationGraph()
-        var member = CollaborationGraph.Member(name:"Interactive",binding:.init(tabID:UUID(),paneID:UUID()))
+        var member = question?.sender ?? CollaborationGraph.Member(name:"Interactive",binding:.init(tabID:UUID(),paneID:UUID()))
         member.tool = .claude
-        work.assignments = [.init(memberID:member.id)]
-        let sender = CollaborationGraph.Member(name:"Sender",binding:.init(tabID:UUID(),paneID:UUID()))
-        graph.members = receipt ? [member,sender] : [member]
-        if receipt { work.assignments.append(.init(memberID:sender.id)) }
-        graph.works = [work]
-        let board = try CollaborationBoard(directory:home.appendingPathComponent("board"),initialGraph:graph)
-        defer { board.close() }
+        var sender = CollaborationGraph.Member(name:"Sender",binding:.init(tabID:UUID(),paneID:UUID()))
+        sender.tool = .claude
+        let board: CollaborationBoard
+        if let question {
+            board = question.board
+        } else {
+            var graph = CollaborationGraph()
+            graph.members = receipt ? [member,sender] : [member]
+            work.assignments = graph.members.map { .init(memberID:$0.id) }
+            graph.works = [work]
+            board = try CollaborationBoard(directory:home.appendingPathComponent("board"),initialGraph:graph)
+        }
+        defer { if question == nil { board.close() } }
         let runtime = BoardLocalRuntime(board:board,executable:URL(fileURLWithPath:harbor))
         defer { runtime.stop() }
         var expectedLine: String?
@@ -273,19 +304,12 @@ final class ClaudeHookTests: XCTestCase {
             try runtime.synchronize([member.id:process])
             let helper = try XCTUnwrap(runtime.attachments[member.id]?.helper)
             try FileManager.default.createSymbolicLink(at:project.appendingPathComponent("board"),withDestinationURL:helper)
-            let author = try board.register(member:sender.id,process:UUID())
-            var status = AgentAvailability()
-            status.processIdentity = author.processIdentity
-            status.connected = true
-            status.agentVerified = true
-            status.input = .idle
-            try board.updateAvailability(member:sender.id,status,at:Date())
-            try board.hello(author)
-            var post = BoardPost(channel:graph.id,workID:work.id,round:1,kind:.question,summary:marker)
-            post.id = messageID
-            post.audience = .members
-            post.recipients = [member.id]
-            try board.post(post,credential:author,at:Date())
+            if question == nil {
+                try runInteractiveClaude(awaitIdle:false,receipt:true,question:Question(board:board,
+                    sender:sender,recipient:member,work:work,messageID:messageID,marker:marker))
+                XCTAssertTrue(child.isRunning)
+                XCTAssertFalse(board.snapshot.availability[sender.id]?.connected == true)
+            }
         }
         if awaitIdle {
             try runtime.synchronize([member.id:process])
@@ -299,6 +323,7 @@ final class ClaudeHookTests: XCTestCase {
             try board.setAutomatic(true)
             XCTAssertNil(try board.notice(member:member.id,process:process.identity,manual:false,alreadySent:[],at:Date()))
         }
+        let deadline = ContinuousClock.now + .seconds(awaitIdle ? 80 : 12)
         var transcript = Data()
         var confirmed = false
         var permissionSince: ContinuousClock.Instant?
@@ -328,21 +353,38 @@ final class ClaudeHookTests: XCTestCase {
                     let snapshot = board.snapshot
                     XCTAssertEqual(snapshot.availability[member.id]?.contractAcknowledged,true)
                     let message = try XCTUnwrap(snapshot.messages.first { $0.id == messageID })
-                    XCTAssertEqual(message.deliveries[member.id],.acknowledged)
+                    if let question, resumeID == nil {
+                        XCTAssertEqual(message.sender,member.id)
+                        XCTAssertEqual(message.recipients,[question.recipient.id])
+                        XCTAssertEqual(message.summary,marker)
+                        XCTAssertEqual(message.deliveries[question.recipient.id],.queued)
+                        XCTAssertNotEqual(snapshot.availability[question.recipient.id]?.processIdentity,process.identity)
+                        return
+                    }
+                    let recipient = question?.recipient.id ?? member.id
+                    let author = question?.sender.id ?? sender.id
+                    XCTAssertEqual(message.deliveries[recipient],.acknowledged)
                     XCTAssertEqual(snapshot.messages.count,2)
-                    let response = try XCTUnwrap(snapshot.messages.first { $0.id == replyID })
+                    let response = try XCTUnwrap(snapshot.messages.first { $0.id == (resumeID ?? replyID) })
                     XCTAssertEqual(response.replyTo,messageID)
-                    XCTAssertEqual(response.sender,member.id)
-                    XCTAssertEqual(response.recipients,[sender.id])
+                    XCTAssertEqual(response.sender,recipient)
+                    XCTAssertEqual(response.recipients,[author])
+                    XCTAssertEqual(response.deliveries[author],resumeID == nil ? .queued : .acknowledged)
                     let last = try XCTUnwrap(server.requests.last { $0.path.hasPrefix("/v1/messages") })
                     let json = try XCTUnwrap(JSONSerialization.jsonObject(with:last.body) as? [String:Any])
                     let history = try XCTUnwrap(json["messages"] as? [[String:Any]])
                     let blocks = try XCTUnwrap(history.last?["content"] as? [[String:Any]])
-                    let pending = try XCTUnwrap(blocks.first { $0["tool_use_id"] as? String == "toolu_board_6" })
+                    let pending = try XCTUnwrap(blocks.first { $0["tool_use_id"] as? String == "toolu_board_\(commands.count-1)" })
                     let text = try XCTUnwrap(pending["content"] as? String)
                     let result = try JSONDecoder().decode(BoardRPCReply.self,from:Data(text.utf8))
                     XCTAssertTrue(result.ok)
                     XCTAssertEqual(result.messages,[])
+                    if question == nil {
+                        try runInteractiveClaude(awaitIdle:false,receipt:true,question:Question(board:board,
+                            sender:sender,recipient:member,work:work,messageID:messageID,marker:marker,resumeReply:replyID))
+                        XCTAssertTrue(child.isRunning)
+                        XCTAssertEqual(board.snapshot.availability[member.id]?.processIdentity,process.identity)
+                    }
                     return
                 }
                 continue
