@@ -791,9 +791,13 @@ final class HModal: NSView {
         foot.insertArrangedSubview(button, at: 0)
     }
 
-    func addBody(_ v: NSView) {
+    func addBody(_ v: NSView, before sibling: NSView? = nil) {
         v.translatesAutoresizingMaskIntoConstraints = false
-        body.addArrangedSubview(v)
+        if let sibling, let index = body.arrangedSubviews.firstIndex(of:sibling) {
+            body.insertArrangedSubview(v, at:index)
+        } else {
+            body.addArrangedSubview(v)
+        }
         v.widthAnchor.constraint(equalTo: body.widthAnchor,
                                  constant: -44).isActive = true
     }

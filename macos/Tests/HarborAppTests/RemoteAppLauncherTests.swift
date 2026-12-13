@@ -397,6 +397,52 @@ final class RemoteAppLauncherTests: XCTestCase {
         var event = hb_rd_event(); event.type = HB_RD_EV_RAIL; event.id = id; event.code = Int32(stage.rawValue)
         key.withCString { event.text = UnsafeMutablePointer(mutating:$0); launcher.receive(event) }
     }
+    func testLauncherWithCatalogAcrossThemes() throws {
+        let window = window()
+        window.makeKeyAndOrderFront(nil)
+        var options = hb_rd_opts()
+        options.proto = HB_RD_RDP
+        options.port = 3389
+        let launcher = RemoteAppLauncher(isCurrent:{ true },available:{ true },send:{ _ in XCTFail(); return 0 })
+        defer { launcher.invalidate(); window.close() }
+        launcher.favorites = RemoteAppFavorites(dataDir:FileManager.default.temporaryDirectory,hostID:UUID().uuidString)
+        try ThemeCapture.run(in:window,widths:[680]) { name in
+            let session = "127.0.0.1".withCString { options.host = $0; return RdSession(opts:&options) }
+            defer { session.free_() }
+            launcher.session = session
+            let early = window.contentView?.bounds.width == 1440
+            func deliver() {
+                session.allowCatalog(true)
+                session.receiveCatalog("HarborRemoteApps/1 WyJDYWxjIl0=")
+            }
+            if early { deliver() }
+            launcher.present(in:window)
+            let modal = try XCTUnwrap(launcher.modal)
+            let program = try field(launcher,"program")
+            program.stringValue = "||Calc"
+            if !early { deliver() }
+            XCTAssertEqual(program.stringValue,"||Calc")
+            modal.window?.contentView?.layoutSubtreeIfNeeded()
+            let views = descendants(modal)
+            let search = try XCTUnwrap(views.first { $0.accessibilityIdentifier()=="remote-app-catalog-search" })
+            let favorites = try XCTUnwrap(views.first { $0.accessibilityIdentifier()=="remote-app-favorites" })
+            let stack = try XCTUnwrap(search.superview as? NSStackView)
+            XCTAssertLessThan(try XCTUnwrap(stack.arrangedSubviews.firstIndex(of:search)),
+                              try XCTUnwrap(stack.arrangedSubviews.firstIndex(of:favorites)))
+            let launch = try XCTUnwrap(views.first { $0.accessibilityIdentifier()=="remote-app-add-launch" })
+            var rects = [NSRect]()
+            for control in [search,favorites,program,try field(launcher,"arguments"),try field(launcher,"directory"),launch] {
+                let rect = control.convert(control.bounds,to:modal)
+                XCTAssertFalse(control.isHiddenOrHasHiddenAncestor || rect.isEmpty,name)
+                XCTAssertTrue(modal.bounds.contains(rect),name)
+                XCTAssertFalse(rects.contains { $0.intersects(rect) },name)
+                rects.append(rect)
+            }
+            try ThemeCapture.snapshot(modal,name:"launcher-"+name)
+            modal.dismiss(false)
+            pump()
+        }
+    }
     func testExplicitFormKeepsInvalidDraftAndQueuesExactlyOneLiteralLaunch() throws {
         let window = window(); var requests: [RemoteAppLaunchRequest] = []
         let launcher = RemoteAppLauncher(isCurrent:{ true },available:{ true },send:{ requests.append($0);return 41 })

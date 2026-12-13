@@ -85,7 +85,7 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
             search.action = #selector(searchCatalog)
             search.sendsSearchStringImmediately = false
             search.sendsWholeSearchString = true
-            sheet.addBody(search)
+            sheet.addBody(search,before:self)
         }
         if !available { search.stringValue = "" }
         search.isHidden = !available
