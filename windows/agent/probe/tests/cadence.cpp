@@ -52,13 +52,23 @@ int main() {
     assert(assess(30,4*ticks,60,58,false)==Trial::unavailable);
     TrialWindow window;
     OutputWatchdog output;
+    output.awaitingFirst(true,0);
+    assert(!output.expired(2*ticks)); // no capture to encode
     output.captured(1,0);
+    output.awaitingFirst(false,1);
     assert(!output.expired(5*ticks)); // software trial
-    output.captured(2,5*ticks);
-    output.sent(2,5*ticks);
+    output.awaitingFirst(true,5*ticks);
+    output.awaitingFirst(true,5*ticks+1);
+    assert(!output.expired(6*ticks-1) && output.expired(6*ticks));
+    output.awaitingFirst(false,6*ticks);
+    assert(!output.expired(10*ticks));
+    output.awaitingFirst(true,10*ticks);
+    output.captured(2,10*ticks);
+    output.sent(2,10*ticks);
     assert(!output.expired(60*ticks)); // stationary
     output.captured(3,60*ticks);
     output.captured(4,60*ticks+10);
+    output.awaitingFirst(false,60*ticks+11); // fallback cannot extend an active stream's deadline
     output.sent(2,60*ticks+20); // refresh cannot hide missing output
     assert(!output.expired(61*ticks-1) && output.expired(61*ticks));
     OutputWatchdog pipeline;
