@@ -13,15 +13,47 @@ public enum CollaborationReturns {
     public struct Group {
         public let target:UUID,branches:[UUID:[CGPoint]],inlet:[CGPoint],trunk:[CGPoint],lane:CGFloat
         public var labelRect:CGRect { .init(x:trunk[0].x,y:lane+7,width:240,height:20) }
-        public var junctions:[CGPoint] {
-            let candidates=branches.values.compactMap(\.last)+[inlet[0]]
-            // A bend at either end has degree two, so it is not a junction.
-            var seen=Set<CGFloat>()
-            return candidates.filter { $0.x>trunk[0].x && $0.x<trunk[1].x && seen.insert($0.x).inserted }.sorted { $0.x<$1.x }
+        public let junctions:[CGPoint]
+        init(target:UUID,branches:[UUID:[CGPoint]],inlet:[CGPoint],trunk:[CGPoint],lane:CGFloat) {
+            self.target=target
+            self.branches=branches
+            self.inlet=inlet
+            self.trunk=trunk
+            self.lane=lane
+            let routes=branches.values.map { CollaborationRouter.compact($0+inlet) }
+            self.junctions=Self.merges(routes,inlet:inlet,trunk:trunk)
+        }
+        private static func merges(_ routes:[[CGPoint]],inlet:[CGPoint],trunk:[CGPoint])->[CGPoint] {
+            // Only a shared outgoing segment creates a merge. Two routes
+            // crossing at right angles do not share an outgoing direction.
+            var points=[CGPoint]()
+            for (source,route) in routes.enumerated() where route.count >= 3 {
+                for i in 1..<(route.count-1) {
+                    let p=route[i], next=route[i+1], previous=route[i-1]
+                    if points.contains(p) { continue }
+                    for (id,other) in routes.enumerated() where id != source {
+                        let merges = zip(other,other.dropFirst()).contains { a,b in
+                            if next.x == p.x && previous.y == p.y {
+                                return a.x == p.x && b.x == p.x && (a.y-p.y)*(b.y-p.y)<0 && (next.y-p.y)*(b.y-p.y)>0
+                            }
+                            if next.y == p.y && previous.x == p.x {
+                                return a.y == p.y && b.y == p.y && (a.x-p.x)*(b.x-p.x)<0 && (next.x-p.x)*(b.x-p.x)>0
+                            }
+                            return false
+                        }
+                        if merges { points.append(p); break }
+                    }
+                }
+            }
+            // Opposite branches can meet at a shared inlet bend.
+            if let entry=inlet.first, entry.x>trunk[0].x, entry.x<trunk[1].x, !points.contains(entry) {
+                points.append(entry)
+            }
+            return points.sorted { $0.x == $1.x ? $0.y < $1.y : $0.x < $1.x }
         }
         public func path(from source:UUID)->[CGPoint] {
             guard let branch=branches[source] else { return [] }
-            return CollaborationRouter.compact(branch+[inlet[0]]+inlet)
+            return CollaborationRouter.compact(branch+inlet)
         }
     }
     public static func layout(_ nodes:[Node])->[Group] {

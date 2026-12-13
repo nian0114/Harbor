@@ -189,7 +189,9 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
         let transform = NSAffineTransform(); transform.translateX(by:viewport.pan.x,yBy:viewport.pan.y); transform.scale(by:viewport.zoom); transform.concat()
         let graph = self.graph
         for edge in graph.edges { draw(.pass(edge),in:graph) }
-        for group in returns(in:graph) { drawReturn(group,in:graph) }
+        let groups=returns(in:graph)
+        for group in groups { drawReturn(group,in:graph) }
+        for group in groups { drawReturnMarkers(group,in:graph) }
         for work in graph.works { draw(work,in:graph) }
         if let link=selectedLink {
             let path=points(link,in:graph)
@@ -222,7 +224,7 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
     private func stroke(_ points:[CGPoint],color:NSColor,active:Bool,rework:Bool,arrow:Bool=false) {
         guard points.count>=2 else { return }
         let path = NSBezierPath(); path.move(to:points[0]); points.dropFirst().forEach { path.line(to:$0) }
-        Theme.color("content").setStroke(); path.lineWidth=6; path.stroke()
+        Theme.color("content").setStroke(); path.lineWidth=max(6,4/viewport.zoom); path.stroke()
         let color = color.withAlphaComponent(active ? 1 : rework ? 0.35 : 0.6)
         color.setStroke(); path.lineWidth = active ? 2.5 : 1.5
         if rework { let pattern:[CGFloat] = [5,5]; path.setLineDash(pattern,count:2,phase:dashPhase) }
@@ -234,20 +236,28 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
         arrow.line(to:.init(x:end.x-cos(angle+0.45)*9,y:end.y-sin(angle+0.45)*9)); arrow.lineWidth=1.5; arrow.stroke()
     }
     private func drawReturn(_ group:CollaborationReturns.Group,in graph:Graph) {
-        guard let target=graph.work(group.target) else { return }
+        guard graph.work(group.target) != nil else { return }
         let tone=returnTone(.rework(group.target,group.target)),color=Theme.color(tone)
         func active(_ source:UUID)->Bool { selectedLink == .rework(source,group.target) || hoverLink == .rework(source,group.target) }
         let emphasized=group.branches.keys.contains(where:active)
-        for (index,source) in graph.works.filter({ $0.reworkTarget != nil }).enumerated() {
+        for source in graph.works {
             guard let branch=group.branches[source.id] else { continue }
             stroke(branch,color:color,active:active(source.id),rework:true)
-            let anchor=port(source,rework:true)
-            label("R\(index+1)",in:returnSourceLabel(anchor),size:11,color:tone)
         }
         stroke(group.trunk,color:color,active:emphasized,rework:true)
         stroke(group.inlet,color:color,active:emphasized,rework:true,arrow:true)
-        color.withAlphaComponent(emphasized ? 1 : 0.6).setFill()
-        for point in group.junctions { NSBezierPath(ovalIn:.init(x:point.x-3,y:point.y-3,width:6,height:6)).fill() }
+    }
+    private func drawReturnMarkers(_ group:CollaborationReturns.Group,in graph:Graph) {
+        guard let target=graph.work(group.target) else { return }
+        let tone=returnTone(.rework(group.target,group.target))
+        let radius=max(3,2.5/viewport.zoom)
+        Theme.color(tone).setFill()
+        for point in group.junctions {
+            NSBezierPath(ovalIn:.init(x:point.x-radius,y:point.y-radius,width:2*radius,height:2*radius)).fill()
+        }
+        for (index,source) in graph.works.filter({ $0.reworkTarget != nil }).enumerated() where source.reworkTarget == group.target {
+            label("R\(index+1)",in:returnSourceLabel(port(source,rework:true)),size:11,color:tone)
+        }
         Theme.color("card").setFill();NSBezierPath(roundedRect:group.labelRect,xRadius:5,yRadius:5).fill()
         label("↶ "+String(format:L("%@ · %d 条返工"),target.name,group.branches.count),in:group.labelRect.insetBy(dx:5,dy:2),size:11,color:tone)
     }

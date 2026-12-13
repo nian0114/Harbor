@@ -4,6 +4,18 @@ import XCTest
 @testable import HarborKit
 
 final class CollaborationReturnsTests:XCTestCase {
+    func testBranchesMergeBeforeTheTrunkButCrossingsStayUnmarked() {
+        let join = CGPoint(x:50,y:50)
+        let end = CGPoint(x:50,y:100)
+        let inlet = CGPoint(x:0,y:100)
+        let straight = [CGPoint(x:50,y:0),end]
+        let turning = [CGPoint(x:80,y:50),join,end]
+        let crossing = [CGPoint(x:90,y:30),CGPoint(x:20,y:30),CGPoint(x:20,y:100)]
+        let group = CollaborationReturns.Group(target:UUID(),
+            branches:[UUID():straight,UUID():turning,UUID():turning,UUID():crossing],
+            inlet:[inlet,.zero],trunk:[inlet,end],lane:100)
+        XCTAssertEqual(group.junctions,[CGPoint(x:20,y:100),join])
+    }
     private func node(_ x:CGFloat,_ y:CGFloat=0,target:UUID?=nil)->CollaborationReturns.Node {
         .init(id:UUID(),rect:.init(x:x,y:y,width:280,height:180),outgoing:.init(x:x+140,y:y+180),incoming:.init(x:x,y:y+90),target:target)
     }
