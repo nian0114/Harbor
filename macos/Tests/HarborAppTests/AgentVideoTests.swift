@@ -5,6 +5,40 @@ import Metal
 @testable import Harbor
 
 final class AgentVideoTests: XCTestCase {
+    func testDisposableSkipRequiresOptInAndPreservesDependencies() throws {
+        guard let path = ProcessInfo.processInfo.environment["HARBOR_H264_FIXTURE"] else {
+            throw XCTSkip("Requires the encoder fixture")
+        }
+        let file = try Data(contentsOf:URL(fileURLWithPath:path))
+        let firstSize = file.withUnsafeBytes { Int(UInt32(littleEndian:$0.loadUnaligned(fromByteOffset:56,as:UInt32.self))) }
+        let second = 64+firstSize
+        XCTAssertEqual(file[second+16],2)
+        for enabled in [false,true] {
+            var marker = Data(file[second..<second+48])
+            marker[6] = 8
+            marker.replaceSubrange(40..<48,with:Data(count:8))
+            var stream = file
+            stream[second+16] = 3
+            stream.insert(contentsOf:marker,at:second)
+            var decoder = try AgentRawDecoder { count in
+                defer { stream.removeFirst(min(count,stream.count)) }
+                return Data(stream.prefix(count))
+            }
+            decoder.allowDisposableSkip = enabled
+            decoder.requestIDR = { XCTFail("The reference chain is intact") }
+            XCTAssertNotNil(try decoder.next(verify:true))
+            if enabled {
+                // The second picture retains the original pixel marker.
+                XCTAssertNotNil(try decoder.next(verify:false))
+                XCTAssertEqual(decoder.serial,3)
+                XCTAssertEqual(decoder.skippedPictures,1)
+                XCTAssertTrue(AgentH264.verify(try XCTUnwrap(decoder.image),serial:2))
+            } else {
+                XCTAssertThrowsError(try decoder.next(verify:false))
+            }
+        }
+    }
+
     func testPressureSeparatesTransitFromPresentation() {
         var pressure = AgentPressure()
         for (delay,wait,expected) in [(0.0,0.02,16),(0.02,0.02,17),(0,0.08,18),(0.02,0.08,19)] {

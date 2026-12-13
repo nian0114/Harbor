@@ -57,12 +57,16 @@ for platform in mac windows; do
           "$dest/lib/libngtcp2_crypto_ossl.a" "$dest/lib/libngtcp2.a" "$ssl/lib/libssl.a" "$ssl/lib/libcrypto.a")
     check="$root/windows/agent/tests/quic_tls.c"
     client="$root/windows/agent/tests/quic_loopback.cpp"
+    picture="$root/windows/agent/tests/picture.cpp"
     if [[ $platform == mac ]]; then
+        /usr/bin/clang++ -std=c++20 -Wall -Wextra -Werror "$picture" -o "$dest/picture"
+        "$dest/picture"
         /usr/bin/clang -mmacosx-version-min=13.0 "$check" "${link[@]}" -o "$dest/check"
         "$dest/check"
         /usr/bin/clang++ -std=c++20 -mmacosx-version-min=13.0 "$client" "${link[@]}" -o "$dest/client"
     else
         link+=(-lws2_32 -lcrypt32 -lbcrypt -ladvapi32)
+        "${cross}clang++" -std=c++20 -static "$picture" -o "$dest/picture.exe"
         "${cross}clang" -static "$check" "${link[@]}" -o "$dest/check.exe"
         "${cross}clang++" -std=c++20 -static "$client" "${link[@]}" -o "$dest/client.exe"
     fi

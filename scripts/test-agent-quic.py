@@ -70,12 +70,16 @@ def playback(folder, app, fixture, seconds):
                 process.wait()
 
 
-def live_trial(folder,app,adaptive,motion):
+def live_trial(folder,app,adaptive,motion,expiry):
     env = dict(os.environ,HARBOR_VIDEO_JSON="1",HARBOR_VIDEO_FEEDBACK="1",HARBOR_VIDEO_SCENE="drag")
-    for key in ("HARBOR_TEST_QUIC_LOSS","HARBOR_TEST_QUIC_PACED","HARBOR_VIDEO_ADAPT"):
+    for key in ("HARBOR_TEST_QUIC_LOSS","HARBOR_TEST_QUIC_PACED","HARBOR_VIDEO_ADAPT",
+                "HARBOR_TEST_QUIC_EXPIRY","HARBOR_TEST_QUIC_MOTION","HARBOR_VIDEO_LIMIT",
+                "HARBOR_VIDEO_LOSS","HARBOR_VIDEO_CORRUPT","HARBOR_VIDEO_JITTER"):
         env.pop(key,None)
     if adaptive:
         env["HARBOR_VIDEO_ADAPT"] = "1"
+    if expiry:
+        env["HARBOR_TEST_QUIC_EXPIRY"] = "1"
     if motion:
         env["HARBOR_VIDEO_SCENE"] = "motion"
         env["HARBOR_TEST_QUIC_MOTION"] = "1"
@@ -102,7 +106,10 @@ def live_trial(folder,app,adaptive,motion):
             source.close()
             output,_ = viewer.communicate(timeout=19)
             print(output,flush=True)
-            codes = [p.wait(timeout=3) for p in processes]
+            try:
+                codes = [p.wait(timeout=3) for p in processes]
+            except subprocess.TimeoutExpired as exc:
+                raise RuntimeError(f"listener, viewer, client, encoder: {[p.poll() for p in processes]}") from exc
             if any(codes):
                 raise RuntimeError(f"listener, viewer, client, encoder: {codes}")
             stats,video = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
@@ -112,7 +119,8 @@ def live_trial(folder,app,adaptive,motion):
                 print(client.stdout.read())
                 rows = [json.loads(line) for line in log.splitlines() if line.startswith("{")]
                 feedback = next(r for r in rows if "reports" in r)
-                if not (feedback["reports"] and feedback["reductions"] and video["visible"]
+                if not (feedback["reports"] and (expiry or feedback["reductions"]) and video["visible"]
+                        and not video["pendingRecoveries"] and len(video["recoveryMS"])==video["idrRequests"]
                         and stats["sourceVerified"] and video["rejectedPictures"]==0
                         and video["received"]==rows[-1]["frames"]):
                     raise RuntimeError("transport pressure did not reach the encoder")
@@ -141,9 +149,10 @@ def main():
     mode.add_argument("--reset",action="store_true")
     mode.add_argument("--adaptive",action="store_true")
     mode.add_argument("--motion",action="store_true")
+    mode.add_argument("--expiry",action="store_true")
     parser.add_argument("--seconds",type=int,choices=(6,60),default=6)
     args = parser.parse_args()
-    args.adaptive = args.adaptive or args.motion
+    args.adaptive = args.adaptive or args.motion or args.expiry
     if (args.reset or args.adaptive) and not args.app:
         parser.error("live trials require --app")
     with tempfile.TemporaryDirectory() as folder:
@@ -166,7 +175,7 @@ def main():
             run("clang","-O2","-fobjc-arc","-framework","VideoToolbox","-framework","CoreVideo",
                 "-framework","CoreMedia","-framework","Foundation",ROOT/"macos/Tests/AgentVideoEncoder/main.m",
                 "-o","encode")
-            live_trial(folder,args.app,args.adaptive,args.motion)
+            live_trial(folder,args.app,args.adaptive,args.motion,args.expiry)
             return
         if args.app:
             run("python3", ROOT/"scripts/test-agent-encoder.py","--fps","120","--seconds",str(args.seconds),"--output",fixture)

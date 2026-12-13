@@ -18,6 +18,7 @@
 #include <cstring>
 #include <fstream>
 #include <vector>
+#include "../picture.hpp"
 #include <thread>
 
 static ngtcp2_tstamp stamp() {
@@ -149,6 +150,12 @@ struct Client {
         size_t trailer = 0;
         const bool adaptive = live && std::getenv("HARBOR_VIDEO_ADAPT");
         const bool motion = adaptive && std::getenv("HARBOR_TEST_QUIC_MOTION");
+        const bool expiry = adaptive && std::getenv("HARBOR_TEST_QUIC_EXPIRY");
+        ngtcp2_tstamp baseline = UINT64_MAX;
+        size_t skipEnd = 0;
+        unsigned skipped = 0;
+        harbor::ExpiryPolicy policy;
+        bool resetPicture = false;
         uint64_t sizes[6]{};
         ngtcp2_tstamp available = 0;
         const bool stress = std::getenv("HARBOR_TEST_QUIC_LOSS") != nullptr;
@@ -191,6 +198,28 @@ struct Client {
                         if (frame==0) origin = stamp();
                         ++frame;
                         if (resetAt && !keyAt && (message[sent+6]&1)) keyAt = stamp();
+                        if (expiry) {
+                            uint64_t encoded = 0;
+                            memcpy(&encoded,message.data()+sent+32,sizeof(encoded));
+                            if (encoded>now) return 25;
+                            baseline = std::min(baseline,now-encoded);
+                            if (frame>1) {
+                                // Preserve the last available picture until a successor is queued.
+                                bool successor = message.size()-sent-48-payload >= 48;
+                                auto kind = message[sent+6] || !successor ? harbor::Picture::protectedUnit :
+                                    harbor::classify({message.data()+sent+48,payload});
+                                auto action = policy.decide(kind,now-encoded-baseline,message[sent+6]&1);
+                                if (action==harbor::Delivery::skip) {
+                                    skipEnd = sent+48+payload;
+                                    message[sent+6]=8;
+                                    memset(message.data()+sent+40,0,4);
+                                    payload=0;
+                                    ++skipped;
+                                } else if (action==harbor::Delivery::reset) {
+                                    resetPicture=true;
+                                }
+                            }
+                        }
                         end += 48+payload;
                         if (limited) available = now+(48+payload)*NGTCP2_SECONDS/(motion ? 1450000 : 20000);
                         if (adaptive) {
@@ -204,13 +233,18 @@ struct Client {
             }
             const bool finish = ended && sent==message.size() && trailer<sizeof(frame);
             const auto current = finish ? stream : sent==end ? -1 : picture>=0 ? picture : stream;
-            bool expire = live && !adaptive && frame==241 && current==picture && current>=0 && !resets;
+            bool expire = (resetPicture || (live && !adaptive && frame==241 && !resets))
+                          && current==picture && current>=0;
             auto n = ngtcp2_conn_write_stream(conn,nullptr,nullptr,packet,1350,&used,
                 !expire && current>=0 && current==picture ? NGTCP2_WRITE_STREAM_FLAG_FIN : 0,
                 current,finish ? reinterpret_cast<uint8_t*>(&frame)+trailer : message.data()+sent,
                 finish ? sizeof(frame)-trailer : current<0 ? 0 : expire ? 48 : end-sent,stamp());
             if (n<0) return 5;
             if (used>0) (finish ? trailer : sent)+=used;
+            if (skipEnd && sent==end) {
+                sent=end=skipEnd;
+                skipEnd=0;
+            }
             if (n && stress && stream >= 0) {
                 if (++packets % 20 == 0) {
                     ++drops;
@@ -224,6 +258,7 @@ struct Client {
             if (expire && used>0) {
                 if (ngtcp2_conn_shutdown_stream_write(conn,0,picture,1)) return 22;
                 ++resets;
+                resetPicture=false;
                 resetAt = stamp();
 #ifdef __APPLE__
                 printf("%.9f\n",clock_gettime_nsec_np(CLOCK_UPTIME_RAW)/1e9);
@@ -259,8 +294,9 @@ struct Client {
                     if (adaptive) {
                         for (auto bytes : sizes) printf("%.3f ",bytes*8e-6);
                         puts("Mbps");
-                        printf("reports=%u delayed=%u frames=%llu\n",reports,delayedReports,(unsigned long long)frame);
-                        if (!delayedReports || !frame || !ended) return 24;
+                        printf("reports=%u delayed=%u frames=%llu skipped=%u resets=%u requests=%u\n",
+                               reports,delayedReports,(unsigned long long)frame,skipped,resets,requests);
+                        if (!frame || !ended || !reports || (expiry ? !(skipped+resets) : !delayedReports)) return 24;
                     } else if (live) {
                         printf("resets=%u requests=%u frames=%llu\n",resets,requests,(unsigned long long)frame);
                         if (resets!=1 || requests!=1 || frame!=720 || keyAt<requestAt) return 23;

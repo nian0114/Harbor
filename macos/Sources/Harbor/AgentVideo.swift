@@ -53,6 +53,7 @@ final class AgentVideo: NSObject, NSWindowDelegate {
     private var planes: AgentPlanes?
     private var received: UInt64 = 0
     private var decodedPictures = 0
+    private var skippedPictures = 0
     private var submitted = 0, completed = 0
     private var pacing: FramePacingStats
     private var times = FramePacingStats.Times()
@@ -134,6 +135,7 @@ final class AgentVideo: NSObject, NSWindowDelegate {
         do {
             var decoder = try AgentRawDecoder(read:read)
             decoder.adaptive = adaptive
+            decoder.allowDisposableSkip = ProcessInfo.processInfo.environment["HARBOR_TEST_QUIC_EXPIRY"] == "1"
             if ProcessInfo.processInfo.environment["HARBOR_VIDEO_FEEDBACK"] == "1" {
                 let socket = input.fileDescriptor
                 var enabled: Int32 = 1
@@ -153,8 +155,10 @@ final class AgentVideo: NSObject, NSWindowDelegate {
                 let (pixels,timing,fps,image) = (decoder.pixels,decoder.times,decoder.fps,decoder.image)
                 let (start,requests,rejected) = (decoder.recoveryStart,decoder.requests,decoder.rejectedPictures)
                 let refreshed = decoder.refreshes
+                let skipped = decoder.skippedPictures
                 DispatchQueue.main.async {
                     defer { slots.signal() }
+                    self.skippedPictures = skipped
                     self.refreshes = refreshed
                     if image != nil { self.decodedPictures += 1 }
                     if let start { self.pendingRecoveries.append((seq,start)) }
@@ -289,6 +293,7 @@ final class AgentVideo: NSObject, NSWindowDelegate {
             let metadata: [String:Any] = [
                 "received":received,"submitted":submitted,"builtin":CGDisplayIsBuiltin(screenID) != 0,
                 "refreshes":refreshes,"decodedPictures":decodedPictures,
+                "skippedPictures":skippedPictures,
                 "idrRequests":recoveryRequests,"rejectedPictures":rejectedPictures,
                 "recoveryMS":recoveryMS,"recoveryPresentations":recoveryPresentations,
                 "pendingRecoveries":pendingRecoveries.count,
