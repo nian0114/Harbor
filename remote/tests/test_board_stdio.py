@@ -72,7 +72,12 @@ class BoardStdioTests(unittest.TestCase):
             return subprocess.check_output(hook, timeout=3, input=json.dumps(
                 {"hook_event_name": "UserPromptSubmit", "prompt": prompt}).encode())
         self.assertEqual(run("Harbor task draft"), b"")
+        for data in (b'{', b'[]', b'{"hook_event_name":"UserPromptSubmit"}',
+                     b'{"hook_event_name":"UserPromptSubmit","prompt":"Harbor task"}' + b' ' * board.LIMIT):
+            output = subprocess.check_output(hook, timeout=3, input=data)
+            self.assertEqual(json.loads(output)["decision"], "block")
         for ticket in (None, {"ownerConfirmed": False, "workID": work},
+                       {"ownerConfirmed": True, "workID": None},
                        {"ownerConfirmed": True, "workID": str(uuid.uuid4())}):
             with subprocess.Popen(hook, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as client:
                 client.stdin.write(b'{"hook_event_name":"UserPromptSubmit","prompt":"Harbor task"}')

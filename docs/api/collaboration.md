@@ -340,6 +340,8 @@ It fetches the current owner-confirmed ticket via the existing task RPC,
 including repair context on later rounds. This sends the task to the configured
 model provider. Other prompts do not query the board. Missing assignments,
 socket loss, or task JSON above 64,000 UTF-8 bytes block the special prompt.
+Malformed hook events, events larger than 2 MiB and invalid ticket replies
+return an explicit block decision without including any task data.
 The configuration is scoped to that socket and work. Reconnection requires
 a new configuration. Existing sessions can keep using the manual task command.
 This hook never reports PTY readiness or submits a prompt.
