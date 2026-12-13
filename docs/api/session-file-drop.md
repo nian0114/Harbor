@@ -35,7 +35,8 @@ joining a disposed connection); closing the source Tab cancels/disposes the job.
 
 Path insertion always rechecks the original terminal session identity and
 verified endpoint. It requires a recognizable nonsensitive command input context.
-Automatic insertion also requires an empty prefix; an edited/busy/authentication
+Automatic insertion requires an empty prefix and no intervening local input
+since upload began, including keystrokes awaiting SSH echo. An edited/busy/authentication
 input retains the explicit button instead. Automatic paste neither changes focus
 nor enters Workspace broadcast. No path insertion submits a command. Returned
 paths pass through the same control-character rejection and Shell quoting helper
