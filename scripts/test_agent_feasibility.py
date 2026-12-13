@@ -42,6 +42,22 @@ class Evidence(unittest.TestCase):
         with self.assertRaises(ValueError):
             summarize(direct[:-1]+self.rows[-1:])
 
+    def test_probe_marker_bounds(self):
+        for row in self.rows:
+            start = row["startQPC100ns"]
+            row.update(firstSubmittedMarker=121,lastSubmittedMarker=120+row["submitted"],
+                       firstSubmitQPC100ns=start,lastSubmitQPC100ns=start+599999999,
+                       firstCapturedMarker=120,lastCapturedMarker=120+row["captured"])
+        self.assertEqual(summarize(self.rows)["candidate"],120)
+        for change in (dict(firstSubmittedMarker=122),dict(firstCapturedMarker=122),
+                       dict(lastSubmitQPC100ns=600000000),dict(firstSubmitQPC100ns=-1),
+                       dict(lastCapturedMarker=True)):
+            with self.assertRaises(ValueError):
+                summarize([dict(self.rows[0],**change)]+self.rows[1:])
+        del self.rows[0]["lastSubmittedMarker"]
+        with self.assertRaises(ValueError):
+            summarize(self.rows)
+
 
 if __name__ == "__main__":
     unittest.main()
