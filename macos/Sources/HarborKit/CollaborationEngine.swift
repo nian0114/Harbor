@@ -51,6 +51,7 @@ public struct CollaborationEngine: Codable, Equatable {
         public var history:[RoundRecord] = []
         public var dispatched:[Ticket]?
         public var repairs:[UUID] = []
+        public var repairMessageIDs:[UUID]?
         public var manualIntervention = false
         public init() {}
         fileprivate mutating func nextRound(discussing:Bool = false) {
@@ -59,6 +60,7 @@ public struct CollaborationEngine: Codable, Equatable {
             discussionRound = discussing ? discussionRound+1 : 1
             tickets = []; executors = []; results = []; verdicts = []; manualIntervention = false
             dispatched=nil
+            repairMessageIDs=nil
         }
     }
     public enum Decision: Equatable {
@@ -149,7 +151,14 @@ public struct CollaborationEngine: Codable, Equatable {
         for target in targets {
             if var run = runs[target] { for member in run.executors { run.failures[member,default:0] += 1 }; runs[target] = run }
         }
+        let fallback = graph.work(source)?.reworkTarget
+        let feedback = (runs[source]?.results ?? []) + (runs[source]?.verdicts ?? [])
         for id in affected { runs[id]?.nextRound() }
+        for target in targets {
+            runs[target]?.repairMessageIDs = feedback.filter {
+                $0.verdict == .fail && ($0.responsibleWork ?? fallback) == target
+            }.map(\.messageID)
+        }
         runs[source]?.repairs = targets
     }
     /// Supply the exact ticket with every completion. A delayed result from a

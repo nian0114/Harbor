@@ -293,17 +293,21 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         XCTAssertEqual(design.board.snapshot.engine.runs[work.id]?.phase,.passed)
         XCTAssertEqual(design.board.snapshot.engine.runs[work.id]?.results.count,1)
         try design.board.acknowledge(completion.id,credential:credential)
-        func check(_ verdict:CollaborationEngine.Verdict) throws {
+        func check(_ verdict:CollaborationEngine.Verdict) throws -> UUID {
             let offer=try XCTUnwrap(reviewOffer())
             XCTAssertEqual(offer.ticket.workID,review.id)
             let ticket=try design.board.confirmManual(offer,at:Date())
+            XCTAssertEqual(try design.board.task(review.id,credential:checkCredential).upstreamMessageIDs,[completion.id])
             var result=BoardPost(channel:design.editor.graph.id,workID:review.id,round:ticket.round,kind:.check,summary:"Review delivery")
+            result.audience = .members
+            result.recipients=[member.id]
             result.ticketID=ticket.id
             result.result=verdict
             result.evidence=[.init(kind:.message,location:completion.id.uuidString)]
             try design.board.post(result,credential:checkCredential,at:Date())
+            return result.id
         }
-        try check(.fail)
+        let feedback=try check(.fail)
         XCTAssertEqual(design.board.snapshot.engine.runs[work.id]?.failures[member.id],1)
         XCTAssertNil(try reviewOffer())
         design.synchronizeLocalRuntime()
@@ -313,12 +317,20 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         repairConfirm.performClick(nil); pump()
         let repair=try XCTUnwrap(design.board.snapshot.engine.runs[work.id]?.tickets.first)
         XCTAssertEqual(repair.round,replacement.round+1)
+        let fetch=currentCommand+" > \"$HOME/task.tmp\" && mv \"$HOME/task.tmp\" \"$HOME/repair.json\"\n"
+        hb_session_write(ssh.session?.sess,fetch,fetch.utf8.count)
+        let repairPath=home.appendingPathComponent("repair.json")
+        let repairDeadline=Date(timeIntervalSinceNow:6)
+        while !FileManager.default.fileExists(atPath:repairPath.path), Date()<repairDeadline { pump() }
+        let remoteTask=try XCTUnwrap(JSONDecoder().decode(BoardRPCReply.self,from:Data(contentsOf:repairPath)).task)
+        XCTAssertEqual(remoteTask.ticket?.id,repair.id)
+        XCTAssertEqual(remoteTask.repairMessageIDs,[feedback])
         completion.id=UUID()
         completion.round=repair.round
         completion.ticketID=repair.id
         XCTAssertEqual(try deliver(completion).message?.id,completion.id)
         try design.board.acknowledge(completion.id,credential:credential)
-        try check(.pass)
+        _=try check(.pass)
         XCTAssertEqual(design.board.snapshot.engine.runs[review.id]?.phase,.passed)
         XCTAssertEqual(design.board.snapshot.engine.runs[work.id]?.failures[member.id],0)
         let stop = home.appendingPathComponent("exit-helper")

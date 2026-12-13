@@ -126,6 +126,15 @@ returns the current preview. Current and historical rounds retain their dispatch
 records even after completion or release. Optional instruction/history fields
 keep existing schema-1 snapshots decodable; restart still revokes live claims.
 
+With an active ticket, `task` also returns `upstreamMessageIDs` for current
+results and verdicts of passed direct dependencies and `repairMessageIDs`
+for failed checks or results targeting this repair round. Both arrays follow
+board order and include only non-stale messages visible to the caller.
+Preview responses and older implementations may omit the fields. Address
+deliveries to the intended reviewers and failed checks to the repair team.
+An empty list gives no information about private evidence. Fetch each
+reference with `read` and acknowledge received messages after reading.
+
 `AgentCooldown` persists observation time, source, estimated/explicit basis,
 availability time, backoff and recent event IDs. Duplicate/older observations
 do not postpone availability. Explicit simultaneous reset windows use the latest;

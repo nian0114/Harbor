@@ -85,6 +85,32 @@ final class CollaborationBoardTests:XCTestCase {
         return (graph,directory,board,credentials)
     }
     private func proposal(_ graph:CollaborationGraph) -> BoardPost { .init(channel:graph.id,workID:graph.works[0].id,round:1,kind:.propose,summary:"A proposal") }
+    func testTicketInputsRespectRecipientAndIgnoreUnrelatedChat() throws {
+        var (graph,_,board,credentials)=try fixture()
+        defer { board.close() }
+        graph.works[0].assignments=[.init(memberID:graph.members[0].id)]
+        var review=CollaborationGraph.Work(name:"Check",kind:.review)
+        review.assignments=graph.members.dropFirst().map { .init(memberID:$0.id) }
+        review.concurrency=2
+        graph.works.append(review)
+        graph.edges=[.init(from:graph.works[0].id,to:review.id)]
+        try board.updateGraph(graph)
+        let ticket=try XCTUnwrap(try board.claim(at:now).first)
+        var delivery=BoardPost(channel:graph.id,workID:ticket.workID,round:ticket.round,kind:.deliver,summary:"Delivery")
+        delivery.ticketID=ticket.id
+        delivery.audience = .members
+        delivery.recipients=[graph.members[1].id]
+        try board.post(delivery,credential:credentials[0],at:now)
+        var chat=BoardPost(channel:graph.id,workID:ticket.workID,round:ticket.round,kind:.question,summary:"Other")
+        chat.audience = .all
+        try board.post(chat,credential:credentials[0],at:now)
+        XCTAssertNil(try board.task(review.id,credential:credentials[1]).upstreamMessageIDs)
+        XCTAssertEqual(try board.claim(at:now).count,2)
+        XCTAssertEqual(try board.task(review.id,credential:credentials[1]).upstreamMessageIDs,[delivery.id])
+        XCTAssertEqual(try board.task(review.id,credential:credentials[2]).upstreamMessageIDs,[])
+        XCTAssertThrowsError(try board.read(delivery.id,credential:credentials[2]))
+    }
+
     func testPromptEditsApplyToNextDispatchWithoutRevokingOrRewritingCurrentTask() throws {
         var (graph,directory,board,credentials) = try fixture()
         graph.goal="Original workspace goal"; graph.works[0].assignments[0].prompt="Original instruction"
