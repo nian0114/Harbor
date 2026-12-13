@@ -713,6 +713,28 @@ final class RemoteAppWindowTests: XCTestCase {
     }
     private func pump() { RunLoop.current.run(until:Date().addingTimeInterval(0.08)) }
     private func descendants(_ v: NSView) -> [NSView] { [v]+v.subviews.flatMap(descendants) }
+    func testShortcutOnlyEndsOnPrimaryLaunchFailureOrUnavailableRail() throws {
+        let launch = try XCTUnwrap(RemoteAppLaunchRequest(program:"||original"))
+        let tab = DesktopTab(hostId:UUID().uuidString,title:"RemoteApp",launch:launch)
+        defer { tab.kill() }
+        let key = UUID().uuidString
+        var event = hb_rd_event()
+        event.type = HB_RD_EV_RAIL
+        event.code = Int32(HB_RD_RAIL_EXEC_FAILED.rawValue)
+        event.id = 42
+        tab.shortcutKey = key
+        tab.receiveRemoteAppStatus(event)
+        XCTAssertEqual(tab.shortcutKey,key)
+        event.id = 0
+        tab.receiveRemoteAppStatus(event)
+        XCTAssertNil(tab.shortcutKey)
+        tab.shortcutKey = key
+        event.code = Int32(HB_RD_RAIL_UNAVAILABLE.rawValue)
+        tab.receiveRemoteAppStatus(event)
+        XCTAssertNil(tab.shortcutKey)
+        XCTAssertEqual(tab.remoteAppRequest,launch)
+    }
+
     func testChangingRemoteProgramReleasesShortcutOnlyAfterConfirmation() throws {
         let object = try XCTUnwrap(hb_obj_new("host")); defer { hb_obj_free(object) }
         hb_obj_set_str(object,"proto","rdp"); hb_obj_set_str(object,"address","fixture.invalid")

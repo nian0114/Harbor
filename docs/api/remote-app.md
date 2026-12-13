@@ -341,6 +341,9 @@ Additional programs in the same connection share this identity.
 Closing the tab, leaving seamless mode or quitting Harbor ends the proxy.
 Confirming a different launch request in the same tab also releases the old
 proxy. Canceling the sheet or reconnecting the unchanged request keeps it.
+Failure of the initial launch or loss of RAIL availability ends the proxy
+while keeping the tab's request for manual retry. Failure of an additional
+launch on the same connection leaves the primary proxy attached.
 Quitting only the proxy leaves the session open. Version 1 launchers remain
 one-shot until removed and recreated. Physical Command-Tab switching and
 live Windows cold launch still need verification.
