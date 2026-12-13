@@ -1,5 +1,11 @@
 # Windows Agent 会话可行性
 
+## Task 27 发送积压恢复（2026-12-13）
+
+正式发送队列满时清理未提交的画面，保留 QUIC 在途数据，等待 IDR 后恢复。未恢复时每 250 ms 再请求一次，1 秒后结束共享。Mac 本机测试使用 VideoToolbox 的 120 Hz 样本，C++ 队列丢弃 59 帧，Swift 解码并确认传输帧 1、2、3 对应画面标记 1、61、62。18 项视频回归通过。该样本含预设 IDR，Windows MF 实际响应请求的速度仍待验证。
+
+复现时先用 `scripts/test-agent-encoder.py --fps 120 --seconds 2 --output .cache/windows-agent/video.hav2` 生成样本。用 `clang++ -std=c++20 windows/agent/tests/hav2.cpp -o .cache/windows-agent/queue-test` 编译，再运行 `.cache/windows-agent/queue-test .cache/windows-agent/video.hav2 .cache/windows-agent/recovery.hav2`。将两个文件的绝对路径分别作为 HARBOR_H264_FIXTURE 和 HARBOR_RECOVERY_FIXTURE 传给 `scripts/test-macos-controllers.py --filter AgentVideoTests`。
+
 ## Task 29 状态与回退（2026-12-13）
 
 后续已接入按主机、会话类型分开的本地编码能力缓存。仅保存通过持续速率测试的编码器、档位和环境摘要。系统构建、更新版本、DXGI 适配器或驱动信息改变后重新评估，读取不到摘要时仅使用本次实测。自动增强需要匹配的能力记录或本次持续达标。缓存不包含窗口标识或授权。新增缓存回归后 95 项组合测试通过，原生恢复样本为 21.6 ms。QUIC 回环验证心跳和能力查询的回复顺序。Windows 真实环境摘要及故障注入仍待实测。

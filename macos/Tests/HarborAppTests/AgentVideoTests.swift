@@ -5,6 +5,23 @@ import Metal
 @testable import Harbor
 
 final class AgentVideoTests: XCTestCase {
+    func testCongestedSenderRestartsAtRealIDR() throws {
+        guard let path = ProcessInfo.processInfo.environment["HARBOR_RECOVERY_FIXTURE"] else {
+            throw XCTSkip("Requires the C++ picture queue fixture")
+        }
+        let file = try FileHandle(forReadingFrom:URL(fileURLWithPath:path))
+        defer { try? file.close() }
+        let decoder = AgentPictureDecoder()
+        for (index,source) in [1,61,62].enumerated() {
+            let header = try XCTUnwrap(file.read(upToCount:48))
+            guard header.count == 48 else { return XCTFail("Incomplete header") }
+            let count = header.withUnsafeBytes { Int(UInt32(littleEndian:$0.loadUnaligned(fromByteOffset:40,as:UInt32.self))) }
+            let record = header + (try XCTUnwrap(file.read(upToCount:count)))
+            let (picture,_) = try decoder.decode(record,serial:UInt64(index+1))
+            XCTAssertTrue(AgentH264.verify(picture,serial:UInt64(source)))
+        }
+        XCTAssertNil(try file.read(upToCount:1))
+    }
     func testDisposableSkipRequiresOptInAndPreservesDependencies() throws {
         guard let path = ProcessInfo.processInfo.environment["HARBOR_H264_FIXTURE"] else {
             throw XCTSkip("Requires the encoder fixture")
