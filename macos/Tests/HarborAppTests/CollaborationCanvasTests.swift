@@ -92,7 +92,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
     private func startSSHClaude(_ executable:String,home:URL,ssh:SSHTab,launch:String,client:String,template:BoardPost) throws -> LoopbackHTTPServer {
         let scriptURL=home.appendingPathComponent("deliver.sh")
         let initial=try XCTUnwrap(template.ticketID)
-        let command="sh "+scriptURL.path
+        let deliveryCommand="sh "+scriptURL.path
         try "\(client) post < \"$HOME/delivery.json\"\n".write(to:scriptURL,atomically:true,encoding:.utf8)
         let server=try LoopbackHTTPServer { request in
             guard request.path.hasPrefix("/v1/messages"),
@@ -102,13 +102,16 @@ final class CollaborationCanvasTests:AppControllerTestCase {
             let prompt=String(decoding:data,as:UTF8.self)
             let answer:String
             var post=template
-            if let last=messages.last,
-               let content=last["content"] as? [[String:Any]],
-               let review=content.compactMap({ $0["text"] as? String }).last(where:{ $0.hasPrefix("Local review ") }) {
+            var reviewID:UUID?
+            var command=deliveryCommand
+            let blocks=messages.flatMap { $0["content"] as? [[String:Any]] ?? [] }
+            if let review=blocks.compactMap({ $0["text"] as? String }).last(where:{ $0.hasPrefix("Local review ") }) {
                 let fields=review.split(separator:" ")
-                guard fields.count==5,UUID(uuidString:String(fields[2])) != nil,
+                guard fields.count==6,let id=UUID(uuidString:String(fields[5])),UUID(uuidString:String(fields[2])) != nil,
                       UUID(uuidString:String(fields[3])) != nil else { return .init(status:400) }
                 let decision=fields[4]=="owner-corrected-delivery" ? "pass" : "fail"
+                reviewID=id
+                command="sh review.sh "+decision
                 answer="\(fields[2]) \(fields[3]) \(decision)"
             } else if let expected=try? Data(contentsOf:home.appendingPathComponent("owner.json")),
                let task=try? JSONDecoder().decode(BoardRPCReply.self,from:expected).task,
@@ -135,24 +138,28 @@ final class CollaborationCanvasTests:AppControllerTestCase {
                 #"{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":4}}"#,
                 #"{"type":"message_stop"}"#
             ]
-            if answer.hasSuffix("-delivery") {
+            if answer.hasSuffix("-delivery") || reviewID != nil {
                 let file=home.appendingPathComponent("delivery.json")
                 let content=messages.last?["content"] as? [[String:Any]]
-                if let saved=try? JSONDecoder().decode(BoardPost.self,from:Data(contentsOf:file)),
-                   saved.ticketID==post.ticketID, saved.summary==answer,
+                let saved=try? JSONDecoder().decode(BoardPost.self,from:Data(contentsOf:file))
+                let previous=reviewID ?? (saved?.ticketID==post.ticketID && saved?.summary==answer ? saved?.id : nil)
+                if let previous,
                    let result=content?.last(where:{ $0["type"] as? String == "tool_result" &&
-                       $0["tool_use_id"] as? String == "toolu_"+saved.id.uuidString }) {
+                       $0["tool_use_id"] as? String == "toolu_"+previous.uuidString }) {
                     let decoder=JSONDecoder()
                     decoder.dateDecodingStrategy = .secondsSince1970
                     guard let text=result["content"] as? String,
                           let reply=try? decoder.decode(BoardRPCReply.self,from:Data(text.utf8)),
-                          reply.message?.id==saved.id
+                          reply.message?.id==previous
                     else { return .init(status:400) }
                 } else {
-                    post.id=UUID()
-                    post.summary=answer
-                    guard (try? JSONEncoder().encode(post).write(to:file,options:.atomic)) != nil
-                    else { return .init(status:500) }
+                    if let reviewID { post.id=reviewID }
+                    else {
+                        post.id=UUID()
+                        post.summary=answer
+                        guard (try? JSONEncoder().encode(post).write(to:file,options:.atomic)) != nil
+                        else { return .init(status:500) }
+                    }
                     events[1] = #"{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_\#(post.id.uuidString)","name":"Bash","input":{}}}"#
                     events[2] = #"{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"command\":\"\#(command)\"}"}}"#
                     events[4] = events[4].replacingOccurrences(of:"end_turn",with:"tool_use")
@@ -173,7 +180,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
                  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", ANTHROPIC_API_KEY="local-fixture",
                  ANTHROPIC_BASE_URL="\#(server.baseURL)")
         args=[exe,"-p",*sys.argv[1:],"--model","claude-sonnet-4-6","--tools","Bash",
-              "--allowedTools","Bash(\#(command))","--verbose",
+              "--allowedTools","Bash(\#(deliveryCommand))","--verbose",
               "--input-format","stream-json","--output-format","stream-json"]
         with subprocess.Popen(args,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) as child:
             try:
@@ -461,17 +468,25 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         }
         defer { server?.stop() }
         let reviewerCLI=Process(), input=Pipe()
-        let reviewHome=root.appendingPathComponent("reviewer")
+        let reviewHome=URL(fileURLWithPath:"/tmp/hb-review-"+UUID().uuidString)
+        let reviewSocket=BoardSocket()
+        defer { reviewSocket.stop(); try? FileManager.default.removeItem(at:reviewHome) }
         let output=reviewHome.appendingPathComponent("results.jsonl")
         if let claude, let server {
-            try FileManager.default.createDirectory(at:reviewHome,withIntermediateDirectories:true)
+            try FileManager.default.createDirectory(at:reviewHome,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+            let rpc=BoardRPC(board:design.board)
+            try reviewSocket.start(path:reviewHome.appendingPathComponent("rpc.sock").path) { _,data in rpc.handle(data) }
+            try BoardCommand.writeCredential(checkCredential,to:reviewHome.appendingPathComponent("member.json"))
+            let binary=Bundle(for:Self.self).bundleURL.deletingLastPathComponent().appendingPathComponent("Harbor")
+            try FileManager.default.createSymbolicLink(at:reviewHome.appendingPathComponent("Harbor"),withDestinationURL:binary)
             try Data().write(to:output)
             reviewerCLI.executableURL=URL(fileURLWithPath:claude)
             reviewerCLI.currentDirectoryURL=reviewHome
             reviewerCLI.environment=["HOME":reviewHome.path,"CLAUDE_CONFIG_DIR":reviewHome.path,
                 "PATH":"/usr/bin:/bin","CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC":"1",
                 "ANTHROPIC_API_KEY":"local-fixture","ANTHROPIC_BASE_URL":server.baseURL]
-            reviewerCLI.arguments=["-p","--model","claude-sonnet-4-6","--tools","","--verbose",
+            reviewerCLI.arguments=["-p","--model","claude-sonnet-4-6","--tools","Bash",
+                                   "--allowedTools","Bash(sh review.sh pass)","Bash(sh review.sh fail)","--verbose",
                                    "--input-format","stream-json","--output-format","stream-json"]
             reviewerCLI.standardInput=input
             reviewerCLI.standardOutput=try FileHandle(forWritingTo:output)
@@ -511,7 +526,13 @@ final class CollaborationCanvasTests:AppControllerTestCase {
             if server != nil {
                 let delivery=try XCTUnwrap(context.inputSummaries?.first { $0.id == completion.id })
                 let prefix="\(ticket.id) \(delivery.id) "
-                let prompt="Local review "+prefix+delivery.summary
+                let command="""
+                exec ./Harbor board post --socket "$HOME/rpc.sock" --credential "$HOME/member.json" \
+                --id \(result.id) --work \(review.id) --round \(ticket.round) --ticket \(ticket.id) \
+                --kind check --summary 'Review delivery' --to \(member.id) --result "$1" --evidence message:\(delivery.id)
+                """
+                try command.write(to:reviewHome.appendingPathComponent("review.sh"),atomically:true,encoding:.utf8)
+                let prompt="Local review "+prefix+delivery.summary+" "+result.id.uuidString
                 let message:[String:Any]=["type":"user","message":["role":"user","content":prompt]]
                 try input.fileHandleForWriting.write(contentsOf:JSONSerialization.data(withJSONObject:message)+Data([10]))
                 let deadline=Date(timeIntervalSinceNow:20)
@@ -527,6 +548,8 @@ final class CollaborationCanvasTests:AppControllerTestCase {
                 }
                 result.result=try XCTUnwrap(decision)
                 XCTAssertEqual(result.result,verdict)
+                XCTAssertEqual(design.board.snapshot.messages.last?.id,result.id)
+                return result.id
             }
             result.evidence=[.init(kind:.message,location:completion.id.uuidString)]
             try design.board.post(result,credential:checkCredential,at:Date())
