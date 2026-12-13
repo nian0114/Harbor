@@ -1,5 +1,7 @@
 # macOS ab87a43 → d16a114 增量实施
 
+Task 29（2026-12-13）基于 `888e0c5b`，复现 60 档曾通过、降至 30 档测量中断开、重连时 60 档未重新通过即被认可。Mac 收到不同档位、编码器或环境的有效报告即清除旧结果。摘要全零时只使用本次测量。23 项 AgentVideoTests 通过，真实 Windows 降档及重连仍待联验。
+
 Task 26（2026-12-13）基于 `68f966c8`，修正 Windows Agent 延后提交的采集帧在软件编码预评估中漏计的问题。源帧首次满足节奏要求时计数，同一采集时间等待编码器可用期间的重试不重复计数。Mac 上 30、60、120 三档各模拟两秒，源帧率均匹配目标，持续能力判定通过。`bash scripts/build-windows-agent.sh` 完成三个程序的交叉编译和哈希校验。真实 WGC 与 MF 的输入及输出速率仍待 Windows 实测。
 
 Task 20（2026-12-13）基于 `63284d0a`，AppKit 测试向真实 PTY 对应的 hook 注入重复 SessionStart 和迟到的 idle_prompt，复现忙碌期间提前投递、权限红锁消失。同一会话的重复启动事件现在只使旧空闲信号失效，保留忙碌和权限等待。8 项 WorkspaceBoardRuntimeTests 和 6 项 ClaudeHookTests 通过，其中真实 Claude Code 仅验证权限等待，重复事件由测试注入。

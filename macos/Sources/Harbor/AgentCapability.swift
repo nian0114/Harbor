@@ -48,11 +48,14 @@ struct AgentCapability: Equatable, Codable {
                 .appendingPathComponent(key + (rail ? "-rail.json" : "-desktop.json"))
         }
         func evaluate(_ current: AgentCapability) throws -> Bool {
-            guard current.environment.contains(where:{ $0 != 0 }) else { return current.sustained }
             let previous = (try? Data(contentsOf:file)).flatMap { try? JSONDecoder().decode(AgentCapability.self,from:$0) }
-            if previous?.environment != current.environment, FileManager.default.fileExists(atPath:file.path) {
+            let identifiable = current.environment.contains { $0 != 0 }
+            let matches = identifiable && previous?.environment == current.environment &&
+                previous?.encoder == current.encoder && previous?.tier == current.tier
+            if !matches, FileManager.default.fileExists(atPath:file.path) {
                 try FileManager.default.removeItem(at:file)
             }
+            guard identifiable else { return current.sustained }
             if current.sustained {
                 if previous != current {
                     try FileManager.default.createDirectory(at:file.deletingLastPathComponent(),
@@ -61,8 +64,7 @@ struct AgentCapability: Equatable, Codable {
                 }
                 return true
             }
-            return previous?.environment == current.environment && previous?.sustained == true &&
-                current.encoder == previous?.encoder && current.tier == previous?.tier
+            return matches && previous?.sustained == true
         }
     }
 }

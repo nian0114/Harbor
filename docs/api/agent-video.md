@@ -26,6 +26,8 @@ even if the control stream is healthy. An empty queue has no picture deadline.
 Each submitted QUIC picture stream has a separate one-second lifetime from
 submission through acknowledgement. Control traffic cannot extend it.
 
+Mac discards the prior sustained result as soon as a valid assessment changes encoder, tier or environment, even while the new trial is still running. An all-zero digest clears the stored result and permits only the current live assessment.
+
 For downgrade diagnostics Mac sends 0x02 0x03 0x03 and reads three 16-byte replies.
 The first assessment after each heartbeat keeps the original boolean byte.
 On subsequent assessments before the next heartbeat, byte 3 bit 0 retains
