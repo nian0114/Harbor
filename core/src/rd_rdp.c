@@ -171,7 +171,8 @@ static BOOL apply_remote_application(rdpSettings *settings,const hb_rd_opts *opt
     return freerdp_settings_set_bool(settings,FreeRDP_RemoteApplicationMode,TRUE)&&
         freerdp_settings_set_bool(settings,FreeRDP_SupportGraphicsPipeline,TRUE)&&
         freerdp_settings_set_bool(settings,FreeRDP_GfxProgressive,FALSE)&&
-        freerdp_settings_set_bool(settings,FreeRDP_GfxH264,FALSE)&&
+        freerdp_settings_set_bool(settings,FreeRDP_GfxH264,options->remote_app_avc420 &&
+            freerdp_settings_get_bool(settings,FreeRDP_GfxH264))&&
         freerdp_settings_set_bool(settings,FreeRDP_GfxAVC444,FALSE)&&
         freerdp_settings_set_bool(settings,FreeRDP_GfxAVC444v2,FALSE)&&
         freerdp_settings_set_bool(settings,FreeRDP_Workarea,TRUE)&&

@@ -61,6 +61,7 @@ final class RemoteAppLiveTests: XCTestCase {
                 opts.cert_fp = fingerprint; opts.noninteractive = true; opts.connect_timeout_s = 12
                 opts.width = 1600; opts.height = 1000; opts.color_depth = 32; opts.quality = HB_RD_Q_HIGH
                 opts.clipboard = HB_RD_CLIP_NONE; opts.remote_app_local_move = true; opts.remote_app = program
+                opts.remote_app_avc420 = env["HARBOR_RAIL_AVC420"] == "1"
                 let secret = try XCTUnwrap(getpass("Test password: "))
                 defer { memset(secret,0,strlen(secret)) }
                 opts.password = UnsafePointer(secret)
@@ -71,6 +72,10 @@ final class RemoteAppLiveTests: XCTestCase {
         defer {
             if let bytes = try? JSONEncoder().encode(session.timing) {
                 print("RAIL timing \(String(decoding:bytes,as:UTF8.self))")
+            }
+            if let rd = session.rd {
+                let requested = env["HARBOR_RAIL_AVC420"] == "1"
+                print("RAIL avc420Requested=\(requested) decoded=\(hb_rd_h264_frames(rd)) hardware=\(hb_rd_h264_hardware(rd))")
             }
         }
         let windows = try XCTUnwrap(RemoteAppWindows(session:session,
