@@ -154,6 +154,32 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         XCTAssertEqual(design.board.snapshot.messages.last?.deliveries[local.id],.acknowledged)
         try press("collaboration-ssh-board",design)
         XCTAssertFalse(design.board.snapshot.availability[member.id]?.connected ?? true)
+        let offline = BoardPost(channel:design.editor.graph.id,workID:work.id,round:1,kind:.question,summary:"Queued while disconnected")
+        let queued = try design.board.post(offline,credential:credential,at:Date())
+        XCTAssertEqual(queued.deliveries[member.id],.queued)
+        try press("collaboration-ssh-board",design)
+        let reconnect = Date(timeIntervalSinceNow:6)
+        while design.board.snapshot.availability[member.id]?.connected != true, Date()<reconnect { pump() }
+        XCTAssertTrue(design.board.snapshot.availability[member.id]?.connected == true)
+        let replay = """
+        \(cli) hello &&
+        \(cli) pending | python3 -Ic 'import json,sys; assert [m["id"] for m in json.load(sys.stdin)["messages"]] == ["\(queued.id)"]' &&
+        \(cli) ack \(queued.id) &&
+        \(cli) ack \(queued.id) &&
+        \(cli) pending | python3 -Ic 'import json,sys; assert not json.load(sys.stdin)["messages"]' &&
+        printf '%s' '\(String(decoding:data,as:UTF8.self))' | \(cli) post &&
+        touch "$HOME/replay-done"
+
+        """
+        try replay.write(to:home.appendingPathComponent("replay.sh"),atomically:true,encoding:.utf8)
+        let runReplay = "sh -x \"$HOME/replay.sh\" >\"$HOME/result\" 2>&1\n"
+        hb_session_write(ssh.session?.sess,runReplay,runReplay.utf8.count)
+        let replayDeadline = Date(timeIntervalSinceNow:6)
+        let done = home.appendingPathComponent("replay-done").path
+        while !FileManager.default.fileExists(atPath:done), Date()<replayDeadline { pump() }
+        XCTAssertTrue(FileManager.default.fileExists(atPath:done),(try? String(contentsOf:home.appendingPathComponent("result"))) ?? "missing result")
+        XCTAssertEqual(design.board.snapshot.messages.last?.deliveries[member.id],.acknowledged)
+        XCTAssertEqual(design.board.snapshot.messages.count,3)
         XCTAssertEqual(ssh.session?.inputIdentity,identity)
         source.kill()
     }
