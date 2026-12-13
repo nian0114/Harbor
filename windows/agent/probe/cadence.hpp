@@ -1,12 +1,45 @@
 #pragma once
 
 #include <cstdint>
+#include <cstring>
 
 namespace probe {
 constexpr int width = 1920, height = 1080;
 // Keep the marker clear of any system border or rounded corners.
 constexpr unsigned markerX = 64, markerY = 64;
 constexpr int64_t ticks = 10000000; // WinRT TimeSpan units, 100 ns
+
+inline bool packNV12(uint8_t* dest, size_t capacity, const uint8_t* source, size_t pitch) {
+    if (!dest || !source || pitch < width || capacity < width*height*3/2) return false;
+    for (int row = 0; row < height*3/2; ++row)
+        std::memcpy(dest+row*width,source+row*pitch,width);
+    return true;
+}
+
+// Match an output timestamp only once, and only to a submitted picture.
+struct Pending {
+    struct Picture { int64_t pts; uint32_t serial; };
+    Picture frames[32]{};
+    bool submit(int64_t pts, uint32_t serial) {
+        for (auto& frame : frames) {
+            if (!frame.serial) {
+                frame = {pts,serial};
+                return true;
+            }
+        }
+        return false;
+    }
+    uint32_t take(int64_t pts) {
+        for (auto& frame : frames) {
+            if (frame.serial && frame.pts == pts) {
+                auto id = frame.serial;
+                frame = {};
+                return id;
+            }
+        }
+        return 0;
+    }
+};
 
 struct Cadence {
     int target;

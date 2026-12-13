@@ -16,6 +16,23 @@
 
 本机用 clang++ C++20 执行 `windows/agent/probe/tests/cadence.cpp`，验证四档节奏、预热、截止边界、短暂突发、重复与乱序以及有行填充的标记读取。Windows 测量模式仅完成交叉编译。
 
+## 转换与编码测量
+
+`HarborProbe.exe --measure 120 60` 末尾可追加以下模式。每轮只运行一种，保持相同会话、尺寸和目标负载。
+
+| 模式 | 测量范围 |
+|---|---|
+| capture（默认） | WGC 与标记回读 |
+| convert | 增加 D3D11 Video Processor 全范围 BGRA 到 BT.709 限幅 NV12、同步回读和行填充移除 |
+| hardware | 增加首个硬件 H.264 MFT 的内存输入与编码完成统计 |
+| software | 增加首个同步软件 H.264 MFT 的内存输入与编码完成统计 |
+
+请求 High Profile、低延迟、零 B 帧。144 FPS 负载使用 Level 5.2，超过 5.1 的宏块速率上限，仅供压力测试。初始化失败时保留 HRESULT，不自动切换编码器。硬编若只接受 DXGI 表面，须另测 GPU 直通路径，不能据此判断硬件上限。
+
+conversionHz 和 encodeHz 以整段秒数为分母。encodeFPS 与 encodeLongRatio 按输出完成时刻计算。仅匹配已提交源帧 PTS 的非空结果参与计数，最多跟踪 32 个在途输入。backpressure 和 unmatched 包含预热与收尾，分别统计未接收输入与无法匹配的输出。硬编和软编均包含同步回读开销，不能用作正式 GPU 直通链路的性能结论。
+
+arm64 macOS 上已通过固定工具链交叉构建和可移植测试，覆盖 NV12 行跨度、容量、时间戳乱序匹配、重复回执与在途上限。尚无 Windows 运行证据。
+
 ## 阶段 F 验收状态
 
 | 证据 | 完整 RDP 桌面 | RemoteApp |

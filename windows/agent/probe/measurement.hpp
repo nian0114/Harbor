@@ -31,7 +31,16 @@ static void closeObject(ComPtr<T>& object) {
     object.Reset();
 }
 
+}
+#include "conversion.hpp"
+#include "encoder.hpp"
+
+namespace probe {
 struct Measurement {
+    Conversion converter;
+    Encoder encoder;
+    Cadence converted{}, encoded{};
+    uint32_t lastInput = 0;
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
     ComPtr<IDXGISwapChain1> swap;
@@ -102,8 +111,7 @@ struct Measurement {
         PROBE_CHECK(hr);
         PROBE_CHECK(frames->CreateFreeThreaded(winrt.Get(),
             dx::DirectXPixelFormat_B8G8R8A8UIntNormalized,3,size,&pool));
-        PROBE_CHECK(pool->CreateCaptureSession(item.Get(),&session));
-        return session->StartCapture();
+        return pool->CreateCaptureSession(item.Get(),&session);
     }
 
     HRESULT render(uint32_t serial) {
@@ -151,13 +159,20 @@ struct Measurement {
         const bool ok = hb_marker_read(static_cast<uint8_t*>(data.pData),
             data.RowPitch*HB_MARKER_HEIGHT,data.RowPitch,&id);
         context->Unmap(staging.Get(),0);
-        closeObject(frame);
         if (ok) stats.add(id,time.Duration);
         else if (time.Duration >= stats.start && time.Duration < stats.end) ++invalid;
+        if (ok && id > lastInput && converter.processor && time.Duration < stats.end) {
+            lastInput = id;
+            ComPtr<IMFMediaBuffer> buffer;
+            PROBE_CHECK(converter.convert(context.Get(),texture.Get(),&buffer));
+            converted.add(id,now());
+            if (encoder.transform) PROBE_CHECK(encoder.push(buffer.Get(),id));
+        }
+        closeObject(frame);
         return S_OK;
     }
 
-    HRESULT run(int hz, int seconds) {
+    HRESULT run(int hz, int seconds, const std::string& mode) {
         LPWSTR info = nullptr;
         DWORD bytes = 0, sessionId = 0;
         if (!ProcessIdToSessionId(GetCurrentProcessId(),&sessionId) ||
@@ -168,8 +183,13 @@ struct Measurement {
         WTSFreeMemory(info);
         if (!remote) return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
         PROBE_CHECK(setup());
+        if (mode != "capture") PROBE_CHECK(converter.open(device.Get(),context.Get(),hz));
+        if (mode == "hardware" || mode == "software")
+            PROBE_CHECK(encoder.open(mode == "hardware",hz));
+        PROBE_CHECK(session->StartCapture());
         const auto origin = now(), start = origin+ticks, end = start+seconds*ticks;
         Cadence generated{hz,start,end}, captured{hz,start,end};
+        converted = encoded = generated;
         uint32_t serial = 0;
         int64_t next = origin;
         while (now() < end+ticks/4) {
@@ -187,20 +207,29 @@ struct Measurement {
                 next = origin+((t-origin)*hz/ticks+1)*ticks/hz;
                 if (next <= t) next += ticks/hz;
             }
+            if (encoder.events) PROBE_CHECK(encoder.poll(encoded));
             const HRESULT hr = sample(captured);
             PROBE_CHECK(hr);
+            if (hr == S_OK && !encoder.events) PROBE_CHECK(encoder.poll(encoded));
             if (hr == S_FALSE) Sleep(1);
         }
         std::printf("{\"targetFPS\":%d,\"seconds\":%d,\"session\":%lu,"
                     "\"width\":%d,\"height\":%d,\"hwnd\":%llu,"
                     "\"submitted\":%u,\"submitHz\":%.4f,\"captured\":%u,\"captureHz\":%.4f,"
                     "\"captureFPS\":%.4f,\"longIntervalRatio\":%.6f,"
-                    "\"duplicates\":%u,\"stale\":%u,\"invalidMarkers\":%u}\n",
+                    "\"duplicates\":%u,\"stale\":%u,\"invalidMarkers\":%u,"
+                    "\"mode\":\"%s\",\"converted\":%u,\"conversionHz\":%.4f,"
+                    "\"encoded\":%u,\"encodeHz\":%.4f,\"encodeFPS\":%.4f,"
+                    "\"encodeLongRatio\":%.6f,\"backpressure\":%u,\"unmatched\":%u,"
+                    "\"encodedBytes\":%llu}\n",
                     hz,seconds,sessionId,width,height,(unsigned long long)window,
                     generated.samples,generated.sustained(),
                     captured.samples,captured.sustained(),captured.fps(),captured.longRatio(),
-                    captured.duplicates,captured.stale,invalid);
-        return captured.samples > 1 ? S_OK : E_FAIL;
+                    captured.duplicates,captured.stale,invalid,mode.c_str(),
+                    converted.samples,converted.sustained(),encoded.samples,encoded.sustained(),
+                    encoded.fps(),encoded.longRatio(),encoder.skipped,encoder.unmatched,encoder.bytes);
+        return captured.samples > 1 && (!converter.processor || converted.samples > 1)
+            && (!encoder.transform || (encoded.samples > 1 && !encoder.unmatched)) ? S_OK : E_FAIL;
     }
 };
 #undef PROBE_CHECK
