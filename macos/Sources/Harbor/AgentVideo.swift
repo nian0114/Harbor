@@ -52,6 +52,7 @@ final class AgentVideo: NSObject, NSWindowDelegate {
     private var pixels = Data()
     private var planes: AgentPlanes?
     private var received: UInt64 = 0
+    private var decodedPictures = 0
     private var submitted = 0, completed = 0
     private var pacing: FramePacingStats
     private var times = FramePacingStats.Times()
@@ -64,6 +65,7 @@ final class AgentVideo: NSObject, NSWindowDelegate {
     private var presentationRetries = 0
     private var pendingRecoveries = [(UInt64,Double)]()
     private var recoveryMS = [Double]()
+    private var recoveryPresentations = [Double]()
     private var recoveryRequests = 0, rejectedPictures = 0
     private var refreshes = 0
     private var lastPresentedSource: UInt64 = 0
@@ -154,6 +156,7 @@ final class AgentVideo: NSObject, NSWindowDelegate {
                 DispatchQueue.main.async {
                     defer { slots.signal() }
                     self.refreshes = refreshed
+                    if image != nil { self.decodedPictures += 1 }
                     if let start { self.pendingRecoveries.append((seq,start)) }
                     self.recoveryRequests = requests
                     self.rejectedPictures = rejected
@@ -267,6 +270,7 @@ final class AgentVideo: NSObject, NSWindowDelegate {
             }
             while let (seq,start) = pendingRecoveries.first, seq <= serial {
                 recoveryMS.append((time-start)*1000)
+                recoveryPresentations.append(time)
                 pendingRecoveries.removeFirst()
             }
         }
@@ -284,9 +288,10 @@ final class AgentVideo: NSObject, NSWindowDelegate {
         if ProcessInfo.processInfo.environment["HARBOR_VIDEO_JSON"] == "1" {
             let metadata: [String:Any] = [
                 "received":received,"submitted":submitted,"builtin":CGDisplayIsBuiltin(screenID) != 0,
-                "refreshes":refreshes,
+                "refreshes":refreshes,"decodedPictures":decodedPictures,
                 "idrRequests":recoveryRequests,"rejectedPictures":rejectedPictures,
-                "recoveryMS":recoveryMS,"pendingRecoveries":pendingRecoveries.count,
+                "recoveryMS":recoveryMS,"recoveryPresentations":recoveryPresentations,
+                "pendingRecoveries":pendingRecoveries.count,
                 "displayID":screenID,"visible":validScreen,
                 "lowPower":ProcessInfo.processInfo.isLowPowerModeEnabled,
                 "maxHz":window.screen?.maximumFramesPerSecond ?? 0,

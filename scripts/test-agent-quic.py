@@ -3,6 +3,7 @@ from pathlib import Path
 import argparse
 import json
 import os
+import socket
 import subprocess
 import tempfile
 import time
@@ -69,11 +70,61 @@ def playback(folder, app, fixture, seconds):
                 process.wait()
 
 
+def reset_trial(folder,app):
+    env = dict(os.environ,HARBOR_VIDEO_JSON="1",HARBOR_VIDEO_FEEDBACK="1",HARBOR_VIDEO_SCENE="drag")
+    for key in ("HARBOR_TEST_QUIC_LOSS","HARBOR_TEST_QUIC_PACED","HARBOR_VIDEO_ADAPT"):
+        env.pop(key,None)
+    processes = []
+    def start(command, **opts):
+        process = subprocess.Popen(command,cwd=folder,env=env,**opts)
+        processes.append(process)
+        return process
+    try:
+        rx,display = socket.socketpair()
+        tx,source = socket.socketpair()
+        with rx,display,tx,source:
+            listener = start(["./listener","client.der","-","split"],stdin=rx,stdout=subprocess.PIPE)
+            port = listener.stdout.readline().decode().strip()
+            rx.close()
+            viewer = start([app.resolve()/"Contents/MacOS/Harbor","agent-video","--verify-pattern"],
+                           stdin=display,stdout=subprocess.PIPE,text=True)
+            display.close()
+            client = start([CLIENT,port,"server.pem","harbor-test","-","split"],stdin=tx,
+                           stdout=subprocess.PIPE,text=True)
+            tx.close()
+            encoder = start(["./encode","-","120","6","40","0"],stdout=source)
+            source.close()
+            output,_ = viewer.communicate(timeout=19)
+            print(output,flush=True)
+            codes = [p.wait(timeout=3) for p in processes]
+            if any(codes):
+                raise RuntimeError(f"listener, viewer, client, encoder: {codes}")
+            stats,video = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
+            reset = float(client.stdout.readline())
+            print(client.stdout.read().strip())
+            recovery = (video["recoveryPresentations"][0]-reset)*1000
+            print(json.dumps(dict(resetToPresentMS=recovery)))
+            if not (stats["sourceVerified"] and video["visible"] and video["idrRequests"]==1
+                    and recovery>0
+                    and len(video["recoveryMS"])==1 and video["pendingRecoveries"]==0
+                    and video["rejectedPictures"]==0 and video["received"]==720
+                    and 600<video["decodedPictures"]<=718 and stats["lostFrames"]>=2):
+                raise RuntimeError("reset did not recover cleanly")
+    finally:
+        for p in processes:
+            if p.poll() is None:
+                p.kill()
+                p.wait()
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--app",type=Path)
+    parser.add_argument("--reset",action="store_true")
     parser.add_argument("--seconds",type=int,choices=(6,60),default=6)
     args = parser.parse_args()
+    if args.reset and not args.app:
+        parser.error("--reset requires --app")
     with tempfile.TemporaryDirectory() as folder:
         def run(*args):
             subprocess.run(args, cwd=folder, check=True, stderr=subprocess.PIPE)
@@ -90,6 +141,12 @@ def main():
         check(folder, "server.pem", "harbor-test", False, "server.der")
         check(folder, "server.pem", "invalid-test", False)
         fixture = Path(folder)/"video.hav2"
+        if args.reset:
+            run("clang","-O2","-fobjc-arc","-framework","VideoToolbox","-framework","CoreVideo",
+                "-framework","CoreMedia","-framework","Foundation",ROOT/"macos/Tests/AgentVideoEncoder/main.m",
+                "-o","encode")
+            reset_trial(folder,args.app)
+            return
         if args.app:
             run("python3", ROOT/"scripts/test-agent-encoder.py","--fps","120","--seconds",str(args.seconds),"--output",fixture)
             results = [playback(folder,args.app,fixture,args.seconds) for _ in range(3)]

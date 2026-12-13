@@ -17,7 +17,8 @@ enum Listener {
         let identity = SecIdentityCreate(nil,certificate,key)!
         let expected = SHA256.hash(data:try data(CommandLine.arguments[1]))
         let split = CommandLine.arguments.count == 4
-        let fixture = CommandLine.arguments.count >= 3 ? try data(CommandLine.arguments[2]) : Data("ping".utf8)
+        let live = split && CommandLine.arguments[2] == "-"
+        let fixture = CommandLine.arguments.count >= 3 && !live ? try data(CommandLine.arguments[2]) : Data("ping".utf8)
         guard fixture.count <= 16*1024*1024 else { exit(6) }
         let digest = SHA256.hash(data:fixture)
         let options = NWProtocolQUIC.Options(alpn:["harbor-test"])
@@ -46,6 +47,13 @@ enum Listener {
                 exit(2)
             default: break
             }
+        }
+        if live {
+            let receiver = LiveReceiver()
+            listener.newConnectionHandler = { receiver.accept($0) }
+            listener.start(queue:.main)
+            DispatchQueue.main.asyncAfter(deadline:.now()+15) { exit(15) }
+            dispatchMain()
         }
         var frames = [UInt64:SHA256.Digest]()
         if split {
@@ -123,5 +131,82 @@ enum Listener {
         listener.start(queue:.main)
         DispatchQueue.main.asyncAfter(deadline:.now()+(playback ? 75 : 15)) { exit(5) }
         dispatchMain()
+    }
+}
+
+private final class LiveReceiver {
+    private let viewer = FileHandle.standardInput
+    private var control: NWConnection?
+    private var pending = [UInt64:Data]()
+    private var next: UInt64 = 1
+    private var allowance = 32
+    private var feedback: DispatchSourceRead?
+    private var resets = 0
+
+    func accept(_ connection: NWConnection) {
+        connection.stateUpdateHandler = { [self] state in
+            guard case .ready = state,
+                  let meta = connection.metadata(definition:NWProtocolQUIC.definition) as? NWProtocolQUIC.Metadata else { return }
+            connection.stateUpdateHandler = nil
+            if meta.streamIdentifier == 0 { startControl(connection) }
+            else { receivePicture(connection) }
+        }
+        connection.start(queue:.main)
+    }
+
+    private func startControl(_ connection: NWConnection) {
+        connection.receive(minimumIncompleteLength:16,maximumLength:16) { [self] data,_,_,error in
+            guard control == nil, error == nil, let data, data.count == 16,
+                  data.starts(with:"HAV2".utf8) else { exit(26) }
+            control = connection
+            viewer.write(data)
+            let source = DispatchSource.makeReadSource(fileDescriptor:viewer.fileDescriptor,queue:.main)
+            source.setEventHandler { [self] in
+                var byte: UInt8 = 0
+                guard read(viewer.fileDescriptor,&byte,1)==1, byte==1 else { exit(27) }
+                connection.send(content:Data([byte]),completion:.contentProcessed { if $0 != nil { exit(28) } })
+            }
+            feedback = source
+            source.resume()
+            flush()
+        }
+    }
+
+    private func receivePicture(_ connection: NWConnection) {
+        connection.receive(minimumIncompleteLength:1024*1024,maximumLength:1024*1024) { [self] bytes,_,done,error in
+            guard let meta = connection.metadata(definition:NWProtocolQUIC.definition) as? NWProtocolQUIC.Metadata,
+                  meta.streamIdentifier % 4 == 2 else { return }
+            let serial = meta.streamIdentifier/4+1
+            guard serial >= next, serial <= 720, pending[serial] == nil else { exit(21) }
+            if error != nil {
+                resets += 1
+                pending[serial] = Data()
+            } else {
+                guard done, let bytes, bytes.count >= 49, bytes.prefix(4) == Data("HAV2".utf8),
+                      bytes.withUnsafeBytes({ UInt64(littleEndian:$0.loadUnaligned(fromByteOffset:16,as:UInt64.self)) }) == serial,
+                      bytes.withUnsafeBytes({ Int(UInt32(littleEndian:$0.loadUnaligned(fromByteOffset:40,as:UInt32.self))) }) == bytes.count-48 else { exit(22) }
+                pending[serial] = bytes
+            }
+            allowance += 1
+            meta.localMaxStreamsUnidirectional = allowance
+            connection.cancel()
+            flush()
+        }
+    }
+
+    private func flush() {
+        guard let control else { return }
+        while let bytes = pending.removeValue(forKey:next) {
+            if !bytes.isEmpty { viewer.write(bytes) }
+            next += 1
+        }
+        guard pending.count <= 32 else { exit(23) }
+        if next == 721 {
+            guard resets == 1 else { exit(24) }
+            control.send(content:Data("pong".utf8),completion:.contentProcessed { error in
+                if error != nil { exit(25) }
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.3) { exit(0) }
+            })
+        }
     }
 }
