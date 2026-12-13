@@ -246,6 +246,12 @@ final class DesktopFileTransferTests:AppControllerTestCase {
             let target = remote.appendingPathComponent(file.lastPathComponent)
             settle { (try? Data(contentsOf:target)) == bytes }
             settle { panel.browser.panes[1].shown.contains { $0.name == file.lastPathComponent } }
+            hb_obj_set_str(host,"tunnel","")
+            XCTAssertEqual(hb_vault_put(Vault.shared.vault,host),HB_OK)
+            XCTAssertNil(tab.fileTransferContext())
+            XCTAssertFalse(tab.dropDesktopFiles([file]))
+            XCTAssertNil(panel.superview)
+            if let sheet = app.win.attachedSheet { app.win.endSheet(sheet) }
         } else {
             XCTAssertNil(tab.fileTransferContext())
             XCTAssertFalse(tab.dropDesktopFiles([file]))

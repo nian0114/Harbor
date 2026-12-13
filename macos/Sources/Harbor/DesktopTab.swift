@@ -673,7 +673,10 @@ final class DesktopTab: TermTab, ConnDelegate {
         defer { hb_obj_free(via) }
         guard !hb_obj_tombstone(via),let host = Vault.shared.get(hostId) else { return nil }
         defer { hb_obj_free(host) }
-        guard !hb_obj_tombstone(host),hb_obj_get_str(host,"proto").str == "vnc" else { return nil }
+        guard !hb_obj_tombstone(host),hb_obj_get_str(host,"proto").str == "vnc",
+              hb_obj_get_str(host,"tunnel").str == "ssh",hb_obj_get_str(host,"via").str == viaId,
+              hb_obj_get_str(host,"address").str == haddr,
+              hb_obj_get_int(host,"port",5900) == Int64(hport) else { return nil }
         let address = hb_obj_get_str(via,"address").str
         guard hb_obj_get_str(via,"proto").str == "ssh",RdKit.isLoopback(haddr) || address.lowercased() == haddr.lowercased() else { return nil }
         var directory = "~/Desktop"
@@ -682,7 +685,8 @@ final class DesktopTab: TermTab, ConnDelegate {
         return .init(target:.init(hostID:viaId,quickTarget:nil,endpoint:endpoint),directory:directory)
     }
     private func saveFileDirectory(_ path:String) -> Bool {
-        guard SftpKit.remotePath(path,home:"/") != nil,let host = Vault.shared.get(hostId) else { return false }
+        guard fileTransferContext() != nil,SftpKit.remotePath(path,home:"/") != nil,
+              let host = Vault.shared.get(hostId) else { return false }
         defer { hb_obj_free(host) }
         guard !hb_obj_tombstone(host) else { return false }
         hb_obj_set_str(host,"vnc_file_directory",path)
