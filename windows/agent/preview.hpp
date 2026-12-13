@@ -131,6 +131,10 @@ public:
         if (!baseline.time && now()>=completed.start) baseline.sample();
         HB_TRY(encoder.poll(completed));
         trial.update(tier,now()-startTime,offers.count,completed.samples,busy);
+        if (!hardware && pendingSink && latest && idle.activateSoftware(assessment(),cadence.last,now())) {
+            encoder.sink=std::move(pendingSink);
+            pendingSink=nullptr;
+        }
         return S_OK;
     }
     bool requestKey() {
@@ -168,18 +172,13 @@ public:
         if (idle.requested) HB_TRY(encoder.keyframe());
         ComPtr<IMFMediaBuffer> buffer;
         HB_TRY(conversion.convert(context,frame,&buffer));
-        if (!hardware && pendingSink && assessment()==probe::Trial::sustained) {
-            HB_TRY(encoder.keyframe());
-            encoder.sink=std::move(pendingSink);
-        }
         auto skipped=encoder.skipped;
         HB_TRY(encoder.push(buffer.Get(),++serial,capture));
         if (encoder.skipped!=skipped) return S_FALSE;
         cadence=candidate;
-        if (encoder.sink) {
-            idle.update(capture,begin);
-            latest=buffer;
-        }
+        // The software trial may finish while WGC is already idle.
+        if (encoder.sink || pendingSink) latest=buffer;
+        if (encoder.sink) idle.update(capture,begin);
         HB_TRY(poll());
         if (begin>=completed.start) busy+=now()-begin;
         return S_OK;

@@ -105,6 +105,20 @@ int main() {
     assert(pending.take(100,nullptr,&refresh,&share)==1 && !share && !refresh);
     assert(pending.take(300,nullptr,&refresh,&share)==3 && share && refresh);
     IdleRefresh idle;
+    IdleRefresh software;
+    for (auto state : {Trial::warming,Trial::measuring,Trial::insufficientSource,Trial::slower,Trial::unavailable}) {
+        assert(!software.activateSoftware(state,123,ticks));
+        assert(!software.due(2*ticks));
+    }
+    assert(!software.activateSoftware(Trial::sustained,-1,ticks));
+    assert(software.activateSoftware(Trial::sustained,123,4*ticks));
+    assert(software.capture==123 && software.due(4*ticks));
+    assert(software.due(4*ticks+1));
+    software.sent();
+    assert(!software.due(5*ticks));
+    assert(software.activateSoftware(Trial::sustained,222,6*ticks));
+    software.update(333,6*ticks+1);
+    assert(!software.requested && !software.due(6*ticks+2) && software.capture==333);
     assert(!idle.due(ticks));
     idle.update(123,ticks);
     assert(!idle.due(ticks+ticks/2-1) && idle.due(ticks+ticks/2));

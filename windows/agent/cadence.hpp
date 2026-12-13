@@ -98,6 +98,12 @@ struct IdleRefresh {
         submitted=when;
         refreshed=requested=false;
     }
+    bool activateSoftware(Trial result,int64_t lastAccepted,int64_t when) {
+        if (result!=Trial::sustained || lastAccepted<0) return false;
+        update(lastAccepted,when);
+        requested=true;
+        return true;
+    }
     bool due(int64_t when) const {
         return capture>=0 && (requested || (!refreshed && when-submitted>=ticks/2));
     }
