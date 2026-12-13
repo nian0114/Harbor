@@ -5,6 +5,28 @@ import Metal
 @testable import Harbor
 
 final class AgentVideoTests: XCTestCase {
+    func testDisplayEvidenceRetainsTransientViolations() throws {
+        var sample = try XCTUnwrap(PairedFrameSample(target:60))
+        XCTAssertFalse(sample.report.displayEligible)
+        func observe(_ id: UInt32? = 1, hz: Int = 120, inside: Bool = true,
+                     visible: Bool = true, saving: Bool = false) {
+            sample.display.observe(id:id,builtin:id == 1,maxHz:hz,contained:inside,
+                                   visible:visible,powerSaving:saving)
+        }
+        observe()
+        XCTAssertTrue(sample.report.displayEligible)
+        observe(2,hz:60,inside:false)
+        observe(nil,visible:false,saving:true)
+        observe()
+        let result = sample.report
+        XCTAssertFalse(result.displayEligible)
+        XCTAssertEqual(result.display.ids,[1,2])
+        XCTAssertEqual(result.display.minimumMaxHz,60)
+        XCTAssertTrue(result.display.external && result.display.clipped && result.display.missing)
+        XCTAssertTrue(result.display.hidden && result.display.lowPower)
+        XCTAssertEqual(result.display.samples,4)
+    }
+
     func testPairedSampleUsesVisibleMarkersAndIgnoresTransportSequenceGaps() throws {
         XCTAssertNil(PairedFrameSample(target:90))
         var sample = try XCTUnwrap(PairedFrameSample(target:120))

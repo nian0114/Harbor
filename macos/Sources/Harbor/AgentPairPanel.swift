@@ -4,6 +4,20 @@ import CryptoKit
 import HarborKit
 import Network
 
+#if DEBUG
+extension PairedFrameSample.Display {
+    @MainActor mutating func observe(window: NSWindow?) {
+        let screen = window?.screen
+        let id = (screen?.deviceDescription[.init("NSScreenNumber")] as? NSNumber)?.uint32Value
+        observe(id:id,builtin:id.map { CGDisplayIsBuiltin($0) != 0 } ?? false,
+                maxHz:screen?.maximumFramesPerSecond ?? 0,
+                contained:screen?.frame.contains(window?.frame ?? .zero) == true,
+                visible:window?.occlusionState.contains(.visible) == true,
+                powerSaving:ProcessInfo.processInfo.isLowPowerModeEnabled)
+    }
+}
+#endif
+
 struct AgentDecodeWatchdog {
     var started: Double?
 
@@ -375,6 +389,9 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                             guard let self, !self.switched, self.firstAgentSerial == seq,
                                   self.targetValid?() == true, self.grant != nil else { return }
                             self.switched = true
+                            #if DEBUG
+                            self.sample?.display.observe(window:self.target?.window)
+                            #endif
                             self.viewer?.dismiss()
                             self.viewer = nil
                             self.status.stringValue = L("正在显示 Agent 画面")
@@ -489,6 +506,11 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     #endif
 
     private func refresh() {
+        #if DEBUG
+        if switched {
+            MainActor.assumeIsolated { self.sample?.display.observe(window:self.target?.window) }
+        }
+        #endif
         if let start = decodeWatchdog.expiredStart(at:CACurrentMediaTime()) {
             fallback(L("视频解码失败"),since:start)
             return

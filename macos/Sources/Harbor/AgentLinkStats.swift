@@ -78,8 +78,34 @@ struct AgentLinkStats {
 
 #if DEBUG
 struct PairedFrameSample {
+    struct Display: Encodable {
+        private(set) var samples = 0
+        private(set) var ids = Set<UInt32>()
+        private(set) var minimumMaxHz: Int?
+        private(set) var external = false, missing = false, clipped = false
+        private(set) var hidden = false, lowPower = false
+        var eligible: Bool {
+            samples > 0 && ids.count == 1 && (minimumMaxHz ?? 0) >= 120 &&
+                !external && !missing && !clipped && !hidden && !lowPower
+        }
+
+        mutating func observe(id: UInt32?, builtin: Bool, maxHz: Int, contained: Bool,
+                              visible: Bool, powerSaving: Bool) {
+            samples += 1
+            hidden = hidden || !visible
+            lowPower = lowPower || powerSaving
+            guard let id, id != 0 else { missing = true; return }
+            ids.insert(id)
+            minimumMaxHz = min(minimumMaxHz ?? maxHz,maxHz)
+            external = external || !builtin
+            clipped = clipped || !contained
+        }
+    }
+    var display = Display()
     enum LatencyVerdict: String, Encodable { case withinLimit, overLimit, inconclusive }
     struct Report: Encodable {
+        let display: Display
+        let displayEligible: Bool
         let pacing: FramePacingStats.Report
         let unreadable, wrongSize, latencyCount: Int
         let p95MS, maxClockErrorMS: Double?
@@ -137,7 +163,8 @@ struct PairedFrameSample {
             if upper <= 50 { verdict = .withinLimit }
             else if lower > 50 { verdict = .overLimit }
         }
-        return Report(pacing:summary,unreadable:unreadable,wrongSize:wrongSize,
+        return Report(display:display,displayEligible:display.eligible,
+                      pacing:summary,unreadable:unreadable,wrongSize:wrongSize,
                       latencyCount:delays.count,p95MS:percentile { ms,_ in ms },maxClockErrorMS:maxError,
                       p95LowerMS:lower,p95UpperMS:upper,latencyVerdict:verdict)
     }
