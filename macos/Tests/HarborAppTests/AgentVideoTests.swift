@@ -2,9 +2,48 @@ import XCTest
 import AppKit
 import CHarbor
 import Metal
+import HarborKit
 @testable import Harbor
 
 final class AgentVideoTests: XCTestCase {
+    @MainActor func testPairingPanelAcrossThemes() throws {
+        var options=hb_rd_opts()
+        let session=RdSession(opts:&options)
+        defer { session.free_() }
+        let saved=(Lang.appliedChoice,Lang.activeCode,Lang.table)
+        defer { Lang.apply(saved.0.rawValue,preferredLanguages:[saved.1],enTable:saved.2) }
+        let root=Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+        let app=try XCTUnwrap(Bundle(url:root.appendingPathComponent("Harbor.app")))
+        let original=Theme.appThemeID,mode=Theme.mode
+        defer { Theme.appThemeID=original; Theme.mode=mode; Theme.reapply() }
+        for locale in ["zh_CN","en"] {
+            Lang.apply(locale,bundle:app)
+            let panel=AgentPairPanel(session,host:"",rail:true)
+            defer { panel.close() }
+            let window=panel.simulatePairingPanel()
+            panel.show()
+            let content=try XCTUnwrap(window.contentView)
+            for skin in AppTheme.all {
+                Theme.appThemeID=skin.id
+                Theme.mode=skin.isDark ? .dark : .light
+                Theme.reapply()
+                window.appearance=NSAppearance(named:skin.isDark ? .darkAqua : .aqua)
+                let name=skin.id+"-640x262"
+                XCTAssertEqual(content.bounds.size,NSSize(width:640,height:262))
+                window.displayIfNeeded()
+                content.layoutSubtreeIfNeeded()
+                var rects=[NSRect]()
+                for view in content.subviews {
+                    XCTAssertTrue(content.bounds.contains(view.frame))
+                    XCTAssertFalse(rects.contains { $0.intersects(view.frame) })
+                    rects.append(view.frame)
+                    XCTAssertLessThanOrEqual(view.intrinsicContentSize.width,view.bounds.width,name)
+                }
+                try ThemeCapture.snapshot(content,name:"pairing-"+locale+"-"+name)
+            }
+        }
+    }
+
     func testPairedReportRetainsEncoderChangesAndUnconfirmedHeartbeats() throws {
         var sample = try XCTUnwrap(PairedFrameSample(target:120))
         let hardware = try XCTUnwrap(AgentCapability(Data([3,1,120,1])+Data(repeating:42,count:12)))

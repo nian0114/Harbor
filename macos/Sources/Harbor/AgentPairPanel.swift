@@ -184,6 +184,12 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         self.session = session
         super.init()
         window.title = L("Harbor Agent 配对")
+        window.contentView?.wantsLayer = true
+        window.contentView?.layer?.hbBg = "content"
+        status.hbText = "text"
+        fingerprints.hbText = "text"
+        measurements.hbText = "text2"
+        encodingFallback.hbText = "text"
         window.isReleasedWhenClosed = false
         window.delegate = self
         addresses.addItems(withTitles:Self.localAddresses())
@@ -567,6 +573,20 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     }
 
     #if DEBUG
+    func simulatePairingPanel() -> NSWindow {
+        addresses.removeAllItems()
+        addresses.addItem(withTitle:"192.0.2.1")
+        addresses.isEnabled=false
+        start.isEnabled=false
+        status.stringValue=L("正在显示 Agent 画面")
+        let fingerprint=Self.fingerprint(Data(0..<32))
+        fingerprints.stringValue="Mac    "+fingerprint+"\nAgent  "+Self.fingerprint(Data((0..<32).reversed()))
+        measurements.stringValue=String(format:"QUIC   %@   %.1f / %d FPS   %.2f Mbps   P95 %@",
+            L("软件编码"),119.9,120,100.0,"100.0 ± 10.0 ms")
+        encodingFallback.stringValue=AgentCapability.Fallback.throughput.label
+        return window
+    }
+
     func simulatePictureEnd(received: Bool) {
         let connection = NWConnection(host:"127.0.0.1",port:1,using:.quic(alpn:["harbor-agent-v1"]))
         let id = ObjectIdentifier(connection)
