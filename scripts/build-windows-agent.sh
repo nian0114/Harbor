@@ -21,9 +21,14 @@ clang++ -std=c++20 -Wall -Wextra -Werror -I"$root/core/include" -I"$root/core/sr
 clang++ -std=c++20 -Wall -Wextra -Werror "$root/windows/agent/probe/tests/cadence.cpp" -o "$stage/cadence"
 "$stage/cadence"
 resource HarborAgent "$stage/agent.o"
+ssl="$out/openssl-win-3.5.9"
+if [[ ! -f "$ssl/.complete" ]]; then
+    bash "$root/scripts/build-agent-quic.sh"
+fi
 "$tools/bin/x86_64-w64-mingw32-clang++" -std=c++20 -O2 -Wall -Wextra -static \
     -municode -mwindows "$stage/agent.o" -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -DNOMINMAX \
-    -I"$root/core/include" "$root/windows/agent/app/main.cpp" -o "$stage/HarborAgent.exe" \
+    -I"$root/core/include" -I"$ssl/include" "$root/windows/agent/app/main.cpp" -o "$stage/HarborAgent.exe" \
+    "$ssl/lib/libcrypto.a" -lws2_32 -lcrypt32 -lbcrypt -ladvapi32 \
     -ld3d11 -ldxgi -lmfplat -lmfuuid -lruntimeobject -lwtsapi32 -luser32 -ldwmapi -lgdi32 -lole32
 resource HarborProbe "$stage/version.o"
 "$tools/bin/x86_64-w64-mingw32-clang++" -std=c++20 -O2 -Wall -Wextra -static \
