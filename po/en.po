@@ -9947,6 +9947,9 @@ msgstr "Connect remote board"
 msgid "断开远端对讲机"
 msgstr "Disconnect remote board"
 
+msgid "复制待收消息命令"
+msgstr "Copy pending messages command"
+
 msgid "复制远端 hello 命令"
 msgstr "Copy remote hello command"
 

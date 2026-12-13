@@ -104,6 +104,10 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         wait { design.localRuntime.attachments[id] != nil }
         let attachment=try XCTUnwrap(design.localRuntime.attachments[id]),session=try XCTUnwrap(leaf.session)
         XCTAssertEqual(attachment.processIdentity,session.foregroundProcess?.identity)
+        let peer = CollaborationGraph.Member(name:"Sender",binding:.init(tabID:UUID(),paneID:UUID()))
+        var work = CollaborationGraph.Work(name:"Manual inbox")
+        work.assignments = [peer.id,id].map { .init(memberID:$0) }
+        design.change { graph in graph.members.append(peer); graph.works.append(work) }
         app.win.selectTab(tab)
         let chip=try XCTUnwrap(descendants(design.view).first { $0.accessibilityIdentifier() == "collaboration-member-"+id.uuidString } as? NSButton)
         chip.performClick(nil); pump()
@@ -117,10 +121,29 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         XCTAssertEqual(status.stringValue,L("对讲机 · 契约已确认，输入状态待验证"))
         XCTAssertTrue(app.win.firstResponder === responder); XCTAssertTrue(name.currentEditor() === responder)
         XCTAssertFalse(design.board.snapshot.availability[id]?.canReceive(at:Date()) ?? true)
+        let sender = try design.board.register(member:peer.id,process:UUID())
+        try design.board.hello(sender)
+        let message = try design.board.post(.init(channel:design.editor.graph.id,workID:work.id,round:1,
+                                                  kind:.question,summary:"Read manually"),credential:sender,at:Date())
+        let command = try XCTUnwrap(design.pendingCommand(id,attachment.binding))
+        let copy = try XCTUnwrap(descendants(design.view).first { $0.accessibilityIdentifier() == "collaboration-copy-pending" } as? HBtn)
+        wait { copy.isEnabled }
+        let pending = Process(), result = Pipe()
+        pending.executableURL = URL(fileURLWithPath:"/bin/sh")
+        pending.arguments = ["-c",command]
+        pending.standardOutput = result
+        try pending.run()
+        let response = try JSONDecoder().decode(BoardRPCReply.self,from:result.fileHandleForReading.readDataToEndOfFile())
+        pending.waitUntilExit()
+        XCTAssertEqual(pending.terminationStatus,0)
+        XCTAssertEqual(response.messages?.map(\.id),[message.id])
+        XCTAssertNotEqual(design.board.snapshot.messages.last?.deliveries[id],.acknowledged)
+        XCTAssertEqual(design.pendingCommand(id,attachment.binding),command)
         var rows:Int32=0,cols:Int32=0; hb_vt_size(session.vt,&rows,&cols)
         let text=hb_vt_get_text(session.vt,0,0,rows-1,cols,false); defer { free(text) }
         XCTAssertTrue(text.str.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,"Preparing a contract and receiving hello must never type into the PTY")
         source.kill(); wait { design.localRuntime.attachments[id] == nil }
+        XCTAssertFalse(copy.isEnabled)
         XCTAssertEqual(status.stringValue,L("对讲机 · 连接中断")); XCTAssertFalse(FileManager.default.fileExists(atPath:attachment.directory.path))
     }
     func testClosingDesignStopsSocketWithoutKillingAdoptedProcess() throws {

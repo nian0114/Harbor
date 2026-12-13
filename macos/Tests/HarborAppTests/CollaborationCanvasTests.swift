@@ -167,16 +167,22 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         XCTAssertFalse(design.board.snapshot.availability[member.id]?.agentVerified ?? true)
         let question=BoardPost(channel:design.editor.graph.id,workID:work.id,round:1,kind:.question,summary:"Local question")
         let localMessage=try design.board.post(question,credential:credential,at:Date())
+        let binding = try XCTUnwrap(member.binding)
+        let pending = try XCTUnwrap(design.pendingCommand(member.id,binding))
+        XCTAssertTrue(pending.hasSuffix(" pending"))
+        XCTAssertFalse(pending.contains("*"))
+        XCTAssertEqual(design.board.snapshot.messages.first?.deliveries[member.id],localMessage.deliveries[member.id])
         var reply=BoardPost(channel:design.editor.graph.id,workID:work.id,round:1,kind:.reply,summary:"Remote reply")
         reply.replyTo=localMessage.id
         let data=try JSONEncoder().encode(reply)
         let cli="python3 -I \"$HOME/.local/lib/harbor/harbor_board.py\" --socket \"$HOME\"/.hb-*/board"
-        let exchange="\(cli) ack \(localMessage.id)\nprintf '%s' '\(String(decoding:data,as:UTF8.self))' | \(cli) post\n"
+        let exchange="\(pending) && \(cli) ack \(localMessage.id)\nprintf '%s' '\(String(decoding:data,as:UTF8.self))' | \(cli) post\n"
         hb_session_write(ssh.session?.sess,exchange,exchange.utf8.count)
         let replyDeadline=Date(timeIntervalSinceNow:6)
         while design.board.snapshot.messages.count < 2, Date()<replyDeadline { pump() }
         let messages=try design.board.messages(credential)
         XCTAssertEqual(messages.first?.deliveries[member.id],.acknowledged)
+        XCTAssertNil(design.pendingCommand(member.id,binding))
         XCTAssertEqual(messages.last?.sender,member.id)
         XCTAssertEqual(messages.last?.replyTo,localMessage.id)
         try design.board.acknowledge(reply.id,credential:credential)
@@ -186,6 +192,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         let offline = BoardPost(channel:design.editor.graph.id,workID:work.id,round:1,kind:.question,summary:"Queued while disconnected")
         let queued = try design.board.post(offline,credential:credential,at:Date())
         XCTAssertEqual(queued.deliveries[member.id],.queued)
+        XCTAssertNil(design.pendingCommand(member.id,binding))
         try press("collaboration-ssh-board",design)
         let reconnect = Date(timeIntervalSinceNow:6)
         while design.board.snapshot.availability[member.id]?.connected != true, Date()<reconnect { pump() }
