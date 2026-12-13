@@ -41,6 +41,7 @@ struct Closed final : CloseHandler {
 };
 
 class LocalEncoding {
+    Encoder::Sink pendingSink;
     probe::Conversion conversion;
     Encoder encoder;
     unsigned serial=0;
@@ -51,12 +52,13 @@ class LocalEncoding {
 public:
     bool hardware;
     int tier;
-    LocalEncoding(bool hw,int hz):hardware(hw),tier(hz) {}
+    LocalEncoding(bool hw,int hz,Encoder::Sink sink):pendingSink(std::move(sink)),hardware(hw),tier(hz) {}
 
     HRESULT start(ID3D11Device* device,ID3D11DeviceContext* context,SizeInt32 size) {
         auto out=encodedSize(size.Width,size.Height);
         HB_TRY(conversion.open(device,context,tier,hardware,size.Width,size.Height,out.width,out.height));
         HB_TRY(encoder.open(hardware,tier,hardware?device:nullptr,out.width,out.height));
+        if (hardware) encoder.sink=std::move(pendingSink);
         startTime=now();
         completed={tier,startTime+2*ticks,INT64_MAX};
         return S_OK;
@@ -89,7 +91,7 @@ public:
         if (!baseline.time && now()>=completed.start) baseline.sample();
         return encoder.poll(completed);
     }
-    HRESULT submit(ID3D11DeviceContext* context,ID3D11Texture2D* frame) {
+    HRESULT submit(ID3D11DeviceContext* context,ID3D11Texture2D* frame,int64_t capture) {
         auto begin=now();
         if (begin<nextFrame) return S_FALSE;
         auto period=ticks/tier;
@@ -98,7 +100,11 @@ public:
         if (encoder.events && !encoder.credits) return S_FALSE;
         ComPtr<IMFMediaBuffer> buffer;
         HB_TRY(conversion.convert(context,frame,&buffer));
-        HB_TRY(encoder.push(buffer.Get(),++serial));
+        if (!hardware && pendingSink && assessment()==probe::Trial::sustained) {
+            HB_TRY(encoder.keyframe());
+            encoder.sink=std::move(pendingSink);
+        }
+        HB_TRY(encoder.push(buffer.Get(),++serial,capture));
         HB_TRY(poll());
         if (begin>=completed.start) busy+=now()-begin;
         return S_OK;
@@ -122,7 +128,14 @@ class Preview {
         encoding.reset();
         if (!requested) return;
         while (tier>=30) {
-            auto candidate=std::make_unique<LocalEncoding>(hardware,tier);
+            Encoder::Sink sink;
+            if (deliver) {
+                auto out=encodedSize(size.Width,size.Height);
+                sink=[this,out](auto sample,auto capture,auto encoded) {
+                    return !closed->fired && deliver(sample,out.width,out.height,capture,encoded);
+                };
+            }
+            auto candidate=std::make_unique<LocalEncoding>(hardware,tier,std::move(sink));
             if (SUCCEEDED(candidate->start(device.Get(),context.Get(),size))) {
                 encoding=std::move(candidate);
                 return;
@@ -152,6 +165,9 @@ class Preview {
     }
 
 public:
+    using Output=std::function<bool(std::span<const uint8_t>,uint16_t,uint16_t,uint64_t,uint64_t)>;
+    Output deliver;
+    bool available() const { return encoding!=nullptr; }
     ~Preview() {
         if (watched) watched->remove_Closed(cookie);
         close(session);
@@ -232,7 +248,9 @@ public:
         HB_TRY(access->GetInterface(IID_PPV_ARGS(&source)));
         HB_TRY(swap->GetBuffer(0,IID_PPV_ARGS(&back)));
         context->CopyResource(back.Get(),source.Get());
-        if (encoding && FAILED(encoding->submit(context.Get(),source.Get()))) fallback();
+        ABI::Windows::Foundation::TimeSpan capture{};
+        HB_TRY(frame->get_SystemRelativeTime(&capture));
+        if (encoding && FAILED(encoding->submit(context.Get(),source.Get(),capture.Duration))) fallback();
         close(frame);
         return swap->Present(0,0);
     }

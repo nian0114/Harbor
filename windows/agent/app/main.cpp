@@ -15,7 +15,9 @@ HWND list, output, startButton, stopButton, status;
 HWND encodeBox;
 bool mfReady=false,encoding=false;
 ULONGLONG nextUpdate=0;
-enum { Refresh=1, Start, Stop, List, Pair=6, Confirm, Revoke };
+enum { Refresh=1, Start, Stop, List, Pair=6, Confirm, Revoke, Share };
+HWND shareButton;
+bool sharing=false;
 HWND pairButton,confirmButton,revokeButton,pairInfo;
 int shrink=0;
 std::unique_ptr<harbor::PairSession> pairing;
@@ -46,7 +48,9 @@ void updatePair(HWND parent) {
     }
     auto state=pairing->snapshot();
     static bool connected=false;
-    if (state.action==shown.action && connected==pairing->connected()) return;
+    static bool active=false;
+    if (state.action==shown.action && connected==pairing->connected() && active==sharing) return;
+    active=sharing;
     connected=pairing->connected();
     shown=state;
     EnableWindow(confirmButton,state.action==HB_PAIR_OFFER);
@@ -54,7 +58,7 @@ void updatePair(HWND parent) {
         SetWindowTextW(pairInfo,L"Disconnecting...");
         return;
     }
-    std::wstring line=state.action==HB_PAIR_GRANTED ? (connected ? L"Connected. No video shared." : L"Connecting...") :
+    std::wstring line=state.action==HB_PAIR_GRANTED ? (connected ? (sharing?L"Window sharing active":L"Connected. No video shared.") : L"Connecting...") :
         state.action==HB_PAIR_WAIT ? L"Waiting for Mac approval" : L"Verify both fingerprints";
     line+=L"   "+std::to_wstring(state.ip[0])+L"."+std::to_wstring(state.ip[1])+L"."+
           std::to_wstring(state.ip[2])+L"."+std::to_wstring(state.ip[3])+L":"+
@@ -98,6 +102,8 @@ BOOL CALLBACK addWindow(HWND window, LPARAM) {
 }
 
 void stop(HWND parent,const wchar_t* reason) {
+    if (sharing && pairing) pairing->cancel();
+    sharing=false;
     KillTimer(parent,1);
     consent.stop();
     target=nullptr;
@@ -120,7 +126,9 @@ void refresh(HWND parent) {
     if (choices.empty()) SetWindowTextW(status,L"No available windows");
 }
 
-void start(HWND parent) {
+void start(HWND parent,bool share=false) {
+    if (share && (!pairing || !pairing->connected() || !mfReady)) return;
+    auto approved=shown;
     auto index=static_cast<size_t>(SendMessageW(list,LB_GETCURSEL,0,0));
     if (index>=choices.size() || preview) return;
     auto id=choices[index];
@@ -132,9 +140,11 @@ void start(HWND parent) {
     }
     wchar_t title[256]{};
     if (!GetWindowTextW(selected,title,ARRAYSIZE(title))) return;
-    auto question=L"Preview this window locally?\n\nPID "+std::to_wstring(id.pid)+
+    auto question=std::wstring(share ? L"Share this window with the paired Mac?\nMac  "+digest(approved.mac)+L"\n\nPID " :
+        L"Preview this window locally?\n\nPID ")+std::to_wstring(id.pid)+
         L"   HWND "+std::to_wstring(id.handle)+L"\n"+title;
     if (MessageBoxW(parent,question.c_str(),L"Harbor Agent",MB_YESNO|MB_DEFBUTTON2)!=IDYES) return;
+    if (share && (!pairing || !pairing->connected() || !hb_pair_matches(&approved,&shown))) return;
     DWORD session=0;
     if (FAILED(remoteSession(session)) || !(token=consent.confirm(id,identify(selected),session))) {
         stop(parent,L"Window identity changed. Refresh the list.");
@@ -142,7 +152,12 @@ void start(HWND parent) {
     }
     target=selected;
     preview=std::make_unique<harbor::Preview>();
-    encoding=mfReady && SendMessageW(encodeBox,BM_GETCHECK,0,0)==BST_CHECKED;
+    sharing=share;
+    if (sharing) preview->deliver=[](auto bytes,auto width,auto height,auto capture,auto encoded) {
+        return sharing && pairing && consent.valid(token,identify(target)) &&
+            pairing->sendPicture(bytes,width,height,capture,encoded);
+    };
+    encoding=share || (mfReady && SendMessageW(encodeBox,BM_GETCHECK,0,0)==BST_CHECKED);
     nextUpdate=0;
     if (FAILED(preview->start(item.Get(),output,encoding)) || !SetTimer(parent,1,16,nullptr)) {
         stop(parent,L"Unable to start Windows Graphics Capture.");
@@ -153,7 +168,8 @@ void start(HWND parent) {
     EnableWindow(startButton,FALSE);
     EnableWindow(stopButton,TRUE);
     SetFocus(stopButton);
-    SetWindowTextW(status,L"Preview active locally");
+    SetWindowTextW(status,sharing?L"Sharing selected window":L"Preview active locally");
+    EnableWindow(shareButton,FALSE);
     ShowWindow(output,SW_SHOW);
 }
 
@@ -176,6 +192,8 @@ LRESULT CALLBACK procedure(HWND parent,UINT message,WPARAM w,LPARAM l) {
         pairButton=child(L"BUTTON",L"&Pair with Mac",Pair,WS_TABSTOP,12,592-shrink,132,30);
         confirmButton=child(L"BUTTON",L"&Confirm fingerprints",Confirm,WS_TABSTOP|WS_DISABLED,152,592-shrink,160,30);
         revokeButton=child(L"BUTTON",L"&Disconnect",Revoke,WS_TABSTOP|WS_DISABLED,320,592-shrink,120,30);
+        shareButton=child(L"BUTTON",L"Share &window",Share,WS_TABSTOP|WS_DISABLED,450,592-shrink,202,30);
+        if (!shareButton) return -1;
         pairInfo=child(L"STATIC",L"Not paired",0,SS_LEFT,12,630-shrink,640,64);
         if (!pairButton || !confirmButton || !revokeButton || !pairInfo) return -1;
         SendMessageW(pairInfo,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(ANSI_FIXED_FONT)),TRUE);
@@ -199,10 +217,20 @@ LRESULT CALLBACK procedure(HWND parent,UINT message,WPARAM w,LPARAM l) {
             EnableWindow(startButton,!preview && SendMessageW(list,LB_GETCURSEL,0,0)!=LB_ERR);
         if (LOWORD(w)==Refresh) refresh(parent);
         if (LOWORD(w)==Start) start(parent);
-        if (LOWORD(w)==Stop) stop(parent,L"Preview stopped");
+        if (LOWORD(w)==Share) start(parent,true);
+        if (LOWORD(w)==Stop) stop(parent,sharing?L"Sharing stopped":L"Preview stopped");
         return 0;
     case WM_TIMER:
-        if (w==2) { updatePair(parent); return 0; }
+        if (w==2) {
+            updatePair(parent);
+            EnableWindow(shareButton,mfReady && pairing && pairing->connected() && !preview &&
+                         SendMessageW(list,LB_GETCURSEL,0,0)!=LB_ERR);
+            return 0;
+        }
+        if (sharing && (!pairing || !pairing->connected() || !preview->available())) {
+            stop(parent,L"Sharing ended. Native RDP active.");
+            return 0;
+        }
         if (preview && (!consent.valid(token,identify(target)) || FAILED(preview->draw())))
             stop(parent,L"Window unavailable. Preview stopped.");
         if (preview && encoding && GetTickCount64()>=nextUpdate) {

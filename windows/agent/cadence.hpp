@@ -33,21 +33,22 @@ inline Trial assess(int target,int64_t elapsed,unsigned inputs,unsigned outputs,
 
 // Match an output timestamp only once, and only to a submitted picture.
 struct Pending {
-    struct Picture { int64_t pts; uint32_t serial; };
+    struct Picture { int64_t pts; uint32_t serial; int64_t capture; };
     Picture frames[32]{};
-    bool submit(int64_t pts, uint32_t serial) {
+    bool submit(int64_t pts, uint32_t serial,int64_t capture=0) {
         for (auto& frame : frames) {
             if (!frame.serial) {
-                frame = {pts,serial};
+                frame = {pts,serial,capture};
                 return true;
             }
         }
         return false;
     }
-    uint32_t take(int64_t pts) {
+    uint32_t take(int64_t pts,int64_t* capture=nullptr) {
         for (auto& frame : frames) {
             if (frame.serial && frame.pts == pts) {
                 auto id = frame.serial;
+                if (capture) *capture=frame.capture;
                 frame = {};
                 return id;
             }

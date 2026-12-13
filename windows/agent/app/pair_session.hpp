@@ -3,6 +3,8 @@
 #include "../pairing.hpp"
 #include "../../../core/src/agent_identity.h"
 #include <atomic>
+#include <deque>
+#include "../hav2.hpp"
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -13,6 +15,8 @@ class PairSession {
     std::atomic_bool linked{false};
     std::mutex mutex;
     hb_agent_pair displayed{};
+    HAV2 pack;
+    std::deque<std::vector<uint8_t>> frames;
     std::thread worker;
 
     void run() {
@@ -42,6 +46,13 @@ class PairSession {
                 started=true;
                 auto next=GetTickCount64()+250;
                 while (!cancelled && GetTickCount64()<next) {
+                    if (link.writable()) {
+                        std::lock_guard lock(mutex);
+                        if (!frames.empty()) {
+                            if (!link.submit(std::move(frames.front()))) { cancelled=true; break; }
+                            frames.pop_front();
+                        }
+                    }
                     if (!link.pump()) { cancelled=true; break; }
                     linked=link.ready();
                 }
@@ -62,6 +73,18 @@ public:
     void cancel() { cancelled=true; }
     bool done() const { return finished; }
     bool connected() const { return linked && !cancelled && !finished; }
+    bool sendPicture(std::span<const uint8_t> bytes,uint16_t width,uint16_t height,
+                     uint64_t capture,uint64_t encoded) {
+        if (!connected()) return false;
+        auto frame=pack.picture(bytes,width,height,capture,encoded);
+        std::lock_guard lock(mutex);
+        if (frame.empty() || frames.size()>=3) {
+            cancel();
+            return false;
+        }
+        frames.push_back(std::move(frame));
+        return true;
+    }
     hb_agent_pair snapshot() {
         std::lock_guard lock(mutex);
         if (cancelled || finished) return {};

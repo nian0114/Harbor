@@ -1,4 +1,6 @@
 #pragma once
+#include <functional>
+#include <span>
 #include <mfapi.h>
 #include <mfidl.h>
 #include <mferror.h>
@@ -26,6 +28,16 @@ static int64_t now() {
 
 #define MF_CHECK(call) do { const HRESULT hr_=(call); if (FAILED(hr_)) return hr_; } while (0)
 struct Encoder {
+    using Sink=std::function<bool(std::span<const uint8_t>,uint64_t,uint64_t)>;
+    Sink sink;
+    HRESULT keyframe() {
+        ComPtr<ICodecAPI> codec;
+        MF_CHECK(transform.As(&codec));
+        VARIANT value{};
+        value.vt=VT_UI4;
+        value.ulVal=1;
+        return codec->SetValue(&CODECAPI_AVEncVideoForceKeyFrame,&value);
+    }
     ComPtr<IMFActivate> activation;
     ComPtr<IMFTransform> transform;
     ComPtr<IMFMediaEventGenerator> events;
@@ -132,7 +144,7 @@ struct Encoder {
         return transform->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM,0);
     }
 
-    HRESULT push(IMFMediaBuffer* data, uint32_t serial) {
+    HRESULT push(IMFMediaBuffer* data, uint32_t serial,int64_t captured=0) {
         if (events && !credits) { ++skipped; return S_OK; }
         ComPtr<IMFSample> input;
         MF_CHECK(MFCreateSample(&input));
@@ -144,7 +156,7 @@ struct Encoder {
         if (hr == MF_E_NOTACCEPTING) { ++skipped; return S_OK; }
         MF_CHECK(hr);
         if (events) --credits;
-        return pending.submit(pts,serial) ? S_OK : MF_E_BUFFERTOOSMALL;
+        return pending.submit(pts,serial,captured) ? S_OK : MF_E_BUFFERTOOSMALL;
     }
 
     HRESULT pull(Cadence& stats) {
@@ -169,9 +181,21 @@ struct Encoder {
         DWORD length{};
         MF_CHECK(sample->GetSampleTime(&pts));
         MF_CHECK(sample->GetTotalLength(&length));
-        auto serial = pending.take(pts);
+        int64_t captured=0;
+        auto serial = pending.take(pts,&captured);
         if (!serial || !length) { ++unmatched; return S_OK; }
         if (recording != INVALID_HANDLE_VALUE) MF_CHECK(record(sample.Get()));
+        if (sink) {
+            auto encoded=now();
+            ComPtr<IMFMediaBuffer> buffer;
+            MF_CHECK(sample->ConvertToContiguousBuffer(&buffer));
+            BYTE* data=nullptr;
+            DWORD size=0;
+            MF_CHECK(buffer->Lock(&data,nullptr,&size));
+            bool ok=captured>=0 && encoded>=captured && sink({data,size},captured*100,encoded*100);
+            MF_CHECK(buffer->Unlock());
+            if (!ok) return E_ABORT;
+        }
         auto before = stats.samples;
         stats.add(serial,now());
         if (stats.samples != before) bytes += length;
