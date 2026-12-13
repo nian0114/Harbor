@@ -321,6 +321,10 @@ Unrelated notifications invalidate idle readiness but preserve active work
 and pending permission requests, even if a delayed idle notification follows.
 Harbor omits the unsupported `Interrupt` key from generated settings because
 Claude Code 2.1.197 stops interactive startup to report invalid hook keys.
+For local Claude terminals Harbor sends the single-line notice inside
+bracketed paste delimiters followed by Return, in one input-generation
+checked write. Control characters in the notice body are rejected.
+The write alone does not acknowledge a board message.
 The hook never supplies an approval decision. `StopFailure.error=rate_limit` records
 a structured cooldown with an estimated reset. Only a new `UserPromptSubmit`
 allows another limit event. Late tool activity cannot restart a limited turn.
