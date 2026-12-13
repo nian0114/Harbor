@@ -39,6 +39,11 @@ constexpr int64_t ticks = 10000000; // WinRT TimeSpan units, 100 ns
 
 struct OutputWatchdog {
     int64_t newest=-1, delivered=-1, deadline=0;
+    void awaitingFirst(bool ready,int64_t when) {
+        if (delivered>=0) return;
+        if (!ready) deadline=0;
+        else if (newest>=0 && !deadline) deadline=when+ticks;
+    }
     void captured(int64_t stamp,int64_t when) {
         if (stamp<=newest) return;
         newest=stamp;

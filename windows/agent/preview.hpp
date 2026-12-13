@@ -108,6 +108,7 @@ public:
     bool retryLowerSourceTier() const {
         return trial.retryLowerSourceTier(tier,!hardware && pendingSink);
     }
+    bool sharingReady() const { return bool(encoder.sink); }
     std::wstring status() const {
         probe::ProcessCPU cpu;
         cpu.sample();
@@ -365,7 +366,11 @@ public:
 
     HRESULT draw() {
         if (closed->fired) return E_ABORT;
-        if (deliver && outputWatchdog.expired(now())) return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+        if (deliver) {
+            const auto when=now();
+            outputWatchdog.awaitingFirst(encoding && encoding->sharingReady(),when);
+            if (outputWatchdog.expired(when)) return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
+        }
         if (encoding) {
             if (FAILED(encoding->poll())) fallback(FallbackReason::failure);
             else if (encoding->retryLowerSourceTier()) fallback(FallbackReason::sourceRate);
