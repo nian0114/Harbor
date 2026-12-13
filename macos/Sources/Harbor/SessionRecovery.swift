@@ -59,7 +59,10 @@ final class SessionRecoveryCoordinator {
                 selectedPinnedPage:selected === window.sftpTab ? "sftp" : selected?.closable == false ? "vault" : nil,
                 tabs:window.tabs.compactMap(SessionRestoration.capture),detached:window.permitsRemoteImmersion,
                 sftpLeft:panes.first?.layoutLocation,sftpRight:panes.count > 1 ? panes[1].layoutLocation : nil)
-            if window.enteredFullScreen { record.fullScreen = true }
+            // A checkpoint can run between serialized AppKit Space transitions.
+            if window.enteredFullScreen || enteringFullScreen === window || fullScreenQueue.contains(record.id) {
+                record.fullScreen = true
+            }
             return record
         } ?? []
         return SessionLayout(cleanExit:cleanExit,restoreOnLaunch:restoreOnLaunch,windows:windows,

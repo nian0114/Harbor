@@ -128,6 +128,18 @@ final class SessionRecoveryTests: AppControllerTestCase {
         next.ignore(); XCTAssertTrue(next.finish(restoreOnLaunch:false))
         XCTAssertNil(try next.store.read()?.pendingRecoveryWindows)
     }
+    func testQuitBeforeQueuedFullScreenRestorePreservesBothWindows() throws {
+        var saved = layout(clean:true)
+        saved.windows.append(layout(clean:true).windows[0])
+        for i in saved.windows.indices { saved.windows[i].fullScreen = true }
+        let recovery = try start(saved)
+        // Finish synchronously, before AppKit starts the first Space transition.
+        XCTAssertTrue(recovery.finish(restoreOnLaunch:true))
+        let restored = try XCTUnwrap(recovery.store.read())
+        XCTAssertEqual(Set(restored.windows.filter { $0.fullScreen == true }.map(\.id)),
+                       Set(saved.windows.map(\.id)))
+    }
+
     func testCleanRestoreOnlyStartsVisibleLocalAndPreservesGeometry() throws {
         var saved = layout(clean:true)
         var background = saved.windows[0].tabs[0]; background.id = UUID()
