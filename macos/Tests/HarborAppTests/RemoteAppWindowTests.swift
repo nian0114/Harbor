@@ -443,6 +443,36 @@ final class RemoteAppWindowTests: XCTestCase {
         XCTAssertNil(windows.activateFromProxy())
         XCTAssertEqual(restores,[10])
     }
+    func testDockAndProxyCoalesceRestoreUntilReceiptOrRetry() throws {
+        let (session,windows) = try fixture()
+        defer { windows.invalidate(); session.free_() }
+        try window(windows,changes:["show":2])
+        var requests = [UInt64]()
+        windows.onControl = { _,generation,control in
+            XCTAssertEqual(control,.restore)
+            requests.append(generation)
+            return requests.count > 1
+        }
+        let dock = DockMenuController(windows:{ windows.dockEntries(host:"Office") },newWindow:{},
+                                      activate:{ _ in XCTFail("Must use RAIL restore") })
+        let menu = dock.makeMenu()
+        menu.performActionForItem(at:0)
+        XCTAssertNil(windows.activateFromProxy())
+        menu.performActionForItem(at:0)
+        XCTAssertNil(windows.activateFromProxy())
+        XCTAssertEqual(requests,[1,1])
+        try window(windows)
+        try window(windows,changes:["show":2])
+        XCTAssertNil(windows.activateFromProxy())
+        XCTAssertEqual(requests,[1,1,1])
+        try send(windows,stage:HB_RD_RAIL_WINDOW_DELETED)
+        try window(windows,generation:2,changes:["show":2])
+        XCTAssertNil(windows.activateFromProxy())
+        XCTAssertEqual(requests,[1,1,1,2])
+        pumpWindowEvents(1.05)
+        XCTAssertNil(windows.activateFromProxy())
+        XCTAssertEqual(requests,[1,1,1,2,2])
+    }
     func testDockRestoresLiveRemoteWindowAndRejectsStaleTargets() throws {
         let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
         try window(windows,changes:["show":2])

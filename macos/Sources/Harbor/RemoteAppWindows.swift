@@ -60,7 +60,7 @@ final class RemoteAppWindows {
     private(set) var active: UInt32 = 0
     private(set) var order: [UInt32] = []
     private(set) var relations = RemoteAppWindowRelations()
-    private var pendingFocus: (UInt32,UInt64)?
+    private var pendingFocus: (id: UInt32, generation: UInt64, retryAt: TimeInterval)?
     private let origin: CGPoint
     private let pixelsPerPoint: CGFloat
     private let present: Bool
@@ -383,10 +383,10 @@ final class RemoteAppWindows {
         }
         synchronizeOrder(hadFocus:focused != nil,fallback:focused)
         if let request = pendingFocus {
-            if entries[request.0]?.generation != request.1 { pendingFocus = nil }
-            else if relations.focusTarget(for:request.0) != nil {
+            if entries[request.id]?.generation != request.generation { pendingFocus = nil }
+            else if relations.focusTarget(for:request.id) != nil {
                 pendingFocus = nil; applyingPeer = false
-                focus(request.0,generation:request.1); applyingPeer = true
+                focus(request.id,generation:request.generation); applyingPeer = true
             }
         }
     }
@@ -426,7 +426,10 @@ final class RemoteAppWindows {
     @discardableResult func focus(_ id: UInt32, generation: UInt64) -> UInt32? {
         guard !invalidated, let entry = entries[id], entry.generation == generation else { return nil }
         if [2,6,7,11].contains(entry.state.show) {
-            if requestMode(id,generation:generation,control:.restore) { pendingFocus = (id,generation) }
+            let now = ProcessInfo.processInfo.systemUptime
+            if let pendingFocus, pendingFocus.id == id, pendingFocus.generation == generation,
+               now < pendingFocus.retryAt { return nil }
+            if requestMode(id,generation:generation,control:.restore) { pendingFocus = (id,generation,now + 1) }
             return nil
         }
         guard let target = relations.focusTarget(for:id), let focused = entries[target] else { return nil }
@@ -466,7 +469,7 @@ final class RemoteAppWindows {
         entry.window.onSystemRequest = nil
         entry.canvas.onInput = nil; entry.canvas.onMove = nil; entry.canvas.onFilesHover = nil; entry.canvas.onFilesDrop = nil
         entry.window.delegate = nil; entry.window.close()
-        if pendingFocus?.0 == id { pendingFocus = nil }
+        if pendingFocus?.id == id { pendingFocus = nil }
         if refresh { reconcileFamilies() }
     }
     private func clear() {
