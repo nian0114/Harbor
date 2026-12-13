@@ -264,7 +264,10 @@ private 0700 cache; the URL is supplied only after the exact-size COMPLETE
 receipt. Directory URLs are provided only after whole-tree publication; the
 consumer receives one root URL with its complete hierarchy and empty directories.
 The native adapter validates the actual regular-file/directory type and refuses
-symlinks or a completion with the wrong kind. It uses explicit wire indexes and
+symlinks or a completion with the wrong kind. Before showing success or
+publishing a URL it also checks the path and byte counters against the request
+and the logical size of a regular file on disk against the advertised size.
+Directory totals use the tree receipt. It uses explicit wire indexes and
 validates uniqueness/range; legacy flat metadata without the new fields defaults
 to array-position indexes and regular-file kind. Empty files use the same path.
 The provider uses the normal AppKit event

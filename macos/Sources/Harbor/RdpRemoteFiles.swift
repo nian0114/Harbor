@@ -37,13 +37,22 @@ final class RdpRemoteFiles {
     func receive(_ event:hb_rd_event,from source:RdSession,publish:Bool) {
         if event.type==HB_RD_EV_FILE_RECEIVE {
             guard let request=active,request.session === source,request.operation==event.id else { return }
+            var checked = event
+            if event.code == Int32(HB_RD_RECEIVE_COMPLETE.rawValue) {
+                let values = try? request.url.resourceValues(forKeys:[.isDirectoryKey,.isRegularFileKey,.isSymbolicLinkKey,.fileSizeKey])
+                let matches = request.entry.directory == true
+                    ? values?.isDirectory == true
+                    : values?.isRegularFile == true && values?.fileSize == Int(exactly:request.entry.size)
+                if event.text2.str != request.url.path || event.done != request.entry.size ||
+                    event.total != request.entry.size || values?.isSymbolicLink != false || !matches {
+                    checked.code = Int32(HB_RD_RECEIVE_FAILED.rawValue)
+                    checked.text = nil
+                }
+            }
+            progress.receive(checked,from:source)
             switch event.code {
             case Int32(HB_RD_RECEIVE_COMPLETE.rawValue):
-                let receipt=event.text2.str
-                let values=try? request.url.resourceValues(forKeys:[.isDirectoryKey,.isRegularFileKey,.isSymbolicLinkKey])
-                let correctType=values?.isSymbolicLink != true && (request.entry.directory == true ? values?.isDirectory == true : values?.isRegularFile == true)
-                let valid=receipt==request.url.path && event.done==request.entry.size && event.total==request.entry.size && correctType
-                active=nil;request.finish(valid ? nil : CocoaError(.fileReadCorruptFile));startNext()
+                active=nil;request.finish(checked.code == event.code ? nil : CocoaError(.fileReadCorruptFile));startNext()
             case Int32(HB_RD_RECEIVE_CANCELLED.rawValue),Int32(HB_RD_RECEIVE_FAILED.rawValue):
                 active=nil;request.finish(CocoaError(event.code==Int32(HB_RD_RECEIVE_CANCELLED.rawValue) ? .userCancelled : .fileReadUnknown));startNext()
             default:break

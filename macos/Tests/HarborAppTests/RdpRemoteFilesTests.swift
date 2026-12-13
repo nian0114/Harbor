@@ -86,7 +86,7 @@ final class RdpRemoteFilesTests:AppControllerTestCase {
     private func receipt(_ request:(id:UInt64,selection:UInt64,index:UInt32,url:URL),from source:RdSession?=nil) throws {
         let data=request.index==0 ? Data("good".utf8) : Data();try data.write(to:request.url)
         var event=hb_rd_event();event.type=HB_RD_EV_FILE_RECEIVE;event.id=request.id;event.code=Int32(HB_RD_RECEIVE_COMPLETE.rawValue);event.done=UInt64(data.count);event.total=event.done
-        request.url.path.withCString { event.text2=UnsafeMutablePointer(mutating:$0);progress.receive(event,from:source ?? session);controller.receive(event,from:source ?? session,publish:true) }
+        request.url.path.withCString { event.text2=UnsafeMutablePointer(mutating:$0);controller.receive(event,from:source ?? session,publish:true) }
     }
     private func treeOffer() {
         offer(json:"{\"files\":[{\"name\":\"Project\",\"size\":4,\"directory\":true,\"index\":7},{\"name\":\"loose.txt\",\"size\":1,\"directory\":false,\"index\":2}]}")
@@ -100,7 +100,7 @@ final class RdpRemoteFilesTests:AppControllerTestCase {
             try Data().write(to:request.url.appendingPathComponent("zero.txt"));size=4
         } else { try Data("x".utf8).write(to:request.url);size=1 }
         var event=hb_rd_event();event.type=HB_RD_EV_FILE_RECEIVE;event.id=request.id;event.code=Int32(HB_RD_RECEIVE_COMPLETE.rawValue);event.done=size;event.total=size
-        request.url.path.withCString { event.text2=UnsafeMutablePointer(mutating:$0);progress.receive(event,from:source ?? session);controller.receive(event,from:source ?? session,publish:true) }
+        request.url.path.withCString { event.text2=UnsafeMutablePointer(mutating:$0);controller.receive(event,from:source ?? session,publish:true) }
     }
     func testOtherProcessMaterializesACompleteFolderWithOriginalWireIndexesAndEmptyDirectories() throws {
         treeOffer();XCTAssertTrue(controller.available);XCTAssertEqual(controller.entries.count,2);XCTAssertTrue(submitted.isEmpty)
@@ -121,13 +121,31 @@ final class RdpRemoteFilesTests:AppControllerTestCase {
         treeOffer();controller.receiveAll(to:root);XCTAssertEqual(submitted.count,1);XCTAssertEqual(submitted.first?.index,7)
         progress.cancel();XCTAssertEqual(cancelled,[1])
         var cancelledEvent=hb_rd_event();cancelledEvent.type=HB_RD_EV_FILE_RECEIVE;cancelledEvent.id=1;cancelledEvent.code=Int32(HB_RD_RECEIVE_CANCELLED.rawValue)
-        progress.receive(cancelledEvent,from:session);controller.receive(cancelledEvent,from:session,publish:true)
+        controller.receive(cancelledEvent,from:session,publish:true)
         XCTAssertEqual(submitted.count,1);XCTAssertEqual(progress.state,.cancelled)
         controller.receiveAll(to:root);XCTAssertEqual(submitted.count,2);XCTAssertEqual(submitted.last?.index,7)
         try treeReceipt(try XCTUnwrap(submitted.last));XCTAssertEqual(submitted.count,3);XCTAssertEqual(submitted.last?.index,2)
         try treeReceipt(try XCTUnwrap(submitted.last));XCTAssertEqual(progress.state,.provided)
         XCTAssertEqual(try Data(contentsOf:root.appendingPathComponent("Project/\u{5B50}\u{76EE}\u{5F55}/\u{5185}\u{5BB9}.txt")),Data("good".utf8))
     }
+    func testTruncatedFileDoesNotPublishURLOrReportSuccess() throws {
+        offer(json:#"{"files":[{"name":"short.bin","size":4}]}"#)
+        onSubmit={ request in DispatchQueue.main.async {
+            do {
+                try Data([1,2]).write(to:request.url)
+                var event=hb_rd_event()
+                event.type=HB_RD_EV_FILE_RECEIVE;event.id=request.id
+                event.code=Int32(HB_RD_RECEIVE_COMPLETE.rawValue);event.done=4;event.total=4
+                request.url.path.withCString {
+                    event.text2=UnsafeMutablePointer(mutating:$0)
+                    self.controller.receive(event,from:self.session,publish:true)
+                }
+            } catch { XCTFail("Truncated file fixture failed: \(error)") }
+        } }
+        XCTAssertEqual(try readInOtherProcess(),[])
+        XCTAssertEqual(progress.state,.failed)
+    }
+
     func testFolderURLIsNotPublishedWhenTheCompletionHasTheWrongFilesystemType() throws {
         offer(json:"{\"files\":[{\"name\":\"Project\",\"size\":4,\"directory\":true,\"index\":7}]}")
         onSubmit={ request in DispatchQueue.main.asyncAfter(deadline:.now()+0.05) {
@@ -138,6 +156,7 @@ final class RdpRemoteFilesTests:AppControllerTestCase {
             } catch { XCTFail("Wrong-type fixture failed: \(error)") }
         } }
         XCTAssertEqual(try readInOtherProcess(),[]);XCTAssertEqual(submitted.count,1)
+        XCTAssertEqual(progress.state,.failed)
     }
     func testOtherProcessMaterializesFileURLsOnlyOnReadWhileMainQueueAndInputStayResponsive() throws {
         let field=NSTextField(string:"keep editing");field.frame = .init(x:8,y:150,width:220,height:24);surface.addSubview(field);field.selectText(nil);pump();let responder=host.firstResponder
@@ -182,7 +201,7 @@ final class RdpRemoteFilesTests:AppControllerTestCase {
         offer();controller.receiveAll(to:root);XCTAssertEqual(submitted.count,1)
         progress.cancel();XCTAssertEqual(cancelled,[1]);XCTAssertEqual(progress.state,.cancelling)
         var event=hb_rd_event();event.type=HB_RD_EV_FILE_RECEIVE;event.id=1;event.code=Int32(HB_RD_RECEIVE_CANCELLED.rawValue)
-        progress.receive(event,from:session);controller.receive(event,from:session,publish:true)
+        controller.receive(event,from:session,publish:true)
         XCTAssertEqual(submitted.count,1);XCTAssertEqual(progress.state,.cancelled)
         controller.receiveAll(to:root);XCTAssertEqual(submitted.count,2);try receipt(try XCTUnwrap(submitted.last))
         XCTAssertEqual(submitted.count,3);try receipt(try XCTUnwrap(submitted.last));XCTAssertEqual(progress.state,.provided)
