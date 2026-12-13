@@ -1,5 +1,11 @@
 # Agent 与 RemoteApp 帧统计
 
+## 2026-12-13 · M9 解码超时回退
+
+基于 `81a2fb9d` 的 macOS Debug 构建运行 `RemoteAppRenderingTests`，11 项通过。使用本机 H.264 样本在可见窗口呈现 Agent 图像，再更新原生图面。直接恢复到原生图面用时 20.19 ms。另一次通过 Debug 入口模拟单帧解码未完成，从任务开始计时，经配对面板的 200 ms 定时检查、1 秒超时、关闭面板到原生 Metal 呈现共 1025.82 ms。校验最新原生像素、窗口位置、第一响应者与会话身份。静止且没有在途帧时不计超时。
+
+上述测试注入解码等待状态，未连接 Windows 或阻塞实际 VideoToolbox 调用。仍需在跨机共享期间验证断流、解码异常和身份变化后的恢复时间。
+
 ## 2026-12-13 · M8 本机 QUIC 回环与重置恢复
 
 工作树 `9ac7a82d`，使用已有 arm64 Debug App（未记录该二进制的构建提交），内建 Retina 屏 1，120 Hz，低电量关闭。运行 `python3 scripts/test-agent-quic.py --app .cache/prd-macos-audit/Harbor.app --seconds 60`。本机预编码 H.264 样本 1920×1080，约 0.129 Mbps，按源帧节奏经 QUIC 分流、Network.framework 监听器和管道进入查看器。每轮接收且解码 7200 帧，源帧校验通过。
