@@ -50,6 +50,7 @@ public final class ClaudeHook {
     private var input = AgentAvailability.Input.unknown
     private var limit: AgentRateLimitEvent?
     private var completedAt: Date?
+    private var limitedThisTurn = false
     private var idleUntil: TimeInterval = 0
     private var generation: UInt64?
     private var failed = false
@@ -130,18 +131,21 @@ public final class ClaudeHook {
         guard session == event.session else { failed = true; return }
         // SessionEnd can win the race with StopFailure. Keep the cooldown
         // evidence without reviving the ended process or counting it twice.
-        if input == .ended {
-            if event.kind == .rateLimit, limit == nil {
+        if event.kind == .rateLimit {
+            if !limitedThisTurn {
                 limit = AgentRateLimitEvent(id:UUID().uuidString,at:Date(),source:.structured)
+                limitedThisTurn = true
             }
-            return
         }
+        guard input != .ended else { return }
         switch event.kind {
         case .start, .unknown: input = .unknown
         case .completed:
             if input == .working { completedAt = Date() }
             input = .unknown
-        case .working: input = .working
+        case .working:
+            limitedThisTurn = false
+            input = .working
         case .permission: input = .permission
         case .ended: input = .ended
         case .idle:
@@ -152,7 +156,6 @@ public final class ClaudeHook {
             idleUntil = ProcessInfo.processInfo.systemUptime + 3
         case .rateLimit:
             input = .unknown
-            limit = AgentRateLimitEvent(id:UUID().uuidString,at:Date(),source:.structured)
         }
     }
 }

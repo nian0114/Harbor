@@ -54,6 +54,26 @@ final class ClaudeHookTests: XCTestCase {
         XCTAssertEqual(sample(),.ended)
     }
 
+    func testRateLimitCountsOncePerTurnIncludingLateFailures() throws {
+        let hook=try ClaudeHook()
+        let process=try XCTUnwrap(AgentProcessObservation(sessionID:UUID(),pid:41,birth:12,name:"claude"))
+        func send(_ kind:ClaudeHookEvent.Kind) {
+            hook.receive(.init(session:"a",kind:kind),pid:41,birth:12)
+        }
+        send(.start); send(.working); send(.rateLimit)
+        let first=try XCTUnwrap(hook.sample(process,inputGeneration:0)?.limit)
+        send(.unknown); send(.rateLimit)
+        XCTAssertEqual(hook.sample(process,inputGeneration:0)?.limit,first)
+        send(.working); send(.ended); send(.completed); send(.rateLimit)
+        let second=try XCTUnwrap(hook.sample(process,inputGeneration:0)?.limit)
+        XCTAssertNotEqual(second.id,first.id)
+        send(.rateLimit); send(.completed); send(.idle)
+        let sample=try XCTUnwrap(hook.sample(process,inputGeneration:0))
+        XCTAssertEqual(sample.limit,second)
+        XCTAssertEqual(sample.input,.ended)
+        XCTAssertNil(sample.completedAt)
+    }
+
     func testLimitAfterSessionEndDoesNotReviveProcess() throws {
         let hook = try ClaudeHook()
         let process = try XCTUnwrap(AgentProcessObservation(sessionID:UUID(),pid:41,birth:12,name:"claude"))
