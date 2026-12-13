@@ -259,6 +259,10 @@ Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper �
 
 2026-12-13 Task 22，基于 `9846a2de`。arm64、Claude Code 2.1.197，`testTwoClaudeProcessesHandOffOneManualTaskAfterRateLimit` 在同一 board 上依次运行两个独立打印模式进程。首个进程收到本机 HTTP 429 后触发结构化冷却、释放票据。第二个进程使用同一工作 ID 和轮次，收到自己的岗位提示，未收到前一成员的提示。用模拟时间检查冷却到期后不能抢回已有票据。测试驱动人工指派、stdin 传递与结果提交，回环服务合成响应。共 46 项测试通过，尚未证明交互式 CLI 的自主接替。
 
+## FR-25 Helper 目标目录变更
+
+Task 19 基于 `b67549cb` 在 macOS 本机 Go 测试中复现首项落盘后替换目标目录或暂存目录导致第二项误发布。修复后两种场景均停止并报告已完成 1/2，新目录内容保留。确认前替换目标的测试也通过。Windows x64 程序及测试交叉编译、vet 通过。Windows 文件系统和 OLE 联验仍待实机执行，清理限制见 [Helper 记录](windows-helper.md)。
+
 ## FR-25 Local 文件路径
 
 Local 文件拖入使用原有 bracketed-paste 输入通道，不提交命令；按住 Option 时只插入文件名，否则插入本地绝对路径。多文件保留空格分隔和 Shell 引号，拒绝普通文字、网络 URL 与控制字符，结束/离线/共享视图不接收。4项原生回归通过，包括真实 Shell 的文件名特殊字符往返及真实 PTY 粘贴封装；日志：`local-drop-tests.log`。

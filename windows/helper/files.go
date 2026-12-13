@@ -133,10 +133,41 @@ func copyClipboardStream(dst io.Writer, size int64, read func([]byte) (int, erro
 	return nil
 }
 
-func deliverFiles(target string, entries []fileEntry, read fileReader, publish func(string, string) error) (result error) {
-	info, err := os.Lstat(target)
+type receiveFolder struct {
+	path string
+	info os.FileInfo
+}
+
+func snapshotFolder(path string) (receiveFolder, error) {
+	info, err := os.Lstat(path)
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return errors.New("invalid target folder")
+		return receiveFolder{}, fmt.Errorf("Invalid receive folder %s", path)
+	}
+	// On Windows Lstat may resolve the file ID lazily. Capture it from a handle now.
+	dir, err := os.Open(path)
+	if err != nil {
+		return receiveFolder{}, err
+	}
+	defer dir.Close()
+	id, err := dir.Stat()
+	if err != nil || !id.IsDir() || !os.SameFile(info, id) {
+		return receiveFolder{}, fmt.Errorf("Cannot identify receive folder %s", path)
+	}
+	return receiveFolder{path, id}, nil
+}
+
+func (folder receiveFolder) check() error {
+	current, err := os.Lstat(folder.path)
+	if err != nil || !current.IsDir() || !os.SameFile(folder.info, current) {
+		return fmt.Errorf("Receive folder changed or is unavailable: %s", folder.path)
+	}
+	return nil
+}
+
+func (folder receiveFolder) deliver(entries []fileEntry, read fileReader, publish func(string, string) error) (result error) {
+	target := folder.path
+	if err := folder.check(); err != nil {
+		return err
 	}
 	var roots []string
 	for _, e := range entries {
@@ -155,12 +186,29 @@ func deliverFiles(target string, entries []fileEntry, read fileReader, publish f
 	if err != nil {
 		return err
 	}
+	staging, err := snapshotFolder(stage)
+	if err != nil {
+		return err
+	}
+	check := func() error {
+		if err := folder.check(); err != nil {
+			return err
+		}
+		return staging.check()
+	}
 	defer func() {
+		if err := check(); err != nil {
+			result = errors.Join(result, fmt.Errorf("Skipped cleanup of %s: %w", stage, err))
+			return
+		}
 		if cleanup := os.RemoveAll(stage); cleanup != nil {
 			result = errors.Join(result, fmt.Errorf("Could not remove temporary files in %s: %w", stage, cleanup))
 		}
 	}()
 	for _, e := range entries {
+		if err := check(); err != nil {
+			return err
+		}
 		path := filepath.Join(stage, filepath.Join(e.parts...))
 		if e.directory {
 			if err := os.Mkdir(path, 0700); err != nil {
@@ -190,7 +238,11 @@ func deliverFiles(target string, entries []fileEntry, read fileReader, publish f
 		}
 	}
 	for completed, name := range roots {
-		if err := publish(filepath.Join(stage, name), filepath.Join(target, name)); err != nil {
+		err := check()
+		if err == nil {
+			err = publish(filepath.Join(stage, name), filepath.Join(target, name))
+		}
+		if err != nil {
 			if completed > 0 {
 				return fmt.Errorf("Kept %d of %d top-level items in %s. Stopped at %s: %w", completed, len(roots), target, name, err)
 			}
