@@ -147,10 +147,12 @@ public:
         if (encoder.skipped==skipped) idle.sent();
         return poll();
     }
-    HRESULT submit(ID3D11DeviceContext* context,ID3D11Texture2D* frame,int64_t capture) {
+    HRESULT submit(ID3D11DeviceContext* context,ID3D11Texture2D* frame,int64_t capture,bool retry) {
         auto begin=now();
-        if (!cadence.accept(capture,tier)) return S_FALSE;
-        if (begin>=completed.start) ++inputs;
+        if (capture<=cadence.last) return S_OK;
+        auto candidate=cadence;
+        if (!candidate.accept(capture,tier,retry?begin:0)) return S_FALSE;
+        if (!retry && begin>=completed.start) ++inputs;
         if (encoder.events && !encoder.credits) return S_FALSE;
         if (boosted) {
             HB_TRY(encoder.setBitrate(bitrate.mbps));
@@ -165,7 +167,9 @@ public:
         }
         auto skipped=encoder.skipped;
         HB_TRY(encoder.push(buffer.Get(),++serial,capture));
-        if (encoder.sink && encoder.skipped==skipped) {
+        if (encoder.skipped!=skipped) return S_FALSE;
+        cadence=candidate;
+        if (encoder.sink) {
             idle.update(capture,begin);
             latest=buffer;
         }
@@ -205,6 +209,7 @@ class Preview {
     ComPtr<IDXGISwapChain1> swap;
     ComPtr<dx::Direct3D11::IDirect3DDevice> winrt;
     ComPtr<cap::IDirect3D11CaptureFramePool> pool;
+    ComPtr<cap::IDirect3D11CaptureFrame> deferred;
     ComPtr<cap::IGraphicsCaptureSession> session;
     SizeInt32 size{};
     bool requested=false;
@@ -268,6 +273,7 @@ public:
     }
     bool requestKey() { return encoding && encoding->requestKey(); }
     ~Preview() {
+        close(deferred);
         if (listening) pool->remove_FrameArrived(arrivalCookie);
         if (watched) watched->remove_Closed(cookie);
         close(session);
@@ -333,6 +339,9 @@ public:
         }
         ComPtr<cap::IDirect3D11CaptureFrame> frame;
         HB_TRY(pool->TryGetNextFrame(&frame));
+        const bool retry=!frame && deferred;
+        if (retry) frame=std::move(deferred);
+        else if (deferred) close(deferred);
         if (!frame) return encoding ? encoding->refresh() : S_FALSE;
         SizeInt32 current{};
         HB_TRY(frame->get_ContentSize(&current));
@@ -351,13 +360,19 @@ public:
         HB_TRY(frame->get_Surface(&surface));
         HB_TRY(surface.As(&access));
         HB_TRY(access->GetInterface(IID_PPV_ARGS(&source)));
-        HB_TRY(swap->GetBuffer(0,IID_PPV_ARGS(&back)));
-        context->CopyResource(back.Get(),source.Get());
+        if (!retry) {
+            HB_TRY(swap->GetBuffer(0,IID_PPV_ARGS(&back)));
+            context->CopyResource(back.Get(),source.Get());
+        }
         ABI::Windows::Foundation::TimeSpan capture{};
         HB_TRY(frame->get_SystemRelativeTime(&capture));
-        if (encoding && FAILED(encoding->submit(context.Get(),source.Get(),capture.Duration))) fallback();
-        close(frame);
-        return swap->Present(0,0);
+        if (encoding) {
+            auto hr=encoding->submit(context.Get(),source.Get(),capture.Duration,retry);
+            if (FAILED(hr)) fallback();
+            else if (hr==S_FALSE) deferred=std::move(frame);
+        }
+        if (frame) close(frame);
+        return retry?S_FALSE:swap->Present(0,0);
     }
 };
 #undef HB_TRY

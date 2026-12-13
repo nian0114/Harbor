@@ -28,6 +28,14 @@ int main() {
     assert(!idle.due(101*ticks) && idle.capture==456);
     for (int tier : {30,60,120}) {
         CaptureCadence cadence;
+        CaptureCadence trailing;
+        assert(trailing.accept(ticks,tier));
+        auto early=ticks+ticks/(2*tier);
+        assert(!trailing.accept(early,tier));
+        assert(!trailing.accept(early,tier,trailing.next-1));
+        assert(trailing.accept(early,tier,trailing.next));
+        assert(!trailing.accept(early,tier,trailing.next));
+        assert(trailing.last==early);
         for (int i=0;i<60*tier;i++) {
             auto capture=ticks+i*ticks/tier+(i%2 ? -5000 : 5000);
             assert(cadence.accept(capture,tier));
