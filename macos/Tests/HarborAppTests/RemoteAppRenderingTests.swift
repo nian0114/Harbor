@@ -8,7 +8,23 @@ import XCTest
 
 final class RemoteAppRenderingTests: XCTestCase {
     private enum FixtureError: Error { case invalidState }
+    func testDecodeDeadlineOnlyAppliesToInFlightPictures() {
+        var watchdog = AgentDecodeWatchdog()
+        XCTAssertNil(watchdog.expiredStart(at:60))
+        watchdog.started = 61
+        XCTAssertNil(watchdog.expiredStart(at:61.999))
+        XCTAssertEqual(watchdog.expiredStart(at:62),61)
+        watchdog.started = nil
+        XCTAssertNil(watchdog.expiredStart(at:120))
+    }
+
     @MainActor func testPairedPicturePreservesNativeCanvasAndLatestSurface() async throws {
+        try await checkRecovery(stall:false)
+    }
+    @MainActor func testStalledDecoderRestoresNativeCanvasWithinTwoSeconds() async throws {
+        try await checkRecovery(stall:true)
+    }
+    @MainActor private func checkRecovery(stall: Bool) async throws {
         guard let path = ProcessInfo.processInfo.environment["HARBOR_H264_FIXTURE"] else {
             throw XCTSkip("Requires the encoder fixture")
         }
@@ -54,13 +70,23 @@ final class RemoteAppRenderingTests: XCTestCase {
         if !seen { XCTFail("visibility=\(window.occlusionState.rawValue) bounds=\(canvas.bounds) layer=\(String(describing:canvas.imageLayer?.frame)) \(canvas.presentationDiagnostics)") }
         pixels = [UInt8](repeating:255,count:48)
         pixels.withUnsafeBytes { canvas.receiveSurface($0.baseAddress!,width:4,height:3) }
-        let fallback = AgentFallback("fixture",canvas:canvas)
+        if stall {
+            s.pairPanel = AgentPairPanel(s,host:"",rail:true)
+            s.pairPanel?.simulateStalledDecode(on:canvas)
+        } else {
+            s.agentFallback = AgentFallback("fixture",canvas:canvas)
+        }
         let limit = Date().addingTimeInterval(2)
-        while fallback.milliseconds == nil && Date() < limit {
+        while s.agentFallback?.milliseconds == nil && Date() < limit {
             CATransaction.flush()
             try await Task.sleep(nanoseconds:10_000_000)
         }
-        let elapsed = try XCTUnwrap(fallback.milliseconds)
+        let elapsed = try XCTUnwrap(s.agentFallback?.milliseconds)
+        if stall {
+            XCTAssertGreaterThanOrEqual(elapsed,1000)
+            XCTAssertEqual(s.agentFallback?.reason,L("视频解码失败"))
+            XCTAssertNil(s.pairPanel)
+        }
         XCTAssertLessThan(elapsed,2000)
         print("Agent native presentation recovery ms=\(elapsed)")
         XCTAssertTrue(window.contentView === canvas)

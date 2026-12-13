@@ -4,6 +4,15 @@ import CryptoKit
 import HarborKit
 import Network
 
+struct AgentDecodeWatchdog {
+    var started: Double?
+
+    func expiredStart(at now: Double) -> Double? {
+        guard let started, now - started >= 1 else { return nil }
+        return started
+    }
+}
+
 final class AgentFallback {
     let reason: String
     private(set) var milliseconds: Double?
@@ -96,7 +105,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     private var queue = [UInt64:Data]()
     private var next: UInt64 = 1
     private var credit = 8
-    private var decoding = false
+    private var decodeWatchdog = AgentDecodeWatchdog()
     private var stalledSince: Double?
     private let decoder = AgentPictureDecoder()
     private let decodeQueue = DispatchQueue(label:"harbor.agent.decode",qos:.userInteractive)
@@ -272,9 +281,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                 }
                 self.active = true
                 self.deadline = .now + .seconds(120)
-                let timer = Timer(timeInterval:0.2,repeats:true) { [weak self] _ in self?.refresh() }
-                self.timer = timer
-                RunLoop.main.add(timer,forMode:.common)
+                self.startMonitoring()
                 self.refresh()
             case .failed, .waiting:
                 if self.active { self.close() } else { self.failed() }
@@ -307,8 +314,8 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     }
 
     private func decodeNext() {
-        guard !decoding, let data = queue.removeValue(forKey:next) else { return }
-        decoding = true
+        guard decodeWatchdog.started == nil, let data = queue.removeValue(forKey:next) else { return }
+        decodeWatchdog.started = CACurrentMediaTime()
         let serial = next
         decodeQueue.async { [weak self,decoder] in
             let frame = try? decoder.decode(data,serial:serial)
@@ -360,7 +367,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                 self.stalledSince = nil
                 self.credit += 1
                 meta.localMaxStreamsUnidirectional = self.credit
-                self.decoding = false
+                self.decodeWatchdog.started = nil
                 self.decodeNext()
             }
         }
@@ -435,14 +442,34 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         }.joined(separator:" ")
     }
 
+    private func startMonitoring() {
+        let timer = Timer(timeInterval:0.2,repeats:true) { [weak self] _ in self?.refresh() }
+        self.timer = timer
+        RunLoop.main.add(timer,forMode:.common)
+    }
+
+    #if DEBUG
+    func simulateStalledDecode(on canvas: RemoteAppCanvasView) {
+        target = canvas
+        targetValid = { true }
+        switched = true
+        decodeWatchdog.started = CACurrentMediaTime()
+        startMonitoring()
+    }
+    #endif
+
     private func refresh() {
+        if let start = decodeWatchdog.expiredStart(at:CACurrentMediaTime()) {
+            fallback(L("视频解码失败"),since:start)
+            return
+        }
         heartbeat()
         guard active else { return }
         if let valid = targetValid {
             guard valid() else { fallback(L("窗口身份变化")); return }
             if !switched && ContinuousClock.now >= bindingDeadline { fallback(L("画面呈现失败")); return }
         }
-        if !decoding && !queue.isEmpty && queue[next] == nil {
+        if decodeWatchdog.started == nil && !queue.isEmpty && queue[next] == nil {
             if let stalledSince {
                 if CACurrentMediaTime()-stalledSince >= 1 { fallback(L("视频流中断"),since:stalledSince); return }
             } else { stalledSince = CACurrentMediaTime() }
