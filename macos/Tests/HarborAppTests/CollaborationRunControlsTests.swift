@@ -9,7 +9,7 @@ final class CollaborationRunControlsTests:AppControllerTestCase {
     override func setUpWithError() throws {
         try super.setUpWithError();window=MainWindow(startServices:false)
         directory=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        graph=CollaborationGraph();graph.members=[.init(name:"Checker"),.init(name:"Adviser")]
+        graph=CollaborationGraph();graph.members=[.init(name:"Checker",binding:.init(tabID:UUID(),paneID:UUID())),.init(name:"Adviser")]
         var work=CollaborationGraph.Work(name:"Review",kind:.review);let target=CollaborationGraph.Work(name:"Implementation"),other=CollaborationGraph.Work(name:"Independent")
         work.reworkTarget=target.id;work.assignments=[.init(memberID:graph.members[0].id),.init(memberID:graph.members[1].id,duty:.onDemand)]
         graph.works=[work,target,other];graph.edges=[.init(from:target.id,to:work.id)]
@@ -33,6 +33,32 @@ final class CollaborationRunControlsTests:AppControllerTestCase {
         try field("collaboration-decision-reason",NSTextView.self,in:modal).string=reason
         try field("collaboration-decision-apply",NSButton.self,in:modal).performClick(nil);pump()
     }
+    func testBlockerShowsCurrentEvidenceWithoutCopyingItToReason() throws {
+        let now=Date(), target=graph.works[1], member=graph.members[0]
+        let run=try XCTUnwrap(board.snapshot.engine.runs[target.id])
+        try board.workAction(kind:.approve,work:target,run:run,reason:"Ready",at:now)
+        let process=UUID(), credential=try board.register(member:member.id,process:process)
+        var state=AgentAvailability()
+        state.connected=true; state.agentVerified=true; state.processIdentity=process; state.input = .idle
+        try board.updateAvailability(member:member.id,state,at:now)
+        try board.hello(credential)
+        let ticket=try XCTUnwrap(try board.claim(at:now).first)
+        var post=BoardPost(channel:graph.id,workID:ticket.workID,round:ticket.round,kind:.check,summary:"Missing test")
+        post.ticketID=ticket.id; post.result = .fail; post.blocker=true
+        post.evidence=[.init(kind:.code,location:"Source.swift:17")]
+        try board.post(post,credential:credential,at:now)
+        controls.update()
+        XCTAssertFalse(try field("collaboration-run-invite",NSButton.self).isEnabled)
+        let modal=try open("collaboration-run-decision")
+        let text=try field("collaboration-blocker-evidence",NSTextView.self,in:modal)
+        XCTAssertFalse(text.isEditable)
+        XCTAssertTrue(text.string.contains("Checker · Missing test"))
+        XCTAssertTrue(text.string.contains("Source.swift:17"))
+        XCTAssertTrue(try field("collaboration-decision-reason",NSTextView.self,in:modal).string.isEmpty)
+        try apply(modal,reason:"Reviewed")
+        XCTAssertEqual(board.snapshot.ownerActions?.last?.reason,"Reviewed")
+    }
+
     func testHumanApprovalRequiresReasonThenPersistsOnlyOwnerReceiptAndShowsHistory() throws {
         let modal=try open("collaboration-run-decision"),reason=try field("collaboration-decision-reason",NSTextView.self,in:modal)
         try apply(modal,reason:"  ");XCTAssertNotNil(window.attachedSheet);XCTAssertTrue(try field("collaboration-decision-reason",NSTextView.self,in:modal) === reason)
