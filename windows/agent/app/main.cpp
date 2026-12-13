@@ -333,7 +333,20 @@ LRESULT CALLBACK procedure(HWND parent,UINT message,WPARAM w,LPARAM l) {
 }
 }
 
-int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
+int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR args,int show) {
+    if (wcscmp(args,L"--version")==0) {
+        constexpr char line[]="HarborAgent " HB_VERSION "\r\n";
+        HANDLE out=GetStdHandle(STD_OUTPUT_HANDLE);
+        if (!out || out==INVALID_HANDLE_VALUE) {
+            AttachConsole(ATTACH_PARENT_PROCESS);
+            out=GetStdHandle(STD_OUTPUT_HANDLE);
+        }
+        DWORD written=0;
+        if (out && out!=INVALID_HANDLE_VALUE)
+            return WriteFile(out,line,sizeof(line)-1,&written,nullptr) && written==sizeof(line)-1 ? 0 : 1;
+        MessageBoxW(nullptr,L"HarborAgent " HB_VERSION,L"Harbor Agent",MB_OK);
+        return 0;
+    }
     if (FAILED(remoteSession(sessionId))) {
         MessageBoxW(nullptr,L"An active Remote Desktop session is required.",L"Harbor Agent",MB_OK);
         return 1;
@@ -361,7 +374,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
         bounds.bottom-=shrink;
     }
     mfReady=SUCCEEDED(MFStartup(MF_VERSION));
-    HWND window=CreateWindowExW(0,cls.lpszClassName,L"Harbor Agent",style,CW_USEDEFAULT,CW_USEDEFAULT,
+    HWND window=CreateWindowExW(0,cls.lpszClassName,L"Harbor Agent " HB_VERSION,style,CW_USEDEFAULT,CW_USEDEFAULT,
         bounds.right-bounds.left,bounds.bottom-bounds.top,nullptr,nullptr,instance,nullptr);
     if (!window || !WTSRegisterSessionNotification(window,NOTIFY_FOR_THIS_SESSION)) return 4;
     ShowWindow(window,show);
