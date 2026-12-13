@@ -209,7 +209,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
             try:
                 signal.signal(signal.SIGALRM,lambda *_: sys.exit(1))
                 signal.alarm(50)
-                for name, trigger in (("first",None),("second","repair.json"),("third","owner.json")):
+                for name, trigger in (("first",None),("second","receipt.json"),("third","owner.json")):
                     while trigger and not (root/trigger).exists():
                         time.sleep(.05)
                     msg=dict(type="user",message=dict(role="user",content="Harbor task"))
@@ -596,10 +596,26 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         let remoteTask=try XCTUnwrap(JSONDecoder().decode(BoardRPCReply.self,from:Data(contentsOf:repairPath)).task)
         XCTAssertEqual(remoteTask.ticket?.id,repair.id)
         XCTAssertEqual(remoteTask.repairMessageIDs,[feedback])
+        XCTAssertEqual(remoteTask.pendingInputIDs,[feedback])
         XCTAssertEqual(remoteTask.inputSummaries?.first(where:{ $0.id == feedback })?.summary,"Review delivery")
         completion.id=UUID()
         completion.round=repair.round
         completion.ticketID=repair.id
+        let receipt="""
+        \(client) read \(feedback) &&
+        \(client) ack \(feedback) &&
+        \(currentCommand) > "$HOME/task.tmp" && mv "$HOME/task.tmp" "$HOME/receipt.json"
+
+        """
+        hb_session_write(ssh.session?.sess,receipt,receipt.utf8.count)
+        let receiptPath=home.appendingPathComponent("receipt.json")
+        let receiptDeadline=Date(timeIntervalSinceNow:6)
+        while !FileManager.default.fileExists(atPath:receiptPath.path), Date()<receiptDeadline { pump() }
+        let afterReceipt=try XCTUnwrap(JSONDecoder().decode(BoardRPCReply.self,from:Data(contentsOf:receiptPath)).task)
+        XCTAssertEqual(afterReceipt.ticket?.id,repair.id)
+        XCTAssertEqual(afterReceipt.pendingInputIDs,[])
+        XCTAssertEqual(afterReceipt.repairMessageIDs,[feedback])
+        XCTAssertEqual(design.board.snapshot.messages.first { $0.id == feedback }?.deliveries[member.id],.acknowledged)
         if server != nil {
             try verifyDelivery("second","corrected-delivery")
             XCTAssertEqual(try shellState("after-cli"),initialShell)
