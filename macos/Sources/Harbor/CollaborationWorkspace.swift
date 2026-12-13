@@ -47,6 +47,8 @@ final class CollaborationWorkspace:NSObject {
     private var goalDelegate:CollaborationEditDelegate?
     private var runtimeTimer:Timer?,communicationStatus:NSTextField?
     private var runtimeFailure=false,closed=false
+    private var sentNotices:[URL:Set<CollaborationBoard.Notice>] = [:]
+    private let deliveryMode = NSSegmentedControl(labels:[L("手动投递"),L("自动投递")],trackingMode:.selectOne,target:nil,action:nil)
     private var processDeclarations:[UUID:AgentProcessDeclaration]=[:]
     private var processDeclarationButton:HBtn?
     private var runControls:CollaborationRunControls?,memberPauseButton:HBtn?,memberAvailability:NSTextField?
@@ -107,7 +109,11 @@ final class CollaborationWorkspace:NSObject {
         scenes.target=self; scenes.action=#selector(sceneChanged); scenes.controlSize = .small; scenes.setAccessibilityIdentifier("collaboration-scenes")
         terminalButton.setAccessibilityIdentifier("collaboration-terminal"); terminalButton.onTap={ [weak self] in self?.showTerminal() }
         terminalButton.constrainToContent()
-        let top=NSStackView(views:[title,NSView(),scenes,terminalButton]); top.spacing=12
+        deliveryMode.target=self; deliveryMode.action = #selector(deliveryChanged)
+        deliveryMode.selectedSegment=board.snapshot.automatic ? 1 : 0
+        deliveryMode.controlSize = .small
+        deliveryMode.setAccessibilityIdentifier("collaboration-delivery-mode")
+        let top=NSStackView(views:[title,NSView(),scenes,deliveryMode,terminalButton]); top.spacing=12
         goal.target=self; goal.action=#selector(goalChanged); goal.setAccessibilityIdentifier("collaboration-goal")
         goalDelegate=CollaborationEditDelegate { [weak self] value in self?.change { $0.goal=value } }; goal.delegate=goalDelegate
         let goalBox=formField(goal,placeholder:L("输入协作目标与约束"))
@@ -451,6 +457,16 @@ final class CollaborationWorkspace:NSObject {
                 };processDeclarationButton=identify;append(identify)
             }
             append(button(L("查看协作约束"),id:"collaboration-communication-contract") { [weak self] in self?.showCommunicationContract(id) })
+            if member.tool == .claude {
+                append(button(L("投递下一条"),id:"collaboration-deliver-next") { [weak self] in
+                    guard let self, self.selectedMember == id, !self.closed else { return }
+                    do {
+                        if try !self.deliverNotice(id,manual:true) {
+                            terminalInputFeedback(L("暂无待投递内容或成员尚未确认空闲"),in:self.view)
+                        }
+                    } catch { self.feedback() }
+                })
+            }
         }
         for work in editor.graph.works where work.assignments.contains(where:{ $0.memberID == id }) {
             append(button(work.name,id:"collaboration-member-work-"+work.id.uuidString) { [weak self] in self?.canvas.select(work.id) })
@@ -460,6 +476,43 @@ final class CollaborationWorkspace:NSObject {
     private func boundLeaf(_ binding:Graph.Binding) -> TermTab? {
         boundTab(binding)?.ws.pages[binding.paneID]
     }
+    @objc private func deliveryChanged() {
+        guard !closed else { return }
+        do { try board.setAutomatic(deliveryMode.selectedSegment == 1) }
+        catch { deliveryMode.selectedSegment = board.snapshot.automatic ? 1 : 0; feedback() }
+    }
+
+    @discardableResult private func deliverNotice(_ id:UUID,manual:Bool) throws -> Bool {
+        guard !closed, let attachment=localRuntime.attachments[id],
+              let member=editor.graph.members.first(where:{ $0.id == id }), member.tool == .claude,
+              member.binding == attachment.binding,
+              let leaf=boundLeaf(attachment.binding) as? AgentTermTab, leaf.memberID == id,
+              leaf.channel == editor.graph.id, let hook=leaf.claudeHook,
+              let session=leaf.session, session.alive, let observation=session.foregroundAgentProcess,
+              observation.identity == attachment.processIdentity else { return false }
+        let generation=hb_session_input_generation(session.sess)
+        guard hook.sample(observation,inputGeneration:generation)?.input == .idle,
+              let notice=try board.notice(member:id,process:observation.identity,manual:manual,
+                                          alreadySent:sentNotices[attachment.directory] ?? [],at:Date()) else { return false }
+        let hint:String
+        switch notice {
+        case .introduction: hint=attachment.introduction
+        case .task(let work, let ticket):
+            hint="Harbor assignment \(ticket.uuidString). Read \(attachment.helper.path) task \(work.uuidString) and verify the ticket before working."
+        case .message(let message):
+            hint="Harbor message \(message.uuidString). Use \(attachment.helper.path) read \(message.uuidString) then acknowledge after reading."
+        }
+        guard !hint.contains("\n"), !hint.contains("\r"), session === leaf.session, session.alive,
+              session.foregroundAgentProcess == observation,
+              hb_session_input_generation(session.sess) == generation,
+              hook.sample(observation,inputGeneration:generation)?.input == .idle else { return false }
+        let line=hint+"\r"
+        line.withCString { hb_session_write(session.sess,$0,line.utf8.count) }
+        sentNotices[attachment.directory,default:[]].insert(notice)
+        if case .message(let message)=notice { try board.delivered(message,to:id) }
+        return true
+    }
+
     func synchronizeLocalRuntime() {
         guard !closed else { return }
         var observations:[UUID:AgentProcessObservation]=[:]
@@ -478,6 +531,8 @@ final class CollaborationWorkspace:NSObject {
         }
         do {
             try localRuntime.synchronize(observations)
+            let active = Set(localRuntime.attachments.values.map(\.directory))
+            sentNotices = sentNotices.filter { active.contains($0.key) }
             for member in editor.graph.members where member.tool == .claude {
                 guard let binding = member.binding, let leaf = boundLeaf(binding) as? AgentTermTab,
                       leaf.channel == editor.graph.id, leaf.memberID == member.id,
@@ -494,6 +549,7 @@ final class CollaborationWorkspace:NSObject {
                     state.agentVerified = signal != nil
                     try board.updateAvailability(member:member.id,state,at:Date())
                 }
+                if input == .idle, board.snapshot.automatic { try deliverNotice(member.id,manual:false) }
             }
             runtimeFailure=false
         }

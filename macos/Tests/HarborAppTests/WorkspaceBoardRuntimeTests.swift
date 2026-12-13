@@ -1,5 +1,5 @@
 import AppKit
-import HarborKit
+@testable import HarborKit
 import CHarbor
 import XCTest
 @testable import Harbor
@@ -26,6 +26,74 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         let id=try XCTUnwrap(design.editor.graph.members.first?.id)
         design.change { graph in graph.members[0].tool = .custom; graph.members[0].launch.customArguments=["/bin/cat"]; graph.members[0].launch.directory=self.directory.path }
         return (tab,design,id)
+    }
+    func testLocalNoticesWaitForIdleAndOnlySendOnceToTheOriginalPTY() throws {
+        let (tab,design,id)=try design()
+        let compiler = Process()
+        compiler.executableURL=URL(fileURLWithPath:"/usr/bin/clang")
+        compiler.arguments=["-x","c","-","-o",directory.appendingPathComponent("claude").path]
+        let pipe=Pipe()
+        compiler.standardInput=pipe
+        try compiler.run()
+        pipe.fileHandleForWriting.write(Data("""
+        #include <stdio.h>
+        int main(void) {
+            FILE *out = fopen("notices", "w");
+            char line[4096];
+            while (fgets(line,sizeof(line),stdin)) { fputs(line,out); fflush(out); }
+        }
+        """.utf8))
+        try pipe.fileHandleForWriting.close()
+        compiler.waitUntilExit()
+        XCTAssertEqual(compiler.terminationStatus,0)
+        design.change { graph in
+            graph.members[0].tool = .claude
+            graph.members[0].launch.customArguments=[]
+            graph.members[0].launch.variables=[.init(key:"PATH",value:self.directory.path)]
+        }
+        let source=try design.launchLocalMember(id)
+        let leaf=try XCTUnwrap(source.ws.focusedLeaf as? AgentTermTab)
+        wait { design.localRuntime.attachments[id] != nil }
+        let attachment=try XCTUnwrap(design.localRuntime.attachments[id])
+        let hook=try XCTUnwrap(leaf.claudeHook), process=try XCTUnwrap(leaf.session?.foregroundAgentProcess)
+        func send(_ kind:ClaudeHookEvent.Kind) {
+            hook.receive(.init(session:"fixture",kind:kind),pid:pid_t(process.pid),birth:process.birth)
+            design.synchronizeLocalRuntime()
+        }
+        func lines() -> [Substring] {
+            ((try? String(contentsOf:directory.appendingPathComponent("notices"),encoding:.utf8)) ?? "").split(separator:"\n")
+        }
+        app.win.selectTab(tab)
+        let mode=try XCTUnwrap(descendants(design.view).first { $0.accessibilityIdentifier()=="collaboration-delivery-mode" } as? NSSegmentedControl)
+        XCTAssertEqual(mode.selectedSegment,0)
+        send(.start);send(.idle);pump()
+        XCTAssertTrue(lines().isEmpty)
+        send(.working)
+        mode.selectedSegment=1
+        XCTAssertTrue(mode.sendAction(mode.action,to:mode.target))
+        design.synchronizeLocalRuntime();pump()
+        XCTAssertTrue(lines().isEmpty)
+        send(.unknown);send(.idle)
+        wait { lines().count == 1 }
+        XCTAssertEqual(lines().first.map(String.init),attachment.introduction)
+        send(.unknown);send(.idle);pump()
+        XCTAssertEqual(lines().count,1)
+        let hello=Process()
+        hello.executableURL=attachment.helper
+        hello.arguments=["hello"]
+        hello.standardOutput=FileHandle.nullDevice
+        try hello.run()
+        hello.waitUntilExit()
+        XCTAssertEqual(hello.terminationStatus,0)
+        send(.working);send(.unknown);send(.idle)
+        wait { lines().count == 2 }
+        let tickets=design.board.snapshot.engine.runs.values.flatMap(\.tickets)
+        let ticket=try XCTUnwrap(tickets.first { $0.memberID == id })
+        XCTAssertTrue(lines().last?.contains(ticket.id.uuidString) == true)
+        XCTAssertTrue(lines().last?.contains(ticket.workID.uuidString) == true)
+        send(.unknown);send(.idle);pump()
+        XCTAssertEqual(lines().count,2)
+        XCTAssertEqual(leaf.session?.foregroundAgentProcess,process)
     }
     func testRealPTYGetsPrivateContractAndHelloUpdatesStatusWithoutReplacingFieldEditor() throws {
         let (tab,design,id)=try design(),source=try design.launchLocalMember(id),leaf=try XCTUnwrap(source.ws.focusedLeaf)
