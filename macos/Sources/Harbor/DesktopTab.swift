@@ -755,8 +755,9 @@ final class DesktopTab: TermTab, ConnDelegate {
         deferSessionStart(message:authentication ? L("已恢复 · 待认证") : L("已恢复 · 待连接"))
     }
 
-    init(hostId: String, title: String, launch: RemoteAppLaunchRequest? = nil) {
+    init(hostId: String, title: String, launch: RemoteAppLaunchRequest? = nil, shortcutKey: String? = nil) {
         self.hostId = hostId
+        self.shortcutKey = shortcutKey
         remoteAppRequest = launch
         if let o = Vault.shared.get(hostId) {
             proto = hb_obj_get_str(o, "proto").str
@@ -1199,7 +1200,7 @@ final class DesktopTab: TermTab, ConnDelegate {
                     self.dlogStart()
                     self.startRd(self.useTunnel ? "127.0.0.1" : self.haddr,self.useTunnel ? self.boundPort : self.hport,password:password)
                 }
-                if page.phase == .failed { detachSession() }
+                if page.phase == .failed { stopShortcut(); detachSession() }
                 return
             }
             showError(L("认证失败：用户名或密码错误"), detail)
@@ -1364,6 +1365,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     }
 
     private func showError(_ title: String, _ detail: String?) {
+        stopShortcut()
         if popoutWindow != nil {
             settingsModal?.dismiss(false); settingsModal = nil; restoreFromPopout()
         }

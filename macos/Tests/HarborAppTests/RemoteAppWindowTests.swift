@@ -746,6 +746,25 @@ final class RemoteAppWindowTests: XCTestCase {
         XCTAssertEqual(closes,1)
     }
 
+    func testShortcutColdStartReleasesProxyWhenTunnelHostIsMissing() throws {
+        let host = try XCTUnwrap(hb_obj_new("host"))
+        defer { hb_obj_free(host) }
+        hb_obj_set_str(host,"proto","rdp")
+        hb_obj_set_str(host,"address","fixture.invalid")
+        hb_obj_set_str(host,"tunnel","ssh")
+        hb_obj_set_str(host,"via",UUID().uuidString)
+        XCTAssertEqual(hb_vault_put(Vault.shared.vault,host),HB_OK)
+        let id = hb_obj_id(host).str
+        defer { Vault.shared.delete(id) }
+        let window = MainWindow(startServices:false)
+        defer { window.tabs.forEach { $0.kill() }; window.close() }
+        let launch = try XCTUnwrap(RemoteAppLaunchRequest(program:"||original"))
+        window.openDesktop(hostId:id,title:"RemoteApp",launch:launch,shortcutKey:UUID().uuidString)
+        let tab = try XCTUnwrap(window.tabs.last as? DesktopTab)
+        XCTAssertNil(tab.shortcutKey)
+        XCTAssertEqual(tab.remoteAppRequest,launch)
+    }
+
     func testShortcutOnlyEndsOnPrimaryLaunchFailureOrUnavailableRail() throws {
         let launch = try XCTUnwrap(RemoteAppLaunchRequest(program:"||original"))
         let tab = DesktopTab(hostId:UUID().uuidString,title:"RemoteApp",launch:launch)
