@@ -586,10 +586,23 @@ final class CollaborationCanvasTests:AppControllerTestCase {
             let bitmap=try XCTUnwrap(design.view.bitmapImageRepForCachingDisplay(in:design.view.bounds)); design.view.cacheDisplay(in:design.view.bounds,to:bitmap)
             try XCTUnwrap(bitmap.representation(using:.png,properties:[:])).write(to:URL(fileURLWithPath:path).appendingPathComponent("inspector.png"))
         }
-        let close:NSButton=try find("collaboration-inspector-close",in:design.view),scroll:NSScrollView=try find("collaboration-inspector-scroll",in:design.view)
-        let rect=close.convert(close.bounds,to:design.view)
-        scroll.contentView.scroll(to:.init(x:0,y:200)); pump()
-        XCTAssertEqual(close.convert(close.bounds,to:design.view),rect)
+        try ThemeCapture.run(in:window,widths:[900,1440]) { name in
+            let close:NSButton=try find("collaboration-inspector-close",in:design.view)
+            let scroll:NSScrollView=try find("collaboration-inspector-scroll",in:design.view)
+            scroll.contentView.scroll(to:.zero)
+            design.canvas.fit()
+            pump()
+            let rect=close.convert(close.bounds,to:design.view)
+            XCTAssertFalse(close.isHiddenOrHasHiddenAncestor)
+            XCTAssertTrue(design.view.bounds.contains(rect))
+            XCTAssertTrue(close.visibleRect.insetBy(dx:-1,dy:-1).contains(close.bounds))
+            let canvas=design.canvas.convert(design.canvas.bounds,to:design.view)
+            let inspector=scroll.convert(scroll.bounds,to:design.view)
+            XCTAssertLessThanOrEqual(canvas.maxX,inspector.minX)
+            try ThemeCapture.snapshot(design.view,name:"canvas-inspector-"+name)
+            scroll.contentView.scroll(to:.init(x:0,y:200)); pump()
+            XCTAssertEqual(close.convert(close.bounds,to:design.view),rect)
+        }
         design.canvas.keyDown(with:try key(design.canvas,code:53,characters:"\u{1b}")); pump(); XCTAssertNil(design.canvas.selectedWork)
     }
     func testDiscussionInlineMenusAndRoundFieldUseScaledCoordinatesAndIndependentUndo() throws {
