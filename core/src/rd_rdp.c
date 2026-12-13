@@ -128,18 +128,19 @@ typedef struct {
 static rd_rdp *bep(hb_rd *rd) { return rd->be; }
 static hb_rd *ctx_rd(const rdpContext *c) { return rdp_map_get(c); }
 #ifdef __APPLE__
-static bool hb_dvc_allowed(rdpContext *context)
+static uint64_t hb_dvc_grant(rdpContext *context)
 {
     hb_rd *rd=ctx_rd(context);
-    return rd && atomic_load(&rd->helper_catalog) && !atomic_load(&rd->view_only);
+    uint64_t grant=rd ? atomic_load(&rd->helper_catalog) : 0;
+    return (grant&1) && !atomic_load(&rd->view_only) ? grant : 0;
 }
 
-static bool hb_dvc_catalog(rdpContext *context,const uint8_t *data,size_t size)
+static bool hb_dvc_catalog(rdpContext *context,uint64_t grant,const uint8_t *data,size_t size)
 {
     hb_rd *rd=ctx_rd(context);
     const char prefix[]="HarborRemoteApps/1 ";
     size_t offset=sizeof(prefix)-1;
-    if (!rd || !hb_dvc_allowed(context) || size<=offset || memchr(data,0,size)) return false;
+    if (!rd || !grant || hb_dvc_grant(context)!=grant || size<=offset || memchr(data,0,size)) return false;
     bool extended=!memcmp(data,"HarborRemoteApps/2 ",offset);
     if (!extended && (size>262144 || memcmp(data,prefix,offset))) return false;
     unsigned char *decoded=malloc(size+1);
@@ -149,8 +150,8 @@ static bool hb_dvc_catalog(rdpContext *context,const uint8_t *data,size_t size)
                                  NULL,&length,NULL,sodium_base64_VARIANT_ORIGINAL)==0 &&
                length>=4 && decoded[0]=='[' && decoded[length-1]==']' && !memchr(decoded,0,length);
     free(decoded);
-    if (!valid || !atomic_exchange(&rd->helper_catalog,false)) return false;
-    hb_rd_event ev={.type=HB_RD_EV_HELPER_CATALOG,.text=strndup((const char *)data,size)};
+    if (!valid || !atomic_compare_exchange_strong(&rd->helper_catalog,&grant,grant+1)) return false;
+    hb_rd_event ev={.type=HB_RD_EV_HELPER_CATALOG,.id=grant,.text=strndup((const char *)data,size)};
     return ev.text && hb__rd_push_owned(rd,&ev);
 }
 static bool hb_dvc_pair(rdpContext *context,const void *owner,

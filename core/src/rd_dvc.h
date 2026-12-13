@@ -13,6 +13,7 @@ typedef struct {
     GENERIC_CHANNEL_CALLBACK base;
     hb_dvc_reader reader;
     bool delivered;
+    uint64_t grant;
     uint8_t *catalog;
     size_t total, offset;
 } hb_dvc_connection;
@@ -41,8 +42,11 @@ static bool hb_dvc_message(void *user,unsigned kind,const uint8_t *data,size_t s
         IWTSVirtualChannel *wire=connection->base.channel;
         return wire->Write(wire,sizeof packet,packet,NULL)==CHANNEL_RC_OK;
     }
+    if (kind==HB_DVC_HELLO && channel==HB_DVC_HELPER)
+        connection->grant=hb_dvc_grant(plugin->context);
     if (kind!=HB_DVC_HELLO) {
         if (channel!=HB_DVC_HELPER || connection->delivered) return false;
+        if (!connection->grant || connection->grant!=hb_dvc_grant(plugin->context)) return false;
         if (kind==HB_DVC_CATALOG) {
             uint32_t total=0, offset=0;
             for (unsigned i=0;i<4;i++) {
@@ -50,7 +54,7 @@ static bool hb_dvc_message(void *user,unsigned kind,const uint8_t *data,size_t s
                 offset|=(uint32_t)data[4+i]<<(8*i);
             }
             size-=8;
-            if (!hb_dvc_allowed(plugin->context) || total>8*1024*1024 || offset!=connection->offset ||
+            if (total>8*1024*1024 || offset!=connection->offset ||
                 offset>=total || size>total-offset || (size<total-offset && size!=HB_DVC_MAX-8)) return false;
             if (!connection->catalog) {
                 connection->catalog=malloc(total);
@@ -64,7 +68,7 @@ static bool hb_dvc_message(void *user,unsigned kind,const uint8_t *data,size_t s
             data=connection->catalog;
             size=total;
         } else if (kind!=HB_DVC_ALIASES || connection->catalog) return false;
-        if (!hb_dvc_catalog(plugin->context,data,size)) return false;
+        if (!hb_dvc_catalog(plugin->context,connection->grant,data,size)) return false;
         connection->delivered=true;
         reply=HB_DVC_ACK;
     }

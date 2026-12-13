@@ -65,9 +65,11 @@ final class RdSession {
     var onEvent: ((hb_rd_event) -> Void)?
     var exited = false
     private(set) var catalog = RemoteAppCatalogInbox()
+    private(set) var catalogGrant: UInt64 = 0
     static let catalogChanged = Notification.Name("Harbor.RdSession.catalogChanged")
-    func receiveCatalog(_ text: String) {
-        guard !exited, catalog.waiting else { return }
+    func receiveCatalog(_ text: String, grant:UInt64) {
+        guard !exited, catalog.waiting, grant == catalogGrant else { return }
+        catalogGrant = 0
         catalog.receive(text)
         NotificationCenter.default.post(name:Self.catalogChanged,object:self)
     }
@@ -77,8 +79,8 @@ final class RdSession {
 
     func allowCatalog(_ allow: Bool) {
         guard let rd, !exited else { return }
-        catalog.waiting = allow
-        hb_rd_allow_helper_catalog(rd,allow)
+        catalogGrant = hb_rd_allow_helper_catalog(rd,allow)
+        catalog.waiting = catalogGrant != 0
     }
 
     func clearCatalog() {
@@ -134,11 +136,12 @@ final class RdSession {
             if ev.type == HB_RD_EV_EXIT {
                 pairPanel?.close()
                 exited = true
+                catalogGrant = 0
                 catalog = .init()
                 NotificationCenter.default.post(name:Self.catalogChanged,object:self)
             }
             if ev.type == HB_RD_EV_HELPER_CATALOG {
-                receiveCatalog(ev.text.str)
+                receiveCatalog(ev.text.str,grant:ev.id)
             }
             onEvent?(ev)
             hb_rd_event_clear(&ev)
@@ -212,6 +215,7 @@ final class RdSession {
     func setClipboard(_ policy: RemoteDesktopSettings.Clipboard) { if rd != nil { hb_rd_set_clipboard_policy(rd,policy.core) } }
     func setViewOnly(_ enabled: Bool) {
         if enabled {
+            catalogGrant = 0
             catalog = .init()
             NotificationCenter.default.post(name:Self.catalogChanged,object:self)
         }
