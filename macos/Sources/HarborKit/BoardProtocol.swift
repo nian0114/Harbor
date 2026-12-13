@@ -25,11 +25,18 @@ public final class BoardRPC {
     private let board:CollaborationBoard
     public var didMutate:(()->Void)?
     public init(board:CollaborationBoard) { self.board=board }
-    public func handle(_ data:Data) -> Data {
+    public func handle(_ data:Data) -> Data { handle(data,bound:nil) }
+    func handle(_ data:Data,bound:CollaborationBoard.Credential?) -> Data {
         let reply:BoardRPCReply
         do {
             guard data.count <= BoardSocket.maximumBytes else { throw CollaborationError.invalidMessage }
-            let request = try JSONDecoder().decode(BoardRPCRequest.self,from:data)
+            let request:BoardRPCRequest
+            if let bound {
+                let remote = try JSONDecoder().decode(SSHBoardRequest.self,from:data)
+                request = try remote.request(for:bound)
+            } else {
+                request = try JSONDecoder().decode(BoardRPCRequest.self,from:data)
+            }
             guard request.version == 1 else { throw CollaborationError.invalidMessage }
             var result = BoardRPCReply(ok:true),mutated = false
             switch request.operation {
@@ -73,4 +80,46 @@ public final class BoardRPC {
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]; encoder.dateEncodingStrategy = .secondsSince1970
         guard let data = try? encoder.encode(reply),data.count <= BoardSocket.maximumBytes else { return Data(#"{"ok":false,"version":1,"error":"response_too_large"}"#.utf8) }; return data
     }
+}
+
+private struct SSHBoardRequest:Decodable {
+    let version:Int
+    let operation:BoardRPCRequest.Operation
+    let id,after:UUID?
+    let post:BoardPost?
+
+    func request(for credential:CollaborationBoard.Credential) throws -> BoardRPCRequest {
+        guard version == 1,
+              (post != nil) == (operation == .post),
+              (id != nil) == [.task,.read,.ack].contains(operation),
+              after == nil || operation == .list || operation == .pending else {
+            throw CollaborationError.invalidMessage
+        }
+        var request = BoardRPCRequest(operation:operation,credential:credential)
+        request.id = id
+        request.post = post
+        request.after = after
+        return request
+    }
+}
+
+/// One authenticated SSH attachment. Never transmit the local capability
+/// to the remote process, even when returning an error.
+public final class SSHBoardChannel {
+    private let board:CollaborationBoard
+    private let rpc:BoardRPC
+    private let credential:CollaborationBoard.Credential
+
+    public init(board:CollaborationBoard,member:UUID,binding:CollaborationGraph.Binding,process:UUID) throws {
+        self.board = board
+        rpc = BoardRPC(board:board)
+        credential = try board.registerSSH(member:member,binding:binding,process:process)
+    }
+
+    public func handle(_ payload:Data) -> Data {
+        rpc.handle(payload,bound:credential)
+    }
+
+    public func close() throws { try board.disconnectSSH(credential) }
+    deinit { try? close() }
 }

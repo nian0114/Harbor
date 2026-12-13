@@ -141,6 +141,31 @@ public final class CollaborationBoard {
         }
         credentials[member] = credential; return credential
     }
+    func registerSSH(member:UUID,binding:CollaborationGraph.Binding,process:UUID) throws -> Credential {
+        lock.lock(); defer { lock.unlock() }
+        guard let host = binding.hostID, !host.isEmpty,
+              state.engine.graph.members.contains(where:{ $0.id == member && $0.binding == binding }) else {
+            throw CollaborationError.unauthorized
+        }
+        let credential = try register(member:member,process:process)
+        do {
+            var observation = AgentAvailability()
+            observation.connected = true
+            observation.processIdentity = process
+            try updateAvailability(member:member,observation,at:Date())
+            return credential
+        } catch {
+            try? revoke(member:member)
+            throw error
+        }
+    }
+
+    func disconnectSSH(_ credential:Credential) throws {
+        lock.lock(); defer { lock.unlock() }
+        guard credentials[credential.memberID] == credential else { return }
+        try revoke(member:credential.memberID)
+    }
+
     private func authenticate(_ credential:Credential) throws -> UUID {
         guard !closed,let known = credentials[credential.memberID],known.channel == credential.channel,known.processIdentity == credential.processIdentity,
               state.availability[credential.memberID]?.processIdentity == credential.processIdentity else { throw CollaborationError.unauthorized }

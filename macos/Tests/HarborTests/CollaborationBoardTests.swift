@@ -128,6 +128,46 @@ final class CollaborationBoardTests:XCTestCase {
         try board.revoke(member:id)
         XCTAssertNil(try next())
     }
+    func testRemoteRequestsStayBoundAcrossReconnectionAndLateClose() throws {
+        var (graph,_,board,credentials) = try fixture()
+        let member = graph.members[1].id
+        let binding = CollaborationGraph.Binding(tabID:UUID(),paneID:UUID(),hostID:"remote")
+        XCTAssertThrowsError(try SSHBoardChannel(board:board,member:member,binding:binding,process:UUID()))
+        graph.members[1].binding = binding
+        try board.updateGraph(graph)
+        let process = UUID()
+        let remote = try SSHBoardChannel(board:board,member:member,binding:binding,process:process)
+        func call(_ channel:SSHBoardChannel,_ operation:BoardRPCRequest.Operation,
+                  post:BoardPost? = nil,id:UUID? = nil) throws -> BoardRPCReply {
+            // Even a valid local sender capability cannot switch a remote attachment.
+            var request = BoardRPCRequest(operation:operation,credential:credentials[0])
+            request.post = post
+            request.id = id
+            let bytes = channel.handle(try JSONEncoder().encode(request))
+            XCTAssertFalse(String(decoding:bytes,as:UTF8.self).contains(credentials[0].token))
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .secondsSince1970
+            return try decoder.decode(BoardRPCReply.self,from:bytes)
+        }
+        XCTAssertTrue(try call(remote,.hello).ok)
+        XCTAssertEqual(try call(remote,.status).status?.memberID,member)
+        XCTAssertFalse(try XCTUnwrap(board.snapshot.availability[member]).canReceive(at:now))
+        let sent = try XCTUnwrap(call(remote,.post,post:proposal(graph)).message)
+        XCTAssertEqual(sent.sender,member)
+        try board.acknowledge(sent.id,credential:credentials[0])
+        let queued = try board.post(proposal(graph),credential:credentials[0],at:now)
+        let replacement = try SSHBoardChannel(board:board,member:member,binding:binding,process:process)
+        XCTAssertEqual(try call(remote,.ack,id:queued.id).error,"unauthorized")
+        try remote.close()
+        XCTAssertFalse(try XCTUnwrap(board.snapshot.availability[member]).contractAcknowledged)
+        XCTAssertTrue(try call(replacement,.hello).ok)
+        XCTAssertEqual(try call(replacement,.pending).messages?.map(\.id),[queued.id])
+        XCTAssertTrue(try call(replacement,.ack,id:queued.id).ok)
+        XCTAssertEqual(try call(replacement,.pending).messages,[])
+        try replacement.close()
+        XCTAssertEqual(try call(replacement,.status).error,"unauthorized")
+        XCTAssertFalse(try XCTUnwrap(board.snapshot.availability[member]).connected)
+    }
     func testPendingPagesOnlyReplayUnacknowledgedRecipientMessages() throws {
         let (graph,_,board,credentials) = try fixture()
         let rpc = BoardRPC(board:board)

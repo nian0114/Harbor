@@ -239,6 +239,17 @@ rebuilding active editors. Owner actions have no design Undo entry. Safe input
 adapters, actual CLI dispatch, live output-based 429 recognition and the full
 runtime navigation/message surface remain separate implementation work.
 
+## SSH member requests
+
+Each attachment binds exactly one remote host, Tab, pane, member and process
+identity. Its v1 JSON request carries `version`, `operation` and only the
+corresponding `id`, `after` or `post` fields. The Mac supplies the credential
+from memory. Client-supplied identity fields have no effect. The same 2 MiB
+limit, recipient checks and reply schema apply as for local board requests.
+Reconnecting invalidates the old attachment, including when the process ID
+is unchanged. A late disconnect cannot revoke the replacement. A new hello
+is required. Channel establishment alone leaves CLI readiness unknown.
+
 ## Local Claude Code events
 
 New local Claude members launched by Harbor use a per-launch inline
