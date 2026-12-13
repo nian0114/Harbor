@@ -40,6 +40,13 @@ final class LogsBrowserTests: XCTestCase {
         XCTAssertEqual(table.tableColumns.map { $0.identifier.rawValue }, ["date", "user", "host", "proto", "result", "dur"])
         XCTAssertEqual(try hosts(), [prefix+"-new", prefix+"-old"])
         XCTAssertFalse(views(page).contains { ["logs-saved", "log-saved"].contains($0.accessibilityIdentifier() ?? "") })
+        window.orderFront(nil)
+        try ThemeCapture.run(in:window,widths:[1200,600]) { name in
+            XCTAssertEqual(table.tableColumns.count,6)
+            XCTAssertEqual(page.numberOfRows(in:table),2)
+            XCTAssertTrue(table.tableColumns.allSatisfy { $0.width > 0 })
+            try ThemeCapture.snapshot(page,name:"logs-"+name)
+        }
         for width: CGFloat in [1200, 600, 1200] {
             window.setContentSize(NSSize(width: width, height: 848))
             for _ in 0..<5 { page.needsLayout = true; page.layoutSubtreeIfNeeded() }
