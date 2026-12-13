@@ -406,6 +406,18 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         let copyDeadline=Date(timeIntervalSinceNow:4)
         while !copyHello.isEnabled, Date()<copyDeadline { pump() }
         XCTAssertTrue(copyHello.isEnabled)
+        // Simulate a live replacement before the next runtime poll.
+        let replacementPTY=TermTab.local(rows:24,cols:80)
+        replacementPTY.startSession()
+        do {
+            let originalSession=try XCTUnwrap(ssh.session)
+            defer { ssh.session=originalSession; replacementPTY.kill() }
+            ssh.session=try XCTUnwrap(replacementPTY.session)
+            XCTAssertTrue(ssh.session?.alive == true)
+            pasteboard.setString("unchanged",forType:.string)
+            copyHello.onTap?()
+            XCTAssertEqual(pasteboard.string(forType:.string),"unchanged")
+        }
         try press("collaboration-ssh-copy",design)
         let freshHello=try XCTUnwrap(pasteboard.string(forType:.string))
         XCTAssertTrue(freshHello.hasSuffix(" hello"))

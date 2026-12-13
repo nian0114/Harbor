@@ -464,8 +464,8 @@ final class CollaborationWorkspace:NSObject {
                 self?.toggleRemote(id,binding)
             }
             let copy=button(L("复制远端 hello 命令"),id:"collaboration-ssh-copy") { [weak self] in
-                guard let self, self.selectedMember == id, self.currentRemote(id,binding) != nil,
-                      let command=self.remoteLinks[id]?.command else { return }
+                guard let self, self.selectedMember == id,
+                      let command=self.currentRemoteLink(id,binding)?.command else { return }
                 self.commandPasteboard.clearContents()
                 self.commandPasteboard.setString(command+" hello",forType:.string)
             }
@@ -539,6 +539,13 @@ final class CollaborationWorkspace:NSObject {
         return (session,leaf.conn.verifiedEndpointIdentity)
     }
 
+    private func currentRemoteLink(_ id:UUID,_ binding:Graph.Binding) -> SSHBoardLink? {
+        guard let link=remoteLinks[id], link.binding == binding,
+              let (session,endpoint)=currentRemote(id,binding),
+              link.sessionID == session.inputIdentity, link.endpoint == endpoint else { return nil }
+        return link
+    }
+
     private func toggleRemote(_ id:UUID,_ binding:Graph.Binding) {
         guard selectedMember == id, !closed else { return }
         defer { updateCommunicationStatus() }
@@ -587,8 +594,7 @@ final class CollaborationWorkspace:NSObject {
     func synchronizeLocalRuntime() {
         guard !closed else { return }
         for (id,link) in remoteLinks {
-            guard let (session,endpoint)=currentRemote(id,link.binding), session.inputIdentity == link.sessionID,
-                  endpoint == link.endpoint else {
+            guard currentRemoteLink(id,link.binding) === link else {
                 link.close()
                 remoteLinks[id]=nil
                 continue
@@ -675,11 +681,8 @@ final class CollaborationWorkspace:NSObject {
               let state=snapshot.availability[id], state.connected, state.contractAcknowledged,
               !state.paused else { return nil }
         if binding.hostID != nil {
-            guard let (session,endpoint)=currentRemote(id,binding), let link=remoteLinks[id],
-                  link.binding == binding, link.endpoint == endpoint,
-                  link.sessionID == session.inputIdentity, state.processIdentity == link.sessionID,
-                  let command=link.command else { return nil }
-            return command
+            guard let link=currentRemoteLink(id,binding), state.processIdentity == link.sessionID else { return nil }
+            return link.command
         }
         guard let attachment=localRuntime.attachments[id], attachment.binding == binding,
               attachment.processIdentity == state.processIdentity else { return nil }
@@ -761,10 +764,11 @@ final class CollaborationWorkspace:NSObject {
         memberPauseButton?.title=state?.paused == true ? L("恢复成员") : L("暂停成员")
         memberAvailability?.stringValue=CollaborationMemberAvailability.text(state,at:Date())
         if runtimeFailure { label.stringValue=L("对讲机 · 本地通道不可用") }
-        else if editor.graph.members.first(where:{ $0.id == id })?.binding?.hostID != nil {
-            let connection=remoteLinks[id]?.state
+        else if let binding=editor.graph.members.first(where:{ $0.id == id })?.binding, binding.hostID != nil {
+            let link=currentRemoteLink(id,binding)
+            let connection=link?.state
             remoteToggle?.title=connection == nil || connection == .closed ? L("连接远端对讲机") : L("断开远端对讲机")
-            remoteCopy?.isEnabled=remoteLinks[id]?.command != nil
+            remoteCopy?.isEnabled=link?.command != nil
             switch connection {
             case nil: label.stringValue=L("对讲机 · 远端通道待接入")
             case .connecting: label.stringValue=L("对讲机 · 正在连接远端助手")

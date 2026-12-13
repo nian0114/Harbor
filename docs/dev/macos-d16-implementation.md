@@ -189,7 +189,7 @@ Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper �
 | 3ec6c3d | 画布主题和停靠设置 | FR-23 | 协作画布抽屉 | 主题切换 | CollaborationCanvasTests | 6 套主题 × 900/1440 点窗口的 12 张 Retina 截图复核通过。画布与设置窗不重叠，滚动后关闭按钮位置保持 | 验证通过 |
 | 3ec6c3d | 缩放与成员拖移删除 | FR-23 | 画布交互 | 滚轮与拖动 | CollaborationCanvasTests、CollaborationViewportTests | Mac AppKit 窗口滚轮锚点、按需成员拖移与 Option 复制、同成员跨工作悬停删除及撤销通过 | 验证通过 |
 | aff152c | 隐藏运行中监控文字 | FR-23 | 终端底栏 | 状态栏降噪 | terminal-monitor-noise.log | AppKit 退出状态回归通过 | 验证通过 |
-| aff152c | 活跃 CLI 协作入口 | FR-23 | 本机前台进程判断 | 条件入口 | AgentCollaborationEntryTests、CollaborationCanvasTests | 隔离 sshd 主动断开 board、助手异常退出后原 PTY 重连、离线补收、重复回执与重投去重通过。仅助手重启时 Shell PID 和含空格工作目录保持。TCP 中断后新会话重新 hello 和补收通过。SSH CLI 身份待验 | 实现中 |
+| aff152c | 活跃 CLI 协作入口 | FR-23 | 本机前台进程判断 | 条件入口 | AgentCollaborationEntryTests、CollaborationCanvasTests | 隔离 sshd 主动断开 board、助手异常退出后原 PTY 重连、离线补收、重复回执与重投去重通过。仅助手重启时 Shell PID 和含空格工作目录保持。TCP 中断后新会话重新 hello 和补收通过。模拟轮询前替换存活会话，旧 hello 命令未覆盖剪贴板。SSH CLI 身份待验 | 实现中 |
 | 7510300 | 独立桌面与 RAIL | FR-07 | RemoteAppWindows | 规格 | RemoteAppLiveTests | 三应用、600 秒通过 | 验证通过 |
 | 7510300 | L1 至 L3 降级 | FR-07 | 发布引导与桌面回退 | 规格 | RemoteAppFallbackTests | Helper 目录待 Windows 联验 | 实现中 |
 | 2353640 | 键鼠透传与激活 | FR-07 | RemoteAppCanvasView | 键盘透传 | RemoteAppLiveTests | 计算器键鼠通过 | 验证通过 |
