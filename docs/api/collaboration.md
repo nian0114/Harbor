@@ -390,6 +390,12 @@ The latter two require supporting evidence. Neither the decision nor the
 evidence is prefilled. The board forwards the review summary to recipients
 when the task is returned for repair.
 
+An on-demand review assignment instead receives a `verdict` draft
+(UUIDv5 name `harbor-verdict`). Only `pass` and `fail` are valid.
+`reviewMessageIDs` lists visible primary results of the current review.
+`reviewDecisions` maps those message UUIDs to decisions. The same visibility
+filter applies to summaries. A missing result gives no indication of its vote.
+
 ## Local Claude Code events
 
 New local Claude members launched by Harbor use a per-launch inline
