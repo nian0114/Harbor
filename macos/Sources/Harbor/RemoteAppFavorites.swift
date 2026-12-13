@@ -127,7 +127,7 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
             let shortcut = menu.addItem(withTitle:installed ? L("更新 Mac 启动应用…") : L("创建 Mac 启动应用…"),action:action,keyEquivalent:"")
             shortcut.target = self
             shortcut.representedObject = session?.catalog.entries.first { entry in
-                entry.alias.map { "||" + $0 == current } ?? false
+                entry.alias.map { "||" + $0.lowercased() == current.lowercased() } ?? false
             }?.icon
             if let windows, !windows.invalidated {
                 let choices = NSMenu()

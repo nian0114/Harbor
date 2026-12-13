@@ -106,12 +106,26 @@ final class RemoteAppLauncherTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:root) }
         let favorites = RemoteAppFavorites(dataDir:root,hostID:"icons")
-        try favorites.update("||paint",add:true)
+        try favorites.update("||Paint",add:true)
+        var options = hb_rd_opts()
+        options.proto = HB_RD_RDP
+        options.port = 3389
+        let session = "127.0.0.1".withCString { options.host = $0; return RdSession(opts:&options) }
+        defer { session.free_() }
+        session.allowCatalog(true)
+        session.receiveCatalog(try String(contentsOfFile:path,encoding:.utf8))
+        let program = NSTextField(string:"||Paint")
+        let popup = RemoteAppFavoritesMenu(favorites,sheet:HModal(title:"Test"),program:program,
+            arguments:NSTextField(),directory:NSTextField(),error:NSTextField(),session:session)
+        let menu = try XCTUnwrap(popup.menu)
+        popup.menuNeedsUpdate(menu)
+        let icon = try XCTUnwrap(menu.items.compactMap { $0.representedObject as? RemoteAppIcon }.first)
+        XCTAssertEqual(icon.pixels.width,256)
         let apps = root.appendingPathComponent("Apps")
-        let app = try RemoteAppShortcut.install("||paint",favorites:favorites,icon:entries[0].icon,applications:apps)
+        let app = try RemoteAppShortcut.install("||Paint",favorites:favorites,icon:icon,applications:apps)
         let icns = app.appendingPathComponent("Contents/Resources/RemoteApp.icns")
         let original = try Data(contentsOf:icns)
-        _ = try RemoteAppShortcut.install("||paint",favorites:favorites,replacing:true,applications:apps,
+        _ = try RemoteAppShortcut.install("||Paint",favorites:favorites,replacing:true,applications:apps,
                                           harbor:root.appendingPathComponent("Moved.app"))
         XCTAssertEqual(try Data(contentsOf:icns),original)
     }
