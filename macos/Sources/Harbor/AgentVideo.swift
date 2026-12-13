@@ -5,11 +5,17 @@ import QuartzCore
 
 struct AgentPressure {
     private var baseline = Double.infinity
+    private var lastOffset: Double?
     private var start = 0.0
     private var samples = 0, delayed = 0, busy = 0
 
-    mutating func observe(_ times: FramePacingStats.Times, presented: Double) -> UInt8? {
+    mutating func observe(_ times: FramePacingStats.Times, presented: Double, offset: Double? = nil) -> UInt8? {
         guard let encode = times.encode, let receive = times.receive, presented >= receive else { return nil }
+        // Move the minimum transit time with the clocks, preserving any queue buildup.
+        if let offset {
+            if let previous = lastOffset { baseline += offset-previous }
+            lastOffset = offset
+        }
         let transit = receive-encode
         baseline = min(baseline,transit)
         if samples == 0 { start = presented }

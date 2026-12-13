@@ -216,6 +216,32 @@ final class AgentVideoTests: XCTestCase {
         }
     }
 
+    func testPairedPressureTracksClockDriftWithoutHidingCongestion() {
+        var link = AgentLinkStats(), pressure = AgentPressure()
+        for second in 0...3601 {
+            let remote = 10.0 + Double(second)
+            let local = remote + 5000 + Double(second)*0.00005
+            var reply = Data([2,1,120,0,0,0,0,0])
+            withUnsafeBytes(of:UInt64(remote*1e9).littleEndian) { reply.append(contentsOf:$0) }
+            XCTAssertTrue(link.beginProbe(at:local-0.001))
+            XCTAssertTrue(link.accept(reply,at:local+0.001))
+            let delay = second == 3600 ? 0.025 : 0.005
+            for frame in 0...5 {
+                let t = Double(frame)/10
+                let receive = local+t+delay
+                let signal = pressure.observe(.init(encode:remote+t,receive:receive),presented:receive+0.01,
+                                              offset:link.pressureOffset(at:receive+0.01))
+                XCTAssertEqual(signal,frame == 5 ? (second == 3600 ? 17 : 16) : nil)
+            }
+        }
+        XCTAssertNil(link.pressureOffset(at:8620))
+        XCTAssertTrue(link.beginProbe(at:8620))
+        var slow = Data([2,1,120,0,0,0,0,0])
+        withUnsafeBytes(of:UInt64(3620_000_000_000).littleEndian) { slow.append(contentsOf:$0) }
+        XCTAssertTrue(link.accept(slow,at:8620.05))
+        XCTAssertNil(link.pressureOffset(at:8620.06))
+    }
+
     func testPressureSeparatesTransitFromPresentation() {
         var pressure = AgentPressure()
         for (delay,wait,expected) in [(0.0,0.02,16),(0.02,0.02,17),(0,0.08,18),(0.02,0.08,19)] {

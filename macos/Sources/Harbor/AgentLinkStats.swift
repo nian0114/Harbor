@@ -14,14 +14,19 @@ struct AgentLinkStats {
     private(set) var fps = 0.0, mbps = 0.0
     private(set) var p95: Double?
     var uncertainty: Double? { sync?.error }
+    func pressureOffset(at time: Double) -> Double? {
+        // Keep clock uncertainty small compared with the 15 ms congestion threshold.
+        guard let sync, sync.error <= 0.003, hasRecentSync(at:time) else { return nil }
+        return sync.offset
+    }
     #if DEBUG
     var clockOffset: Double? { sync?.offset }
+    #endif
     func hasRecentSync(at time: Double) -> Bool {
         // Five seconds for offset selection plus one outstanding heartbeat.
         guard let sync else { return false }
         return abs(time-sync.time) <= 6
     }
-    #endif
 
     mutating func beginProbe(at now: Double) -> Bool {
         guard probe == nil, now-lastProbe >= 0.39 else { return false }
