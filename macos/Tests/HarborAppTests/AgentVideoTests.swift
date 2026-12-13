@@ -5,6 +5,24 @@ import Metal
 @testable import Harbor
 
 final class AgentVideoTests: XCTestCase {
+    func testPairedReportRetainsEncoderChangesAndUnconfirmedHeartbeats() throws {
+        var sample = try XCTUnwrap(PairedFrameSample(target:120))
+        let hardware = try XCTUnwrap(AgentCapability(Data([3,1,120,1])+Data(repeating:42,count:12)))
+        sample.encoding.observe(encoder:1,tier:120,capability:hardware)
+        sample.encoding.observe(encoder:0,tier:0,capability:nil)
+        sample.encoding.observe(encoder:2,tier:60,capability:hardware)
+        sample.encoding.observe(encoder:2,tier:30,capability:nil)
+        sample.encoding.observe(encoder:1,tier:120,capability:hardware)
+        let report = sample.report.encoding
+        XCTAssertEqual(report.hardware,2)
+        XCTAssertEqual(report.software,2)
+        XCTAssertEqual(report.unknown,1)
+        XCTAssertEqual(report.unconfirmed,2)
+        XCTAssertEqual(report.changes,2)
+        XCTAssertEqual(report.downshifts,2)
+        XCTAssertEqual(report.tiers,[30,60,120])
+    }
+
     func testDisplayEvidenceRetainsTransientViolations() throws {
         var sample = try XCTUnwrap(PairedFrameSample(target:60))
         XCTAssertFalse(sample.report.displayEligible)
