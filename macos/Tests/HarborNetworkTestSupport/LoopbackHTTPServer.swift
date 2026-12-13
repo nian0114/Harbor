@@ -49,11 +49,24 @@ public final class LoopbackHTTPServer:@unchecked Sendable {
         while bytes.count<32768 && bytes.range(of:Data("\r\n\r\n".utf8))==nil {
             let count=recv(client,&buffer,buffer.count,0);guard count>0 else { return };bytes.append(contentsOf:buffer.prefix(count))
         }
-        guard let text=String(data:bytes,encoding:.utf8),let line=text.components(separatedBy:"\r\n").first else { return }
+        guard let boundary=bytes.range(of:Data("\r\n\r\n".utf8)),
+              let text=String(data:bytes[..<boundary.lowerBound],encoding:.utf8),
+              let line=text.components(separatedBy:"\r\n").first else { return }
         let first=line.split(separator:" ");guard first.count==3 else { return };var headers:[String:String]=[:]
         for line in text.components(separatedBy:"\r\n").dropFirst() {
             guard let colon=line.firstIndex(of:":") else { continue }
             headers[String(line[..<colon]).lowercased()]=line[line.index(after:colon)...].trimmingCharacters(in:.whitespaces)
+        }
+        // Do not close a socket with unread POST data. A reset can mask the
+        // fixture's response status, especially for CLI requests with tools.
+        if let length=headers["content-length"] {
+            guard let total=Int(length), (0...4*1024*1024).contains(total) else { return }
+            var remaining=total-(bytes.count-boundary.upperBound)
+            while remaining>0 {
+                let n=recv(client,&buffer,min(remaining,buffer.count),0)
+                guard n>0 else { return }
+                remaining-=n
+            }
         }
         let request=Request(method:String(first[0]),path:String(first[1]),headers:headers)
         lock.lock();seen.append(request);lock.unlock();let response=respond(request)
