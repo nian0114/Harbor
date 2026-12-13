@@ -143,7 +143,7 @@ final class RemoteAppCanvasView: RdCanvasView {
         guard let window else { return }
         refreshRegions()
         // Keep the current recipient until AppKit has delivered mouse-up.
-        guard buttons == 0 else { return }
+        guard buttons == 0, !hasPressedPointerButtons else { return }
         routingPending = false
         let local = convert(window.convertPoint(fromScreen:screen),from:nil)
         let ignore = regions.isEmpty || (partialShape && fbPoint(local) == nil)

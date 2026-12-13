@@ -468,9 +468,11 @@ final class RemoteAppWindowTests: XCTestCase {
         XCTAssertFalse(entry.window.ignoresMouseEvents)
         XCTAssertFalse(entry.canvas.needsMouseTracking)
         try window(windows,changes:["visibility":[]])
+        windows.routeMouse(screen:inside,buttons:0)
         XCTAssertTrue(entry.window.ignoresMouseEvents)
         XCTAssertFalse(entry.canvas.needsMouseTracking)
         try window(windows)
+        windows.routeMouse(screen:inside,buttons:0)
         XCTAssertFalse(entry.window.ignoresMouseEvents)
         XCTAssertFalse(entry.canvas.needsMouseTracking)
     }
@@ -484,9 +486,15 @@ final class RemoteAppWindowTests: XCTestCase {
         var events: [[Int]] = []
         windows.onInput = { if case .pointer(let x,let y,let mask) = $0 { events.append([Int(x),Int(y),Int(mask)]) } }
         let hole = CGPoint(x:220,y:100), last = CGPoint(x:70,y:80)
+        entry.canvas.updateMouseRouting(screen:CGPoint(x:120,y:860),buttons:0)
         entry.canvas.mouseDown(with:try mouse(.leftMouseDown,window:entry.window,remote:CGPoint(x:40,y:60)))
         entry.canvas.mouseDragged(with:try mouse(.leftMouseDragged,window:entry.window,remote:last))
+        // The system button state can change before AppKit dispatches mouseUp.
+        entry.canvas.updateMouseRouting(screen:CGPoint(x:160,y:860),buttons:0)
+        XCTAssertFalse(entry.window.ignoresMouseEvents)
         entry.canvas.mouseUp(with:try mouse(.leftMouseUp,window:entry.window,remote:hole))
+        entry.canvas.updateMouseRouting(screen:CGPoint(x:160,y:860),buttons:0)
+        XCTAssertTrue(entry.window.ignoresMouseEvents)
         entry.canvas.mouseDown(with:try mouse(.leftMouseDown,window:entry.window,remote:hole))
         entry.canvas.mouseDragged(with:try mouse(.leftMouseDragged,window:entry.window,remote:last))
         entry.canvas.mouseUp(with:try mouse(.leftMouseUp,window:entry.window,remote:last))
