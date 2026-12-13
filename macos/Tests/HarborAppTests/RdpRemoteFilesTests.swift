@@ -11,6 +11,7 @@ final class RdpRemoteFilesTests:AppControllerTestCase {
     private var controller:RdpRemoteFiles!,progress:RdpClipboardFiles!,session:RdSession!,other:RdSession!,pasteboard:NSPasteboard!,host:NSWindow!,surface:NSView!,root:URL!
     private var onSubmit:(((id:UInt64,selection:UInt64,index:UInt32,url:URL))->Void)?
     private static var helperRoot:URL?
+    private var notices = [String]()
     private var submitted:[(id:UInt64,selection:UInt64,index:UInt32,url:URL)]=[],cancelled:[UInt64]=[]
     override func setUpWithError() throws {
         try super.setUpWithError();XCTAssertEqual(hb_core_init(),0)
@@ -24,7 +25,7 @@ final class RdpRemoteFilesTests:AppControllerTestCase {
         controller=RdpRemoteFiles(progress:progress,pasteboard:pasteboard,submit:{ [weak self] _,selection,index,url in
             guard let self else { return 0 };let id=UInt64(self.submitted.count+1)
             let request=(id,selection,index,url);self.submitted.append(request);self.onSubmit?(request);return id
-        },cancel:{ [weak self] _,id in self?.cancelled.append(id) })
+        },cancel:{ [weak self] _,id in self?.cancelled.append(id) },notice:{ [weak self] in self?.notices.append($0) })
     }
     override func tearDownWithError() throws {
         controller.invalidate();controller=nil;progress.invalidate();progress=nil;pasteboard.releaseGlobally();pasteboard=nil
@@ -128,6 +129,23 @@ final class RdpRemoteFilesTests:AppControllerTestCase {
         try treeReceipt(try XCTUnwrap(submitted.last));XCTAssertEqual(progress.state,.provided)
         XCTAssertEqual(try Data(contentsOf:root.appendingPathComponent("Project/\u{5B50}\u{76EE}\u{5F55}/\u{5185}\u{5BB9}.txt")),Data("good".utf8))
     }
+    func testFailedPasteboardItemIsReportedEvenWhenNextItemSucceeds() throws {
+        offer()
+        onSubmit = { request in DispatchQueue.main.async {
+            if request.index == 0 {
+                var event = hb_rd_event()
+                event.type = HB_RD_EV_FILE_RECEIVE
+                event.id = request.id
+                event.code = Int32(HB_RD_RECEIVE_FAILED.rawValue)
+                self.controller.receive(event,from:self.session,publish:true)
+            } else {
+                do { try self.receipt(request) } catch { XCTFail("Fixture write failed") }
+            }
+        } }
+        let files = try readInOtherProcess()
+        XCTAssertEqual(files.compactMap { $0["path"].map { URL(fileURLWithPath:$0).lastPathComponent } },["empty.txt"])
+        XCTAssertEqual(notices,[String(format:L("%d 个远端文件未能接收"),1)])
+    }
     func testTruncatedFileDoesNotPublishURLOrReportSuccess() throws {
         offer(json:#"{"files":[{"name":"short.bin","size":4}]}"#)
         onSubmit={ request in DispatchQueue.main.async {
@@ -187,6 +205,7 @@ final class RdpRemoteFilesTests:AppControllerTestCase {
         let result=try readInOtherProcess();XCTAssertTrue(result.isEmpty);XCTAssertEqual(cancelled,[1]);XCTAssertFalse(controller.available)
         XCTAssertEqual(pasteboard.string(forType:.string),"User clipboard")
         try receipt(try XCTUnwrap(submitted.first));pump();XCTAssertFalse(controller.available)
+        XCTAssertTrue(notices.isEmpty)
     }
     func testExplicitBatchQueuesReceivesAndRejectsWrongSessionOrLateReceipts() throws {
         offer();controller.receiveAll(to:root);XCTAssertEqual(submitted.count,1)

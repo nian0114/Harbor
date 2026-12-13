@@ -152,6 +152,7 @@ final class RdpRemoteFiles {
         else { queue.removeAll { $0 === request };request.finish(CocoaError(.userCancelled)) }
     }
     private final class Cache {
+        var failed = Set<UInt32>()
         private var directory:URL?
         private var lease:Int32 = -1
         func target(_ name:String,isDirectory:Bool) throws -> URL {
@@ -202,10 +203,22 @@ final class RdpRemoteFiles {
         func pasteboard(_ pasteboard:NSPasteboard?,item:NSPasteboardItem,provideDataForType type:NSPasteboard.PasteboardType) {
             guard !providing,type == .fileURL,let pasteboard,let owner,let session,owner.lifetime==lifetime,!owner.clipboardCancelled else { return }
             providing=true;defer { providing=false }
-            guard let url=try? cache.target(entry.name,isDirectory:entry.directory == true) else { return }
             let version=pasteboard.changeCount
+            func reportFailure() {
+                guard owner.lifetime == lifetime, owner.session === session, owner.selection == selection,
+                      !owner.clipboardCancelled, pasteboard.changeCount == version,
+                      cache.failed.insert(index).inserted else { return }
+                owner.notice(String(format:L("%d 个远端文件未能接收"),cache.failed.count))
+            }
+            guard let url=try? cache.target(entry.name,isDirectory:entry.directory == true) else {
+                reportFailure()
+                return
+            }
             var finished=false,error:Error?
-            guard let request=owner.enqueue(source:session,selection:selection,index:index,url:url,token:lifetime,completion:{ error=$0;finished=true }) else { return }
+            guard let request=owner.enqueue(source:session,selection:selection,index:index,url:url,token:lifetime,completion:{ error=$0;finished=true }) else {
+                reportFailure()
+                return
+            }
             var cancelling=false
             // A pasteboard data-provider callback is synchronous. Service normal
             // AppKit events and the main queue while the Core worker streams to
@@ -221,9 +234,13 @@ final class RdpRemoteFiles {
                 if finished { break }
                 if let event=NSApp.nextEvent(matching:.any,until:Date(timeIntervalSinceNow:0.02),inMode:.default,dequeue:true) { NSApp.sendEvent(event) }
             }
-            if error==nil,!cancelling,!owner.clipboardCancelled,owner.lifetime==lifetime,pasteboard.changeCount==version {
-                item.setString(url.absoluteString,forType:.fileURL)
-            }
+            guard !cancelling,!owner.clipboardCancelled,owner.lifetime==lifetime,
+                  owner.selection==selection,owner.session === session,pasteboard.changeCount==version else { return }
+            if let error {
+                if (error as? CocoaError)?.code != .userCancelled { reportFailure() }
+            } else if item.setString(url.absoluteString,forType:.fileURL) {
+                cache.failed.remove(index)
+            } else { reportFailure() }
         }
     }
 }
