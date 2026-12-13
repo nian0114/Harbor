@@ -49,7 +49,7 @@ struct Measurement {
         if (window && IsWindow(window)) DestroyWindow(window);
     }
 
-    HRESULT setup() {
+    HRESULT setup(bool sourceOnly) {
         WNDCLASSW cls{};
         cls.lpfnWndProc = DefWindowProcW;
         cls.hInstance = GetModuleHandleW(nullptr);
@@ -76,6 +76,7 @@ struct Measurement {
         desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
         desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
         PROBE_CHECK(factory->CreateSwapChainForHwnd(device.Get(),window,&desc,nullptr,nullptr,&swap));
+        if (sourceOnly) return S_OK;
         D3D11_TEXTURE2D_DESC readback{};
         readback.Width = HB_MARKER_WIDTH;
         readback.Height = HB_MARKER_HEIGHT;
@@ -106,7 +107,7 @@ struct Measurement {
         return pool->CreateCaptureSession(item.Get(),&session);
     }
 
-    HRESULT render(uint32_t serial) {
+    HRESULT render(uint32_t serial,bool waiting=false) {
         ComPtr<ID3D11Texture2D> target;
         ComPtr<ID3D11RenderTargetView> view;
         PROBE_CHECK(swap->GetBuffer(0,IID_PPV_ARGS(&target)));
@@ -114,7 +115,7 @@ struct Measurement {
         const float background[]{0.04f,0.13f,0.18f,1};
         context->ClearRenderTargetView(view.Get(),background);
         uint8_t marker[HB_MARKER_HEIGHT * HB_MARKER_WIDTH * 4];
-        hb_marker_write(marker,sizeof(marker),HB_MARKER_WIDTH*4,serial);
+        hb_marker_write(marker,sizeof(marker),HB_MARKER_WIDTH*4,waiting ? UINT32_MAX : serial);
         D3D11_BOX box{markerX,markerY,0,markerX+HB_MARKER_WIDTH,markerY+HB_MARKER_HEIGHT,1};
         context->UpdateSubresource(target.Get(),0,&box,marker,HB_MARKER_WIDTH*4,0);
         static const auto block = [] {
@@ -167,8 +168,9 @@ struct Measurement {
     HRESULT run(int hz, int seconds, const std::string& mode, bool record) {
         DWORD sessionId = 0;
         PROBE_CHECK(remoteSession(sessionId));
-        PROBE_CHECK(setup());
-        if (mode != "capture") PROBE_CHECK(converter.open(device.Get(),context.Get(),hz,mode=="dxgi"));
+        const bool sourceOnly=mode=="source";
+        PROBE_CHECK(setup(sourceOnly));
+        if (!sourceOnly && mode != "capture") PROBE_CHECK(converter.open(device.Get(),context.Get(),hz,mode=="dxgi"));
         if (mode == "hardware" || mode == "software" || mode == "dxgi")
             PROBE_CHECK(encoder.open(mode != "software",hz,mode=="dxgi" ? device.Get() : nullptr));
         if (record) {
@@ -176,7 +178,27 @@ struct Measurement {
                 CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
             if (encoder.recording == INVALID_HANDLE_VALUE) return HRESULT_FROM_WIN32(GetLastError());
         }
-        PROBE_CHECK(session->StartCapture());
+        if (sourceOnly) {
+            std::fputs("Select the probe window, then press Enter there to start or Esc to cancel.\n",stderr);
+            uint32_t preview=0;
+            auto due=now();
+            bool ready=false;
+            while (!ready) {
+                MSG msg{};
+                while (PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) {
+                    if (msg.message==WM_KEYDOWN && msg.wParam==VK_ESCAPE) return E_ABORT;
+                    if (msg.message==WM_KEYDOWN && msg.wParam==VK_RETURN && msg.hwnd==window) ready=true;
+                    DispatchMessageW(&msg);
+                }
+                if (!IsWindow(window)) return E_ABORT;
+                if (ready) break;
+                if (now()<due) { Sleep(1); continue; }
+                auto hr=render(++preview,true);
+                if (FAILED(hr)) return hr;
+                due+=ticks/hz;
+                if (due<now()) due=now();
+            }
+        } else PROBE_CHECK(session->StartCapture());
         const auto origin = now(), start = origin+ticks, end = start+seconds*ticks;
         Cadence generated{hz,start,end}, captured{hz,start,end};
         converted = encoded = generated;
@@ -200,6 +222,7 @@ struct Measurement {
                 next = origin+((t-origin)*hz/ticks+1)*ticks/hz;
                 if (next <= t) next += ticks/hz;
             }
+            if (sourceOnly) { Sleep(1); continue; }
             if (encoder.events) PROBE_CHECK(encoder.poll(encoded));
             const HRESULT hr = sample(captured);
             PROBE_CHECK(hr);
@@ -228,6 +251,7 @@ struct Measurement {
                     converted.samples,converted.sustained(),encoded.samples,encoded.sustained(),
                     encoded.fps(),encoded.longRatio(),encoder.skipped,encoder.unmatched,encoder.bytes,
                     finalCPU.percent(baseline).c_str());
+        if (sourceOnly) return generated.samples>1 ? S_OK : E_FAIL;
         return captured.samples > 1 && (!converter.gpu.processor || converted.samples > 1)
             && (!encoder.transform || (encoded.samples > 1 && !encoder.unmatched)) ? S_OK : E_FAIL;
     }

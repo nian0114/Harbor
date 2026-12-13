@@ -58,6 +58,10 @@
 
 ## M10 配对窗口诊断
 
+在 Windows RDP 会话内运行 `HarborProbe.exe --source 120 60`。第一项可选 60 或 120 FPS，第二项可选 60 或 3600 秒。探针只渲染，不另启 WGC 采集或 MF 编码。等待时动画持续运动，标记固定为 `0xffffffff`。完成共享和 RemoteApp 绑定后，在探针窗口按回车，帧号从 1 开始，预热 1 秒后按指定时长测量。Esc 取消。Mac 配对报告忽略正式帧之前的等待标记，首个正式呈现帧开始预热。
+
+`mode=source` 的 JSON 只提供渲染提交证据，采集和编码计数为零，不能用于阶段 F 选档。提交和实际显示可能存在差异，需与 Agent 及 Mac 的独立记录对照。
+
 对照同一轮探针时，Windows 的 `firstSubmittedMarker`、`lastSubmittedMarker` 是测量期内提交的首尾帧号，`firstSubmitQPC100ns`、`lastSubmitQPC100ns` 是对应的提交返回时间，除以 10,000,000 得到秒。`firstCapturedMarker` 和 `lastCapturedMarker` 来自探针自身 WGC，空样本为零。Mac 的 `firstMarker` 和 `lastMarker` 取自预热后实际呈现的有效画面，`firstCaptureSeconds` 和 `lastCaptureSeconds` 为对应帧的 Windows 采集时间，单位为秒。没有样本时省略这些字段。
 
 先核对采集和提交的时间范围，再比较帧号。两端预热和窗口绑定时刻不同，首尾差值可能包括尚未绑定或已结束采样的时间。首尾帧号不能单独证明丢帧发生在哪一环节。

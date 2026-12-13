@@ -151,6 +151,7 @@ struct PairedFrameSample {
     private var firstCaptureSeconds, lastCaptureSeconds: Double?
     private var pending = [UInt64:(UInt32?,FramePacingStats.Times)]()
     private var lastStream: UInt64 = 0
+    private var started = false
     private var unreadable = 0, wrongSize = 0
     private var delays = [(ms:Double,error:Double)]()
     private var maxError: Double?
@@ -172,6 +173,9 @@ struct PairedFrameSample {
               let (marker,raw) = pending.removeValue(forKey:serial) else { return }
         lastStream = serial
         guard let marker else { unreadable += 1; return }
+        // HarborProbe --source keeps moving while the operator binds the window.
+        if !started && marker == UInt32.max { return }
+        started = true
         var times = raw
         times.tier = nil // Keep the requested threshold even if the sender steps down.
         guard pacing.record(serial:UInt64(marker),at:time,times:times) else { return }

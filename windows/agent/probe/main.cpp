@@ -86,9 +86,17 @@ int main(int argc, char **argv) {
         return 0;
     }
     int hz = 0, seconds = 0;
-    const std::string mode = argc >= 5 ? argv[4] : "capture";
+    const bool source = argc == 4 && std::strcmp(argv[1],"--source")==0;
+    const std::string mode = source ? "source" : argc >= 5 ? argv[4] : "capture";
     bool record = argc == 6;
-    if (argc != 1) {
+    if (source) {
+        hz=parse(argv[2]);
+        seconds=parse(argv[3]);
+        if ((hz!=60 && hz!=120) || (seconds!=60 && seconds!=3600)) {
+            std::fputs("Usage: HarborProbe.exe --source 60|120 60|3600\n",stderr);
+            return 2;
+        }
+    } else if (argc != 1) {
         if (argc < 4 || argc > 6 || std::string(argv[1]) != "--measure" ||
             (record && (std::strcmp(argv[5],"--record") || (mode != "hardware" && mode != "software" && mode != "dxgi"))) ||
             (mode != "capture" && mode != "convert" && mode != "hardware" && mode != "software" && mode != "dxgi") ||
@@ -116,10 +124,11 @@ int main(int argc, char **argv) {
     if (hz) {
         SetProcessDPIAware();
         const bool fine = timeBeginPeriod(1) == TIMERR_NOERROR;
-        if (mode != "capture") hr = MFStartup(MF_VERSION);
+        const bool usesMF = !source && mode != "capture";
+        if (usesMF) hr = MFStartup(MF_VERSION);
         if (SUCCEEDED(hr)) {
             hr = probe::Measurement{}.run(hz,seconds,mode,record);
-            if (mode != "capture") MFShutdown();
+            if (usesMF) MFShutdown();
         }
         if (fine) timeEndPeriod(1);
         if (FAILED(hr)) {

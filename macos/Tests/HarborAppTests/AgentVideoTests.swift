@@ -101,6 +101,20 @@ final class AgentVideoTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(uncertain.p95UpperMS),51,accuracy:0.001)
     }
 
+    func testProbeWaitingFramesDoNotStartWarmup() throws {
+        var sample = try XCTUnwrap(PairedFrameSample(target:120))
+        for (i,time) in [1.0,31,32,32.5,33].enumerated() {
+            let serial = UInt64(i+1)
+            sample.submit(serial,marker:i<2 ? UInt32.max : UInt32(i-1),hd:true,times:.init())
+            sample.presented(serial,at:time,link:AgentLinkStats())
+        }
+        let report = sample.report
+        XCTAssertEqual(report.pacing.shown,3)
+        XCTAssertEqual(report.pacing.measured,1)
+        XCTAssertEqual(report.firstMarker,3)
+        XCTAssertEqual(report.pacing.rejected,0)
+    }
+
     func testReceiverIssuesForPairedMarkerRuns() throws {
         for tier in [60,120] {
             var sample = try XCTUnwrap(PairedFrameSample(target:tier))
