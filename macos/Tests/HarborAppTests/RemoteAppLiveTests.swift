@@ -50,13 +50,134 @@ final class RemoteAppLiveTests: XCTestCase {
         XCTAssertEqual(Set(json.keys),["errorCode","elapsedMS"])
     }
 
-    func testPublishedWindowsPresent() throws {
+    private func openSession(alias:String, secret:UnsafePointer<CChar>) throws -> RdSession {
         let env = ProcessInfo.processInfo.environment
-        guard env["HARBOR_RAIL_LIVE"] == "1" else { throw XCTSkip("Requires the live Windows Helper fixture") }
         let host = try XCTUnwrap(env["HARBOR_RDP_TEST_HOST"])
         let user = try XCTUnwrap(env["HARBOR_RDP_TEST_USER"])
         let pin = try XCTUnwrap(env["HARBOR_RDP_TEST_PIN"])
-        guard pin.hasPrefix("SHA256:") else { return XCTFail("Missing pinned certificate") }
+        guard pin.hasPrefix("SHA256:") else { throw POSIXError(.EINVAL) }
+        return host.withCString { address in user.withCString { account in pin.withCString { fingerprint in
+            alias.withCString { program in
+                var opts = hb_rd_opts()
+                opts.proto = HB_RD_RDP; opts.host = address; opts.user = account; opts.port = 3389
+                opts.cert_fp = fingerprint; opts.noninteractive = true; opts.connect_timeout_s = 12
+                opts.width = 1600; opts.height = 1000; opts.color_depth = 32; opts.quality = HB_RD_Q_HIGH
+                opts.clipboard = HB_RD_CLIP_NONE; opts.remote_app_local_move = true; opts.remote_app = program
+                opts.remote_app_avc420 = env["HARBOR_RAIL_AVC420"] == "1"
+                opts.password = secret
+                return RdSession(opts:&opts)
+            }
+        } } }
+    }
+
+    private struct Attempt: Encodable {
+        let timing: DesktopConnectionTiming
+        let presentedMS: Int?
+        let outcome: String
+
+        init(_ timing:DesktopConnectionTiming, presentedMS:Int?) {
+            self.timing = timing
+            self.presentedMS = presentedMS
+            let stages = timing.elapsedMS
+            if let code = timing.errorCode { outcome = "connectionError\(code)" }
+            else if stages["unavailable"] != nil { outcome = "unavailable" }
+            else if stages["execFailed"] != nil { outcome = "execFailed" }
+            else if stages["exit"] != nil { outcome = "earlyExit" }
+            else if stages["connected"] == nil { outcome = "connectionTimeout" }
+            else if stages["started"] == nil { outcome = "launchTimeout" }
+            else if presentedMS == nil { outcome = "presentationTimeout" }
+            else { outcome = "presented" }
+        }
+
+        var mustStop: Bool {
+            guard let code = timing.errorCode else { return false }
+            return [HB_RD_ERR_AUTH, HB_RD_ERR_CERT_REJECTED, HB_RD_ERR_CANCELLED].contains {
+                Int32($0.rawValue) == code
+            }
+        }
+    }
+
+    func testAttemptNeedsLaunchAndPresentation() {
+        var timing = DesktopConnectionTiming(start:0)
+        var event = hb_rd_event()
+        XCTAssertEqual(Attempt(timing,presentedMS:nil).outcome,"connectionTimeout")
+        event.type = HB_RD_EV_CONNECTED
+        timing.receive(event,at:1)
+        XCTAssertEqual(Attempt(timing,presentedMS:1001).outcome,"launchTimeout")
+        event.type = HB_RD_EV_RAIL
+        event.code = Int32(HB_RD_RAIL_APP_STARTED.rawValue)
+        timing.receive(event,at:2)
+        XCTAssertEqual(Attempt(timing,presentedMS:nil).outcome,"presentationTimeout")
+        XCTAssertEqual(Attempt(timing,presentedMS:2200).outcome,"presented")
+        event.code = Int32(HB_RD_RAIL_EXEC_FAILED.rawValue)
+        timing.receive(event,at:3)
+        XCTAssertEqual(Attempt(timing,presentedMS:2200).outcome,"execFailed")
+        for error in [HB_RD_ERR_AUTH, HB_RD_ERR_CERT_REJECTED, HB_RD_ERR_CANCELLED] {
+            var failed = timing
+            event.type = HB_RD_EV_ERROR
+            event.code = Int32(error.rawValue)
+            failed.receive(event,at:4)
+            XCTAssertTrue(Attempt(failed,presentedMS:nil).mustStop)
+        }
+    }
+
+    private func connectCalculator(secret:UnsafePointer<CChar>, screen:NSScreen) throws -> Attempt {
+        let clock = ProcessInfo.processInfo
+        let start = clock.systemUptime
+        let session = try openSession(alias:"||Harbor.Calculator",secret:secret)
+        defer { session.onEvent = nil; session.stopSource(); session.close(); session.free_() }
+        _ = try XCTUnwrap(session.rd)
+        let windows = try XCTUnwrap(RemoteAppWindows(session:session,
+            origin:CGPoint(x:screen.visibleFrame.minX,y:screen.visibleFrame.maxY),pixelsPerPoint:2))
+        defer { windows.invalidate() }
+        session.onEvent = { windows.receive($0) }
+        var presentedMS:Int?
+        while clock.systemUptime - start < 30 {
+            RunLoop.main.run(until:Date(timeIntervalSinceNow:0.02))
+            let visible = windows.entries.values.contains { entry in
+                entry.window.isVisible && entry.state.permitsActivation &&
+                entry.canvas.presentedFrames > 0 && ["Calculator","\u{8ba1}\u{7b97}\u{5668}"].contains {
+                    entry.state.title.localizedCaseInsensitiveContains($0)
+                }
+            }
+            if !visible { presentedMS = nil }
+            else if presentedMS == nil {
+                presentedMS = Int((clock.systemUptime - start) * 1000)
+            }
+            let stages = session.timing.elapsedMS
+            if session.exited || session.timing.errorCode != nil || stages["execFailed"] != nil ||
+                stages["unavailable"] != nil ||
+                (presentedMS != nil && stages["connected"] != nil && stages["started"] != nil) { break }
+        }
+        return Attempt(session.timing,presentedMS:presentedMS)
+    }
+
+    func testThirtyCalculatorConnections() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard env["HARBOR_RAIL_LIVE"] == "1", env["HARBOR_RAIL_RELIABILITY"] == "1" else {
+            throw XCTSkip("Requires an isolated Windows RemoteApp reliability fixture")
+        }
+        _ = NSApplication.shared
+        let screen = try XCTUnwrap(NSScreen.main)
+        let secret = try XCTUnwrap(getpass("Test password: "))
+        defer { memset(secret,0,strlen(secret)) }
+        guard secret.pointee != 0 else { return XCTFail("Missing test password") }
+        var counts = [String:Int]()
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        for index in 1...30 {
+            let attempt = try autoreleasepool { try connectCalculator(secret:UnsafePointer(secret),screen:screen) }
+            counts[attempt.outcome,default:0] += 1
+            print("RAIL attempt \(index) \(String(decoding:try encoder.encode(attempt),as:UTF8.self))")
+            if attempt.mustStop { break }
+        }
+        print("RAIL outcomes \(String(decoding:try encoder.encode(counts),as:UTF8.self))")
+        XCTAssertEqual(counts["presented"],30)
+    }
+
+    func testPublishedWindowsPresent() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard env["HARBOR_RAIL_LIVE"] == "1" else { throw XCTSkip("Requires the live Windows Helper fixture") }
         _ = NSApplication.shared
         let nativeFocus = env["HARBOR_RAIL_NATIVE_FOCUS"] == "1"
         if nativeFocus && !CGPreflightPostEventAccess() { throw XCTSkip("Requires macOS event posting permission") }
@@ -74,20 +195,11 @@ final class RemoteAppLiveTests: XCTestCase {
         let reuse = env["HARBOR_RAIL_REUSE"] == "1"
         let aliases = reuse ? ["||Harbor.Calculator","||Harbor.Paint","||Harbor.Notepad"] :
             ["||Harbor.Paint","||Harbor.Calculator","||Harbor.Notepad"]
-        let session = try host.withCString { address in try user.withCString { account in try pin.withCString { fingerprint in
-            try aliases[0].withCString { program in
-                var opts = hb_rd_opts()
-                opts.proto = HB_RD_RDP; opts.host = address; opts.user = account; opts.port = 3389
-                opts.cert_fp = fingerprint; opts.noninteractive = true; opts.connect_timeout_s = 12
-                opts.width = 1600; opts.height = 1000; opts.color_depth = 32; opts.quality = HB_RD_Q_HIGH
-                opts.clipboard = HB_RD_CLIP_NONE; opts.remote_app_local_move = true; opts.remote_app = program
-                opts.remote_app_avc420 = env["HARBOR_RAIL_AVC420"] == "1"
-                let secret = try XCTUnwrap(getpass("Test password: "))
-                defer { memset(secret,0,strlen(secret)) }
-                opts.password = UnsafePointer(secret)
-                return RdSession(opts:&opts)
-            }
-        } } }
+        let session = try { () throws -> RdSession in
+            let secret = try XCTUnwrap(getpass("Test password: "))
+            defer { memset(secret,0,strlen(secret)) }
+            return try openSession(alias:aliases[0],secret:UnsafePointer(secret))
+        }()
         defer { session.onEvent = nil; session.stopSource(); session.close(); session.free_() }
         defer {
             if let bytes = try? JSONEncoder().encode(session.timing) {
