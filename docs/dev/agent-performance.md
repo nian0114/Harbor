@@ -2,6 +2,8 @@
 
 ## M10 配对窗口诊断
 
+延迟单项判定按每帧的心跳往返时间一半估算误差，分别对每帧延迟下界和上界取 P95，得到 `p95LowerMS` 与 `p95UpperMS`。上界不超过 50 ms 时 `latencyVerdict` 为 `withinLimit`，下界超过 50 ms 时为 `overLimit`。区间跨越门槛、缺失时间戳、无有效样本、容量溢出、标记不可读或尺寸异常时为 `inconclusive`。该字段只描述所采样帧的延迟，仍需单独核对轮次、持续时间、场景、源端以及显示设备。
+
 启动 Debug 版 Harbor 时设置 `HARBOR_REMOTEAPP_MARKER_FPS=120` 或 `60`。在 Windows 共享带 v1 标记的 1920×1080 探针窗口，确认与 RemoteApp 的对应关系。关闭配对面板后从标准输出取 `RemoteApp marker ` 后的 JSON。采样会在解码线程回读亮度标记区域。默认关闭，正式构建不启用。
 
 只统计 RemoteApp 画布的呈现回调，排除独立预览和静止刷新。首秒预热后按源标记统计间隔及首尾有效标记之间的缺口。目标档位固定。检查 `wrongSize`、`unreadable`、`pacing.rejected` 和实测时长。延迟由采集时间、心跳时钟偏移和呈现时间计算。核对 `latencyCount` 与 `pacing.measured` 是否相同，并报告 `maxClockErrorMS`。无有效延迟或超过 500000 个延迟样本时省略 `p95MS`。该诊断无法覆盖首尾标记之外的丢帧，仍须对照源端独立记录。

@@ -78,16 +78,19 @@ struct AgentLinkStats {
 
 #if DEBUG
 struct PairedFrameSample {
+    enum LatencyVerdict: String, Encodable { case withinLimit, overLimit, inconclusive }
     struct Report: Encodable {
         let pacing: FramePacingStats.Report
         let unreadable, wrongSize, latencyCount: Int
         let p95MS, maxClockErrorMS: Double?
+        let p95LowerMS, p95UpperMS: Double?
+        let latencyVerdict: LatencyVerdict
     }
     private var pacing: FramePacingStats
     private var pending = [UInt64:(UInt32?,FramePacingStats.Times)]()
     private var lastStream: UInt64 = 0
     private var unreadable = 0, wrongSize = 0
-    private var delays = [Double]()
+    private var delays = [(ms:Double,error:Double)]()
     private var maxError: Double?
     private var latencyOverflow = false
 
@@ -115,15 +118,28 @@ struct PairedFrameSample {
         let delay = (time-capture-offset)*1000
         guard delay >= 0 else { return }
         guard delays.count < 500_000 else { latencyOverflow = true; return }
-        delays.append(delay)
+        delays.append((delay,error*1000))
         maxError = max(maxError ?? 0,error*1000)
     }
 
     var report: Report {
-        Report(pacing:pacing.report,unreadable:unreadable,wrongSize:wrongSize,
-               latencyCount:delays.count,
-               p95MS:delays.isEmpty || latencyOverflow ? nil : delays.sorted()[Int(ceil(Double(delays.count)*0.95))-1],
-               maxClockErrorMS:maxError)
+        let summary = pacing.report
+        let rank = Int(ceil(Double(delays.count)*0.95))-1
+        func percentile(_ value: (Double,Double) -> Double) -> Double? {
+            guard rank >= 0, !latencyOverflow else { return nil }
+            return delays.map { value($0.ms,$0.error) }.sorted()[rank]
+        }
+        // Clock uncertainty can change which picture occupies the 95th percentile.
+        let lower = percentile { max(0,$0-$1) }
+        let upper = percentile { $0+$1 }
+        var verdict = LatencyVerdict.inconclusive
+        if let lower, let upper, delays.count == summary.measured, unreadable == 0, wrongSize == 0 {
+            if upper <= 50 { verdict = .withinLimit }
+            else if lower > 50 { verdict = .overLimit }
+        }
+        return Report(pacing:summary,unreadable:unreadable,wrongSize:wrongSize,
+                      latencyCount:delays.count,p95MS:percentile { ms,_ in ms },maxClockErrorMS:maxError,
+                      p95LowerMS:lower,p95UpperMS:upper,latencyVerdict:verdict)
     }
 }
 #endif
