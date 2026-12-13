@@ -62,6 +62,11 @@ final class ClaudeHookTests: XCTestCase {
         }
         send(.start); send(.working); send(.rateLimit)
         let first=try XCTUnwrap(hook.sample(process,inputGeneration:0)?.limit)
+        for name in ["PreToolUse","PostToolUse"] {
+            let event=try ClaudeHookEvent.parse(Data("{\"hook_event_name\":\"\(name)\",\"session_id\":\"a\"}".utf8))
+            send(event.kind)
+            XCTAssertEqual(hook.sample(process,inputGeneration:0)?.input,.unknown)
+        }
         send(.unknown); send(.rateLimit)
         XCTAssertEqual(hook.sample(process,inputGeneration:0)?.limit,first)
         send(.working); send(.ended); send(.completed); send(.rateLimit)
