@@ -153,8 +153,15 @@ final class DesktopFileTransferController {
         self.drawer = drawer
         if drawer.superview == nil {
             drawer.translatesAutoresizingMaskIntoConstraints = false; surface.addSubview(drawer)
-            let width = drawer.widthAnchor.constraint(equalTo:surface.widthAnchor,multiplier:0.68); width.priority = .defaultHigh
-            NSLayoutConstraint.activate([drawer.trailingAnchor.constraint(equalTo:surface.trailingAnchor),drawer.topAnchor.constraint(equalTo:surface.topAnchor,constant:48),drawer.bottomAnchor.constraint(equalTo:surface.bottomAnchor),width,drawer.widthAnchor.constraint(lessThanOrEqualToConstant:620)])
+            let preferred = drawer.widthAnchor.constraint(equalToConstant:620)
+            preferred.priority = NSLayoutConstraint.Priority(490)
+            NSLayoutConstraint.activate([
+                drawer.trailingAnchor.constraint(equalTo:surface.trailingAnchor),
+                drawer.topAnchor.constraint(equalTo:surface.topAnchor,constant:48),
+                drawer.bottomAnchor.constraint(equalTo:surface.bottomAnchor),
+                drawer.widthAnchor.constraint(lessThanOrEqualTo:surface.widthAnchor,multiplier:0.68),
+                drawer.widthAnchor.constraint(lessThanOrEqualToConstant:620),preferred
+            ])
         }
         drawer.onClose = { [weak self] in self?.hideDrawer() }
         if escapeMonitor == nil {
