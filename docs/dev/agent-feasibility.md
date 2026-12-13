@@ -1,5 +1,11 @@
 # Windows Agent 会话可行性
 
+## Task 25 · QUIC 依赖构建
+
+2026-12-13，arm64 macOS。完成 macOS 引导并保留 OpenSSL 源码包后运行 `bash scripts/build-agent-quic.sh`。复用项目 OpenSSL 3.5.9，ngtcp2 1.26.0 使用发布包 SHA-256 固定。Windows 使用 llvm-mingw 和静态 OpenSSL，关闭汇编以减少交叉工具依赖，吞吐需要独立验证。
+
+两端均编出并链接 libngtcp2 与 libngtcp2_crypto_ossl。Mac 运行 `check` 成功初始化 QUIC TLS 1.3 客户端。Windows 的 `check.exe` 为 PE32+ x86-64，仅导入 UCRT 和系统 DLL，未实机执行。此项仅验证构建与客户端配置，Network.framework 互通、身份校验、两种流模式及网络压力测试待验收。
+
 ## 2026-12-13 · 构建验证
 
 在 arm64 Mac 上执行 `bash scripts/build-windows-agent.sh`。引导脚本固定 llvm-mingw 20261202 macOS Universal UCRT 版本，下载后校验 SHA-256，工具链解压至 `.cache/windows-tools`。
