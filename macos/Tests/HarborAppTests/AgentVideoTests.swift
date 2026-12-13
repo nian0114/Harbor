@@ -101,6 +101,51 @@ final class AgentVideoTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(uncertain.p95UpperMS),51,accuracy:0.001)
     }
 
+    func testReceiverIssuesForPairedMarkerRuns() throws {
+        for tier in [60,120] {
+            var sample = try XCTUnwrap(PairedFrameSample(target:tier))
+            var link = AgentLinkStats()
+            XCTAssertTrue(link.beginProbe(at:10))
+            var stamp = UInt64(9_000_000_000).littleEndian
+            let reply = Data([2,1,UInt8(tier),0,0,0,0,0])+withUnsafeBytes(of:&stamp) { Data($0) }
+            XCTAssertTrue(link.accept(reply,at:10.004))
+            let capability = try XCTUnwrap(AgentCapability(Data([3,1,UInt8(tier),1])+Data(repeating:1,count:12)))
+            sample.display.observe(id:1,builtin:true,maxHz:120,contained:true,visible:true,powerSaving:false)
+            sample.encoding.observe(encoder:1,tier:UInt8(tier),capability:capability)
+            for frame in 0..<(60*tier) {
+                let time = 11+Double(frame)/Double(tier)
+                if frame % tier == 0 {
+                    XCTAssertTrue(link.beginProbe(at:time-0.004))
+                    stamp = UInt64((time-1.004)*1e9).littleEndian
+                    let heartbeat = Data([2,1,UInt8(tier),0,0,0,0,0])+withUnsafeBytes(of:&stamp) { Data($0) }
+                    XCTAssertTrue(link.accept(heartbeat,at:time))
+                }
+                let serial = UInt64(frame+1)
+                sample.submit(serial,marker:UInt32(serial),hd:true,times:.init(capture:time-1.032))
+                sample.presented(serial,at:time,link:link)
+                if frame == tier*5 { XCTAssertEqual(sample.report.receiverIssues,[.duration]) }
+            }
+            XCTAssertEqual(sample.report.receiverIssues,[])
+            var stale = sample
+            let next = UInt64(60*tier+1)
+            stale.submit(next,marker:UInt32(next),hd:true,times:.init(capture:78.968))
+            stale.presented(next,at:80,link:link)
+            XCTAssertEqual(stale.report.latencyVerdict,.inconclusive)
+            XCTAssertEqual(stale.report.latencyCount,sample.report.latencyCount)
+            sample.display.observe(id:2,builtin:false,maxHz:60,contained:true,visible:true,powerSaving:false)
+            sample.encoding.observe(encoder:2,tier:30,capability:nil)
+            for frame in 0...tier*5 {
+                let serial = UInt64(60*tier+frame+1)
+                let time = 71+Double(frame*2)/Double(tier)
+                sample.submit(serial,marker:frame == 0 ? nil : UInt32(serial*2),hd:false,times:.init(capture:time-1.102))
+                sample.presented(serial,at:time,link:link)
+            }
+            let json = try XCTUnwrap(JSONSerialization.jsonObject(with:JSONEncoder().encode(sample.report)) as? [String:Any])
+            XCTAssertEqual(json["receiverIssues"] as? [String],
+                ["display","hardware","tier","resolution","marker","fps","loss","longIntervals","latency"])
+        }
+    }
+
     func testCongestedSenderRestartsAtRealIDR() throws {
         guard let path = ProcessInfo.processInfo.environment["HARBOR_RECOVERY_FIXTURE"] else {
             throw XCTSkip("Requires the C++ picture queue fixture")
