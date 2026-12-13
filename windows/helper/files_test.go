@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"io"
@@ -46,6 +47,80 @@ func TestFileListDistinguishesLiteralReplacementFromInvalidUTF16(t *testing.T) {
 		if _, err := parseFiles(data); !errors.Is(err, invalidFiles) {
 			t.Fatalf("accepted unpaired surrogate %04x", unit)
 		}
+	}
+}
+
+func TestLargeCoreClipboardStream(t *testing.T) {
+	tool := os.Getenv("HARBOR_RD_FILE_LOOPBACK")
+	if tool == "" || os.Getenv("HARBOR_RD_LARGE_FILE") != "1" {
+		t.Skip("requires HARBOR_RD_FILE_LOOPBACK and HARBOR_RD_LARGE_FILE=1")
+	}
+	source := filepath.Join(t.TempDir(), "large.bin")
+	f, err := os.Create(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	const size = 1<<32 + 4
+	for offset, marker := range map[int64]string{0: "head", 1 << 31: "middle", 1 << 32: "tail"} {
+		if _, err := f.WriteAt([]byte(marker), offset); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.Command(tool, source, "export")
+	stream, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if cmd.ProcessState == nil {
+			cmd.Process.Kill()
+			cmd.Wait()
+		}
+	}()
+	header := make([]byte, 4+592)
+	if _, err := io.ReadFull(stream, header); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := parseFiles(header)
+	if err != nil || len(entries) != 1 || entries[0].size != size {
+		t.Fatalf("unexpected large descriptor: %v %v", entries, err)
+	}
+	var progress int64
+	target := t.TempDir()
+	read := func(index int, length int64, dst io.Writer) error {
+		return copyClipboardStream(dst, length, stream.Read, func() error { return nil },
+			func(n int) { progress += int64(n) })
+	}
+	if err := deliverFiles(target, entries, read, os.Rename); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := io.Copy(io.Discard, stream); n != 0 || err != nil {
+		t.Fatalf("trailing bytes: %d, %v", n, err)
+	}
+	if err := cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if progress != size {
+		t.Fatalf("progress = %d, want %d", progress, size)
+	}
+	hash := func(path string) []byte {
+		file, err := os.Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer file.Close()
+		h := sha256.New()
+		if n, err := io.Copy(h, file); err != nil || n != size {
+			t.Fatalf("hashed %d bytes: %v", n, err)
+		}
+		return h.Sum(nil)
+	}
+	if !bytes.Equal(hash(source), hash(filepath.Join(target, "large.bin"))) {
+		t.Fatal("large file SHA-256 mismatch")
 	}
 }
 

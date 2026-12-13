@@ -8,6 +8,15 @@
 
 ## 接收文件到 Windows 桌面或资源管理器
 
+在仓库根目录执行以下可选测试，临时目录需容纳超过 4 GiB 的输出文件。
+
+```sh
+HARBOR_RD_FILE_LOOPBACK="$PWD/.cache/macos-build/arm64/core/tests/rd_file_loopback" \
+HARBOR_RD_LARGE_FILE=1 go -C windows/helper test -count=1 -v -run TestLargeCoreClipboardStream ./...
+```
+
+2026-12-14 在 arm64 Mac 验证 Core 导出到 Helper 的流式落盘。源文件在起点、2 GiB 和 4 GiB 处写入不同内容，Helper 解析的长度、累计进度及最终文件大小均为 4,294,967,300 字节，逐文件 SHA-256 相同。测试使用管道传送 Core 输出，Windows OLE 接口仍待实测。
+
 2026-12-14 在 arm64 Mac 执行 `python3 scripts/check-rdp-roundtrip.py --loopback .cache/macos-build/arm64/core/tests/rd_file_loopback --mib 4096`。Core 发送和接收两次传递 4,294,967,300 字节文件，SHA-256 均为 `139466881c1d2ef9d043152202586e51d9a40138ffd63f1c1ea98bc6a173e4c6`。空目录、零字节文件和 Unicode 名称一致，取消及同名冲突后完整目录清单未变。此处启用了大文件解析，Windows 剪贴板能力协商和 Finder 粘贴仍待实测。
 
 显示接收确认框前记录目标目录身份。确认后、写入各项前、逐项发布前和清理前复核目标目录，建立暂存树后也复核暂存目录身份。检测到替换或无法核对时停止，跳过对失去确认的路径的递归删除并报告原路径。若目录已被移动，请检查移动后的位置是否留有 `.harbor-partial-*`。这些检查与文件操作分开执行，接收期间仍需保持目录位置不变。
