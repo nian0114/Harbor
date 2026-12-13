@@ -1,5 +1,11 @@
 # Agent 与 RemoteApp 帧统计
 
+## M9 可见窗口呈现停顿
+
+2026-12-13 基于 `b82649bd`，RemoteApp 窗口有 Agent 帧等待呈现时，连续一秒未呈现更新帧即回退。持续提交与重复回调不会推迟超时。窗口被遮挡时暂停检查，重新可见后重新计时。静止且没有待呈现帧时不计时。
+
+内建屏 1、120 Hz、低电量关闭，18 项 RemoteAppRenderingTests 通过。单独复测 `testStalledPresentationRestoresNativeCanvasWithinTwoSeconds`，在监测器注入无呈现回调的待显示帧，到 Metal 实际呈现原生画面耗时 1023.73 ms。最新原生纹理、窗口位置、焦点与会话保持。未模拟整个 GPU 或主线程停顿，Windows 跨机回退仍待验证。
+
 ## M9 独立预览切换到 RemoteApp
 
 2026-12-13 基于 `0c91c120`，首个绑定关键帧提交时重启窗口 FPS、延迟和压力反馈统计，保留连接码率与心跳校时。切换期间仅接受目标窗口的呈现回调，避免预览先呈现时占用目标帧时间戳。
