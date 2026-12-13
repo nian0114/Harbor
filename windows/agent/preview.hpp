@@ -18,15 +18,16 @@ using ABI::Windows::Graphics::SizeInt32;
 #define HB_TRY(call) do { HRESULT result = (call); if (FAILED(result)) return result; } while (0)
 
 using CloseHandler = ABI::Windows::Foundation::ITypedEventHandler<cap::GraphicsCaptureItem*,IInspectable*>;
-struct Closed final : CloseHandler {
+template<class Handler>
+struct CaptureHandler : Handler {
     std::atomic<ULONG> refs{1};
-    std::atomic<bool> fired{false};
+    virtual ~CaptureHandler()=default;
     HRESULT STDMETHODCALLTYPE QueryInterface(REFIID iid,void** out) override {
         if (!out) return E_POINTER;
         *out=nullptr;
-        if (iid!=__uuidof(IUnknown) && iid!=__uuidof(CloseHandler) && iid!=__uuidof(IAgileObject))
+        if (iid!=__uuidof(IUnknown) && iid!=__uuidof(Handler) && iid!=__uuidof(IAgileObject))
             return E_NOINTERFACE;
-        *out=static_cast<CloseHandler*>(this);
+        *out=static_cast<Handler*>(this);
         AddRef();
         return S_OK;
     }
@@ -36,8 +37,24 @@ struct Closed final : CloseHandler {
         if (!remaining) delete this;
         return remaining;
     }
+};
+struct Closed final : CaptureHandler<CloseHandler> {
+    std::atomic<bool> fired{false};
     HRESULT STDMETHODCALLTYPE Invoke(IGraphicsCaptureItem*,IInspectable*) override {
         fired=true;
+        return S_OK;
+    }
+};
+
+constexpr UINT frameReady=WM_APP+1;
+using FrameHandler=ABI::Windows::Foundation::ITypedEventHandler<cap::Direct3D11CaptureFramePool*,IInspectable*>;
+struct Arrived final : CaptureHandler<FrameHandler> {
+    const HWND parent;
+    const uint64_t generation;
+    std::atomic_bool queued=false;
+    Arrived(HWND window,uint64_t token):parent(window),generation(token) {}
+    HRESULT STDMETHODCALLTYPE Invoke(cap::IDirect3D11CaptureFramePool*,IInspectable*) override {
+        if (!queued.exchange(true) && !PostMessageW(parent,frameReady,generation,0)) queued=false;
         return S_OK;
     }
 };
@@ -152,6 +169,9 @@ class Preview {
     ComPtr<IGraphicsCaptureItem> watched;
     ComPtr<Closed> closed;
     EventRegistrationToken cookie{};
+    EventRegistrationToken arrivalCookie{};
+    ComPtr<Arrived> arrived;
+    bool listening=false;
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
     ComPtr<IDXGISwapChain1> swap;
@@ -220,6 +240,7 @@ public:
     }
     bool requestKey() { return encoding && encoding->requestKey(); }
     ~Preview() {
+        if (listening) pool->remove_FrameArrived(arrivalCookie);
         if (watched) watched->remove_Closed(cookie);
         close(session);
         close(pool);
@@ -228,7 +249,8 @@ public:
     std::wstring status() const {
         return encoding ? encoding->status() : L"Encoding unavailable. Native RDP active.";
     }
-    HRESULT start(IGraphicsCaptureItem* item, HWND output,bool encode) {
+    void acknowledgeArrival() { arrived->queued=false; }
+    HRESULT start(IGraphicsCaptureItem* item, HWND output,bool encode,uint64_t generation) {
         closed.Attach(new Closed);
         HB_TRY(item->add_Closed(closed.Get(),&cookie));
         watched=item;
@@ -265,6 +287,9 @@ public:
         WindowsDeleteString(name);
         HB_TRY(hr);
         HB_TRY(frames->CreateFreeThreaded(winrt.Get(),format,2,size,&pool));
+        arrived.Attach(new Arrived(GetParent(output),generation));
+        HB_TRY(pool->add_FrameArrived(arrived.Get(),&arrivalCookie));
+        listening=true;
         HB_TRY(pool->CreateCaptureSession(item,&session));
         requested=encode;
         resetEncoding();
