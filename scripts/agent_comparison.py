@@ -108,6 +108,18 @@ def bandwidth(samples, key):
     return (counts[-1]-counts[0])*8e-6/elapsed
 
 
+def uncovered_seconds(counts, missing_frames):
+    """Count complete source seconds outside the presented marker range."""
+    uncovered = 0
+    for n in counts:
+        if n > missing_frames:
+            break
+        if n:
+            uncovered += 1
+            missing_frames -= n
+    return uncovered
+
+
 def trial(probe, native, report):
     pacing = report["pacing"]
     tier = probe["targetFPS"]
@@ -184,6 +196,7 @@ def trial(probe, native, report):
             issues.add("presentationStall")
     measured = pacing["measured"]
     leading = trailing = loss = None
+    leading_seconds = trailing_seconds = None
     if measured < 2:
         issues.add("insufficientFrames")
     else:
@@ -200,6 +213,11 @@ def trial(probe, native, report):
         else:
             leading, trailing = lo-first, last-hi
             loss = (leading+pacing["lostFrames"]+trailing)/probe["submitted"]
+            if counts is not None:
+                leading_seconds = uncovered_seconds(counts, leading)
+                trailing_seconds = uncovered_seconds(reversed(counts), trailing)
+                if leading_seconds or trailing_seconds:
+                    issues.add("boundaryCoverage")
         if pacing["fps"] < tier-0.5:
             issues.add("fps")
         if pacing["lossRatio"] >= 0.01 or (loss is not None and loss >= 0.01):
@@ -222,6 +240,7 @@ def trial(probe, native, report):
                 sourceHz=probe["submitted"]/duration, fps=pacing["fps"], loss=loss,
                 minimumSourceHz=min(counts) if counts else None, belowTargetSeconds=slow_seconds,
                 intervalLoss=pacing.get("lossRatio"), leadingFramesMissing=leading,
+                leadingSecondsMissing=leading_seconds, trailingSecondsMissing=trailing_seconds,
                 trailingFramesMissing=trailing,
                 measuredSeconds=pacing["seconds"], maxIntervalMS=longest,
                 rdpMbps=rdp_rate, agentMbps=agent_rate,

@@ -218,6 +218,8 @@ Windows 会话内运行 `HarborProbe.exe --source 120 60 motion`，60 档改用 
 python3 scripts/agent_comparison.py --run native1.json native1.log --run agent1.json agent1.log
 ```
 
+比较脚本还会按源端逐秒提交量计算首个有效呈现帧之前、末个有效呈现帧之后完全未覆盖的源端秒数，分别输出 `leadingSecondsMissing` 和 `trailingSecondsMissing`。任一端有完整秒缺失时标记 `boundaryCoverage`，即使整轮 FPS 和丢帧率达标也要核对。源端零提交的秒只计入源端未达标，帧号无法对齐或缺少逐秒记录时两项为 null。此检查只能证明首尾覆盖缺失，不能单独判定是传输中断、画面冻结还是采样起止偏移。
+
 Windows 探针的 source 模式在预热后以 QPC 计时，按左闭右开的完整秒统计成功提交的不同帧号，输出 `submittedPerSecond`。比较脚本核对数组长度和总数，报告最低单秒提交量 `minimumSourceHz` 和从 1 起算的未达标秒序号 `belowTargetSeconds`。任何一秒低于 T 都标记 `sourceRate`。旧记录缺少数组时标记 `sourceCadenceMissing`。这里统计源端提交，实际呈现仍以 Mac 回读帧号和呈现时间为准。
 
 输出按原生、硬件、软件、混合及未确认路径分组。每组列出轮数、距三轮还缺几轮、最低 FPS 和逐轮问题。失败轮次仍计入轮数。原生组按相同指标展示差距，软件组保留硬件条件未满足的标记。源端速率取提交数除以 60 秒，无法证明 WGC 捕获了同样数量的不同画面。原生没有跨机时钟证据，需人工核对日志配对。工具拒绝重复起始时间和重复末帧呈现时间，不替代正式验收结论。

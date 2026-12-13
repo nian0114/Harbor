@@ -219,6 +219,35 @@ class Comparison(unittest.TestCase):
                 self.assertEqual(run["leadingFramesMissing"], 30)
                 self.assertEqual(run["trailingFramesMissing"], trailing)
 
+    def test_missing_boundary_seconds_even_when_average_passes(self):
+        for path, tier in (("hardware", 120), ("native", 60)):
+            for leading, trailing in ((tier, 0), (0, tier), (tier-1, tier-1)):
+                probe, native, report = pair(1, path, tier, 3600)
+                report["firstMarker"] += leading
+                report["lastMarker"] -= trailing
+                n = probe["submitted"] - leading - trailing
+                report["pacing"].update(measured=n, sourceFrames=n, seconds=(n-1)/tier)
+                report["latencyCount"] = n
+                run = compare([(probe,native,report)])["paths"][path]["runs"][0]
+                self.assertEqual(run["leadingSecondsMissing"], leading//tier)
+                self.assertEqual(run["trailingSecondsMissing"], trailing//tier)
+                self.assertEqual("boundaryCoverage" in run["issues"], max(leading,trailing) >= tier)
+                self.assertNotIn("loss", run["issues"])
+                self.assertNotIn("fps", run["issues"])
+
+    def test_boundary_coverage_uses_actual_submissions(self):
+        row = pair(1, duration=3600)
+        probe, _, report = row
+        probe["submittedPerSecond"][:3] = [0, 119, 241]
+        report["firstMarker"] += 119
+        n = probe["submitted"] - 119
+        report["pacing"].update(measured=n, sourceFrames=n, seconds=(n-1)/120)
+        report["latencyCount"] = n
+        run = compare([row])["paths"]["hardware"]["runs"][0]
+        self.assertEqual(run["leadingSecondsMissing"], 1)
+        self.assertIn("sourceRate", run["issues"])
+        self.assertIn("boundaryCoverage", run["issues"])
+
     def test_source_burst_cannot_hide_a_slow_second(self):
         for tier, duration in ((60, 60), (120, 3600)):
             row = pair(1, tier=tier, duration=duration)
