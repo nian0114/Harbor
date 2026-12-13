@@ -30,9 +30,8 @@ final class RemoteAppLauncher {
         let program = NSTextField(), arguments = NSTextField(), directory = NSTextField()
         program.setAccessibilityIdentifier("remote-app-add-program"); arguments.setAccessibilityIdentifier("remote-app-add-arguments"); directory.setAccessibilityIdentifier("remote-app-add-directory")
         let error = vWrappedLabel("",font:.systemFont(ofSize:12),token:"red")
-        if let favorites {
-            sheet.addBody(RemoteAppFavoritesMenu(favorites,sheet:sheet,program:program,arguments:arguments,directory:directory,error:error,windows:windows,session:session))
-        }
+        let picker = favorites.map { RemoteAppFavoritesMenu($0,sheet:sheet,program:program,arguments:arguments,directory:directory,error:error,windows:windows,session:session) }
+        if let picker { sheet.addBody(picker) }
         sheet.addBody(formLabeledGroup(L("远端应用（必填）"),input:formField(program)))
         sheet.addBody(formLabeledGroup(L("启动参数（可选）"),input:formField(arguments)))
         sheet.addBody(formLabeledGroup(L("工作目录（可选）"),input:formField(directory)))
@@ -49,6 +48,7 @@ final class RemoteAppLauncher {
                 error.stringValue = L("当前会话尚未就绪或正在等待启动回执，请稍后重试。")
                 sheet?.refitToContent(); return false
             }
+            guard picker?.validateSelection(request.program) != false else { return false }
             let id = self.send(request)
             guard id != 0 else {
                 error.stringValue = L("当前会话尚未就绪或正在等待启动回执，请稍后重试。")

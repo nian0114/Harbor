@@ -48,6 +48,7 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
     private weak var sheet: HModal?
     private weak var windows: RemoteAppWindows?
     private weak var session: RdSession?
+    private var selection: RemoteAppListing?
     private let search = NSSearchField()
 
     init(_ favorites: RemoteAppFavorites, sheet: HModal, program: NSTextField, arguments: NSTextField,
@@ -221,19 +222,29 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
         return choices
     }
 
+    private func current(_ entry:RemoteAppListing) -> Bool {
+        guard session?.catalog.entries.contains(where:{
+            $0.id == entry.id && $0.alias == entry.alias && $0.path == entry.path
+        }) == true else {
+            error.stringValue = L("应用目录已更新，请重新选择应用。")
+            sheet?.refitToContent()
+            return false
+        }
+        return true
+    }
+    func validateSelection(_ value:String) -> Bool {
+        guard let selection, let alias=selection.alias,
+              value.trimmingCharacters(in:.whitespaces).caseInsensitiveCompare("||"+alias) == .orderedSame else { return true }
+        return current(selection)
+    }
     @objc private func choose(_ sender: NSMenuItem) {
         let path: String
         if let entry = sender.representedObject as? RemoteAppListing {
-            guard let alias = entry.alias, session?.catalog.entries.contains(where:{
-                $0.id == entry.id && $0.alias == alias && $0.path == entry.path
-            }) == true else {
-                error.stringValue = L("应用目录已更新，请重新选择应用。")
-                sheet?.refitToContent()
-                return
-            }
+            guard let alias = entry.alias, current(entry) else { return }
             path = "||" + alias
         } else if let value = sender.representedObject as? String { path = value }
         else { return }
+        selection = sender.representedObject as? RemoteAppListing
         window?.makeFirstResponder(nil)
         program.stringValue = path
         arguments.stringValue = ""
@@ -260,7 +271,7 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
         sheet?.refitToContent()
     }
     private func installShortcut(_ sender:NSMenuItem,replacing:Bool) {
-        guard let request = RemoteAppLaunchRequest(program:program.stringValue) else { return }
+        guard let request = RemoteAppLaunchRequest(program:program.stringValue), validateSelection(request.program) else { return }
         do {
             let app = try RemoteAppShortcut.install(request.program,favorites:favorites,icon:sender.representedObject as? RemoteAppIcon,replacing:replacing)
             NSWorkspace.shared.activateFileViewerSelecting([app])
@@ -272,6 +283,7 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
     }
     @objc private func saveFavorite() { update(true) }
     private func update(_ add: Bool) {
+        guard !add || validateSelection(program.stringValue) else { return }
         do {
             try favorites.update(program.stringValue,add:add)
             error.stringValue = ""
