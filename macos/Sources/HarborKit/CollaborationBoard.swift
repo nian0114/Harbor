@@ -311,6 +311,8 @@ public final class CollaborationBoard {
         }
         for message in state.messages {
             guard let receipt = message.deliveries[member], receipt != .acknowledged else { continue }
+            // A queued message can become obsolete after it was accepted.
+            guard !message.stale, state.engine.runs[message.workID]?.round == message.round else { continue }
             let hint = Notice.message(message.id)
             if !alreadySent.contains(hint) { return hint }
         }
