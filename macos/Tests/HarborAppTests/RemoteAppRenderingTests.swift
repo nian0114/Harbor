@@ -96,6 +96,23 @@ final class RemoteAppRenderingTests: XCTestCase {
     @MainActor func testPairedPicturePreservesNativeCanvasAndLatestSurface() async throws {
         try await checkRecovery(stall:false)
     }
+    func testFirstKeyframeDeadlineEndsOnSubmissionEvenWhenWindowIsHidden() {
+        var missing = AgentPresentationWatchdog()
+        missing.requestKeyframe(at:10)
+        XCTAssertNil(missing.expiredStart(at:14.99,visible:false))
+        XCTAssertEqual(missing.expiredStart(at:15,visible:false),10)
+
+        var hidden = AgentPresentationWatchdog()
+        hidden.requestKeyframe(at:10)
+        hidden.submit(42,at:14.9)
+        XCTAssertNil(hidden.expiredStart(at:15,visible:false))
+        XCTAssertNil(hidden.expiredStart(at:60,visible:false))
+        XCTAssertNil(hidden.expiredStart(at:61,visible:true))
+        XCTAssertNil(hidden.expiredStart(at:61.9,visible:true))
+        hidden.present(42,at:61.95)
+        XCTAssertNil(hidden.expiredStart(at:100,visible:true))
+    }
+
     func testPresentationDeadlineRequiresVisiblePendingFramesAndForwardProgress() {
         var monitor = AgentPresentationWatchdog()
         monitor.submit(1,at:1)
