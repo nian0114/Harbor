@@ -107,6 +107,22 @@ int main() {
     assert(idle.due(100*ticks));
     idle.update(456,101*ticks);
     assert(!idle.due(101*ticks) && idle.capture==456);
+    CaptureCadence duplicate;
+    assert(duplicate.accept(idle.capture,60));
+    unsigned refreshed=0;
+    for (int i=1;i<=120;i++) {
+        auto stamp=456-i%2;
+        auto when=101*ticks+i*ticks/60;
+        if (i==80) idle.requested=true;
+        assert(!duplicate.accept(stamp,60));
+        if (idle.due(when)) {
+            assert(idle.capture==456 && (i==30 || i==80 || i==81));
+            if (i==80) continue; // MF has no input credit yet.
+            idle.sent();
+            ++refreshed;
+        }
+    }
+    assert(refreshed==2 && !idle.requested);
     for (int tier : {30,60,120}) {
         CaptureCadence cadence;
         CaptureCadence trailing;
