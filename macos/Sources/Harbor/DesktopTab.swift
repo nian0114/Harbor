@@ -1135,7 +1135,6 @@ final class DesktopTab: TermTab, ConnDelegate {
             if let rd { rdpFiles.receive(ev,from:rd) }
         case HB_RD_EV_REMOTE_FILES,HB_RD_EV_FILE_RECEIVE:
             if let rd {
-                rdpFiles.receive(ev,from:rd)
                 rdpRemoteFiles.receive(ev,from:rd,publish:remoteSettings.clipboard.receives && clipboardIsActive)
                 if ev.type==HB_RD_EV_REMOTE_FILES,ev.code==Int32(HB_RD_REMOTE_FILES_AVAILABLE.rawValue),clipboardIsActive {
                     textClipboardReplacesFiles=true
