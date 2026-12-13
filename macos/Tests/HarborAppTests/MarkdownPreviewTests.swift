@@ -17,6 +17,33 @@ final class MarkdownPreviewTests:AppControllerTestCase {
     }
     override func tearDownWithError() throws { window.close(); leaf = nil; window = nil; try super.tearDownWithError() }
     private func descendants(_ v:NSView) -> [NSView] { [v]+v.subviews.flatMap(descendants) }
+    func testDrawerAndRawRenderAcrossThemesAndWindowSizes() throws {
+        let source = "# Native preview\n\n中文与 English\n\n| Left | Right |\n| --- | --- |\n| one | two |\n\n```swift\nlet value = 42\n```\n"
+        try ThemeCapture.run(in:window,widths:[1200,800]) { name in
+            leaf.markdown.offer(source)
+            leaf.markdown.open()
+            defer { leaf.markdown.close() }
+            window.content.layoutSubtreeIfNeeded()
+            let drawer = try XCTUnwrap(leaf.markdown.drawer)
+            XCTAssertGreaterThan(drawer.bounds.width,0)
+            XCTAssertEqual(drawer.frame.maxX,window.content.bounds.maxX,accuracy:0.5)
+            XCTAssertTrue(descendants(drawer).contains { $0 is NSGridView })
+            func checkTop(_ field:NSTextField) {
+                drawer.layoutSubtreeIfNeeded()
+                let clip = drawer.scroll.contentView
+                let rect = field.convert(field.bounds,to:clip)
+                let inset = clip.isFlipped ? rect.minY-clip.bounds.minY : clip.bounds.maxY-rect.maxY
+                XCTAssertEqual(inset,18,accuracy:1)
+            }
+            checkTop(try XCTUnwrap(descendants(drawer).compactMap { $0 as? NSTextField }.first { $0.stringValue=="Native preview" }))
+            try ThemeCapture.snapshot(drawer,name:"markdown-"+name)
+            drawer.selectRaw(true)
+            let raw = try XCTUnwrap(descendants(drawer).first { $0.accessibilityIdentifier() == "markdown-raw" } as? NSTextField)
+            XCTAssertEqual(raw.stringValue,source)
+            checkTop(raw)
+            try ThemeCapture.snapshot(drawer,name:"raw-"+name)
+        }
+    }
     private func terminalText() throws -> String {
         let vt = try XCTUnwrap(leaf.session?.vt)
         let raw = try XCTUnwrap(hb_vt_get_text(vt,0,0,23,79,false)); defer { free(raw) }; return String(cString:raw)
