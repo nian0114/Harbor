@@ -309,11 +309,15 @@ the same process resets exponential backoff for future limits without changing
 the current deadline. Only `Notification.idle_prompt` from an inactive
 turn can signal idle, for at most three seconds and invalidated by new local input.
 The hook never supplies an approval decision. `StopFailure.error=rate_limit` records
-a structured cooldown with an estimated reset. No transcript or prompt parsing
+a structured cooldown with an estimated reset. Only a new `UserPromptSubmit`
+allows another limit event. Late tool activity cannot restart a limited turn.
+A late limit after `SessionEnd` still counts once and leaves the process ended.
+No transcript or prompt parsing
 is used. Contract acknowledgment, pause, connection and cooldown checks remain
 independent.
 
-The owner defaults to manual delivery. The toolbar mode is persisted on the
+For PTY input the owner defaults to manual delivery. The separate owner-confirmed
+task command above only uses the clipboard. The toolbar mode is persisted on the
 board. Manual delivery selects one member, automatic delivery polls eligible
 local Claude members. Both require a fresh idle signal, the same foreground
 process and unchanged input generation. An unacknowledged contract gets a
