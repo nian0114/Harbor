@@ -73,6 +73,21 @@ class Comparison(unittest.TestCase):
         samples.clear()
         self.assertIn("gpuCoverage", run()["issues"])
 
+    def test_short_run_requires_continuous_process_and_encoder_samples(self):
+        row = pair(1)
+        def issues():
+            return compare([row])["paths"]["hardware"]["runs"][0]["issues"]
+        for point in row[0]["gpuSamples"]:
+            point["agent"][1] = 0
+        self.assertEqual(issues(), [])
+        for point in row[0]["gpuSamples"][1:]:
+            point["agent"][1] = None
+        self.assertEqual(issues(), ["gpuEncoderCoverage"])
+        del row[2]["macResources"][2:5]
+        del row[0]["probeResources"][2:]
+        del row[0]["agentResources"]
+        self.assertEqual(issues(), ["agentCoverage", "gpuEncoderCoverage", "probeCoverage", "resourceCoverage"])
+
     def test_windows_resources_and_exit(self):
         row = pair(1, duration=3600)
         def run():

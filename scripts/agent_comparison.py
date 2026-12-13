@@ -85,10 +85,15 @@ def gpu_usage(samples):
             raise ValueError("invalid GPU engine sample")
         result[process] = {}
         for i, engine in enumerate(("3D", "videoEncode", "other")):
-            values = [row[i] for row in rows if row[i] is not None]
+            points = [(s["seconds"], s[process][i]) for s in samples
+                      if process in s and s[process][i] is not None]
+            values = [v for _, v in points]
+            times = [t for t, _ in points]
             if any(not 0 <= v <= 100 for v in values):
                 raise ValueError("invalid GPU utilization")
             result[process][engine] = dict(samples=len(values), peakPercent=max(values, default=None),
+                                           seconds=times[-1]-times[0] if times else 0,
+                                           maxGapSeconds=max((b-a for a,b in zip(times,times[1:])), default=None),
                                            meanPercent=statistics.mean(values) if values else None)
     return result
 
@@ -134,21 +139,25 @@ def trial(probe, native, report):
     gpu = gpu_usage(probe.get("gpuSamples"))
     if not gpu or gpu["seconds"] < duration-15 or gpu["maxGapSeconds"] > 11:
         issues.add("gpuCoverage")
-    elif not native and path_name(native, report) == "hardware" and not gpu.get("agent", {}).get("videoEncode", {}).get("samples"):
-        issues.add("gpuEncoderMissing")
+    elif not native and path_name(native, report) == "hardware":
+        encoder = gpu.get("agent", {}).get("videoEncode")
+        if not encoder or not encoder["samples"]:
+            issues.add("gpuEncoderMissing")
+        elif encoder["seconds"] < duration-15 or encoder["maxGapSeconds"] > 11:
+            issues.add("gpuEncoderCoverage")
     if probe.get("agentRunning") is False:
         issues.add("agentExited")
     if native and "agentResources" in probe:
         issues.add("nativeWithAgent")
-    if duration == 3600:
-        for stats, issue, process in ((resources, "resourceCoverage", "mac"),
-                                      (source_resources, "probeCoverage", "probe"),
-                                      (agent_resources, "agentCoverage", "agent")):
-            if native and process == "agent":
-                continue
-            if not stats or stats["seconds"] < duration-10 or stats["maxGapSeconds"] > 10:
-                issues.add(issue)
-                continue
+    for stats, issue, process in ((resources, "resourceCoverage", "mac"),
+                                  (source_resources, "probeCoverage", "probe"),
+                                  (agent_resources, "agentCoverage", "agent")):
+        if native and process == "agent":
+            continue
+        if not stats or stats["seconds"] < duration-10 or stats["maxGapSeconds"] > 10:
+            issues.add(issue)
+            continue
+        if duration == 3600:
             trend = memory_trend(stats)
             if trend is None:
                 issues.add(issue)
@@ -156,6 +165,7 @@ def trial(probe, native, report):
                 stats["lastHalfHour"] = trend
                 if trend["reviewGrowth"]:
                     issues.add(process+"MemoryGrowth")
+    if duration == 3600:
         if not native and "agentRunning" not in probe:
             issues.add("agentStatusMissing")
         if longest is None or not math.isfinite(longest) or longest <= 0:
