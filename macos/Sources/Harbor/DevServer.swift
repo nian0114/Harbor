@@ -73,6 +73,12 @@ final class DevServer {
         unlink(path)
         fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else { return nil }
+        // A shell started by a debug command must not keep the listener alive.
+        guard fcntl(fd, F_SETFD, FD_CLOEXEC) == 0 else {
+            close(fd)
+            fd = -1
+            return nil
+        }
         // listen fd 非阻塞：accept 循环靠 EAGAIN 收尾，不能堵主队列
         _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
         var addr = sockaddr_un()
@@ -109,6 +115,10 @@ final class DevServer {
         repeat {
             c = Darwin.accept(fd, nil, nil)
             if c >= 0 {
+                guard fcntl(c, F_SETFD, FD_CLOEXEC) == 0 else {
+                    close(c)
+                    continue
+                }
                 let cfd = c   // 捕获值，不能引用循环变量（结束后为 -1）
                 _ = fcntl(cfd, F_SETFL, fcntl(cfd, F_GETFL) | O_NONBLOCK)
                 let s = DispatchSource.makeReadSource(fileDescriptor: cfd,

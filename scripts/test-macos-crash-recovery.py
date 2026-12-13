@@ -46,9 +46,6 @@ def run(executable, root):
 
     @contextlib.contextmanager
     def launch():
-        # A killed instance cannot unlink its socket. Its PTY children may
-        # still hold the listener while the new instance starts.
-        (root / "dev.sock").unlink(missing_ok=True)
         process = subprocess.Popen([executable], env=env, stdout=subprocess.DEVNULL)
         try:
             wait_for(process, lambda: command("state"), "debug socket")
