@@ -117,10 +117,15 @@ def claude_settings(args):
 
 
 def claude_prompt(args):
-    event = json.loads(sys.stdin.buffer.read(LIMIT + 1))
-    if event.get("hook_event_name") != "UserPromptSubmit" or event.get("prompt") != "Harbor task":
-        return 0
     try:
+        data = sys.stdin.buffer.read(LIMIT + 1)
+        if len(data) > LIMIT:
+            raise ValueError("hook event size")
+        event = json.loads(data)
+        if event.get("hook_event_name") != "UserPromptSubmit" or not isinstance(event.get("prompt"), str):
+            raise ValueError("invalid prompt event")
+        if event["prompt"] != "Harbor task":
+            return 0
         reply = json.loads(exchange(args.socket, {"version": 1, "operation": "task", "id": str(args.id)}))
         task = reply.get("task") or {}
         ticket = task.get("ticket") or {}
@@ -130,7 +135,7 @@ def claude_prompt(args):
         context = json.dumps(task, ensure_ascii=False, separators=(",", ":"))
         if len(context.encode()) > 64000:
             raise ValueError("use the task command for large assignments")
-    except (OSError, ValueError, EOFError, AttributeError):
+    except (OSError, ValueError, EOFError, AttributeError, TypeError, RecursionError):
         print(json.dumps({"decision": "block", "reason": "Harbor task unavailable. Check the assignment and SSH connection."}))
         return 0
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
