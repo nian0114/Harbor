@@ -8,6 +8,7 @@ class PictureQueue {
     struct Entry {
         std::vector<uint8_t> bytes;
         HAV2 after;
+        uint64_t queuedAt;
     };
     std::deque<Entry> frames;
     HAV2 submitted,encoded;
@@ -17,7 +18,10 @@ class PictureQueue {
 public:
     bool empty() const { return frames.empty(); }
     uint64_t discarded() const { return dropped; }
-    bool expired(uint64_t now) const { return waitingSince && now-waitingSince>=1000; }
+    bool expired(uint64_t now) const {
+        if (waitingSince) return now-waitingSince>=1000;
+        return !frames.empty() && now-frames.front().queuedAt>=1000;
+    }
     bool requestKey(uint64_t now) {
         if (!waitingSince || !frames.empty() || (lastRequest && now-lastRequest<250)) return false;
         lastRequest=now;
@@ -46,7 +50,7 @@ public:
             if (data.empty()) return false;
         }
         data.insert(data.begin(),header.begin(),header.end());
-        frames.push_back({std::move(data),next});
+        frames.push_back({std::move(data),next,now});
         encoded=next;
         return true;
     }

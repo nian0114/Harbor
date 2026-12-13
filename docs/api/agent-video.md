@@ -10,6 +10,10 @@ When a fourth picture arrives before the three queued pictures have been submitt
 
 Byte 0x03 requests the current encoder assessment. Replies on stream 0 follow request order. The 16-byte response contains 0x03, encoder and tier as in the heartbeat, a byte equal to 1 when sustained or 0 otherwise, and the first 12 bytes of SHA-256 over seven little-endian uint64 values (Windows build, update revision, DXGI vendor ID, device ID, subsystem ID, revision and driver version). An all-zero digest disables caching. Mac segregates results by host and RDP session type, invalidates mismatched environments and requires the reported encoder and tier to agree with the heartbeat. Cached results never grant sharing permission.
 
+When no recovery is pending, the oldest unsent picture may wait for QUIC
+capacity for less than one second. At the deadline the Agent ends sharing
+even if the control stream is healthy. An empty queue has no picture deadline.
+
 For downgrade diagnostics Mac sends 0x02 0x03 0x03 and reads three 16-byte replies.
 The first assessment after each heartbeat keeps the original boolean byte.
 On subsequent assessments before the next heartbeat, byte 3 bit 0 retains
