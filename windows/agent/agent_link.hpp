@@ -21,8 +21,7 @@ class AgentLink : private QuicClient {
     bool mismatch=false;
     bool requested=false;
     unsigned feedback=0;
-    uint16_t encoding=0;
-    std::array<uint8_t,16> capability{};
+    std::array<uint8_t,16> capability{},heartbeatCapability{};
     size_t replies=0,acknowledged=0;
     std::array<std::array<uint8_t,16>,16> heartbeats{};
     static int ack(ngtcp2_conn*,int64_t id,uint64_t offset,uint64_t length,void* context,void*) {
@@ -31,11 +30,13 @@ class AgentLink : private QuicClient {
         return 0;
     }
     bool previousCapability=false;
+    unsigned snapshotReplies=0;
     bool heartbeat(uint8_t type) {
         if (16*(replies+1)-acknowledged>=sizeof heartbeats) return false;
         auto& reply=heartbeats[replies++%heartbeats.size()];
         if (type==3) {
-            reply=capability;
+            reply=snapshotReplies ? heartbeatCapability : capability;
+            if (snapshotReplies) --snapshotReplies;
             reply[0]=3;
             // A single query retains the original boolean assessment byte.
             if (!previousCapability) reply[3]&=1;
@@ -43,10 +44,13 @@ class AgentLink : private QuicClient {
             return true;
         }
         previousCapability=false;
+        // The following capability queries may arrive in later QUIC reads.
+        heartbeatCapability=capability;
+        snapshotReplies=2;
         reply.fill(0);
         reply[0]=2;
-        reply[1]=uint8_t(encoding>>8);
-        reply[2]=uint8_t(encoding);
+        reply[1]=heartbeatCapability[1];
+        reply[2]=heartbeatCapability[2];
         auto time=stamp();
 #ifdef _WIN32
         // Use the QPC epoch used by WGC SystemRelativeTime.
@@ -99,6 +103,12 @@ class AgentLink : private QuicClient {
         return 0;
     }
 public:
+#ifdef HARBOR_TEST_AGENT_LINK
+    std::array<uint8_t,16> testHeartbeat(uint8_t type) {
+        if (!heartbeat(type)) return {};
+        return heartbeats[(replies-1)%heartbeats.size()];
+    }
+#endif
     ~AgentLink() {
         // Closing a UDP socket alone leaves the viewer waiting for a heartbeat.
         if (conn && ready()) {
@@ -116,7 +126,6 @@ public:
 #endif
     }
     bool ready() const { return received>=sizeof nonce; }
-    void setEncoding(uint16_t value) { encoding=value; }
     void setCapability(const std::array<uint8_t,16>& value) { capability=value; }
     bool takeKeyRequest() {
         bool result=requested;

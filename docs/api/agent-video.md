@@ -29,6 +29,10 @@ submission through acknowledgement. Control traffic cannot extend it.
 Mac discards the prior sustained result as soon as a valid assessment changes encoder, tier or environment, even while the new trial is still running. An all-zero digest clears the stored result and permits only the current live assessment.
 
 For downgrade diagnostics Mac sends 0x02 0x03 0x03 and reads three 16-byte replies.
+The sender snapshots the encoder, tier, trial result and environment at 0x02.
+The next two assessments use that snapshot even across separate QUIC reads.
+A new heartbeat replaces the snapshot. Standalone assessments outside this
+pair use the latest values.
 The first assessment after each heartbeat keeps the original boolean byte.
 On subsequent assessments before the next heartbeat, byte 3 bit 0 retains
 the sustained flag and bits 1 through 7 encode the most recent fallback cause.

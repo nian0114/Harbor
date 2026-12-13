@@ -252,7 +252,7 @@ LRESULT CALLBACK procedure(HWND parent,UINT message,WPARAM w,LPARAM l) {
             return 0;
         }
         if (sharing) {
-            pairing->captureTick(preview->encodingInfo());
+            pairing->captureTick(preview->capability());
             preview->feedback(pairing->takeFeedback());
         }
         if (preview) {
@@ -262,7 +262,6 @@ LRESULT CALLBACK procedure(HWND parent,UINT message,WPARAM w,LPARAM l) {
                     L"Video output timed out. Sharing stopped." : L"Window unavailable. Preview stopped.");
         }
         if (preview && encoding && GetTickCount64()>=nextUpdate) {
-            if (sharing && pairing) pairing->setCapability(preview->capability());
             nextUpdate=GetTickCount64()+500;
             auto line=preview->status();
             SetWindowTextW(status,line.c_str());
