@@ -82,6 +82,99 @@ final class DesktopFileTransferTests:AppControllerTestCase {
             try ThemeCapture.snapshot(panel,name:"vnc-files-"+name)
         }
     }
+    func testLiveVNCDirect() throws { try exerciseVNC(tunnel:false) }
+    func testLiveVNCTunnel() throws { try exerciseVNC(tunnel:true) }
+    private func exerciseVNC(tunnel:Bool) throws {
+        guard let path = ProcessInfo.processInfo.environment["HARBOR_VNC_FIXTURE"] else {
+            throw XCTSkip("Set HARBOR_VNC_FIXTURE to the loopback test server")
+        }
+        let server = Process(), pipe = Pipe()
+        server.executableURL = URL(fileURLWithPath:path)
+        server.standardOutput = pipe
+        try server.run()
+        defer {
+            if server.isRunning { server.terminate() }
+            server.waitUntilExit()
+        }
+        let port = try XCTUnwrap(Int64(String(decoding:pipe.fileHandleForReading.availableData,as:UTF8.self)
+            .trimmingCharacters(in:.whitespacesAndNewlines)))
+        let host = try XCTUnwrap(hb_obj_new("host"))
+        defer { hb_obj_free(host) }
+        hb_obj_set_str(host,"name","Local VNC fixture")
+        hb_obj_set_str(host,"proto","vnc")
+        hb_obj_set_str(host,"address","127.0.0.1")
+        hb_obj_set_int(host,"port",port)
+        hb_obj_set_str(host,"auth","password")
+        if tunnel {
+            hb_obj_set_str(host,"via",hostID)
+            hb_obj_set_str(host,"tunnel","ssh")
+            hb_obj_set_str(host,"vnc_file_directory",remote.path)
+        }
+        XCTAssertEqual(hb_vault_put(Vault.shared.vault,host),HB_OK)
+        let id = hb_obj_id(host).str
+        ids.append(id)
+        XCTAssertEqual(hb_vault_set_secret(Vault.shared.vault,id,"password","fixture"),HB_OK)
+        let store = HostStore()
+        store.reload()
+        let page = SSHOnboardingPage(host:try XCTUnwrap(store.hosts.first { $0.id == id }))
+        defer { page.invalidate() }
+        XCTAssertEqual(page.phase,.connecting)
+        var attempts = 0
+        page.onConnect = { host,_ in
+            XCTAssertTrue(host.user.isEmpty)
+            attempts += 1
+        }
+        page.beginConnection()
+        page.failed("fixture",details:nil)
+        page.startOver()
+        XCTAssertEqual(attempts,2)
+        let app = App(), previous = NSApp.delegate
+        app.win = MainWindow(startServices:false)
+        NSApp.delegate = app
+        defer {
+            app.win.tabs.forEach { $0.kill() }
+            app.win.close()
+            NSApp.delegate = previous
+        }
+        app.win.makeKeyAndOrderFront(nil)
+        let tab = try XCTUnwrap(app.win.installRestoredTab(.init(kind:.vnc,title:"VNC",hostID:id),
+                                                            at:app.win.tabs.count) as? DesktopTab)
+        guard tab.restoreWithoutInteraction() else { return XCTFail("VNC restore unavailable") }
+        app.win.select(app.win.tabs.count-1)
+        func receivedFrame() -> Bool {
+            let state = try? JSONSerialization.jsonObject(with:Data(tab.devState.utf8)) as? [String:Any]
+            return state?["connected"] as? Bool == true && (state?["frameNotifications"] as? Int ?? 0) > 0
+        }
+        let deadline = Date(timeIntervalSinceNow:12)
+        while !receivedFrame(), !tab.restorationPending, Date() < deadline {
+            RunLoop.main.run(until:Date(timeIntervalSinceNow:0.02))
+        }
+        guard receivedFrame() else {
+            let state = try XCTUnwrap(JSONSerialization.jsonObject(with:Data(tab.devState.utf8)) as? [String:Any])
+            return XCTFail("No VNC frame \(tab.sessionListDetail) \(state.filter { ["connected","lastRdError","frameNotifications","boundPort","proto"].contains($0.key) })")
+        }
+        let file = root.appendingPathComponent("VNC upload.txt")
+        let bytes = Data("test payload".utf8)
+        try bytes.write(to:file)
+        if tunnel {
+            XCTAssertEqual(tab.fileTransferContext()?.target.hostID,hostID)
+            tab.showDesktopFiles()
+            func findDrawer(_ view:NSView) -> DesktopSftpDrawer? {
+                if let drawer = view as? DesktopSftpDrawer { return drawer }
+                return view.subviews.compactMap(findDrawer).first
+            }
+            let panel = try XCTUnwrap(findDrawer(try XCTUnwrap(app.win.contentView)))
+            XCTAssertTrue(tab.dropDesktopFiles([file]))
+            let target = remote.appendingPathComponent(file.lastPathComponent)
+            settle { (try? Data(contentsOf:target)) == bytes }
+            settle { panel.browser.panes[1].shown.contains { $0.name == file.lastPathComponent } }
+        } else {
+            XCTAssertNil(tab.fileTransferContext())
+            XCTAssertFalse(tab.dropDesktopFiles([file]))
+            settle { app.win.attachedSheet != nil }
+            if let sheet = app.win.attachedSheet { app.win.endSheet(sheet) }
+        }
+    }
     func testUnavailableRouteRejectsUploadAndDrawer() {
         var prompts = 0
         let controller = DesktopFileTransferController(surface:{ self.window.contentView },context:{ nil },
