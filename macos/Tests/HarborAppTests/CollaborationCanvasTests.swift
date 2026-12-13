@@ -34,7 +34,8 @@ final class CollaborationCanvasTests:AppControllerTestCase {
     }
     private func mouse(_ canvas:CollaborationCanvas,_ type:NSEvent.EventType,_ point:CGPoint,flags:NSEvent.ModifierFlags = []) throws {
         let event=try XCTUnwrap(NSEvent.mouseEvent(with:type,location:canvas.convert(point,to:nil),modifierFlags:flags,timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:canvas.window?.windowNumber ?? 0,context:nil,eventNumber:1,clickCount:1,pressure:1))
-        if type == .leftMouseDown { canvas.mouseDown(with:event) } else if type == .leftMouseDragged { canvas.mouseDragged(with:event) } else { canvas.mouseUp(with:event) }
+        if type == .mouseMoved { canvas.mouseMoved(with:event) }
+        else if type == .leftMouseDown { canvas.mouseDown(with:event) } else if type == .leftMouseDragged { canvas.mouseDragged(with:event) } else { canvas.mouseUp(with:event) }
     }
     private func key(_ canvas:CollaborationCanvas,code:UInt16,characters:String,flags:NSEvent.ModifierFlags = []) throws -> NSEvent {
         try XCTUnwrap(NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:flags,timestamp:0,windowNumber:canvas.window?.windowNumber ?? 0,context:nil,characters:characters,charactersIgnoringModifiers:characters,isARepeat:false,keyCode:code))
@@ -610,6 +611,37 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         editor.insertText("5",replacementRange:NSRange(location:0,length:editor.string.utf16.count)); window.makeFirstResponder(canvas); pump()
         XCTAssertEqual(design.editor.graph.work(id)?.roundLimit,5)
         canvas.undo(nil); XCTAssertEqual(design.editor.graph,original)
+    }
+    func testAvatarRemovalOnlyAffectsHoveredAssignmentAtZoom() throws {
+        var graph=CollaborationGraph()
+        let member=CollaborationGraph.Member(name:"Shared")
+        var a=CollaborationGraph.Work(name:"A",position:.init(x:0,y:0))
+        var b=CollaborationGraph.Work(name:"B",position:.init(x:360,y:0))
+        a.assignments=[.init(memberID:member.id,role:.frontend,prompt:"A draft")]
+        b.assignments=[.init(memberID:member.id,role:.backend,prompt:"B draft")]
+        graph.members=[member]; graph.works=[a,b]
+        let editor=try CollaborationEditor(graph),canvas=CollaborationCanvas(editor:editor)
+        let host=NSWindow(contentRect:.init(x:0,y:0,width:1050,height:610),styleMask:[.borderless],backing:.buffered,defer:false)
+        host.isReleasedWhenClosed=false; host.contentView=canvas; host.makeKeyAndOrderFront(nil)
+        defer { host.close() }
+        canvas.fit(); canvas.zoom(0.75)
+        func point(_ x:CGFloat,_ y:CGFloat)->CGPoint { canvas.viewport.screen(.init(x:x,y:y)) }
+        func click(_ location:CGPoint) throws {
+            try mouse(canvas,.leftMouseDown,location)
+            try mouse(canvas,.leftMouseUp,location)
+        }
+        try mouse(canvas,.mouseMoved,point(27,141))
+        XCTAssertEqual(canvas.toolTip,member.name)
+        try click(point(400,128))
+        XCTAssertEqual(editor.graph.work(b.id)?.assignments,b.assignments)
+        try mouse(canvas,.mouseMoved,point(27,141))
+        try mouse(canvas,.mouseMoved,point(46.5,128))
+        try click(point(46.5,128))
+        XCTAssertTrue(editor.graph.work(a.id)?.assignments.isEmpty == true)
+        XCTAssertEqual(editor.graph.work(b.id)?.assignments,b.assignments)
+        XCTAssertNil(canvas.toolTip)
+        canvas.undo(nil)
+        XCTAssertEqual(editor.graph,graph)
     }
     func testMemberPoolDropReusesIdentityAndTargetRoleWithoutDuplicatingOrLosingUndo() throws {
         var graph=CollaborationGraph(),source=CollaborationGraph.Work(name:"Source"),target=CollaborationGraph.Work(name:"Target",position:.init(x:700,y:0))

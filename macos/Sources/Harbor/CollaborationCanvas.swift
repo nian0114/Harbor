@@ -19,7 +19,8 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
     private var rewiring:(Link,Bool)?
     private var dragKind = 0,dragWork:UUID?,dragMember:UUID?,dragSource:UUID?,start = CGPoint.zero,originalPan = CGPoint.zero,originalPosition = Graph.Point()
     private var movingPosition:Graph.Point?,moved = false
-    private var hoverMember:UUID?,hoverLink:Link?,tracking:NSTrackingArea?,themeObserver:NSObjectProtocol?
+    private var hoverMember:(work:UUID,member:UUID)?
+    private var hoverLink:Link?,tracking:NSTrackingArea?,themeObserver:NSObjectProtocol?
     private var inline:NSTextField?,inlineTarget:(UUID,Inline)?
     private var poolTarget:UUID?,motionTimer:Timer?,motionObserver:NSObjectProtocol?,occlusionObserver:NSObjectProtocol?
     private var dashPhase:CGFloat=0
@@ -308,7 +309,7 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
             label(String(name.prefix(2)),in:rect.insetBy(dx:2,dy:6),size:11,color:tone(work.kind),bold:true,center:true)
             if work.leaderID == assignment.memberID { label("★",in:.init(x:rect.maxX-6,y:rect.minY-8,width:14,height:14),size:11,color:"amber") }
             if work.kind == .discussion { label(name,in:.init(x:rect.midX-46,y:rect.maxY+3,width:92,height:18),size:10,color:"text2",center:true) }
-            if hoverMember == assignment.memberID {
+            if hoverMember?.work == work.id, hoverMember?.member == assignment.memberID {
                 let close = closeRect(rect); Theme.color("card").setFill(); NSBezierPath(ovalIn:close).fill()
                 label("×",in:close,size:11,color:"red",center:true)
             }
@@ -393,13 +394,27 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
         let area = NSTrackingArea(rect:.zero,options:[.mouseMoved,.mouseEnteredAndExited,.activeInKeyWindow,.inVisibleRect],owner:self,userInfo:nil); tracking=area; addTrackingArea(area)
     }
     override func mouseMoved(with event:NSEvent) {
-        let point = viewport.world(convert(event.locationInWindow,from:nil)); hoverMember=nil
-        for work in graph.works { if let hit = avatars(work).first(where:{ $0.1.insetBy(dx:-6,dy:-6).contains(point) }) { hoverMember=hit.0.memberID; break } }
+        let point = viewport.world(convert(event.locationInWindow,from:nil))
+        let previous=hoverMember
+        hoverMember=nil
+        for work in graph.works.reversed() {
+            let seats=avatars(work)
+            if previous?.work == work.id, let seat=seats.first(where:{ $0.0.memberID == previous?.member }),
+               closeRect(seat.1).contains(point) {
+                hoverMember=previous
+                break
+            }
+            if let hit=seats.first(where:{ $0.1.contains(point) }) ?? seats.first(where:{ $0.1.insetBy(dx:-6,dy:-6).contains(point) }) {
+                hoverMember=(work.id,hit.0.memberID)
+                break
+            }
+            if Self.rect(work).contains(point) { break }
+        }
         hoverLink=hitLink(point); previewPoint=point; needsDisplay=true
-        let name=hoverMember.flatMap { id in graph.members.first { $0.id == id }?.name }
+        let name=hoverMember.flatMap { hit in graph.members.first { $0.id == hit.member }?.name }
         if toolTip != name { toolTip=name }
     }
-    override func mouseExited(with event:NSEvent) { hoverMember=nil; hoverLink=nil; needsDisplay=true }
+    override func mouseExited(with event:NSEvent) { hoverMember=nil; toolTip=nil; hoverLink=nil; needsDisplay=true }
     override func mouseDown(with event:NSEvent) {
         window?.makeFirstResponder(self); start=convert(event.locationInWindow,from:nil); let point=viewport.world(start); moved=false
         if let link=selectedLink {
@@ -418,7 +433,11 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
                 pending=(work.id,rework); dragKind=4; previewPoint=point; needsDisplay=true; return
             }
             for (assignment,rect) in avatars(work) {
-                if hoverMember == assignment.memberID,closeRect(rect).contains(point) { change { try $0.unassign(assignment.memberID,from:work.id) }; return }
+                if hoverMember?.work == work.id, hoverMember?.member == assignment.memberID, closeRect(rect).contains(point) {
+                    hoverMember=nil; toolTip=nil
+                    change { try $0.unassign(assignment.memberID,from:work.id) }
+                    return
+                }
                 if rect.contains(point) { dragKind=3; dragMember=assignment.memberID; dragSource=work.id; return }
             }
             if work.kind == .discussion {
