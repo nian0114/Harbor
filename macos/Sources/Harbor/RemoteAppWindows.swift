@@ -503,10 +503,12 @@ final class RemoteAppWindows {
             guard let self, self.localMove === tracker, let entry = self.entries[tracker.id], entry.generation == tracker.generation else { return }
             self.localMove = nil
             self.setRemoteFrame(frame,for:tracker.id)
-            entry.canvas.releasePressedInput(releasePointer:false)
             if !self.viewOnly, self.relations.enabled.contains(tracker.id), self.onMoveFinish?(tracker.id,tracker.generation,tracker.interaction,frame,pointer,!tracker.model.order.keyboard) == true {
+                entry.canvas.releasePressedInput(releasePointer:false)
                 self.entries[tracker.id]?.localPreview = frame; return
             }
+            // No completion reached Core to release the tracked mouse button.
+            entry.canvas.releasePressedInput()
             self.setRemoteFrame(entry.state.frame,for:tracker.id)
         }
         localMove = tracker; tracker.start(observe:present)
@@ -516,7 +518,7 @@ final class RemoteAppWindows {
     func cancelLocalMove() {
         guard let tracker = localMove else { return }; localMove = nil; tracker.discard()
         guard let entry = entries[tracker.id], entry.generation == tracker.generation else { return }
-        entry.canvas.releasePressedInput(releasePointer:false)
+        entry.canvas.releasePressedInput()
         setRemoteFrame(entry.state.frame,for:tracker.id)
     }
     deinit { invalidate() }

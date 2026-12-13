@@ -526,6 +526,34 @@ final class RemoteAppWindowTests: XCTestCase {
         entry.canvas.mouseUp(with:try mouse(.leftMouseUp,window:entry.window,remote:last))
         XCTAssertEqual(events,[[40,60,1],[70,80,1],[70,80,0]])
     }
+    func testRejectedMoveAndPeerCancellationReleasePointerExactlyOnce() throws {
+        let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
+        try window(windows)
+        let entry = try XCTUnwrap(windows.entries[10])
+        let pixels = [UInt8](repeating:0,count:440*260*4)
+        XCTAssertTrue(pixels.withUnsafeBufferPointer { hb_test_rd_update(session.rd,$0.baseAddress,440,260,0,0,440,260) })
+        _ = try XCTUnwrap(windows.source.prepare())
+        var releases = 0, attempts = 0
+        windows.onInput = { if case .releaseAll = $0 { releases += 1 } }
+        windows.onMoveFinish = { _,_,_,_,_,_ in attempts += 1; return false }
+        for interaction in UInt64(1)...2 {
+            entry.canvas.mouseDown(with:try mouse(.leftMouseDown,window:entry.window,remote:CGPoint(x:27,y:48)))
+            try drag(windows,interaction:interaction)
+            let tracker = try XCTUnwrap(windows.localMove)
+            if interaction == 1 {
+                XCTAssertTrue(tracker.handle(try mouse(.leftMouseUp,window:entry.window,remote:CGPoint(x:47,y:78))))
+            } else {
+                try drag(windows,interaction:interaction,start:false)
+            }
+            XCTAssertNil(windows.localMove)
+            XCTAssertFalse(entry.canvas.hasPressedPointerButtons)
+            XCTAssertEqual(releases,Int(interaction))
+            entry.canvas.releasePressedInput()
+            XCTAssertEqual(releases,Int(interaction))
+        }
+        XCTAssertEqual(attempts,1)
+    }
+
     func testRemoteMouseDragPreviewsLocallyAndCompletesExactlyOnceWithoutLatchingButtons() throws {
         let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
         try window(windows); let entry = try XCTUnwrap(windows.entries[10])
