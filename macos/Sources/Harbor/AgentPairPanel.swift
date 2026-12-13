@@ -127,7 +127,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     private var stalledSince: Double?
     private let decoder = AgentPictureDecoder()
     private let decodeQueue = DispatchQueue(label:"harbor.agent.decode",qos:.userInteractive)
-    private var pending: [ObjectIdentifier:NWConnection] = [:]
+    private var pending: [ObjectIdentifier:(connection:NWConnection,pictureStart:Double?)] = [:]
     private var timer: Timer?
     private var deadline = ContinuousClock.now
     private var snapshot: hb_agent_pair?
@@ -209,7 +209,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         viewer?.dismiss()
         viewer = nil
         queue.removeAll()
-        pending.values.forEach { $0.cancel() }
+        pending.values.forEach { $0.connection.cancel() }
         pending.removeAll()
         listener?.cancel()
         listener = nil
@@ -266,12 +266,12 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         server.newConnectionHandler = { [weak self] connection in
             guard let self, self.pending.count < 12, self.grant != nil else { connection.cancel(); return }
             let id = ObjectIdentifier(connection)
-            self.pending[id] = connection
+            self.pending[id] = (connection,nil)
             connection.stateUpdateHandler = { [weak self,weak connection] state in
                 guard let self, let connection else { return }
                 switch state {
                 case .ready:
-                    guard self.pending[id] != nil else { return }
+                    guard let stream = self.pending[id], stream.pictureStart == nil else { return }
                     guard self.grant != nil,
                           let meta = connection.metadata(definition:NWProtocolQUIC.definition) as? NWProtocolQUIC.Metadata else { connection.cancel(); return }
                     if meta.streamIdentifier % 4 == 2, self.authenticated, self.control?.endpoint == connection.endpoint {
@@ -283,14 +283,14 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                     self.control = connection
                     self.receiveNonce(connection)
                 case .failed, .cancelled:
-                    self.pending[id] = nil
-                    if self.control === connection { self.fallback(L("Agent 连接中断")) }
+                    self.streamEnded(connection)
                 default: break
                 }
             }
             connection.start(queue:.main)
             DispatchQueue.main.asyncAfter(deadline:.now()+5) { [weak self,weak connection] in
-                guard let self, let connection, self.pending[id] === connection else { return }
+                guard let self, let connection, self.pending[id]?.connection === connection,
+                      self.pending[id]?.pictureStart == nil else { return }
                 self.pending[id] = nil
                 connection.cancel()
             }
@@ -316,13 +316,23 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         server.start(queue:.main)
     }
 
+    private func streamEnded(_ connection: NWConnection) {
+        // The terminal state may arrive before the receive completion.
+        if let started = pending.removeValue(forKey:ObjectIdentifier(connection))?.pictureStart {
+            fallback(L("视频流中断"),since:started)
+        } else if control === connection {
+            fallback(L("Agent 连接中断"))
+        }
+    }
+
     private func receivePicture(_ connection: NWConnection, serial: UInt64) {
         guard serial >= next, serial-next < 8 else { close(); return }
         let id = ObjectIdentifier(connection)
         let limit = 8*1024*1024 + AgentWindowIdentity.size
         let started = CACurrentMediaTime()
+        pending[id] = (connection,started)
         DispatchQueue.main.asyncAfter(deadline:.now()+1) { [weak self,weak connection] in
-            guard let self, let connection, self.pending[id] === connection else { return }
+            guard let self, let connection, self.pending[id]?.connection === connection else { return }
             self.fallback(L("视频流中断"),since:started)
         }
         connection.receive(minimumIncompleteLength:limit+1,maximumLength:limit+1) { [weak self,weak connection] data,_,end,error in
@@ -514,6 +524,14 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     }
 
     #if DEBUG
+    func simulatePictureEnd(received: Bool) {
+        let connection = NWConnection(host:"127.0.0.1",port:1,using:.quic(alpn:["harbor-agent-v1"]))
+        let id = ObjectIdentifier(connection)
+        pending[id] = (connection,CACurrentMediaTime())
+        if received { pending[id] = nil }
+        streamEnded(connection)
+    }
+
     func simulateAutomaticBinding(on canvas: RemoteAppCanvasView) {
         mode = .automatic
         target = canvas
