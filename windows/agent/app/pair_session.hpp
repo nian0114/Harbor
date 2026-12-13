@@ -12,7 +12,6 @@ namespace harbor {
 class PairSession {
     std::atomic_bool cancelled{false}, accepted{false}, finished{false};
     std::atomic_bool linked{false};
-    std::atomic<uint16_t> encoding{0};
     std::atomic_bool keyRequested{false};
     std::atomic_uint pressure{0};
     std::mutex mutex;
@@ -46,14 +45,11 @@ class PairSession {
             } else if (state.action==HB_PAIR_GRANTED) {
                 if (!started && !link.open(state,cert,key)) break;
                 started=true;
-                {
-                    std::lock_guard lock(mutex);
-                    link.setCapability(capability);
-                }
                 auto next=GetTickCount64()+250;
                 while (!cancelled && GetTickCount64()<next) {
                     {
                         std::lock_guard lock(mutex);
+                        link.setCapability(capability);
                         auto now=GetTickCount64();
                         if (frames.expired(now)) { cancelled=true; break; }
                         if (frames.requestKey(now)) keyRequested=true;
@@ -61,7 +57,6 @@ class PairSession {
                             if (!link.submit(frames.pop())) { cancelled=true; break; }
                         }
                     }
-                    link.setEncoding(encoding.load());
                     if (!link.pump()) { cancelled=true; break; }
                     linked=link.ready();
                     if (link.takeKeyRequest()) keyRequested=true;
@@ -83,13 +78,9 @@ public:
     }
     void cancel() { cancelled=true; }
     bool done() const { return finished; }
-    void captureTick(uint16_t value) {
+    void captureTick(const std::array<uint8_t,16>& value) {
         std::lock_guard lock(mutex);
         frames.captureTick(GetTickCount64());
-        encoding=value;
-    }
-    void setCapability(const std::array<uint8_t,16>& value) {
-        std::lock_guard lock(mutex);
         capability=value;
     }
     bool takeKeyRequest() { return keyRequested.exchange(false); }

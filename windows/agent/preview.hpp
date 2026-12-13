@@ -301,9 +301,6 @@ public:
         }
         return value;
     }
-    uint16_t encodingInfo() const {
-        return encoding ? uint16_t((encoding->hardware ? 0x100 : 0x200) | encoding->tier) : 0;
-    }
     bool requestKey() { return encoding && encoding->requestKey(); }
     ~Preview() {
         close(deferred);
