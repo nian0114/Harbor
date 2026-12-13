@@ -127,7 +127,11 @@ final class ClaudeHookTests: XCTestCase {
         try runInteractiveClaude(awaitIdle:true)
     }
 
-    private func runInteractiveClaude(awaitIdle:Bool) throws {
+    func testInteractiveClaudeReadsAndAcknowledgesBoardMessage() throws {
+        try runInteractiveClaude(awaitIdle:false,receipt:true)
+    }
+
+    private func runInteractiveClaude(awaitIdle:Bool,receipt:Bool = false) throws {
         let env = ProcessInfo.processInfo.environment
         guard let executable = env["HARBOR_TEST_CLAUDE"], let harbor = env["HARBOR_TEST_EXECUTABLE"] else {
             throw XCTSkip("Set HARBOR_TEST_CLAUDE and HARBOR_TEST_EXECUTABLE to test the installed CLI")
@@ -164,8 +168,41 @@ final class ClaudeHookTests: XCTestCase {
             #"{"type":"content_block_stop","index":0}"#,
             #"{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":4}}"#
         ])
+        let messageID = UUID()
+        let marker = UUID().uuidString
+        let commands = ["./board hello","./board read \(messageID.uuidString)","./board ack \(messageID.uuidString)"]
+        let calls = try commands.enumerated().map { index, command in
+            let input = String(decoding:try JSONEncoder().encode(["command":command]),as:UTF8.self)
+            let encoded = String(decoding:try JSONEncoder().encode(input),as:UTF8.self)
+            return try response([
+                #"{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_board_\#(index)","name":"Bash","input":{}}}"#,
+                #"{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":\#(encoded)}}"#,
+                #"{"type":"content_block_stop","index":0}"#,
+                #"{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":4}}"#
+            ])
+        }
         let server = try LoopbackHTTPServer { request in
             guard request.path.hasPrefix("/v1/messages") else { return .init(status:404) }
+            if receipt {
+                guard let json = try? JSONSerialization.jsonObject(with:request.body) as? [String:Any],
+                      let messages = json["messages"] as? [[String:Any]] else { return .init(status:400) }
+                let results = messages.compactMap { $0["content"] as? [[String:Any]] }.flatMap { $0 }
+                    .filter { $0["type"] as? String == "tool_result" }
+                let step = results.count
+                let valid = results.enumerated().allSatisfy { index, result in
+                    result["tool_use_id"] as? String == "toolu_board_\(index)" && result["is_error"] as? Bool != true
+                }
+                let decoder = JSONDecoder()
+                decoder.dateDecodingStrategy = .secondsSince1970
+                let replies = results.compactMap { result -> BoardRPCReply? in
+                    guard let text = result["content"] as? String else { return nil }
+                    return try? decoder.decode(BoardRPCReply.self,from:Data(text.utf8))
+                }
+                let succeeded = replies.count == step && replies.allSatisfy { $0.ok && $0.version == 1 }
+                let read = step < 2 || (succeeded && replies[1].message?.id == messageID && replies[1].message?.summary == marker)
+                let answer = valid && succeeded && read && step < calls.count ? calls[step] : reply
+                return .init(headers:["Content-Type":"text/event-stream"],body:Data(answer.utf8))
+            }
             let answer = awaitIdle && !String(decoding:request.body,as:UTF8.self).contains("Harbor assignment ") ? reply : stream
             return .init(headers:["Content-Type":"text/event-stream"],body:Data(answer.utf8))
         }
@@ -174,6 +211,10 @@ final class ClaudeHookTests: XCTestCase {
         launch.directory = project.path
         launch.modelID = "claude-sonnet-4-6"
         launch.customArguments = ["--setting-sources","","--tools","Write","--",awaitIdle ? "Say ready" : "Create fixture.txt"]
+        if receipt {
+            launch.customArguments = ["--setting-sources","","--tools","Bash","--allowedTools"] +
+                commands.map { "Bash(\($0))" } + ["--","Receive the local fixture message"]
+        }
         let bin = URL(fileURLWithPath:executable).deletingLastPathComponent().path
         let plan = try AgentLaunchPlan.prepare(tool:.claude,configuration:launch,
             inherited:["HOME":home.path,"CLAUDE_CONFIG_DIR":home.path,"PATH":bin+":/usr/bin:/bin",
@@ -214,13 +255,33 @@ final class ClaudeHookTests: XCTestCase {
         member.tool = .claude
         var work = CollaborationGraph.Work(name:"Review fixture")
         work.assignments = [.init(memberID:member.id)]
-        graph.members = [member]
+        let sender = CollaborationGraph.Member(name:"Sender",binding:.init(tabID:UUID(),paneID:UUID()))
+        graph.members = receipt ? [member,sender] : [member]
+        if receipt { work.assignments.append(.init(memberID:sender.id)) }
         graph.works = [work]
         let board = try CollaborationBoard(directory:home.appendingPathComponent("board"),initialGraph:graph)
         defer { board.close() }
         let runtime = BoardLocalRuntime(board:board,executable:URL(fileURLWithPath:harbor))
         defer { runtime.stop() }
         var expectedLine: String?
+        if receipt {
+            try runtime.synchronize([member.id:process])
+            let helper = try XCTUnwrap(runtime.attachments[member.id]?.helper)
+            try FileManager.default.createSymbolicLink(at:project.appendingPathComponent("board"),withDestinationURL:helper)
+            let author = try board.register(member:sender.id,process:UUID())
+            var status = AgentAvailability()
+            status.processIdentity = author.processIdentity
+            status.connected = true
+            status.agentVerified = true
+            status.input = .idle
+            try board.updateAvailability(member:sender.id,status,at:Date())
+            try board.hello(author)
+            var post = BoardPost(channel:graph.id,workID:work.id,round:1,kind:.question,summary:marker)
+            post.id = messageID
+            post.audience = .members
+            post.recipients = [member.id]
+            try board.post(post,credential:author,at:Date())
+        }
         if awaitIdle {
             try runtime.synchronize([member.id:process])
             let hello = Process()
@@ -257,6 +318,16 @@ final class ClaudeHookTests: XCTestCase {
             }
             let observation = hook.sample(process,inputGeneration:generation)
             let state = observation?.input
+            if receipt {
+                if observation?.completedAt != nil {
+                    let snapshot = board.snapshot
+                    XCTAssertEqual(snapshot.availability[member.id]?.contractAcknowledged,true)
+                    let message = try XCTUnwrap(snapshot.messages.first { $0.id == messageID })
+                    XCTAssertEqual(message.deliveries[member.id],.acknowledged)
+                    return
+                }
+                continue
+            }
             if awaitIdle && generation == 0 && state == .idle {
                 XCTAssertNotNil(observation?.completedAt)
                 var state = try XCTUnwrap(board.snapshot.availability[member.id])

@@ -1,5 +1,7 @@
 # macOS ab87a43 → d16a114 增量实施
 
+Task 20（2026-12-13）基于 `2e30b2d8`，真实交互式 Claude Code 2.1.197 在隔离 PTY 通过 Bash 调用临时成员助手 hello、read 和 ack。本机模拟服务仅在 RPC 成功且读取的消息 ID 与随机摘要一致后要求 ack。任务板确认成员已接受通信契约，指定消息的回执为 acknowledged。52 项回归通过。发送者由测试程序模拟，工具调用顺序由回环服务指定，多成员自主调度待验。
+
 Task 20（2026-12-13）基于 `0957b7fd`，本机 Claude Code 2.1.197 在交互 PTY 一次收到完整任务提示和回车后，80 秒内没有进入第二轮权限等待。使用括号粘贴包裹正文，回车放在结束标记之后，约 62 秒通过。测试驱动运行成员助手 hello，收到真实空闲通知后调用 board 自动领票，将正式提示写入 PTY，核对模拟服务收到的任务与票据、去重及权限等待。51 项模型与 CLI 测试和 32 项 AppKit 测试通过。AppKit 投递用记录程序单独验证，真实 CLI 自主调用助手及回执仍待验。
 
 Task 20（2026-12-13）基于 `b62de286`，交互式 Claude Code 2.1.197 在同一 PTY 连续运行两轮。第一轮由本机模拟服务返回文本，收到 Stop 和 idle_prompt 后，测试驱动才输入第二条提示并递增输入代次。空闲信号立即失效，第二轮触发真实权限等待，目标文件未写入。单项用时 62.7 秒，51 项模型与 CLI 回归通过。第二轮输入由测试驱动发送，多成员自动调度待验。
@@ -105,7 +107,7 @@ Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper �
 | 2882ba5 | 多成员工作画布 | FR-23 | 依赖图和检查节点 | 四场景 | CollaborationCanvasTests | 两档缩放下交叉线选择、删除与撤销通过。8 节点反向依赖图 2× 截图复核通过，4 条纵线独立可选，同排水平段无重叠 | 验证通过 |
 | 2882ba5 | 多 PTY 任务运行 | FR-23 | 本地任务通知与 SSH Board 通道 | 模拟调度 | WorkspaceBoardRuntimeTests、CollaborationCanvasTests | 隔离 sshd 双向消息通过，远端 CLI 自动派发待验 | 实现中 |
 | 2bffc4b | 岗位与 Prompt | FR-23 | 成员配置和预览 | 岗位模板 | CollaborationGraphTests、ClaudeHookTests | Claude Code 2.1.197 打印模式回环请求含岗位模板与任务 ID，交互式成员自主读取待验 | 已实现待验证 |
-| 2bffc4b | CLI 输出契约 | FR-23 | board 回执和 Claude hooks | Q8 | CollaborationBoardTests、ClaudeHookTests | 真实 CLI 的 Stop 与 429 通过回环验证，交互式空闲、输入失效与权限等待通过，自动回执联验待验 | 实现中 |
+| 2bffc4b | CLI 输出契约 | FR-23 | board 回执和 Claude hooks | Q8 | CollaborationBoardTests、ClaudeHookTests | 真实 CLI 的 Stop 与 429 通过回环验证，交互式空闲、输入失效、权限等待及模拟服务驱动的 hello、read、ack 通过，多成员联验待验 | 已实现待验证 |
 | 24abaa7 | 服务条款与人工确认 | FR-23 | 未知输入状态保护、成员栏权限提醒 | Q9 | AgentCollaborationEntryTests、WorkspaceBoardRuntimeTests、ClaudeHookTests | 真实 PTY 注入权限事件，红锁、无障碍提示、迟到空闲不投递通过。真实交互 Claude Code 权限等待通过，完整界面联验待验 | 已实现待验证 |
 | 24abaa7 | 按需成员与调度 | FR-23 | 备用成员、冷却 | Q10 | CollaborationEngineTests、ClaudeHookTests | 两个真实 Claude Code 进程同一 board 人工指派接替通过，交互式自动接替待验 | 实现中 |
 | 3ec6c3d | 画布主题和停靠设置 | FR-23 | 协作画布抽屉 | 主题切换 | CollaborationCanvasTests | 6 套主题 × 900/1440 点窗口的 12 张 Retina 截图复核通过。画布与设置窗不重叠，滚动后关闭按钮位置保持 | 验证通过 |
