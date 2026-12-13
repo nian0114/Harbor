@@ -1,6 +1,6 @@
 #pragma once
 
-#include "cadence.hpp"
+#include "../encoder.hpp"
 #include <dxgi1_2.h>
 #include <windows.graphics.directx.direct3d11.interop.h>
 #include <windows.foundation.h>
@@ -13,16 +13,8 @@ using ABI::Windows::Graphics::SizeInt32;
 
 #define PROBE_CHECK(expr) do { const HRESULT result_ = (expr); if (FAILED(result_)) return result_; } while (0)
 
-static int64_t now() {
-    static const auto frequency = [] {
-        LARGE_INTEGER value{};
-        QueryPerformanceFrequency(&value);
-        return value.QuadPart;
-    }();
-    LARGE_INTEGER counter{};
-    QueryPerformanceCounter(&counter);
-    return counter.QuadPart / frequency * ticks + counter.QuadPart % frequency * ticks / frequency;
-}
+using harbor::now;
+using harbor::Encoder;
 
 template<class T>
 static void closeObject(ComPtr<T>& object) {
@@ -33,7 +25,6 @@ static void closeObject(ComPtr<T>& object) {
 
 }
 #include "conversion.hpp"
-#include "encoder.hpp"
 
 namespace probe {
 struct ProcessCPU {
