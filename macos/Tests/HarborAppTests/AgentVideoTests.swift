@@ -102,6 +102,27 @@ final class AgentVideoTests: XCTestCase {
         }
     }
 
+    func testWindowIdentityEnvelope() throws {
+        var header = Data("HAW1".utf8)
+        header += Data([2,0,0,0, 1,0,0,0,0,0,0,0, 3,0,0,0, 4,0,0,0,
+                        5,0,0,0,0,0,0,0, 8,7,6,5,4,3,2,1])
+        let source = try XCTUnwrap(AgentWindowIdentity(header))
+        XCTAssertEqual(source.generation,0x0102030405060708)
+        XCTAssertEqual(source.session,2)
+        XCTAssertEqual(source.handle,1)
+        XCTAssertEqual(source.pid,3)
+        XCTAssertEqual(source.thread,4)
+        XCTAssertEqual(source.created,5)
+        XCTAssertNil(AgentWindowIdentity(header.dropLast()))
+        for i in [0,4,8,16,20,24,32] {
+            var changed = header
+            changed[i] += 1
+            XCTAssertNotEqual(AgentWindowIdentity(changed),source)
+        }
+        header[16] = 0
+        XCTAssertNil(AgentWindowIdentity(header))
+    }
+
     func testH264FixtureAndMetalColor() throws {
         guard let path = ProcessInfo.processInfo.environment["HARBOR_H264_FIXTURE"] else {
             throw XCTSkip("Generate a fixture with scripts/test-agent-encoder.py --output PATH")

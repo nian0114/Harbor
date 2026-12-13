@@ -18,6 +18,9 @@ int main() {
     static_assert(previewBounds(8192,1).height==1);
     harbor::WindowConsent consent;
     harbor::WindowIdentity w{1,2,3,4,5};
+    auto header=w.header(0x0102030405060708ULL);
+    assert(header[0]=='H' && header[3]=='1' && header[4]==2 && header[8]==1 &&
+           header[16]==3 && header[20]==4 && header[24]==5 && header[32]==8 && header[39]==1);
     assert(!consent.confirm(w,w,1));
     assert(!consent.confirm({}, {},0));
     auto generation = consent.confirm(w,w,2);

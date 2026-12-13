@@ -73,7 +73,7 @@ public:
     void cancel() { cancelled=true; }
     bool done() const { return finished; }
     bool connected() const { return linked && !cancelled && !finished; }
-    bool sendPicture(std::span<const uint8_t> bytes,uint16_t width,uint16_t height,
+    bool sendPicture(const std::array<uint8_t,40>& header,std::span<const uint8_t> bytes,uint16_t width,uint16_t height,
                      uint64_t capture,uint64_t encoded) {
         if (!connected()) return false;
         auto frame=pack.picture(bytes,width,height,capture,encoded);
@@ -82,6 +82,7 @@ public:
             cancel();
             return false;
         }
+        frame.insert(frame.begin(),header.begin(),header.end());
         frames.push_back(std::move(frame));
         return true;
     }
