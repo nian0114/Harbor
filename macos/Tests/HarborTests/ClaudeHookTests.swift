@@ -128,7 +128,34 @@ final class ClaudeHookTests: XCTestCase {
         XCTAssertEqual(run.phase,.passed)
     }
 
-    private func runLocalClaude(rateLimited:Bool,shared:CollaborationBoard? = nil) throws {
+    func testManualClaudeReviewReturnsWorkThenAcceptsSecondRound() throws {
+        let directory=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:directory) }
+        var graph=CollaborationGraph()
+        graph.members=["Implementer","Reviewer"].map { .init(name:$0,tool:.claude,binding:.init(tabID:UUID(),paneID:UUID())) }
+        var job=CollaborationGraph.Work(name:"Implement API")
+        job.assignments=[.init(memberID:graph.members[0].id,role:.backend,prompt:"Implement the API contract.")]
+        var review=CollaborationGraph.Work(name:"Review API",kind:.review)
+        review.assignments=[.init(memberID:graph.members[1].id,role:.testing,prompt:"Verify the API contract.")]
+        review.reworkTarget=job.id
+        graph.works=[job,review]
+        graph.edges=[.init(from:job.id,to:review.id)]
+        let board=try CollaborationBoard(directory:directory,initialGraph:graph)
+        defer { board.close() }
+        for round in 1...2 {
+            try runLocalClaude(rateLimited:false,shared:board,work:job)
+            XCTAssertEqual(board.snapshot.engine.runs[job.id]?.round,round)
+            try runLocalClaude(rateLimited:false,shared:board,work:review,reject:round == 1)
+            let run=try XCTUnwrap(board.snapshot.engine.runs[job.id])
+            XCTAssertEqual(run.round,2)
+            XCTAssertEqual(run.history.count,1)
+            XCTAssertEqual(run.results.count,round-1)
+        }
+        XCTAssertEqual(board.snapshot.engine.runs[review.id]?.phase,.passed)
+    }
+
+    private func runLocalClaude(rateLimited:Bool,shared:CollaborationBoard? = nil,
+                                work:CollaborationGraph.Work? = nil,reject:Bool = false) throws {
         let env = ProcessInfo.processInfo.environment
         guard let executable = env["HARBOR_TEST_CLAUDE"], let harbor = env["HARBOR_TEST_EXECUTABLE"] else {
             throw XCTSkip("Set HARBOR_TEST_CLAUDE and HARBOR_TEST_EXECUTABLE to test the installed CLI")
@@ -138,10 +165,11 @@ final class ClaudeHookTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at:home) }
         let hook = try ClaudeHook()
         struct Event:Decodable { let type:String }
+        let response=reject ? "missing-api-field" : "harbor-loopback-ok"
         let stream = try [
             #"{"type":"message_start","message":{"id":"msg_local","type":"message","role":"assistant","model":"claude-sonnet-4-6","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":0}}}"#,
             #"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
-            #"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"harbor-loopback-ok"}}"#,
+            #"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\#(response)"}}"#,
             #"{"type":"content_block_stop","index":0}"#,
             #"{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":4}}"#,
             #"{"type":"message_stop"}"#
@@ -199,8 +227,9 @@ final class ClaudeHookTests: XCTestCase {
         workflow.works=[job]
         if let shared {
             workflow=shared.snapshot.engine.graph
-            actor=workflow.members[rateLimited ? 0 : 1]
-            job=workflow.works[0]
+            job=work ?? workflow.works[0]
+            let memberID=work?.assignments.first?.memberID ?? workflow.members[rateLimited ? 0 : 1].id
+            actor=try XCTUnwrap(workflow.members.first { $0.id == memberID })
         }
         let inbox=try shared ?? CollaborationBoard(directory:home.appendingPathComponent("inbox"),initialGraph:workflow)
         defer { if shared == nil { inbox.close() } }
@@ -216,7 +245,7 @@ final class ClaudeHookTests: XCTestCase {
         let expected=try XCTUnwrap(job.assignments.first { $0.memberID == actor.id })
         XCTAssertEqual(task.assignment,expected)
         XCTAssertEqual(task.ticket?.id,ticket.id)
-        if shared != nil, !rateLimited {
+        if shared != nil, work == nil, !rateLimited {
             let first=workflow.members[0].id
             let status=try XCTUnwrap(inbox.snapshot.availability[first])
             let expired=try XCTUnwrap(status.cooldown.availableAt).addingTimeInterval(1)
@@ -224,7 +253,17 @@ final class ClaudeHookTests: XCTestCase {
             XCTAssertEqual(inbox.snapshot.engine.runs[job.id]?.tickets,[ticket])
         }
         // The test harness carries the manual task to the print-mode CLI.
-        input.fileHandleForWriting.write(try JSONEncoder().encode(task))
+        var prompt=try JSONEncoder().encode(task)
+        var previous:BoardMessage?
+        if work != nil, let last=inbox.snapshot.messages.last {
+            let message=try inbox.read(last.id,credential:identity).0
+            XCTAssertEqual(message.kind,job.kind == .review ? .deliver : .check)
+            XCTAssertEqual(message.round,job.kind == .review ? ticket.round : ticket.round-1)
+            prompt.append(10)
+            prompt.append(try JSONEncoder().encode(message))
+            previous=message
+        }
+        input.fileHandleForWriting.write(prompt)
         input.fileHandleForWriting.closeFile()
         let deadline = Date().addingTimeInterval(12)
         var working = false
@@ -239,7 +278,7 @@ final class ClaudeHookTests: XCTestCase {
             guard !child.isRunning else { return XCTFail("CLI did not finish a loopback turn") }
             XCTAssertEqual(child.terminationStatus,0)
             let answer=String(decoding:output.fileHandleForReading.readDataToEndOfFile(),as:UTF8.self).trimmingCharacters(in:.whitespacesAndNewlines)
-            XCTAssertEqual(answer,"harbor-loopback-ok")
+            XCTAssertEqual(answer,response)
             let request=try XCTUnwrap(server.requests.first { $0.path.hasPrefix("/v1/messages") })
             let body=try XCTUnwrap(JSONSerialization.jsonObject(with:request.body) as? [String:Any])
             XCTAssertEqual(body["model"] as? String,config.modelID)
@@ -251,15 +290,32 @@ final class ClaudeHookTests: XCTestCase {
                 XCTAssertFalse(text.contains(other.prompt))
             }
             XCTAssertTrue(text.contains(ticket.id.uuidString))
+            if let previous {
+                XCTAssertTrue(text.contains(previous.id.uuidString))
+                XCTAssertTrue(text.contains(previous.summary))
+                XCTAssertTrue(try inbox.acknowledge(previous.id,credential:identity))
+                XCTAssertFalse(try inbox.acknowledge(previous.id,credential:identity))
+            }
             XCTAssertFalse(text.contains(identity.token))
             let sample=try XCTUnwrap(hook.sample(process,inputGeneration:0))
             XCTAssertNotNil(sample.completedAt)
             XCTAssertNil(sample.limit)
             XCTAssertNotEqual(sample.input,.idle)
-            var delivery=BoardPost(channel:workflow.id,workID:job.id,round:ticket.round,kind:.deliver,summary:answer)
+            var delivery=BoardPost(channel:workflow.id,workID:job.id,round:ticket.round,
+                                   kind:job.kind == .review ? .check : .deliver,summary:answer)
+            if work != nil {
+                delivery.audience = .members
+                delivery.recipients=workflow.members.map(\.id).filter { $0 != actor.id }
+            }
+            if job.kind == .review {
+                delivery.result = answer == "missing-api-field" ? .fail : .pass
+                let target=try XCTUnwrap(job.reworkTarget)
+                let result=try XCTUnwrap(inbox.snapshot.engine.runs[target]?.results.first)
+                delivery.evidence=[.init(kind:.message,location:result.messageID.uuidString)]
+            }
             delivery.ticketID=ticket.id
             try inbox.post(delivery,credential:identity,at:Date())
-            XCTAssertEqual(inbox.snapshot.engine.runs[job.id]?.phase,.passed)
+            if !reject { XCTAssertEqual(inbox.snapshot.engine.runs[job.id]?.phase,.passed) }
             return
         }
         let limit = try XCTUnwrap(hook.sample(process,inputGeneration:0)?.limit)
