@@ -2,6 +2,8 @@
 
 ## 2026-12-14 · 静止恢复呈现延迟
 
+基于 `b74c36a5` 修正计时起点。探针在首次恢复调用 Present 之前记录 `resumePresentStartQPC100ns`，返回后仍以 `resumeQPC100ns` 统计提交量。报告用前者计算恢复延迟，另列 `presentCallMS`。旧日志标记 `resumeOrigin=presentReturn`，未包含调用等待，不能与 `presentStart` 直接比较。合成测试覆盖呈现早于调用返回和时间戳逆序，21 项报告测试与 Windows x64 交叉构建通过，实机待验。
+
 Task 30 基于 `edb9a9f1`，Agent 路径在最长呈现间隔结束时保存对应帧号、Mac 呈现时间、当时的时钟偏移和半程往返误差。`idle.resumeToPresentation` 从 Windows 探针恢复提交时刻算到 Mac 首个实际呈现的恢复帧。若首帧丢失，记录实际帧号及遗漏数。无对时样本或帧号不符时标记 `resumeTimingMissing`，时序矛盾标记 `resumeClockAlignment`。原生 RAIL 缺少对时数据，不输出跨机估计值。
 
 64 项 Mac 视频与渲染测试、21 项报告测试通过。合成时间戳验证 35 ms 估计值及 33 至 37 ms 区间。尚无 Windows 实机恢复延迟数据。

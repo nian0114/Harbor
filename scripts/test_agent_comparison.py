@@ -190,6 +190,16 @@ class Comparison(unittest.TestCase):
         self.assertAlmostEqual(latency["estimateMS"], 35)
         self.assertAlmostEqual(latency["lowerMS"], 33)
         self.assertAlmostEqual(latency["upperMS"], 37)
+        self.assertEqual(run()["idle"]["resumeOrigin"], "presentReturn")
+        probe["resumePresentStartQPC100ns"] = probe["resumeQPC100ns"]
+        probe["resumeQPC100ns"] += 400000
+        idle = run()["idle"]
+        self.assertEqual(idle["presentCallMS"], 40)
+        self.assertAlmostEqual(idle["resumeToPresentation"]["estimateMS"], 35)
+        probe["resumeQPC100ns"] -= 400001
+        self.assertIn("resumeSource", run()["issues"])
+        self.assertIsNone(run()["idle"]["resumeToPresentation"])
+        probe["resumeQPC100ns"] += 1
         report["gapPresentation"]["present"] = 150.99
         self.assertIn("resumeClockAlignment", run()["issues"])
         self.assertIsNone(run()["idle"]["resumeToPresentation"])

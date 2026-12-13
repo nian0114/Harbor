@@ -147,8 +147,12 @@ def uncovered_seconds(counts, missing_frames):
 def idle_metrics(probe, native, report, counts, issues):
     pacing = report["pacing"]
     resume = probe["resumeMarker"]
-    offset = (probe["resumeQPC100ns"]-probe["startQPC100ns"])/1e7
+    returned = probe["resumeQPC100ns"]
+    started = probe.get("resumePresentStartQPC100ns", returned)
+    legacy = "resumePresentStartQPC100ns" not in probe
+    offset = (started-probe["startQPC100ns"])/1e7
     if (counts is None or not 50 <= offset < 60 or
+            not started <= returned < probe["startQPC100ns"]+600000000 or
             resume != probe["firstSubmittedMarker"]+sum(counts[:50])):
         issues.add("resumeSource")
     if counts and any(counts[10:50]):
@@ -171,7 +175,7 @@ def idle_metrics(probe, native, report, counts, issues):
             present, delta, error = (gap[k] for k in ("present", "offset", "uncertainty"))
             if not all(math.isfinite(v) for v in (present, delta, error)) or not 0 <= error < 0.5:
                 raise ValueError("invalid resume clock sample")
-            elapsed = present-delta-probe["resumeQPC100ns"]/1e7
+            elapsed = present-delta-started/1e7
             if elapsed < -error or present > pacing["lastTimes"]["present"]:
                 issues.add("resumeClockAlignment")
             else:
@@ -194,6 +198,8 @@ def idle_metrics(probe, native, report, counts, issues):
     if active_hz < probe["targetFPS"]-0.5:
         issues.add("activeRate")
     return dict(resumeMarker=resume, resumeSourceSeconds=offset, missedAfterResume=missed,
+                resumeOrigin="presentReturn" if legacy else "presentStart",
+                presentCallMS=None if legacy or "resumeSource" in issues else (returned-started)/1e4,
                 resumeToPresentation=latency,
                 presentedPerActiveSecond=active_hz,
                 rdpMbps=bandwidth(mac, "rdpBytes"), agentMbps=bandwidth(mac, "agentBytes"),
