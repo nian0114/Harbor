@@ -1,0 +1,182 @@
+import AppKit
+import CHarbor
+import CryptoKit
+import HarborKit
+import Network
+
+final class AgentPairPanel: NSObject, NSWindowDelegate {
+    private weak var session: RdSession?
+    private let window = NSWindow(contentRect: NSRect(x:0,y:0,width:640,height:238),
+                                  styleMask:[.titled,.closable], backing:.buffered, defer:false)
+    private let addresses = NSPopUpButton()
+    private let status = NSTextField(labelWithString:"")
+    private let fingerprints = NSTextField(labelWithString:"")
+    private let approve = NSButton(title:L("确认指纹"),target:nil,action:nil)
+    private let start = NSButton(title:L("发起配对"),target:nil,action:nil)
+    private var listener: NWListener?
+    private var timer: Timer?
+    private var deadline = ContinuousClock.now
+    private var snapshot: hb_agent_pair?
+    private var active = false
+
+    static func localAddresses() -> [String] {
+        var first: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&first)==0, let first else { return [] }
+        defer { freeifaddrs(first) }
+        var result = Set<String>()
+        for item in sequence(first:first,next:{ $0.pointee.ifa_next }) {
+            let interface = item.pointee
+            guard interface.ifa_flags & UInt32(IFF_UP|IFF_LOOPBACK) == UInt32(IFF_UP),
+                  let addr = interface.ifa_addr, addr.pointee.sa_family == AF_INET else { continue }
+            var buffer = [CChar](repeating:0,count:Int(INET_ADDRSTRLEN))
+            if getnameinfo(addr,socklen_t(addr.pointee.sa_len),&buffer,socklen_t(buffer.count),nil,0,NI_NUMERICHOST)==0 {
+                result.insert(String(cString:buffer))
+            }
+        }
+        return result.sorted()
+    }
+
+    init(_ session: RdSession) {
+        self.session = session
+        super.init()
+        window.title = L("Harbor Agent 配对")
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        addresses.addItems(withTitles:Self.localAddresses())
+        status.stringValue = addresses.numberOfItems == 0 ? L("没有可用的本机 IPv4 地址") : L("选择 Mac 的局域网地址")
+        start.isEnabled = addresses.numberOfItems > 0
+        start.target = self
+        start.action = #selector(begin)
+        approve.target = self
+        approve.action = #selector(confirm)
+        approve.isEnabled = false
+        let stop = NSButton(title:L("停止并关闭"),target:self,action:#selector(close))
+        fingerprints.font = .monospacedSystemFont(ofSize:12,weight:.regular)
+        fingerprints.maximumNumberOfLines = 2
+        fingerprints.isSelectable = true
+        let layout: [(NSView,NSRect)] = [
+            (addresses,NSRect(x:18,y:182,width:270,height:30)),
+            (start,NSRect(x:292,y:182,width:150,height:30)),
+            (status,NSRect(x:20,y:144,width:600,height:24)),
+            (fingerprints,NSRect(x:20,y:80,width:600,height:54)),
+            (approve,NSRect(x:292,y:18,width:165,height:32)),
+            (stop,NSRect(x:460,y:18,width:162,height:32))]
+        for (view,frame) in layout {
+            view.frame = frame
+            window.contentView?.addSubview(view)
+        }
+        window.center()
+    }
+
+    func show() { window.makeKeyAndOrderFront(nil) }
+    @objc func close() { window.close() }
+    func windowWillClose(_ notification: Notification) {
+        timer?.invalidate()
+        timer = nil
+        listener?.cancel()
+        listener = nil
+        if active { session?.revokeAgent() }
+        active = false
+        session?.pairPanel = nil
+        session = nil
+    }
+
+    @objc private func begin() {
+        guard start.isEnabled, let address = addresses.titleOfSelectedItem,
+              let ip = IPv4Address(address) else { return }
+        start.isEnabled = false
+        addresses.isEnabled = false
+        status.stringValue = L("正在创建配对身份…")
+        DispatchQueue.global(qos:.userInitiated).async { [weak self] in
+            let identity = AgentSessionIdentity()
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.session != nil else { return }
+                guard let identity else { self.failed(); return }
+                self.listen(ip,identity)
+            }
+        }
+    }
+
+    private func failed() {
+        listener?.cancel()
+        listener = nil
+        start.isEnabled = true
+        addresses.isEnabled = true
+        status.stringValue = L("无法发起配对，请检查地址和 RDP 连接")
+    }
+
+    private func listen(_ ip: IPv4Address,_ identity: AgentSessionIdentity) {
+        let options = NWProtocolQUIC.Options(alpn:["harbor-agent-v1"])
+        let tls = options.securityProtocolOptions
+        guard let local = sec_identity_create(identity.identity) else { failed(); return }
+        sec_protocol_options_set_local_identity(tls,local)
+        sec_protocol_options_set_peer_authentication_required(tls,true)
+        sec_protocol_options_set_verify_block(tls,{ [weak self] _,trust,complete in
+            let peer = sec_trust_copy_ref(trust).takeRetainedValue()
+            guard let chain = SecTrustCopyCertificateChain(peer) as? [SecCertificate],
+                  let leaf = chain.first, let current = self?.grant else { complete(false); return }
+            let digest = Data(SHA256.hash(data:SecCertificateCopyData(leaf) as Data))
+            complete(digest == withUnsafeBytes(of:current.agent) { Data($0) })
+        },.main)
+        let parameters = NWParameters(quic:options)
+        parameters.requiredLocalEndpoint = .hostPort(host:.ipv4(ip),port:.any)
+        guard let server = try? NWListener(using:parameters) else { failed(); return }
+        listener = server
+        server.newConnectionHandler = { $0.cancel() }
+        server.stateUpdateHandler = { [weak self,weak server] state in
+            guard let self, let server, self.listener === server else { return }
+            switch state {
+            case .ready:
+                guard !self.active else { return }
+                guard let port = server.port, self.session?.offerAgent(identity,ipv4:Array(ip.rawValue),port:port.rawValue)==true else {
+                    self.failed()
+                    return
+                }
+                self.active = true
+                self.deadline = .now + .seconds(120)
+                let timer = Timer(timeInterval:0.2,repeats:true) { [weak self] _ in self?.refresh() }
+                self.timer = timer
+                RunLoop.main.add(timer,forMode:.common)
+                self.refresh()
+            case .failed, .waiting:
+                if self.active { self.close() } else { self.failed() }
+            default: break
+            }
+        }
+        server.start(queue:.main)
+    }
+
+    private var grant: hb_agent_pair? {
+        guard var seen = snapshot, var current = session?.agentOffer,
+              current.action == HB_PAIR_GRANTED, hb_pair_matches(&seen,&current) else { return nil }
+        return current
+    }
+
+    static func fingerprint(_ bytes: Data) -> String {
+        stride(from:0,to:bytes.count,by:4).map { i in
+            bytes.dropFirst(i).prefix(4).map { String(format:"%02X",$0) }.joined()
+        }.joined(separator:" ")
+    }
+
+    private func refresh() {
+        guard var pair = session?.agentOffer, pair.action == HB_PAIR_GRANTED || ContinuousClock.now < deadline else {
+            close()
+            return
+        }
+        if var shown = snapshot, shown.action == pair.action, hb_pair_matches(&shown,&pair) { return }
+        let mac = Self.fingerprint(withUnsafeBytes(of:pair.mac) { Data($0) })
+        let agent = withUnsafeBytes(of:pair.agent) { Data($0) }
+        let peer = agent.contains(where:{ $0 != 0 }) ? Self.fingerprint(agent) : "…"
+        fingerprints.stringValue = "Mac    " + mac + "\nAgent  " + peer
+        snapshot = pair
+        approve.isEnabled = pair.action == HB_PAIR_WAIT
+        if pair.action == HB_PAIR_GRANTED { status.stringValue = L("已配对，尚未共享画面") }
+        else if pair.action == HB_PAIR_WAIT { status.stringValue = L("请核对两端的证书指纹") }
+        else { status.stringValue = L("正在等待 Windows Agent 确认…") }
+    }
+
+    @objc private func confirm() {
+        guard let snapshot, ContinuousClock.now < deadline, session?.approveAgent(snapshot)==true else { close(); return }
+        refresh()
+    }
+}

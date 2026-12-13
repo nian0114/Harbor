@@ -65,6 +65,7 @@ final class RdSession {
     var onEvent: ((hb_rd_event) -> Void)?
     var exited = false
     private(set) var catalog = RemoteAppCatalogInbox()
+    var pairPanel: AgentPairPanel?
     private(set) var timing = DesktopConnectionTiming()
 
     func allowCatalog(_ allow: Bool) {
@@ -118,6 +119,7 @@ final class RdSession {
         while rd != nil && hb_rd_next_event(rd, &ev) {
             timing.receive(ev)
             if ev.type == HB_RD_EV_EXIT {
+                pairPanel?.close()
                 exited = true
                 catalog = .init()
             }
@@ -237,6 +239,7 @@ final class RdSession {
     /// free_() 可在后台安全做 hb_rd_free（对齐 GTK g_source_remove
     /// 先于 worker join 的顺序）。
     func stopSource() {
+        pairPanel?.close()
         source?.cancel()
         source = nil
     }

@@ -2279,6 +2279,12 @@ extension DesktopTab {
                 }]
             if supportsRemoteApp {
                 if let session = rd, connected, !viewOnly, !unattendedConnection {
+                    entries.append(VMenuEntry(L("Harbor Agent 配对"),checked:session.agentOffer != nil,validate:valid) { [weak self,weak session] in
+                        guard let self, let session, self.rd === session, self.connected,
+                              !self.viewOnly, !self.unattendedConnection, !session.exited else { return }
+                        if session.pairPanel == nil { session.pairPanel = AgentPairPanel(session) }
+                        session.pairPanel?.show()
+                    })
                     entries.append(VMenuEntry(session.catalog.waiting ? L("取消接收 Helper 应用列表") : L("接收一次 Helper 应用列表"),
                                               validate:valid) { [weak self, weak session] in
                         guard let self, let session, self.rd === session, self.connected, !self.viewOnly else { return }

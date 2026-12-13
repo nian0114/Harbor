@@ -8,6 +8,8 @@ import CryptoKit
 
 final class RemoteAppLiveTests: XCTestCase {
     func testAgentSessionIdentity() throws {
+        XCTAssertEqual(AgentPairPanel.fingerprint(Data(0..<32)),
+                       "00010203 04050607 08090A0B 0C0D0E0F 10111213 14151617 18191A1B 1C1D1E1F")
         let first = try XCTUnwrap(AgentSessionIdentity())
         let second = try XCTUnwrap(AgentSessionIdentity())
         XCTAssertNotEqual(first.fingerprint, second.fingerprint)
