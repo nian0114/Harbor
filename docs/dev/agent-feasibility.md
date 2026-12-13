@@ -2,6 +2,8 @@
 
 ## 阶段 F · 主机设置与还原
 
+2026-12-14 基于 `57abdbc2`，每轮探针在测量前后分别保存 `policyStart` 和 `policyEnd`。其中 `DWMFRAMEINTERVAL` 与 `gpuPolicy` 使用整数表示已有值，`"absent"` 表示未配置，null 表示读取失败。对照脚本拒绝起止值不同、不同轮次或多窗口基线之间策略不同的数据。旧日志及读取失败时 `policyKnown=false`，不能用于证明配置。快照不证明已重启或设置实际生效。24 项报告测试和 Windows x64 交叉构建通过。
+
 2026-12-14 基于 `57b717b1`，Agent 打开 RDP settings 时重新读取两项 DWORD，探针共用读取逻辑。未配置时恢复命令只删除对应值，已有自定义值时恢复原数值，读取失败时仅显示查询命令。修改前保留原值与还原命令，管理员自行选择是否执行。程序不写入注册表。
 
 - [KB2885213](https://learn.microsoft.com/en-us/troubleshoot/windows-server/remote/frame-rate-limited-to-30-fps) 说明默认 30 FPS 限制、十进制 15 对应的 60 FPS 上限及修改后重启要求。只有实际测量才能确定目标档位。
