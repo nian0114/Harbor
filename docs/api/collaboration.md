@@ -92,6 +92,8 @@ For execution and audit, each issued assignment requires a result. Losing an
 active ticket leaves that delivery outstanding. Its place changes hands only
 when a replacement receives a new ticket. Unused concurrency does not create
 additional required results. The dispatch history retains both tickets.
+When a different executor takes over, the previous executor's blocked result
+leaves the current result set. Its original board message remains available.
 
 Review collects every primary result, in batches if necessary. All pass accepts;
 all fail returns to the referenced/configured responsible work without asking a
