@@ -84,8 +84,10 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             // Match the six-column reference; shrink fixed columns only when
             // needed to retain host space in a narrow pane.
             let scale = min(1, width*0.73/506)
-            let widths: [CGFloat] = [176*scale, width*0.12,
-                max(0, width*0.73-376*scale), width*0.15, 104*scale, 96*scale]
+            let extra = min(max(0,164-176*scale),max(0,width*0.15-72)+max(0,96*scale-64))
+            let fromProtocol = min(extra,max(0,width*0.15-72))
+            let widths: [CGFloat] = [176*scale+extra, width*0.12,
+                max(0, width*0.73-376*scale), width*0.15-fromProtocol, 104*scale, 96*scale-extra+fromProtocol]
             for (column,value) in zip(columns,widths) { column.width = max(0,value) }
         }
     }
@@ -181,6 +183,11 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
                    row: Int) -> NSView? {
         let e = rows[row]
         guard let cid = c?.identifier.rawValue else { return nil }
+        func label(_ text:String,mono:Bool=false,bold:Bool=false) -> NSTextField {
+            let field = vToolLabel(text,mono:mono,bold:bold)
+            field.toolTip = text
+            return field
+        }
         switch cid {
         case "result":
             let (txt, cls) = LogFormat.displayResult(e.result, reason: e.reason, durationS: e.dur)
@@ -205,15 +212,15 @@ final class LogsPage: NSView, NSTableViewDataSource, NSTableViewDelegate {
             ])
             return wrap
         case "date":
-            return vToolLabel(LogFormat.date(e.ts), mono: true)
+            return label(LogFormat.date(e.ts), mono: true)
         case "user":
-            return vToolLabel(e.user)
+            return label(e.user)
         case "host":
-            return vToolLabel(e.host, bold: true)
+            return label(e.host, bold: true)
         case "proto":
-            return vToolLabel(e.proto)
+            return label(e.proto)
         default:
-            return vToolLabel(LogFormat.duration(e.dur))
+            return label(LogFormat.duration(e.dur))
         }
     }
 
