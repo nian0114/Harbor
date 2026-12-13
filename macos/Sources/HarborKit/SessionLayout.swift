@@ -132,6 +132,7 @@ public struct SessionLayout: Codable, Equatable {
         public var x: Double, y: Double, width: Double, height: Double
         public var selectedTabID: UUID?
         public var selectedPinnedPage: String?
+        public var fullScreen: Bool?
         public var tabs: [Tab]
         public var detached: Bool
         public var sftpLeft: FileLocation?, sftpRight: FileLocation?

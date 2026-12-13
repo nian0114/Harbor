@@ -28,6 +28,15 @@ final class SessionLayoutTests: XCTestCase {
             panes:[local,ssh],split:split,focusedPaneID:ssh.id)
         return SessionLayout(cleanExit:true,restoreOnLaunch:true,windows:[.init(x:-1200,y:70,width:1100,height:780,selectedTabID:tab.id,tabs:[tab])])
     }
+    func testNativeFullScreenFlagIsOptionalForLegacyLayouts() throws {
+        var layout = fixture()
+        let legacy = try JSONEncoder().encode(layout)
+        XCTAssertFalse(String(decoding:legacy,as:UTF8.self).contains("fullScreen"))
+        XCTAssertNil(try JSONDecoder().decode(SessionLayout.self,from:legacy).windows.first?.fullScreen)
+        layout.windows[0].fullScreen = true
+        let data = try JSONEncoder().encode(layout)
+        XCTAssertEqual(try JSONDecoder().decode(SessionLayout.self,from:data),layout)
+    }
     private func directory() throws -> URL {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:url,withIntermediateDirectories:true)

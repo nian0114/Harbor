@@ -51,13 +51,16 @@ final class SessionRecoveryCoordinator {
     var pendingTabCount: Int { pending.reduce(0) { $0+$1.tabs.count } }
     func snapshot(cleanExit:Bool = false,restoreOnLaunch:Bool = false) -> SessionLayout {
         let windows = app?.mainWindows.map { window -> SessionLayout.Window in
-            let f = window.frame,selected = window.tabs.indices.contains(window.selTab) ? window.tabs[window.selTab] : nil
+            let f = window.frameBeforeFullScreen ?? window.frame
+            let selected = window.tabs.indices.contains(window.selTab) ? window.tabs[window.selTab] : nil
             let panes = window.sftpTab.sftp.panes
-            return .init(id:window.sessionLayoutID,x:f.minX,y:f.minY,width:f.width,height:f.height,
+            var record = SessionLayout.Window(id:window.sessionLayoutID,x:f.minX,y:f.minY,width:f.width,height:f.height,
                 selectedTabID:selected?.closable == true ? selected?.id : nil,
                 selectedPinnedPage:selected === window.sftpTab ? "sftp" : selected?.closable == false ? "vault" : nil,
                 tabs:window.tabs.compactMap(SessionRestoration.capture),detached:window.permitsRemoteImmersion,
                 sftpLeft:panes.first?.layoutLocation,sftpRight:panes.count > 1 ? panes[1].layoutLocation : nil)
+            if window.enteredFullScreen { record.fullScreen = true }
+            return record
         } ?? []
         return SessionLayout(cleanExit:cleanExit,restoreOnLaunch:restoreOnLaunch,windows:windows,
             pendingRecoveryWindows:pending.isEmpty ? nil : pending)
@@ -122,7 +125,7 @@ final class SessionRecoveryCoordinator {
             var frame = NSRect(origin:.init(x:record.x,y:record.y),size:size)
             if !NSScreen.screens.contains(where:{ $0.visibleFrame.intersection(frame).width >= 100 && $0.visibleFrame.intersection(frame).height >= 100 }),
                let screen = NSScreen.main { frame.origin = NSPoint(x:screen.visibleFrame.midX-size.width/2,y:screen.visibleFrame.midY-size.height/2) }
-            target.setFrame(frame,display:false)
+            if !target.styleMask.contains(.fullScreen) { target.setFrame(frame,display:false) }
             var failed = record; failed.tabs = []
             for (index,tab) in record.tabs.enumerated() {
                 if app.mainWindows.contains(where:{ $0.tabs.contains(where:{ $0.id == tab.id }) }) { continue }
@@ -134,6 +137,13 @@ final class SessionRecoveryCoordinator {
             if let id = record.selectedTabID,let index = target.tabs.firstIndex(where:{ $0.id == id }) { target.select(index) }
             else { target.select(record.selectedPinnedPage == "sftp" ? 1 : 0) }
             target.suspendsRestoredActivation = false
+            if record.fullScreen == true, existing == nil {
+                DispatchQueue.main.async { [weak target] in
+                    guard let target, target.isVisible, !target.styleMask.contains(.fullScreen),
+                          target.frameBeforeFullScreen == nil else { return }
+                    target.toggleFullScreen(nil)
+                }
+            }
             if activateLocal,target.tabs.indices.contains(target.selTab) {
                 // Local processes cannot cause password/Touch ID cascades.
                 let tab = target.tabs[target.selTab]
