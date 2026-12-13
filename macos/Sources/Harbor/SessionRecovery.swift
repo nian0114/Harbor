@@ -183,7 +183,8 @@ final class SessionRecoveryCoordinator {
         app.mainWindows.forEach { $0.setRecoveryBanner(nil) }
         guard pendingTabCount > 0,let window = app.mainWindows.first else {
             for (window,leaves) in waiting where !leaves.isEmpty {
-                let text=vWrappedLabel(String(format:L("%d 个恢复会话待连接"),leaves.count),font:.systemFont(ofSize:12),token:"text")
+                let message = leaves.count == 1 ? L("1 个恢复会话待连接") : String(format:L("%d 个恢复会话待连接"),leaves.count)
+                let text=vWrappedLabel(message,font:.systemFont(ofSize:12),token:"text")
                 let connect=HBtn(L("全部连接"),style:.primary); connect.constrainToContent()
                 connect.setAccessibilityIdentifier("session-restore-connect-all"); connect.toolTip=L("仅自动连接无需交互认证的会话，其他会话请单独连接或启动。")
                 connect.onTap={ [weak self,weak window] in
@@ -199,7 +200,9 @@ final class SessionRecoveryCoordinator {
             }
             return
         }
-        let text = vWrappedLabel(String(format:L("Harbor 上次异常退出 · 是否恢复之前的 %d 个标签页与分屏布局？"),pendingTabCount),font:.systemFont(ofSize:12),token:"text")
+        let message = pendingTabCount == 1 ? L("Harbor 上次异常退出 · 是否恢复之前的 1 个标签页与分屏布局？")
+            : String(format:L("Harbor 上次异常退出 · 是否恢复之前的 %d 个标签页与分屏布局？"),pendingTabCount)
+        let text = vWrappedLabel(message,font:.systemFont(ofSize:12),token:"text")
         let recover = HBtn(L("恢复上次会话"),style:.primary)
         recover.constrainToContent()
         recover.setAccessibilityIdentifier("session-recover"); recover.onTap = { [weak self] in self?.recover() }

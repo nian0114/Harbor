@@ -59,6 +59,10 @@ final class SessionRecoveryTests: AppControllerTestCase {
         let state=layout(),recovery=try start(state)
         let banner=try XCTUnwrap(descendants(app.win.contentView!).first { $0.accessibilityIdentifier()=="session-recovery-banner" })
         let buttons=descendants(banner).compactMap { $0 as? HBtn }
+        if locale=="en" {
+            let message=try XCTUnwrap(descendants(banner).compactMap { $0 as? NSTextField }.first)
+            XCTAssertTrue(message.stringValue.contains("previous tab and its split layout"))
+        }
         XCTAssertEqual(buttons.count,2)
         try ThemeCapture.run(in:app.win,widths:[900]) { name in
             for button in buttons {
