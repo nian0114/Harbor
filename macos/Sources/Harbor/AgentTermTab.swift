@@ -23,6 +23,7 @@ extension Error {
 /// secrets resolve for each requested start and are never held by the tab.
 final class AgentTermTab:TermTab {
     let channel:UUID,memberID:UUID
+    private(set) var claudeHook:ClaudeHook?
     private(set) var tool:CollaborationGraph.Tool,configuration:AgentLaunchConfiguration
     init(channel:UUID,member:CollaborationGraph.Member) {
         self.channel=channel; memberID=member.id; tool=member.tool; configuration=member.launch
@@ -52,7 +53,14 @@ final class AgentTermTab:TermTab {
         guard session?.alive != true,let term else { if let reuse { hb_vt_free(reuse) }; return }
         resetExit(); statusDot=Theme.dotOk
         let grid=term.sessionGrid(),scrollback=Int32(Vault.shared.setting("scrollback") ?? "10000") ?? 10000
-        let next=Session(program:plan,rows:Int32(grid.rows),cols:Int32(grid.cols),scrollback:scrollback,reuse:reuse)
+        var program = plan
+        claudeHook = nil
+        if tool == .claude, let executable = Bundle.main.executablePath,
+           let hook = try? ClaudeHook(), let configured = try? hook.configure(plan,executable:executable) {
+            claudeHook = hook
+            program = configured
+        }
+        let next=Session(program:program,rows:Int32(grid.rows),cols:Int32(grid.cols),scrollback:scrollback,reuse:reuse)
         guard next.sess != nil else { statusDot=Theme.dotErr; showExit(code:127,reason:L("无法启动成员，请检查参数与环境变量配置")); return }
         installLocalSession(next)
     }

@@ -9938,6 +9938,9 @@ msgstr "Board · Disconnected"
 msgid "对讲机 · 等待本地进程"
 msgstr "Board · Waiting for a local process"
 
+msgid "对讲机 · 契约已确认"
+msgstr "Board · Contract acknowledged"
+
 msgid "对讲机 · 契约已确认，输入状态待验证"
 msgstr "Board · Contract acknowledged; input state unverified"
 
