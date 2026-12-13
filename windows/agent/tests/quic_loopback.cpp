@@ -92,6 +92,7 @@ struct Client : harbor::QuicClient {
         const bool costAware = expiry && motion && std::getenv("HARBOR_TEST_QUIC_COST");
         uint64_t bytesPerSecond = motion ? 1450000 : 20000;
         uint64_t baselineBytes = 0;
+        uint64_t limitedBytes = 0;
         unsigned limitedFrames = 0;
 #ifndef _WIN32
         uint64_t limitEndNS = 0;
@@ -180,7 +181,9 @@ struct Client : harbor::QuicClient {
                                 bytesPerSecond = std::min(bytesPerSecond,baselineBytes*4/5);
                             }
                             ++limitedFrames;
-                            available = now+(48+payload)*NGTCP2_SECONDS/bytesPerSecond;
+                            // Anchor to the start of shaping so poll jitter does not compound.
+                            limitedBytes += 48+payload;
+                            available = origin+2*NGTCP2_SECONDS+limitedBytes*NGTCP2_SECONDS/bytesPerSecond;
                         } else if (adaptive && now>=origin+NGTCP2_SECONDS && now<origin+2*NGTCP2_SECONDS) {
                             baselineBytes += 48+payload;
                         }
@@ -237,6 +240,12 @@ struct Client : harbor::QuicClient {
             // Drain packets for the current access unit without waiting for
             // a peer ACK after every datagram. Still poll reads between sends.
             if (n>0 && sent<message.size() && (!limited || sent<end)) timeout.tv_usec=0;
+            if (limited && sent==end && sent<message.size() && available) {
+                auto due = std::min<ngtcp2_tstamp>(available,origin+3*NGTCP2_SECONDS);
+                auto currentTime = stamp();
+                if (due>currentTime && due-currentTime<2000000)
+                    timeout.tv_usec=long((due-currentTime+999)/1000);
+            }
             if (paced && sent==end && sent<message.size()) {
                 auto due = origin+frame*NGTCP2_SECONDS/120;
                 auto now = stamp();
@@ -254,8 +263,9 @@ struct Client : harbor::QuicClient {
                 }
                 if (received==4) {
                     if (adaptive) {
-                        printf("baselineBytes=%llu limitBytesPerSecond=%llu limitedFrames=%u\n",
-                               (unsigned long long)baselineBytes,(unsigned long long)bytesPerSecond,limitedFrames);
+                        printf("baselineBytes=%llu limitBytesPerSecond=%llu limitedFrames=%u limitedBytes=%llu\n",
+                               (unsigned long long)baselineBytes,(unsigned long long)bytesPerSecond,limitedFrames,
+                               (unsigned long long)limitedBytes);
                         for (auto bytes : sizes) printf("%.3f ",bytes*8e-6);
                         puts("Mbps");
 #ifndef _WIN32
