@@ -192,7 +192,7 @@ public struct CollaborationEngine: Codable, Equatable {
             }
         }
     }
-    public mutating func claim(availability:[UUID:AgentAvailability],at now:Date) throws -> [Ticket] {
+    public mutating func claim(availability:[UUID:AgentAvailability],at now:Date,only member:UUID? = nil) throws -> [Ticket] {
         reconcile(availability:availability,at:now)
         var occupied = Set(runs.values.flatMap { $0.tickets.map(\.memberID) }),claimed:[Ticket] = []
         for id in try graph.topologicalOrder() {
@@ -222,6 +222,7 @@ public struct CollaborationEngine: Codable, Equatable {
                 capacity = max(0,limit-run.executors.count)
             }
             for assignment in candidates where capacity > 0 && !finished.contains(assignment.memberID) && !occupied.contains(assignment.memberID) {
+                if let member, assignment.memberID != member { continue }
                 guard let state = availability[assignment.memberID],state.canReceive(at:now),let process = state.processIdentity,
                       assisting || work.kind == .discussion || work.kind == .review || run.failures[assignment.memberID,default:0] < work.retryLimit else { continue }
                 let instructions=TaskInstructions(work:work,workspaceGoal:graph.goal,assignment:assignment)
