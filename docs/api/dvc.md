@@ -26,4 +26,6 @@ The 88-byte payload contains version 1 and action (one byte each), Mac IPv4 and 
 
 GRANTED permits a separate mutually authenticated connection only while the grant remains current. Both peers must verify the certificate fingerprints. Window selection and sharing consent remain separate.
 
+After GRANTED the Agent connects to the offered endpoint with QUIC v1, TLS 1.3 and ALPN `harbor-agent-v1`. Each side pins the SHA-256 fingerprint of the peer leaf certificate from PAIR. On client-initiated bidirectional stream 0 the Agent sends the 16 nonce bytes without framing. The Mac checks the current grant and echoes the exact bytes. The Agent requires the entire matching echo within five seconds. The control stream remains open. A mismatched echo, lost grant or connection failure ends the link. No input events travel on this channel.
+
 [dvc-v1.txt](dvc-v1.txt) contains hex records in HELLO, ACCEPT, data, ACK order for each channel. The three bytes `abc` test framing only. The vectors do not represent valid application data.

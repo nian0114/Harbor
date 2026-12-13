@@ -6,7 +6,7 @@
 
 双端入口已在 `a68d7ba1` 和 `5213f50e` 接入。Mac 在交互式 RDP 的视图菜单打开「Harbor Agent 配对」，选择本机局域网 IPv4 地址，发起配对。Windows 在同一会话的 Agent 窗口点击 Pair with Mac。核对两端的 Mac 和 Agent 两行 SHA-256 指纹，先在 Windows 点击 Confirm fingerprints，再在 Mac 点击「确认指纹」。未确认时限为 120 秒，Mac 关闭面板或 Windows 点击 Disconnect 可撤销。选择预览窗口与配对分别确认。
 
-本轮通过 Windows 交叉构建、Mac 隔离宿主指纹格式及签名验证、中英文目录检查。Windows WTS、双端交互和跨机撤销仍待实测。当前 Mac 监听器拒绝传入的视频流，配对不会开启共享。跨机档位 T 未定。
+本轮通过 Windows 交叉构建、Mac 隔离宿主指纹格式及签名验证、中英文目录检查。配对授权后 Agent 主动连接 Mac 的 QUIC 控制流。运行 `python3 scripts/test-agent-quic.py`，正式 AgentLink 客户端在 Mac 回环使用测试证书，验证未获授权时拒绝启动、正确随机数回执、错误回执明确拒绝。另有双向证书不匹配、ALPN 不匹配、顺序流、分帧流和丢包回归。Windows WTS、双端交互和跨机撤销仍待实测。当前控制流尚未接入实际窗口的编码输出。跨机档位 T 未定。
 
 ## Task 26 · Windows 本地预览
 

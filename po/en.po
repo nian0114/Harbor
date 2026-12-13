@@ -10676,3 +10676,6 @@ msgstr "Compare the certificate fingerprints on both devices"
 
 msgid "正在等待 Windows Agent 确认…"
 msgstr "Waiting for confirmation in Windows Agent…"
+
+msgid "视频通道已连接，尚未共享画面"
+msgstr "Video channel connected. No video shared."

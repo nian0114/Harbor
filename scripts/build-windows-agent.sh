@@ -22,13 +22,16 @@ clang++ -std=c++20 -Wall -Wextra -Werror "$root/windows/agent/probe/tests/cadenc
 "$stage/cadence"
 resource HarborAgent "$stage/agent.o"
 ssl="$out/openssl-win-3.5.9"
-if [[ ! -f "$ssl/.complete" ]]; then
+quic="$out/quic-windows-1.26.0"
+if [[ ! -f "$ssl/.complete" || ! -f "$quic/lib/libngtcp2_crypto_ossl.a" ]]; then
     bash "$root/scripts/build-agent-quic.sh"
 fi
 "$tools/bin/x86_64-w64-mingw32-clang++" -std=c++20 -O2 -Wall -Wextra -static \
     -municode -mwindows "$stage/agent.o" -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -DNOMINMAX \
-    -I"$root/core/include" -I"$ssl/include" "$root/windows/agent/app/main.cpp" -o "$stage/HarborAgent.exe" \
-    "$ssl/lib/libcrypto.a" -lws2_32 -lcrypt32 -lbcrypt -ladvapi32 \
+    -DNGTCP2_STATICLIB -I"$quic/include" -I"$root/core/include" -I"$ssl/include" \
+    "$root/windows/agent/app/main.cpp" -o "$stage/HarborAgent.exe" \
+    "$quic/lib/libngtcp2_crypto_ossl.a" "$quic/lib/libngtcp2.a" \
+    "$ssl/lib/libssl.a" "$ssl/lib/libcrypto.a" -lws2_32 -lcrypt32 -lbcrypt -ladvapi32 \
     -ld3d11 -ldxgi -lmfplat -lmfuuid -lruntimeobject -lwtsapi32 -luser32 -ldwmapi -lgdi32 -lole32
 resource HarborProbe "$stage/version.o"
 "$tools/bin/x86_64-w64-mingw32-clang++" -std=c++20 -O2 -Wall -Wextra -static \

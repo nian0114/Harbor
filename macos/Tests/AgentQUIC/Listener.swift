@@ -21,7 +21,8 @@ enum Listener {
         let fixture = CommandLine.arguments.count >= 3 && !live ? try data(CommandLine.arguments[2]) : Data("ping".utf8)
         guard fixture.count <= 16*1024*1024 else { exit(6) }
         let digest = SHA256.hash(data:fixture)
-        let options = NWProtocolQUIC.Options(alpn:["harbor-test"])
+        let link = ProcessInfo.processInfo.environment["HARBOR_TEST_LINK"]
+        let options = NWProtocolQUIC.Options(alpn:[link == nil ? "harbor-test" : "harbor-agent-v1"])
         options.initialMaxStreamsUnidirectional = 32
         options.initialMaxStreamDataUnidirectional = 1024*1024
         options.initialMaxData = 16*1024*1024
@@ -47,6 +48,33 @@ enum Listener {
                 exit(2)
             default: break
             }
+        }
+        if let link {
+            listener.newConnectionHandler = { connection in
+                connection.stateUpdateHandler = { state in
+                    guard case .ready = state else { return }
+                    connection.stateUpdateHandler = nil
+                    guard let meta = connection.metadata(definition:NWProtocolQUIC.definition) as? NWProtocolQUIC.Metadata,
+                          meta.streamIdentifier == 0 else { connection.cancel(); return }
+                    connection.receive(minimumIncompleteLength:16,maximumLength:16) { data,_,end,error in
+                        guard !end, error == nil, var bytes = data, bytes == Data(1...16) else {
+                            fputs("nonce count=\(data?.count ?? -1) end=\(end) error=\(String(describing:error))\n",stderr)
+                            exit(20)
+                        }
+                        if link == "reject" { bytes[0] ^= 1 }
+                        connection.send(content:bytes,completion:.contentProcessed { error in
+                            guard error == nil else { exit(21) }
+                            DispatchQueue.main.asyncAfter(deadline:.now()+2) {
+                                connection.cancel()
+                                exit(0)
+                            }
+                        })
+                    }
+                }
+                connection.start(queue:.main)
+            }
+            listener.start(queue:.main)
+            dispatchMain()
         }
         if live {
             let receiver = LiveReceiver()
