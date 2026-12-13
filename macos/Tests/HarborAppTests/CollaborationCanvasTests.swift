@@ -89,7 +89,11 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         return result
     }
 
-    private func startSSHClaude(_ executable:String,home:URL,ssh:SSHTab,launch:String,ticket:UUID) throws -> LoopbackHTTPServer {
+    private func startSSHClaude(_ executable:String,home:URL,ssh:SSHTab,launch:String,client:String,template:BoardPost) throws -> LoopbackHTTPServer {
+        let scriptURL=home.appendingPathComponent("deliver.sh")
+        let initial=try XCTUnwrap(template.ticketID)
+        let command="sh "+scriptURL.path
+        try "\(client) post < \"$HOME/delivery.json\"\n".write(to:scriptURL,atomically:true,encoding:.utf8)
         let server=try LoopbackHTTPServer { request in
             guard request.path.hasPrefix("/v1/messages"),
                   let body=try? JSONSerialization.jsonObject(with:request.body) as? [String:Any],
@@ -97,6 +101,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
                   let data=try? JSONSerialization.data(withJSONObject:messages) else { return .init(status:404) }
             let prompt=String(decoding:data,as:UTF8.self)
             let answer:String
+            var post=template
             if let last=messages.last,
                let content=last["content"] as? [[String:Any]],
                let review=content.compactMap({ $0["text"] as? String }).last(where:{ $0.hasPrefix("Local review ") }) {
@@ -107,18 +112,22 @@ final class CollaborationCanvasTests:AppControllerTestCase {
                 answer="\(fields[2]) \(fields[3]) \(decision)"
             } else if let expected=try? Data(contentsOf:home.appendingPathComponent("owner.json")),
                let task=try? JSONDecoder().decode(BoardRPCReply.self,from:expected).task,
-               let current=task.ticket?.id, let reason=task.ownerRepairReason {
-                answer=prompt.contains(current.uuidString) && prompt.contains(reason)
+               let current=task.ticket, let reason=task.ownerRepairReason {
+                post.ticketID=current.id
+                post.round=current.round
+                answer=prompt.contains(current.id.uuidString) && prompt.contains(reason)
                     ? "owner-corrected-delivery" : "missing-owner-context"
             } else if let expected=try? Data(contentsOf:home.appendingPathComponent("repair.json")),
                let task=try? JSONDecoder().decode(BoardRPCReply.self,from:expected).task,
-               let current=task.ticket?.id, let feedback=task.repairMessageIDs?.first {
-                answer=prompt.contains(current.uuidString) && prompt.contains(feedback.uuidString) && prompt.contains("Review delivery")
+               let current=task.ticket, let feedback=task.repairMessageIDs?.first {
+                post.ticketID=current.id
+                post.round=current.round
+                answer=prompt.contains(current.id.uuidString) && prompt.contains(feedback.uuidString) && prompt.contains("Review delivery")
                     ? "corrected-delivery" : "missing-repair-context"
             } else {
-                answer=prompt.contains(ticket.uuidString) ? "initial-delivery" : "missing-ticket"
+                answer=prompt.contains(initial.uuidString) ? "initial-delivery" : "missing-ticket"
             }
-            let events=[
+            var events=[
                 #"{"type":"message_start","message":{"id":"msg_test","type":"message","role":"assistant","model":"claude-sonnet-4-6","content":[],"stop_reason":null,"usage":{"input_tokens":12,"output_tokens":0}}}"#,
                 #"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
                 #"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\#(answer)"}}"#,
@@ -126,6 +135,29 @@ final class CollaborationCanvasTests:AppControllerTestCase {
                 #"{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":4}}"#,
                 #"{"type":"message_stop"}"#
             ]
+            if answer.hasSuffix("-delivery") {
+                let file=home.appendingPathComponent("delivery.json")
+                let content=messages.last?["content"] as? [[String:Any]]
+                if let saved=try? JSONDecoder().decode(BoardPost.self,from:Data(contentsOf:file)),
+                   saved.ticketID==post.ticketID, saved.summary==answer,
+                   let result=content?.last(where:{ $0["type"] as? String == "tool_result" &&
+                       $0["tool_use_id"] as? String == "toolu_"+saved.id.uuidString }) {
+                    let decoder=JSONDecoder()
+                    decoder.dateDecodingStrategy = .secondsSince1970
+                    guard let text=result["content"] as? String,
+                          let reply=try? decoder.decode(BoardRPCReply.self,from:Data(text.utf8)),
+                          reply.message?.id==saved.id
+                    else { return .init(status:400) }
+                } else {
+                    post.id=UUID()
+                    post.summary=answer
+                    guard (try? JSONEncoder().encode(post).write(to:file,options:.atomic)) != nil
+                    else { return .init(status:500) }
+                    events[1] = #"{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_\#(post.id.uuidString)","name":"Bash","input":{}}}"#
+                    events[2] = #"{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"command\":\"\#(command)\"}"}}"#
+                    events[4] = events[4].replacingOccurrences(of:"end_turn",with:"tool_use")
+                }
+            }
             struct Event:Decodable { let type:String }
             let stream=events.compactMap { json -> String? in
                 guard let event=try? JSONDecoder().decode(Event.self,from:Data(json.utf8)) else { return nil }
@@ -140,7 +172,8 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         env=dict(HOME=str(root), CLAUDE_CONFIG_DIR=str(root), PATH=os.path.dirname(exe)+":/usr/bin:/bin",
                  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", ANTHROPIC_API_KEY="local-fixture",
                  ANTHROPIC_BASE_URL="\#(server.baseURL)")
-        args=[exe,"-p",*sys.argv[1:],"--model","claude-sonnet-4-6","--tools","","--verbose",
+        args=[exe,"-p",*sys.argv[1:],"--model","claude-sonnet-4-6","--tools","Bash",
+              "--allowedTools","Bash(\#(command))","--verbose",
               "--input-format","stream-json","--output-format","stream-json"]
         with subprocess.Popen(args,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) as child:
             try:
@@ -424,7 +457,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         completion.ticketID=replacement.id
         let claude=ProcessInfo.processInfo.environment["HARBOR_TEST_SSH_CLAUDE"]
         let server=try claude.map { executable in
-            try startSSHClaude(executable,home:home,ssh:ssh,launch:launch,ticket:replacement.id)
+            try startSSHClaude(executable,home:home,ssh:ssh,launch:launch,client:client,template:completion)
         }
         defer { server?.stop() }
         let reviewerCLI=Process(), input=Pipe()
@@ -449,7 +482,15 @@ final class CollaborationCanvasTests:AppControllerTestCase {
             try? input.fileHandleForWriting.close()
             if reviewerCLI.isRunning { reviewerCLI.terminate(); reviewerCLI.waitUntilExit() }
         }
-        if server != nil { completion.summary=try cliResult(home,"first",expected:"initial-delivery") }
+        func verifyDelivery(_ name:String,_ expected:String) throws {
+            completion.summary=try cliResult(home,name,expected:expected)
+            let file=home.appendingPathComponent("delivery.json")
+            let sent=try JSONDecoder().decode(BoardPost.self,from:Data(contentsOf:file))
+            completion.id=sent.id
+            XCTAssertEqual(sent,completion)
+            XCTAssertEqual(design.board.snapshot.messages.last?.id,sent.id)
+        }
+        if server != nil { try verifyDelivery("first","initial-delivery") }
         XCTAssertEqual(try deliver(completion).message?.id,completion.id)
         XCTAssertEqual(try deliver(completion).message?.id,completion.id)
         XCTAssertEqual(design.board.snapshot.messages.count,4)
@@ -514,7 +555,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         completion.round=repair.round
         completion.ticketID=repair.id
         if server != nil {
-            completion.summary=try cliResult(home,"second",expected:"corrected-delivery")
+            try verifyDelivery("second","corrected-delivery")
             XCTAssertEqual(try shellState("after-cli"),initialShell)
         }
         XCTAssertEqual(try deliver(completion).message?.id,completion.id)
@@ -544,7 +585,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         completion.ticketID=ownerTicket.id
         completion.summary="Added acceptance evidence"
         if server != nil {
-            completion.summary=try cliResult(home,"third",expected:"owner-corrected-delivery")
+            try verifyDelivery("third","owner-corrected-delivery")
             XCTAssertEqual(try shellState("after-owner"),initialShell)
             print("SSH Claude Code verified three tickets, review and owner feedback, and original shell state")
         }
