@@ -1,5 +1,13 @@
 # Harbor Agent video
 
+## Paired window video
+
+After [PAIR and the stream 0 nonce exchange](dvc.md), the user separately selects and confirms one window. Each client unidirectional stream carries one HAV2 picture and ends with FIN. Stream ID `2 + 4 × (sequence − 1)` carries that sequence. This profile implies the HAV2 preamble for H.264 NV12, maximum 1920 × 1080, nominal 60 Hz. Do not send a preamble on stream 0. The actual software encoder may run at 30 Hz. Timestamps are nanoseconds in the sender’s monotonic clock domain.
+
+Each record is at most 8 MiB including the header. A first picture or resize requires SPS, PPS and IDR. The sender queues up to three pictures and retains at most eight in-flight buffers until acknowledged. The Mac returns stream credit after decoding in order. A missing picture with later complete pictures waiting for two seconds terminates sharing. Idle windows do not trigger this check. Closing the viewer revokes pairing.
+
+## Local benchmark
+
 This experimental local video path runs only when explicitly invoked. Normal RDP sessions keep their existing behavior. The sender never starts desktop capture. It accepts either a generated moving pattern or a caller-supplied opaque BGRA stream. The viewer opens a separate read-only window. There is no remote input, device pairing, authentication or encryption in this format. Keep it on local pipes or loopback.
 
 ## QUIC loopback fixture
