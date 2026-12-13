@@ -1,5 +1,7 @@
 # macOS ab87a43 → d16a114 增量实施
 
+Task 22（2026-12-13）基于 `f317ce84`，Claude Code 2.1.197 在交互空闲后收到自动领取的任务提示，通过 Bash 调用成员助手 task。回环服务核对票据 ID、成员、岗位、模板 ID、版本和随机提示词后才请求写入，真实 CLI 保持权限等待。单项 62.49 秒，52 项回归通过。测试驱动负责 hello 和 PTY 写入，工具调用由本机模拟服务指定。
+
 Task 20、22（2026-12-13）基于 `6d0da216`，两个本机成员使用独立交互式 Claude Code 终端和同一任务板。发送方通过助手发问后退出，接收方读取、确认、重复回复。发送方以新进程重新 hello，pending 仅返回该回复，读取并确认后队列为空，接收方进程身份保持不变。52 项回归通过。本机模拟服务指定工具调用，未验证真实模型自主调度。
 
 Task 20（2026-12-13）基于 `937f6d0c` 扩展交互式回执测试。Claude Code 依次执行 hello、read、两次 ack、两次相同 ID 的回复 post 和 pending。回环服务核对两次回复返回相同的消息对象，任务板只保留原始问题和一条发给提问成员的回复，回复关联原消息，已确认的问题未再进入待处理列表。该测试使用单个真实 CLI 和模拟发送者。
@@ -110,7 +112,7 @@ Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper �
 | 2882ba5 | Markdown 路径读取 | FR-22 | 本地与 SFTP | 路径直达 | MarkdownDocumentTests | 真实 SSH 读取通过 | 验证通过 |
 | 2882ba5 | 多成员工作画布 | FR-23 | 依赖图和检查节点 | 四场景 | CollaborationCanvasTests | 两档缩放下交叉线选择、删除与撤销通过。8 节点反向依赖图 2× 截图复核通过，4 条纵线独立可选，同排水平段无重叠 | 验证通过 |
 | 2882ba5 | 多 PTY 任务运行 | FR-23 | 本地任务通知与 SSH Board 通道 | 模拟调度 | WorkspaceBoardRuntimeTests、CollaborationCanvasTests | 隔离 sshd 双向消息通过，远端 CLI 自动派发待验 | 实现中 |
-| 2bffc4b | 岗位与 Prompt | FR-23 | 成员配置和预览 | 岗位模板 | CollaborationGraphTests、ClaudeHookTests | Claude Code 2.1.197 打印模式回环请求含岗位模板与任务 ID，交互式成员自主读取待验 | 已实现待验证 |
+| 2bffc4b | 岗位与 Prompt | FR-23 | 成员配置和预览 | 岗位模板 | CollaborationGraphTests、ClaudeHookTests | Claude Code 2.1.197 打印模式及交互模式均收到岗位模板，交互式 task 返回当前票据和对应提示词，真实模型自主运行待验 | 已实现待验证 |
 | 2bffc4b | CLI 输出契约 | FR-23 | board 回执和 Claude hooks | Q8 | CollaborationBoardTests、ClaudeHookTests | 真实 CLI 的 Stop 与 429 通过回环验证，交互式空闲、输入失效、权限等待、双成员收发和离线补收通过，模型自主调度待验 | 已实现待验证 |
 | 24abaa7 | 服务条款与人工确认 | FR-23 | 未知输入状态保护、成员栏权限提醒 | Q9 | AgentCollaborationEntryTests、WorkspaceBoardRuntimeTests、ClaudeHookTests | 真实 PTY 注入权限事件，红锁、无障碍提示、迟到空闲不投递通过。真实交互 Claude Code 权限等待通过，完整界面联验待验 | 已实现待验证 |
 | 24abaa7 | 按需成员与调度 | FR-23 | 备用成员、冷却 | Q10 | CollaborationEngineTests、ClaudeHookTests | 两个真实 Claude Code 进程同一 board 人工指派接替通过，交互式自动接替待验 | 实现中 |

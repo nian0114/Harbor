@@ -179,6 +179,7 @@ final class ClaudeHookTests: XCTestCase {
             #"{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":4}}"#
         ])
         let messageID = question?.messageID ?? UUID()
+        let template = AgentPromptTemplate(name:"Fixture review",role:.backend,prompt:"Review \(UUID().uuidString)")
         let marker = question?.marker ?? UUID().uuidString
         let replyID = UUID()
         var work = question?.work ?? CollaborationGraph.Work(name:"Review fixture")
@@ -186,7 +187,9 @@ final class ClaudeHookTests: XCTestCase {
         let postReply = "./board post --id \(replyID.uuidString) --work \(work.id.uuidString) --round 1 --kind reply --summary received --reply-to \(messageID.uuidString) --to work"
         let postQuestion = "./board post --id \(messageID.uuidString) --work \(work.id.uuidString) --round 1 --kind question --summary \(marker) --to work"
         let commands: [String]
-        if let id = question?.resumeReply {
+        if awaitIdle {
+            commands = ["./board task \(work.id.uuidString)"]
+        } else if let id = question?.resumeReply {
             commands = ["./board hello","./board pending","./board read \(id.uuidString)","./board ack \(id.uuidString)","./board pending"]
         } else if question != nil {
             commands = ["./board hello",postQuestion]
@@ -206,7 +209,7 @@ final class ClaudeHookTests: XCTestCase {
         }
         let server = try LoopbackHTTPServer { request in
             guard request.path.hasPrefix("/v1/messages") else { return .init(status:404) }
-            if receipt {
+            if receipt || awaitIdle {
                 guard let json = try? JSONSerialization.jsonObject(with:request.body) as? [String:Any],
                       let messages = json["messages"] as? [[String:Any]] else { return .init(status:400) }
                 let results = messages.compactMap { $0["content"] as? [[String:Any]] }.flatMap { $0 }
@@ -222,6 +225,21 @@ final class ClaudeHookTests: XCTestCase {
                     return try? decoder.decode(BoardRPCReply.self,from:Data(text.utf8))
                 }
                 let succeeded = replies.count == step && replies.allSatisfy { $0.ok && $0.version == 1 }
+                if awaitIdle {
+                    let text = String(decoding:request.body,as:UTF8.self)
+                    guard text.contains("Harbor assignment ") else {
+                        return .init(headers:["Content-Type":"text/event-stream"],body:Data(reply.utf8))
+                    }
+                    if step == 0 {
+                        return .init(headers:["Content-Type":"text/event-stream"],body:Data(calls[0].utf8))
+                    }
+                    guard valid, succeeded, step == 1, let task = replies.first?.task, let ticket = task.ticket,
+                          task.assignment.templateID == template.id, task.assignment.templateVersion == template.version,
+                          task.assignment.role == template.role, task.assignment.prompt == template.prompt,
+                          ticket.memberID == task.assignment.memberID, text.contains("Harbor assignment \(ticket.id.uuidString).")
+                    else { return .init(status:400) }
+                    return .init(headers:["Content-Type":"text/event-stream"],body:Data(stream.utf8))
+                }
                 var proceed = valid && succeeded && step < calls.count
                 if proceed, let resumeID {
                     if step >= 2 { proceed = replies[1].messages?.map(\.id) == [resumeID] }
@@ -236,14 +254,16 @@ final class ClaudeHookTests: XCTestCase {
                 let answer = proceed ? calls[step] : reply
                 return .init(headers:["Content-Type":"text/event-stream"],body:Data(answer.utf8))
             }
-            let answer = awaitIdle && !String(decoding:request.body,as:UTF8.self).contains("Harbor assignment ") ? reply : stream
-            return .init(headers:["Content-Type":"text/event-stream"],body:Data(answer.utf8))
+            return .init(headers:["Content-Type":"text/event-stream"],body:Data(stream.utf8))
         }
         defer { server.stop() }
         var launch = AgentLaunchConfiguration()
         launch.directory = project.path
         launch.modelID = "claude-sonnet-4-6"
-        launch.customArguments = ["--setting-sources","","--tools","Write","--",awaitIdle ? "Say ready" : "Create fixture.txt"]
+        launch.customArguments = ["--setting-sources","","--tools","Write","--","Create fixture.txt"]
+        if awaitIdle {
+            launch.customArguments = ["--setting-sources","","--tools","Write,Bash","--allowedTools","Bash(\(commands[0]))","--","Say ready"]
+        }
         if receipt {
             launch.customArguments = ["--setting-sources","","--tools","Bash","--allowedTools"] +
                 commands.map { "Bash(\($0))" } + ["--",question == nil ? "Receive the local fixture message" : "Send the local fixture question"]
@@ -293,6 +313,10 @@ final class ClaudeHookTests: XCTestCase {
             var graph = CollaborationGraph()
             graph.members = receipt ? [member,sender] : [member]
             work.assignments = graph.members.map { .init(memberID:$0.id) }
+            if awaitIdle {
+                work.assignments = [.init(memberID:member.id,role:template.role,prompt:template.prompt,
+                    templateVersion:template.version,templateID:template.id,templateName:template.name)]
+            }
             graph.works = [work]
             board = try CollaborationBoard(directory:home.appendingPathComponent("board"),initialGraph:graph)
         }
@@ -315,6 +339,7 @@ final class ClaudeHookTests: XCTestCase {
             try runtime.synchronize([member.id:process])
             let hello = Process()
             hello.executableURL = try XCTUnwrap(runtime.attachments[member.id]?.helper)
+            try FileManager.default.createSymbolicLink(at:project.appendingPathComponent("board"),withDestinationURL:try XCTUnwrap(hello.executableURL))
             hello.arguments = ["hello"]
             hello.standardOutput = FileHandle.nullDevice
             try hello.run()
@@ -421,7 +446,12 @@ final class ClaudeHookTests: XCTestCase {
                 XCTAssertFalse(FileManager.default.fileExists(atPath:project.appendingPathComponent("fixture.txt").path))
                 return
             }
-            if state == .permission { permissionSince = .now }
+            if state == .permission {
+                if awaitIdle {
+                    XCTAssertTrue(server.requests.contains { String(decoding:$0.body,as:UTF8.self).contains(template.prompt) })
+                }
+                permissionSince = .now
+            }
         }
         XCTFail("No sustained permission wait. Messages: \(server.requests.filter { $0.path.hasPrefix("/v1/messages") }.count), workspace confirmed: \(confirmed), CLI running: \(child.isRunning), generation: \(generation), state: \(String(describing:hook.sample(process,inputGeneration:generation)?.input))")
     }
