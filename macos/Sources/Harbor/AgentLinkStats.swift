@@ -31,7 +31,9 @@ struct AgentLinkStats {
     private(set) var tier: UInt8 = 0
     private(set) var probe: Double?
     private var lastProbe = -Double.infinity
-    private var sync: (offset:Double,error:Double,time:Double)?
+    private typealias ClockSample = (offset:Double,error:Double,time:Double)
+    private var clockSamples = [ClockSample]()
+    private var sync: ClockSample? { clockSamples.first }
     private var captures = [UInt64:Double]()
     private var last: UInt64 = 0
     private var start: Double?
@@ -76,9 +78,9 @@ struct AgentLinkStats {
         let remote = data.withUnsafeBytes { Double(UInt64(littleEndian:$0.loadUnaligned(fromByteOffset:8,as:UInt64.self))) / 1e9 }
         guard remote > 0 else { return false }
         let error = (now-sent)/2
-        if error < (sync?.error ?? .infinity) || now-(sync?.time ?? 0) > 5 {
-            sync = (sent+error-remote,error,now)
-        }
+        // A newer, faster probe outlives every slower candidate it replaces.
+        clockSamples.removeAll { now-$0.time > 5 || $0.error >= error }
+        clockSamples.append((sent+error-remote,error,now))
         probe = nil
         encoder = kind
         tier = rate
