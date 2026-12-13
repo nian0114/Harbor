@@ -70,12 +70,14 @@ def playback(folder, app, fixture, seconds):
                 process.wait()
 
 
-def live_trial(folder,app,adaptive,motion,expiry):
+def live_trial(folder,app,adaptive,motion,expiry,loss_reset):
     env = dict(os.environ,HARBOR_VIDEO_JSON="1",HARBOR_VIDEO_FEEDBACK="1",HARBOR_VIDEO_SCENE="drag")
     for key in ("HARBOR_TEST_QUIC_LOSS","HARBOR_TEST_QUIC_PACED","HARBOR_VIDEO_ADAPT",
                 "HARBOR_TEST_QUIC_EXPIRY","HARBOR_TEST_QUIC_MOTION","HARBOR_VIDEO_LIMIT",
                 "HARBOR_VIDEO_LOSS","HARBOR_VIDEO_CORRUPT","HARBOR_VIDEO_JITTER"):
         env.pop(key,None)
+    if loss_reset:
+        env["HARBOR_TEST_QUIC_LOSS"] = "1"
     if adaptive:
         env["HARBOR_VIDEO_ADAPT"] = "1"
     if expiry:
@@ -126,7 +128,19 @@ def live_trial(folder,app,adaptive,motion,expiry):
                     raise RuntimeError("transport pressure did not reach the encoder")
                 return
             reset = float(client.stdout.readline())
-            print(client.stdout.read().strip())
+            transport = client.stdout.read().strip()
+            print(transport)
+            if loss_reset:
+                counts = next((line for line in transport.splitlines() if line.startswith("packets=")), "")
+                observed = dict(field.split("=",1) for field in counts.split())
+                packets = int(observed.get("packets",0))
+                dropped = int(observed.get("dropped",0))
+                delayed = int(observed.get("delayed",0))
+                if packets < 20 or dropped != packets//20 or delayed != packets//7-packets//140:
+                    raise RuntimeError(f"unexpected loss or jitter injection: {counts}")
+                print(json.dumps(dict(packetLossRatio=dropped/packets,delayedPackets=delayed)))
+            if len(video["recoveryPresentations"]) != 1:
+                raise RuntimeError("expected exactly one visible recovery")
             recovery = (video["recoveryPresentations"][0]-reset)*1000
             print(json.dumps(dict(resetToPresentMS=recovery)))
             if not (stats["sourceVerified"] and video["visible"] and video["idrRequests"]==1
@@ -147,11 +161,14 @@ def main():
     parser.add_argument("--app",type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--reset",action="store_true")
+    mode.add_argument("--loss-reset",action="store_true",
+                      help="reset one live picture stream with 5%% packet loss and jitter")
     mode.add_argument("--adaptive",action="store_true")
     mode.add_argument("--motion",action="store_true")
     mode.add_argument("--expiry",action="store_true")
     parser.add_argument("--seconds",type=int,choices=(6,60),default=6)
     args = parser.parse_args()
+    args.reset = args.reset or args.loss_reset
     args.adaptive = args.adaptive or args.motion or args.expiry
     if (args.reset or args.adaptive) and not args.app:
         parser.error("live trials require --app")
@@ -187,7 +204,7 @@ def main():
             run("clang","-O2","-fobjc-arc","-framework","VideoToolbox","-framework","CoreVideo",
                 "-framework","CoreMedia","-framework","Foundation",ROOT/"macos/Tests/AgentVideoEncoder/main.m",
                 "-o","encode")
-            live_trial(folder,args.app,args.adaptive,args.motion,args.expiry)
+            live_trial(folder,args.app,args.adaptive,args.motion,args.expiry,args.loss_reset)
             return
         if args.app:
             run("python3", ROOT/"scripts/test-agent-encoder.py","--fps","120","--seconds",str(args.seconds),"--output",fixture)
