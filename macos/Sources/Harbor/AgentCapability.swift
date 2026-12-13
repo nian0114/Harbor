@@ -4,13 +4,14 @@ import HarborKit
 
 struct AgentCapability: Equatable, Codable {
     enum Fallback: UInt8 {
-        case initialization = 1, failure, throughput
+        case initialization = 1, failure, throughput, sourceRate
 
         var label: String {
             switch self {
             case .initialization: return L("编码降级：编码器初始化失败")
             case .failure: return L("编码降级：编码器运行错误")
             case .throughput: return L("编码降级：编码速度未达目标帧率")
+            case .sourceRate: return L("编码降档：采集帧率低于目标")
             }
         }
     }

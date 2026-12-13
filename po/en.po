@@ -10761,6 +10761,9 @@ msgstr "Encoding fallback due to an encoder error"
 msgid "编码降级：编码速度未达目标帧率"
 msgstr "Encoding fallback because the encoder missed the target frame rate"
 
+msgid "编码降档：采集帧率低于目标"
+msgstr "Lower encoding tier due to insufficient capture rate"
+
 msgid "Agent 连接中断"
 msgstr "Agent disconnected"
 
