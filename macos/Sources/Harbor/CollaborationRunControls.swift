@@ -48,7 +48,13 @@ final class CollaborationRunControls {
         modal.addBody(vWrappedLabel(work.name,font:.systemFont(ofSize:14,weight:.semibold),token:"text"))
         modal.addBody(vWrappedLabel(L("人工操作会更新工作状态并保留原因；不会代替成员提交结果或向终端输入。"),font:.systemFont(ofSize:12),token:"text2"))
         let choice=RunDecisionPicker();choice.addItems(withTitles:[L("通过当前工作"),L("退回指定工作")]);choice.setAccessibilityIdentifier("collaboration-decision-kind")
-        let targets=snapshot.engine.graph.works,target=NSPopUpButton();target.addItems(withTitles:targets.map(\.name));target.setAccessibilityIdentifier("collaboration-decision-target")
+        let targets=snapshot.engine.graph.works,target=NSPopUpButton()
+        let numbered=Set(targets.map(\.name)).count != targets.count
+        for (index,item) in targets.enumerated() {
+            target.addItem(withTitle:numbered ? "\(index+1). \(item.name)" : item.name)
+            target.lastItem?.representedObject=item.id
+        }
+        target.setAccessibilityIdentifier("collaboration-decision-target")
         target.selectItem(at:targets.firstIndex { $0.id==work.reworkTarget } ?? 0)
         let targetRow=formLabeledGroup(L("退回工作"),input:formField(target));targetRow.isHidden=true
         if !inviting { modal.addBody(formField(choice));modal.addBody(targetRow) }
@@ -69,7 +75,7 @@ final class CollaborationRunControls {
             do {
                 let repair = !inviting && choice.indexOfSelectedItem==1
                 _=try self.board.workAction(id:requestID,kind:inviting ? .invite : repair ? .repair : .approve,work:work,run:run,
-                                           target:repair && targets.indices.contains(target.indexOfSelectedItem) ? targets[target.indexOfSelectedItem].id : nil,reason:reason.string,at:Date())
+                                           target:repair ? target.selectedItem?.representedObject as? UUID : nil,reason:reason.string,at:Date())
                 self.update();self.changed();return true
             } catch CollaborationError.staleRound { errorLabel.stringValue=L("工作或运行状态已变化，请关闭后重新判定。") }
             catch { errorLabel.stringValue=L("操作未保存，请检查原因、目标与本地存储后重试。") }

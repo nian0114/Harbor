@@ -49,6 +49,21 @@ final class CollaborationRunControlsTests:AppControllerTestCase {
         XCTAssertFalse(text.isEditable);XCTAssertTrue(text.string.contains("Reviewed the acceptance evidence"));XCTAssertTrue(text.string.contains(L("人工通过")))
         XCTAssertTrue(window.tabs.allSatisfy { ($0 as? WsTab)?.allSessions.isEmpty ?? true })
     }
+    func testRepairCanSelectSecondWorkWithIdenticalName() throws {
+        graph.works[2].name = graph.works[1].name
+        try board.updateGraph(graph)
+        let modal = try open("collaboration-run-decision")
+        let choice = try field("collaboration-decision-kind",NSPopUpButton.self,in:modal)
+        choice.selectItem(at:1); _ = choice.sendAction(choice.action,to:choice.target); pump()
+        let target = try field("collaboration-decision-target",NSPopUpButton.self,in:modal)
+        XCTAssertEqual(Set(target.itemTitles).count,3)
+        guard target.numberOfItems == 3 else { return XCTFail("Missing duplicate work") }
+        target.selectItem(at:2)
+        try apply(modal,reason:"Repair the second implementation")
+        XCTAssertEqual(board.snapshot.ownerActions?.last?.targetID,graph.works[2].id)
+        XCTAssertEqual(board.snapshot.engine.runs[graph.works[1].id]?.round,1)
+        XCTAssertEqual(board.snapshot.engine.runs[graph.works[2].id]?.round,2)
+    }
     func testManualRepairUsesChosenTargetAndDoesNotInvalidateTheIndependentBranch() throws {
         let modal=try open("collaboration-run-decision"),choice=try field("collaboration-decision-kind",NSPopUpButton.self,in:modal)
         choice.selectItem(at:1);_=choice.sendAction(choice.action,to:choice.target);pump()
