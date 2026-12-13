@@ -18,6 +18,7 @@
 #include <cstring>
 #include <fstream>
 #include <vector>
+#include <thread>
 
 static ngtcp2_tstamp stamp() {
     using namespace std::chrono;
@@ -123,6 +124,8 @@ struct Client {
         auto deadline = stamp()+4*NGTCP2_SECONDS;
         size_t sent = 0, end = split ? 16 : message.size();
         int64_t picture = -1;
+        const bool stress = std::getenv("HARBOR_TEST_QUIC_LOSS") != nullptr;
+        unsigned packets = 0, drops = 0, delayed = 0;
         uint8_t packet[65536];
         while (stamp()<deadline) {
             if (stream < 0 && ngtcp2_conn_get_handshake_completed(conn)) {
@@ -146,6 +149,15 @@ struct Client {
                 current,message.data()+sent,current<0 ? 0 : end-sent,stamp());
             if (n<0) return 5;
             if (used>0) sent+=used;
+            if (n && stress && stream >= 0) {
+                if (++packets % 20 == 0) {
+                    ++drops;
+                    n = 0;
+                } else if (packets % 7 == 0) {
+                    ++delayed;
+                    std::this_thread::sleep_for(std::chrono::milliseconds(3));
+                }
+            }
             if (n && send(fd,(const char*)packet,n,0)!=n) return 6;
             fd_set readable;
             FD_ZERO(&readable);
@@ -161,7 +173,13 @@ struct Client {
                     fprintf(stderr,"QUIC %s TLS verify %ld\n",ngtcp2_strerror(result),SSL_get_verify_result(tls));
                     return 9;
                 }
-                if (received==4) return sent == message.size() ? 0 : 15;
+                if (received==4) {
+                    if (stress) {
+                        printf("packets=%u dropped=%u delayed=%u\n",packets,drops,delayed);
+                        if (!drops || !delayed) return 21;
+                    }
+                    return sent == message.size() ? 0 : 15;
+                }
             }
             if (ngtcp2_conn_handle_expiry(conn,stamp())) return 10;
         }
