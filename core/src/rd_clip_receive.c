@@ -52,9 +52,13 @@ static uint64_t job_done(hb_rd_clip_receiver *r)
 static void stop_job(hb_rd_clip_receiver *r,int stage,const char *reason)
 {
     if(!r->job.id)return;
-    job_event(r,r->job.id,stage,job_done(r),r->job.size,reason,
+    /* The consumer may inspect the destination as soon as the event is queued. */
+    uint64_t done=job_done(r);
+    hb__rd_file_sink_free(r->job.sink);
+    hb__rd_tree_sink_free(r->job.tree);
+    job_event(r,r->job.id,stage,done,r->job.size,reason,
               stage==HB_RD_RECEIVE_COMPLETE?r->job.destination:NULL);
-    hb__rd_file_sink_free(r->job.sink);hb__rd_tree_sink_free(r->job.tree);free(r->job.destination);release(r,r->job.offer);memset(&r->job,0,sizeof r->job);
+    free(r->job.destination);release(r,r->job.offer);memset(&r->job,0,sizeof r->job);
 }
 static bool permitted(hb_rd_clip_receiver *r,uint64_t epoch)
 {return hb__rd_clip_receive(r->rd)&&epoch==atomic_load(&r->rd->receive_epoch)&&!hb__rd_closing(r->rd);}

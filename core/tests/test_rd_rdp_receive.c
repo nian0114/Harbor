@@ -1,7 +1,10 @@
 /* Actual channel bindings, public queue and private receiver timeout handling.
  * An in-process peer supplies descriptor/contents packets; sinks are real. */
 #include "../src/rd_rdp.c"
+static void observe_push(hb_rd *rd,const hb_rd_event *event);
+#define hb__rd_push observe_push
 #include "../src/rd_clip_receive.c"
+#undef hb__rd_push
 #include "test.h"
 #include <freerdp/utils/cliprdr_utils.h>
 #include <winpr/file.h>
@@ -97,6 +100,14 @@ static int count_children(const char *path)
     while((entry=readdir(directory)))if(strcmp(entry->d_name,".")&&strcmp(entry->d_name,".."))count++;
     closedir(directory);return count;
 }
+static const char *expect_clean_root;
+static void observe_push(hb_rd *rd,const hb_rd_event *event)
+{
+    if(expect_clean_root && event->type==HB_RD_EV_FILE_RECEIVE &&
+       (event->code==HB_RD_RECEIVE_FAILED || event->code==HB_RD_RECEIVE_CANCELLED))
+        CHECK_EQ_INT(count_children(expect_clean_root),0);
+    hb__rd_push(rd,event);
+}
 static uint64_t directory_receives(hb_rd *rd,rd_rdp *be,CliprdrClientContext *clip,const char *root)
 {
     char target[PATH_MAX],path[PATH_MAX];snprintf(target,sizeof target,"%s/ReceivedProject",root);
@@ -120,6 +131,7 @@ static uint64_t directory_receives(hb_rd *rd,rd_rdp *be,CliprdrClientContext *cl
         uint64_t offset=((uint64_t)wire.chunk.nPositionHigh<<32)|wire.chunk.nPositionLow;respond(clip,wire.chunk.streamId,bytes+offset,wire.chunk.cbRequested);}
     CHECK_EQ_INT(stage(rd,job,&done),HB_RD_RECEIVE_COMPLETE);CHECK_EQ_INT(done,7);CHECK_EQ_INT(wire.unlocks,unlocks+1);remove_tree(target);
     announce(clip);tree_metadata(clip);current=tree_selection(rd);CHECK(current>0);
+    expect_clean_root=root;
     for(int action=0;action<3;action++){
         job=hb_rd_receive_file(rd,current,2,target);pump(rd,be);drain(rd);respond(clip,wire.chunk.streamId,(const BYTE *)"abc",3);drain(rd);
         UINT32 old=wire.chunk.streamId;CHECK_EQ_INT(wire.chunk.listIndex,5);CHECK(access(target,F_OK)!=0);
@@ -131,6 +143,7 @@ static uint64_t directory_receives(hb_rd *rd,rd_rdp *be,CliprdrClientContext *cl
     job=hb_rd_receive_file(rd,current,2,target);pump(rd,be);drain(rd);respond(clip,wire.chunk.streamId,(const BYTE *)"abc",3);drain(rd);
     hb_rd_set_clipboard_policy(rd,HB_RD_CLIP_SEND);hb_rd_set_clipboard_policy(rd,HB_RD_CLIP_BOTH);
     respond(clip,wire.chunk.streamId,(const BYTE *)"defg",4);CHECK_EQ_INT(stage(rd,job,&done),HB_RD_RECEIVE_CANCELLED);CHECK_EQ_INT(done,3);CHECK_EQ_INT(count_children(root),0);
+    expect_clean_root=NULL;
     announce(clip);tree_metadata(clip);current=tree_selection(rd);CHECK(current>0);
     job=hb_rd_receive_file(rd,current,2,target);pump(rd,be);drain(rd);CHECK_EQ_INT(mkdir(target,0700),0);
     respond(clip,wire.chunk.streamId,(const BYTE *)"abc",3);respond(clip,wire.chunk.streamId,(const BYTE *)"defg",4);
@@ -226,6 +239,7 @@ int main(void)
     CHECK_EQ_INT(stage(&rd,job,NULL),HB_RD_RECEIVE_FAILED);CHECK(access(target,F_OK)!=0);
     general.generalFlags=flags;CHECK_EQ_INT(clip.ServerCapabilities(&clip,&caps),CHANNEL_RC_OK);
     current=directory_receives(&rd,&be,&clip,root);
+    expect_clean_root=root;
     job=hb_rd_receive_file(&rd,current,2,target);pump(&rd,&be);drain(&rd);
     ChannelDisconnectedEventArgs disconnected={.name=CLIPRDR_SVC_CHANNEL_NAME,.pInterface=&clip};rdp_channel_disconnected(&context,&disconnected);
     CHECK_EQ_INT(stage(&rd,job,NULL),HB_RD_RECEIVE_FAILED);CHECK(access(target,F_OK)!=0);
