@@ -73,6 +73,10 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         XCTAssertTrue(mode.sendAction(mode.action,to:mode.target))
         design.synchronizeLocalRuntime();pump()
         XCTAssertTrue(lines().isEmpty)
+        send(.unknown);pump()
+        XCTAssertTrue(lines().isEmpty)
+        send(.permission);send(.idle);pump()
+        XCTAssertTrue(lines().isEmpty)
         send(.unknown);send(.idle)
         wait { lines().count == 1 }
         XCTAssertEqual(lines().first.map(String.init),attachment.introduction)
