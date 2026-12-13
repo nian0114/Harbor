@@ -42,6 +42,24 @@ int main() {
     assert(assess(60,4*ticks,80,80,true)==Trial::slower);
     assert(assess(30,4*ticks,60,58,false)==Trial::unavailable);
     TrialWindow window;
+    OutputWatchdog output;
+    output.captured(1,0);
+    assert(!output.expired(5*ticks)); // software trial
+    output.captured(2,5*ticks);
+    output.sent(2,5*ticks);
+    assert(!output.expired(60*ticks)); // stationary
+    output.captured(3,60*ticks);
+    output.captured(4,60*ticks+10);
+    output.sent(2,60*ticks+20); // refresh cannot hide missing output
+    assert(!output.expired(61*ticks-1) && output.expired(61*ticks));
+    OutputWatchdog pipeline;
+    pipeline.sent(1,0);
+    pipeline.captured(2,1);
+    pipeline.captured(3,2);
+    pipeline.sent(2,ticks/2);
+    assert(!pipeline.expired(ticks+1));
+    pipeline.sent(3,ticks+2);
+    assert(!pipeline.expired(60*ticks));
     window.update(60,2*ticks,0,0,0);
     assert(window.result==Trial::measuring);
     window.update(60,600*ticks,1,1,0);
