@@ -214,7 +214,10 @@ class Preview {
     SizeInt32 size{};
     bool requested=false;
     std::unique_ptr<LocalEncoding> encoding;
-    void resetEncoding(bool hardware=true,int tier=60) {
+    enum class FallbackReason : uint8_t { none, initialization, failure, throughput };
+    FallbackReason reason=FallbackReason::none;
+    void resetEncoding(bool hardware=true,int tier=60,FallbackReason cause=FallbackReason::none) {
+        reason=cause;
         encoding.reset();
         if (!requested) return;
         while (tier>=30) {
@@ -230,12 +233,13 @@ class Preview {
                 encoding=std::move(candidate);
                 return;
             }
+            reason=FallbackReason::initialization;
             if (hardware) hardware=false;
             else tier/=2;
         }
     }
-    void fallback() {
-        resetEncoding(false,encoding->hardware ? encoding->tier : encoding->tier/2);
+    void fallback(FallbackReason cause) {
+        resetEncoding(false,encoding->hardware ? encoding->tier : encoding->tier/2,cause);
     }
     HWND canvas = nullptr;
     bool fit() {
@@ -264,7 +268,7 @@ public:
         if (encoding) {
             value[1]=encoding->hardware?1:2;
             value[2]=uint8_t(encoding->tier);
-            value[3]=encoding->assessment()==probe::Trial::sustained;
+            value[3]=(uint8_t(reason)<<1) | (encoding->assessment()==probe::Trial::sustained);
         }
         return value;
     }
@@ -334,8 +338,9 @@ public:
         if (closed->fired) return E_ABORT;
         if (encoding) {
             auto result=encoding->assessment();
-            if (FAILED(encoding->poll()) || result==probe::Trial::slower ||
-                result==probe::Trial::unavailable) fallback();
+            if (FAILED(encoding->poll())) fallback(FallbackReason::failure);
+            else if (result==probe::Trial::slower || result==probe::Trial::unavailable)
+                fallback(FallbackReason::throughput);
         }
         ComPtr<cap::IDirect3D11CaptureFrame> frame;
         HB_TRY(pool->TryGetNextFrame(&frame));
@@ -368,7 +373,7 @@ public:
         HB_TRY(frame->get_SystemRelativeTime(&capture));
         if (encoding) {
             auto hr=encoding->submit(context.Get(),source.Get(),capture.Duration,retry);
-            if (FAILED(hr)) fallback();
+            if (FAILED(hr)) fallback(FallbackReason::failure);
             else if (hr==S_FALSE) deferred=std::move(frame);
         }
         if (frame) close(frame);

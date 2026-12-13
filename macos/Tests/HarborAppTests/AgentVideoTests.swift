@@ -171,6 +171,27 @@ final class AgentVideoTests: XCTestCase {
         XCTAssertFalse(stats.accept(reply,at:23))
     }
 
+    func testFallbackReportRequiresMatchingBaseAndSupportsLegacyReplies() throws {
+        let base = Data([3,2,30,1])+Data(repeating:42,count:12)
+        let report = try XCTUnwrap(AgentCapability(base))
+        XCTAssertNil(report.fallback(base))
+        var reply = base
+        for code in UInt8(1)...3 {
+            reply[3] = code << 1 | 1
+            let packet = base + reply
+            XCTAssertEqual(report.fallback(packet.suffix(16))?.rawValue,code)
+            XCTAssertNil(AgentCapability(reply))
+        }
+        for index in [0,1,2,3,15] {
+            var mismatch = reply
+            mismatch[index] ^= 1
+            XCTAssertNil(report.fallback(mismatch))
+        }
+        reply[3] = 255
+        XCTAssertNil(report.fallback(reply))
+        XCTAssertNil(report.fallback(reply.prefix(15)))
+    }
+
     func testCapabilityCacheMatchesEnvironmentAndSession() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:root) }

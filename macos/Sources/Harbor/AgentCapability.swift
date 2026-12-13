@@ -1,7 +1,29 @@
 import Foundation
 import CryptoKit
+import HarborKit
 
 struct AgentCapability: Equatable, Codable {
+    enum Fallback: UInt8 {
+        case initialization = 1, failure, throughput
+
+        var label: String {
+            switch self {
+            case .initialization: return L("编码降级：编码器初始化失败")
+            case .failure: return L("编码降级：编码器运行错误")
+            case .throughput: return L("编码降级：编码速度未达目标帧率")
+            }
+        }
+    }
+
+    func fallback(_ extensionReply: Data) -> Fallback? {
+        guard extensionReply.count == 16 else { return nil }
+        var bytes = Data(extensionReply)
+        let code = bytes[3] >> 1
+        bytes[3] &= 1
+        guard AgentCapability(bytes) == self else { return nil }
+        return Fallback(rawValue:code)
+    }
+
     let encoder: UInt8
     let tier: UInt8
     let environment: Data
