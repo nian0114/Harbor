@@ -97,7 +97,15 @@ final class CollaborationCanvasTests:AppControllerTestCase {
                   let data=try? JSONSerialization.data(withJSONObject:messages) else { return .init(status:404) }
             let prompt=String(decoding:data,as:UTF8.self)
             let answer:String
-            if let expected=try? Data(contentsOf:home.appendingPathComponent("owner.json")),
+            if let last=messages.last,
+               let content=last["content"] as? [[String:Any]],
+               let review=content.compactMap({ $0["text"] as? String }).last(where:{ $0.hasPrefix("Local review ") }) {
+                let fields=review.split(separator:" ")
+                guard fields.count==5,UUID(uuidString:String(fields[2])) != nil,
+                      UUID(uuidString:String(fields[3])) != nil else { return .init(status:400) }
+                let decision=fields[4]=="owner-corrected-delivery" ? "pass" : "fail"
+                answer="\(fields[2]) \(fields[3]) \(decision)"
+            } else if let expected=try? Data(contentsOf:home.appendingPathComponent("owner.json")),
                let task=try? JSONDecoder().decode(BoardRPCReply.self,from:expected).task,
                let current=task.ticket?.id, let reason=task.ownerRepairReason {
                 answer=prompt.contains(current.uuidString) && prompt.contains(reason)
@@ -419,6 +427,28 @@ final class CollaborationCanvasTests:AppControllerTestCase {
             try startSSHClaude(executable,home:home,ssh:ssh,launch:launch,ticket:replacement.id)
         }
         defer { server?.stop() }
+        let reviewerCLI=Process(), input=Pipe()
+        let reviewHome=root.appendingPathComponent("reviewer")
+        let output=reviewHome.appendingPathComponent("results.jsonl")
+        if let claude, let server {
+            try FileManager.default.createDirectory(at:reviewHome,withIntermediateDirectories:true)
+            try Data().write(to:output)
+            reviewerCLI.executableURL=URL(fileURLWithPath:claude)
+            reviewerCLI.currentDirectoryURL=reviewHome
+            reviewerCLI.environment=["HOME":reviewHome.path,"CLAUDE_CONFIG_DIR":reviewHome.path,
+                "PATH":"/usr/bin:/bin","CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC":"1",
+                "ANTHROPIC_API_KEY":"local-fixture","ANTHROPIC_BASE_URL":server.baseURL]
+            reviewerCLI.arguments=["-p","--model","claude-sonnet-4-6","--tools","","--verbose",
+                                   "--input-format","stream-json","--output-format","stream-json"]
+            reviewerCLI.standardInput=input
+            reviewerCLI.standardOutput=try FileHandle(forWritingTo:output)
+            reviewerCLI.standardError=FileHandle.nullDevice
+            try reviewerCLI.run()
+        }
+        defer {
+            try? input.fileHandleForWriting.close()
+            if reviewerCLI.isRunning { reviewerCLI.terminate(); reviewerCLI.waitUntilExit() }
+        }
         if server != nil { completion.summary=try cliResult(home,"first",expected:"initial-delivery") }
         XCTAssertEqual(try deliver(completion).message?.id,completion.id)
         XCTAssertEqual(try deliver(completion).message?.id,completion.id)
@@ -430,12 +460,33 @@ final class CollaborationCanvasTests:AppControllerTestCase {
             let offer=try XCTUnwrap(reviewOffer())
             XCTAssertEqual(offer.ticket.workID,review.id)
             let ticket=try design.board.confirmManual(offer,at:Date())
-            XCTAssertEqual(try design.board.task(review.id,credential:checkCredential).upstreamMessageIDs,[completion.id])
+            let context=try design.board.task(review.id,credential:checkCredential)
+            XCTAssertEqual(context.upstreamMessageIDs,[completion.id])
             var result=BoardPost(channel:design.editor.graph.id,workID:review.id,round:ticket.round,kind:.check,summary:"Review delivery")
             result.audience = .members
             result.recipients=[member.id]
             result.ticketID=ticket.id
             result.result=verdict
+            if server != nil {
+                let delivery=try XCTUnwrap(context.inputSummaries?.first { $0.id == completion.id })
+                let prefix="\(ticket.id) \(delivery.id) "
+                let prompt="Local review "+prefix+delivery.summary
+                let message:[String:Any]=["type":"user","message":["role":"user","content":prompt]]
+                try input.fileHandleForWriting.write(contentsOf:JSONSerialization.data(withJSONObject:message)+Data([10]))
+                let deadline=Date(timeIntervalSinceNow:20)
+                var decision:CollaborationEngine.Verdict?
+                while decision == nil, reviewerCLI.isRunning, Date()<deadline {
+                    pump()
+                    for line in try Data(contentsOf:output).split(separator:10) {
+                        guard let event=try? JSONSerialization.jsonObject(with:Data(line)) as? [String:Any],
+                              event["type"] as? String == "result",let answer=event["result"] as? String,
+                              answer.hasPrefix(prefix) else { continue }
+                        decision=CollaborationEngine.Verdict(rawValue:String(answer.dropFirst(prefix.count)))
+                    }
+                }
+                result.result=try XCTUnwrap(decision)
+                XCTAssertEqual(result.result,verdict)
+            }
             result.evidence=[.init(kind:.message,location:completion.id.uuidString)]
             try design.board.post(result,credential:checkCredential,at:Date())
             return result.id
