@@ -104,7 +104,7 @@ enum Listener {
             let receiver = LiveReceiver()
             listener.newConnectionHandler = { receiver.accept($0) }
             listener.start(queue:.main)
-            DispatchQueue.main.asyncAfter(deadline:.now()+15) { exit(15) }
+            DispatchQueue.main.asyncAfter(deadline:.now() + .seconds(LiveReceiver.seconds+9)) { exit(15) }
             dispatchMain()
         }
         var frames = [UInt64:SHA256.Digest]()
@@ -187,6 +187,8 @@ enum Listener {
 }
 
 private final class LiveReceiver {
+    static let seconds = ProcessInfo.processInfo.environment["HARBOR_TEST_QUIC_SECONDS"] == "60" ? 60 : 6
+    private let frameLimit = UInt64(seconds*120)
     private let viewer = FileHandle.standardInput
     private var control: NWConnection?
     private var pending = [UInt64:Data]()
@@ -227,7 +229,7 @@ private final class LiveReceiver {
             connection.receive(minimumIncompleteLength:8,maximumLength:8) { [self] bytes,_,_,error in
                 guard error == nil, let bytes, bytes.count==8 else { exit(29) }
                 let count = bytes.withUnsafeBytes { UInt64(littleEndian:$0.loadUnaligned(as:UInt64.self)) }
-                guard count>0, count<=720, count+1>=next else { exit(30) }
+                guard count>0, count<=frameLimit, count+1>=next else { exit(30) }
                 last = count
                 flush()
             }
@@ -240,7 +242,7 @@ private final class LiveReceiver {
             guard let meta = connection.metadata(definition:NWProtocolQUIC.definition) as? NWProtocolQUIC.Metadata,
                   meta.streamIdentifier % 4 == 2 else { return }
             let serial = meta.streamIdentifier/4+1
-            guard serial <= 720, pending[serial] == nil else { exit(21) }
+            guard serial <= frameLimit, pending[serial] == nil else { exit(21) }
             allowance += 1
             meta.localMaxStreamsUnidirectional = allowance
             connection.cancel()

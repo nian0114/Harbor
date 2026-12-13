@@ -70,8 +70,10 @@ def playback(folder, app, fixture, seconds):
                 process.wait()
 
 
-def live_trial(folder,app,adaptive,motion,expiry,loss_reset):
+def live_trial(folder,app,adaptive,motion,expiry,loss_reset,seconds):
     env = dict(os.environ,HARBOR_VIDEO_JSON="1",HARBOR_VIDEO_FEEDBACK="1",HARBOR_VIDEO_SCENE="drag")
+    env["HARBOR_TEST_QUIC_SECONDS"] = str(seconds)
+    frames = seconds*120
     for key in ("HARBOR_TEST_QUIC_LOSS","HARBOR_TEST_QUIC_PACED","HARBOR_VIDEO_ADAPT",
                 "HARBOR_TEST_QUIC_EXPIRY","HARBOR_TEST_QUIC_MOTION","HARBOR_VIDEO_LIMIT",
                 "HARBOR_VIDEO_LOSS","HARBOR_VIDEO_CORRUPT","HARBOR_VIDEO_JITTER"):
@@ -103,10 +105,10 @@ def live_trial(folder,app,adaptive,motion,expiry,loss_reset):
             client = start([CLIENT,port,"server.pem","harbor-test","-","split"],stdin=tx,
                            stdout=subprocess.PIPE,text=True)
             tx.close()
-            encoder = start(["./encode","-","120","6","40","0"],stdout=source,
+            encoder = start(["./encode","-","120",str(seconds),"40","0"],stdout=source,
                             stderr=subprocess.PIPE,text=True)
             source.close()
-            output,_ = viewer.communicate(timeout=19)
+            output,_ = viewer.communicate(timeout=seconds+13)
             print(output,flush=True)
             try:
                 codes = [p.wait(timeout=3) for p in processes]
@@ -146,8 +148,8 @@ def live_trial(folder,app,adaptive,motion,expiry,loss_reset):
             if not (stats["sourceVerified"] and video["visible"] and video["idrRequests"]==1
                     and 0<recovery<250
                     and len(video["recoveryMS"])==1 and video["pendingRecoveries"]==0
-                    and video["rejectedPictures"]==0 and video["received"]==720
-                    and 600<video["decodedPictures"]<=718 and stats["lostFrames"]>=2):
+                    and video["rejectedPictures"]==0 and video["received"]==frames
+                    and frames-120<video["decodedPictures"]<=frames-2 and stats["lostFrames"]>=2):
                 raise RuntimeError("reset did not recover cleanly")
     finally:
         for p in processes:
@@ -204,7 +206,7 @@ def main():
             run("clang","-O2","-fobjc-arc","-framework","VideoToolbox","-framework","CoreVideo",
                 "-framework","CoreMedia","-framework","Foundation",ROOT/"macos/Tests/AgentVideoEncoder/main.m",
                 "-o","encode")
-            live_trial(folder,args.app,args.adaptive,args.motion,args.expiry,args.loss_reset)
+            live_trial(folder,args.app,args.adaptive,args.motion,args.expiry,args.loss_reset,args.seconds)
             return
         if args.app:
             run("python3", ROOT/"scripts/test-agent-encoder.py","--fps","120","--seconds",str(args.seconds),"--output",fixture)
