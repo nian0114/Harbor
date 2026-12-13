@@ -4,8 +4,10 @@
 
 ## 复测
 
+基于 `a872b669` 在 macOS arm64 Debug 补测接收中断与发布冲突。进程内 FreeRDP 通道重连后，首文件写完 3 字节、第二个文件写入 2 字节时触发通道断开，失败回执记录 5 字节，目标和暂存树均不存在。另一轮在首文件写完后创建同名空目录，收到全部 7 字节后发布失败，空目录保留且无暂存残留。`rd-rdp-receive` 共 482 个断言通过，`rd-rdp-roundtrip` 通过。
+
 ```sh
-.cache/macos-sysroot/tools/venv/bin/meson test -C .cache/macos-build/arm64 rd-rdp-roundtrip --print-errorlogs
+.cache/macos-sysroot/tools/venv/bin/meson test -C .cache/macos-build/arm64 rd-rdp-receive rd-rdp-roundtrip --print-errorlogs
 python3 scripts/check-rdp-roundtrip.py --loopback .cache/macos-build/arm64/core/tests/rd_file_loopback --mib 2048
 python3 scripts/test-macos-controllers.py --build-dir .cache/prd-macos-audit --filter 'RdpRemoteFilesTests|RdpClipboardFilesTests'
 ```
