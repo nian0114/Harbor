@@ -120,6 +120,14 @@ final class ClaudeHookTests: XCTestCase {
     }
 
     func testInteractiveClaudePermissionWait() throws {
+        try runInteractiveClaude(awaitIdle:false)
+    }
+
+    func testInteractiveClaudeIdleThenPermissionWait() throws {
+        try runInteractiveClaude(awaitIdle:true)
+    }
+
+    private func runInteractiveClaude(awaitIdle:Bool) throws {
         let env = ProcessInfo.processInfo.environment
         guard let executable = env["HARBOR_TEST_CLAUDE"], let harbor = env["HARBOR_TEST_EXECUTABLE"] else {
             throw XCTSkip("Set HARBOR_TEST_CLAUDE and HARBOR_TEST_EXECUTABLE to test the installed CLI")
@@ -136,27 +144,36 @@ final class ClaudeHookTests: XCTestCase {
         let config: [String:Any] = ["hasCompletedOnboarding":true,"theme":"dark"]
         try JSONSerialization.data(withJSONObject:config).write(to:home.appendingPathComponent(".claude.json"))
         let hook = try ClaudeHook()
-        let events = [
-            #"{"type":"message_start","message":{"id":"msg_local","type":"message","role":"assistant","model":"claude-sonnet-4-6","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":0}}}"#,
+        let startEvent =
+            #"{"type":"message_start","message":{"id":"msg_local","type":"message","role":"assistant","model":"claude-sonnet-4-6","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":0}}}"#
+        func response(_ events:[String]) throws -> String {
+            try ([startEvent] + events + [#"{"type":"message_stop"}"#]).map { json in
+                let event = try XCTUnwrap(JSONSerialization.jsonObject(with:Data(json.utf8)) as? [String:Any])
+                return "event: \(try XCTUnwrap(event["type"] as? String))\ndata: \(json)\n\n"
+            }.joined()
+        }
+        let stream = try response([
             #"{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_local","name":"Write","input":{}}}"#,
             #"{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"file_path\":\"fixture.txt\",\"content\":\"fixture\"}"}}"#,
             #"{"type":"content_block_stop","index":0}"#,
             #"{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":4}}"#,
-            #"{"type":"message_stop"}"#
-        ]
-        let stream = try events.map { json in
-            let event = try XCTUnwrap(JSONSerialization.jsonObject(with:Data(json.utf8)) as? [String:Any])
-            return "event: \(try XCTUnwrap(event["type"] as? String))\ndata: \(json)\n\n"
-        }.joined()
+        ])
+        let reply = try response([
+            #"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
+            #"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"ready"}}"#,
+            #"{"type":"content_block_stop","index":0}"#,
+            #"{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":4}}"#
+        ])
         let server = try LoopbackHTTPServer { request in
             guard request.path.hasPrefix("/v1/messages") else { return .init(status:404) }
-            return .init(headers:["Content-Type":"text/event-stream"],body:Data(stream.utf8))
+            let answer = awaitIdle && !String(decoding:request.body,as:UTF8.self).contains("harbor-write-request") ? reply : stream
+            return .init(headers:["Content-Type":"text/event-stream"],body:Data(answer.utf8))
         }
         defer { server.stop() }
         var launch = AgentLaunchConfiguration()
         launch.directory = project.path
         launch.modelID = "claude-sonnet-4-6"
-        launch.customArguments = ["--setting-sources","","--tools","Write","--","Create fixture.txt"]
+        launch.customArguments = ["--setting-sources","","--tools","Write","--",awaitIdle ? "Say ready" : "Create fixture.txt"]
         let bin = URL(fileURLWithPath:executable).deletingLastPathComponent().path
         let plan = try AgentLaunchPlan.prepare(tool:.claude,configuration:launch,
             inherited:["HOME":home.path,"CLAUDE_CONFIG_DIR":home.path,"PATH":bin+":/usr/bin:/bin",
@@ -190,7 +207,8 @@ final class ClaudeHookTests: XCTestCase {
             birth:UInt64(start.tv_sec)*1_000_000 + UInt64(start.tv_usec),name:"claude"))
         var fd = pollfd(fd:master,events:Int16(POLLIN),revents:0)
         var buffer = [UInt8](repeating:0,count:8192)
-        let deadline = ContinuousClock.now + .seconds(12)
+        let deadline = ContinuousClock.now + .seconds(awaitIdle ? 80 : 12)
+        var generation: UInt64 = 0
         var transcript = Data()
         var confirmed = false
         var permissionSince: ContinuousClock.Instant?
@@ -213,16 +231,27 @@ final class ClaudeHookTests: XCTestCase {
                     }
                 }
             }
-            let state = hook.sample(process,inputGeneration:0)?.input
+            let observation = hook.sample(process,inputGeneration:generation)
+            let state = observation?.input
+            if awaitIdle && generation == 0 && state == .idle {
+                XCTAssertNotNil(observation?.completedAt)
+                let prompt = Data("harbor-write-request".utf8)
+                XCTAssertEqual(prompt.withUnsafeBytes { write(master,$0.baseAddress,prompt.count) },prompt.count)
+                generation += 1
+                XCTAssertNotEqual(hook.sample(process,inputGeneration:generation)?.input,.idle)
+                Thread.sleep(forTimeInterval:0.2)
+                XCTAssertEqual(write(master,"\r",1),1)
+            }
             if let permissionSince {
                 guard state == .permission else { return XCTFail("Permission wait cleared without a decision") }
                 guard ContinuousClock.now - permissionSince >= .seconds(1) else { continue }
+                XCTAssertEqual(generation,awaitIdle ? 1 : 0)
                 XCTAssertFalse(FileManager.default.fileExists(atPath:project.appendingPathComponent("fixture.txt").path))
                 return
             }
             if state == .permission { permissionSince = .now }
         }
-        XCTFail("No sustained permission wait. Workspace confirmed: \(confirmed), CLI running: \(child.isRunning)")
+        XCTFail("No sustained permission wait. Workspace confirmed: \(confirmed), CLI running: \(child.isRunning), generation: \(generation), state: \(String(describing:hook.sample(process,inputGeneration:generation)?.input))")
     }
 
     func testLocalClaudeStartup() throws {
