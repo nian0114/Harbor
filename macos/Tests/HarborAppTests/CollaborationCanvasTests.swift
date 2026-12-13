@@ -97,7 +97,12 @@ final class CollaborationCanvasTests:AppControllerTestCase {
                   let data=try? JSONSerialization.data(withJSONObject:messages) else { return .init(status:404) }
             let prompt=String(decoding:data,as:UTF8.self)
             let answer:String
-            if let expected=try? Data(contentsOf:home.appendingPathComponent("repair.json")),
+            if let expected=try? Data(contentsOf:home.appendingPathComponent("owner.json")),
+               let task=try? JSONDecoder().decode(BoardRPCReply.self,from:expected).task,
+               let current=task.ticket?.id, let reason=task.ownerRepairReason {
+                answer=prompt.contains(current.uuidString) && prompt.contains(reason)
+                    ? "owner-corrected-delivery" : "missing-owner-context"
+            } else if let expected=try? Data(contentsOf:home.appendingPathComponent("repair.json")),
                let task=try? JSONDecoder().decode(BoardRPCReply.self,from:expected).task,
                let current=task.ticket?.id, let feedback=task.repairMessageIDs?.first {
                 answer=prompt.contains(current.uuidString) && prompt.contains(feedback.uuidString) && prompt.contains("Review delivery")
@@ -133,8 +138,8 @@ final class CollaborationCanvasTests:AppControllerTestCase {
             try:
                 signal.signal(signal.SIGALRM,lambda *_: sys.exit(1))
                 signal.alarm(50)
-                for name in ("first","second"):
-                    while name=="second" and not (root/"repair.json").exists():
+                for name, trigger in (("first",None),("second","repair.json"),("third","owner.json")):
+                    while trigger and not (root/trigger).exists():
                         time.sleep(.05)
                     msg=dict(type="user",message=dict(role="user",content="Harbor task"))
                     print(json.dumps(msg),file=child.stdin,flush=True)
@@ -460,7 +465,6 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         if server != nil {
             completion.summary=try cliResult(home,"second",expected:"corrected-delivery")
             XCTAssertEqual(try shellState("after-cli"),initialShell)
-            print("SSH Claude Code verified both tickets, repair feedback and original shell state")
         }
         XCTAssertEqual(try deliver(completion).message?.id,completion.id)
         try design.board.acknowledge(completion.id,credential:credential)
@@ -475,11 +479,12 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         let ownerConfirm:NSButton=try find("collaboration-confirm-task",in:ownerAlert)
         ownerConfirm.performClick(nil); pump()
         let ownerTicket=try XCTUnwrap(design.board.snapshot.engine.runs[work.id]?.tickets.first)
-        try FileManager.default.removeItem(at:repairPath)
-        hb_session_write(ssh.session?.sess,fetch,fetch.utf8.count)
+        let ownerPath=home.appendingPathComponent("owner.json")
+        let fetchOwner=currentCommand+" > \"$HOME/task.tmp\" && mv \"$HOME/task.tmp\" \"$HOME/owner.json\"\n"
+        hb_session_write(ssh.session?.sess,fetchOwner,fetchOwner.utf8.count)
         let ownerDeadline=Date(timeIntervalSinceNow:6)
-        while !FileManager.default.fileExists(atPath:repairPath.path), Date()<ownerDeadline { pump() }
-        let ownerTask=try XCTUnwrap(JSONDecoder().decode(BoardRPCReply.self,from:Data(contentsOf:repairPath)).task)
+        while !FileManager.default.fileExists(atPath:ownerPath.path), Date()<ownerDeadline { pump() }
+        let ownerTask=try XCTUnwrap(JSONDecoder().decode(BoardRPCReply.self,from:Data(contentsOf:ownerPath)).task)
         XCTAssertEqual(ownerTask.ticket?.id,ownerTicket.id)
         XCTAssertEqual(ownerTask.ownerRepairReason,ownerReason)
         XCTAssertEqual(ownerTask.repairMessageIDs,[])
@@ -487,6 +492,11 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         completion.round=ownerTicket.round
         completion.ticketID=ownerTicket.id
         completion.summary="Added acceptance evidence"
+        if server != nil {
+            completion.summary=try cliResult(home,"third",expected:"owner-corrected-delivery")
+            XCTAssertEqual(try shellState("after-owner"),initialShell)
+            print("SSH Claude Code verified three tickets, review and owner feedback, and original shell state")
+        }
         XCTAssertEqual(try deliver(completion).message?.id,completion.id)
         try design.board.acknowledge(completion.id,credential:credential)
         _=try check(.pass)
