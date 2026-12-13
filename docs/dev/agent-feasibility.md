@@ -2,6 +2,8 @@
 
 ## Task 27 发送积压恢复（2026-12-13）
 
+正式连接已接入 Mac 呈现压力反馈与 Windows 动态目标码率。QUIC 回环验证压力消息与心跳、能力查询、重复关键帧请求混合到达。30、60、120 档策略单测覆盖降码率、下限、连续平稳后恢复和上限。Windows 构建和 96 项 Mac 组合回归通过。驱动是否接受运行时修改、实际带宽响应及 Windows 跨机 P95 未验证。
+
 正式发送队列满时清理未提交的画面，保留 QUIC 在途数据，等待 IDR 后恢复。未恢复时每 250 ms 再请求一次，1 秒后结束共享。Mac 本机测试使用 VideoToolbox 的 120 Hz 样本，C++ 队列丢弃 59 帧，Swift 解码并确认传输帧 1、2、3 对应画面标记 1、61、62。18 项视频回归通过。该样本含预设 IDR，Windows MF 实际响应请求的速度仍待验证。
 
 复现时先用 `scripts/test-agent-encoder.py --fps 120 --seconds 2 --output .cache/windows-agent/video.hav2` 生成样本。用 `clang++ -std=c++20 windows/agent/tests/hav2.cpp -o .cache/windows-agent/queue-test` 编译，再运行 `.cache/windows-agent/queue-test .cache/windows-agent/video.hav2 .cache/windows-agent/recovery.hav2`。将两个文件的绝对路径分别作为 HARBOR_H264_FIXTURE 和 HARBOR_RECOVERY_FIXTURE 传给 `scripts/test-macos-controllers.py --filter AgentVideoTests`。

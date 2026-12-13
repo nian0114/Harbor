@@ -44,6 +44,10 @@ struct Closed final : CloseHandler {
 
 class LocalEncoding {
     Encoder::Sink pendingSink;
+    probe::Bitrate bitrate;
+    int64_t nextAdjust=0;
+    unsigned pressure=0;
+    bool fixed=false;
     probe::Conversion conversion;
     Encoder encoder;
     unsigned serial=0;
@@ -54,7 +58,18 @@ class LocalEncoding {
 public:
     bool hardware;
     int tier;
-    LocalEncoding(bool hw,int hz,Encoder::Sink sink):pendingSink(std::move(sink)),hardware(hw),tier(hz) {}
+    LocalEncoding(bool hw,int hz,Encoder::Sink sink):pendingSink(std::move(sink)),bitrate(hz),hardware(hw),tier(hz) {}
+
+    void feedback(unsigned signal) {
+        pressure|=signal;
+        if (fixed || !pressure || now()<nextAdjust) return;
+        nextAdjust=now()+ticks/2;
+        int target=bitrate.target(pressure);
+        pressure=0;
+        if (target==bitrate.mbps) return;
+        if (SUCCEEDED(encoder.setBitrate(target))) bitrate.mbps=target;
+        else fixed=true;
+    }
 
     HRESULT start(ID3D11Device* device,ID3D11DeviceContext* context,SizeInt32 size) {
         auto out=encodedSize(size.Width,size.Height);
@@ -87,7 +102,8 @@ public:
         return std::wstring(hardware?L"Hardware":L"Software")+L" H.264   "+
             std::to_wstring(tier)+L" FPS target   "+state+L"   "+
             std::to_wstring(rate)+L" FPS   CPU "+
-            (percent=="null"?L"--":std::to_wstring(int(std::stod(percent)))+L"%");
+            (percent=="null"?L"--":std::to_wstring(int(std::stod(percent)))+L"%")+
+            L"   "+std::to_wstring(bitrate.mbps)+(fixed?L" Mbps fixed":L" Mbps target");
     }
     HRESULT poll() {
         if (!baseline.time && now()>=completed.start) baseline.sample();
@@ -189,6 +205,7 @@ public:
     using Output=std::function<bool(std::span<const uint8_t>,uint16_t,uint16_t,uint64_t,uint64_t)>;
     Output deliver;
     bool available() const { return encoding!=nullptr; }
+    void feedback(unsigned signal) { if (encoding) encoding->feedback(signal); }
     std::array<uint8_t,16> capability() const {
         auto value=environment;
         if (encoding) {

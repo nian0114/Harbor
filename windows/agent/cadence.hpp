@@ -20,6 +20,21 @@ inline bool packNV12(uint8_t* dest, size_t capacity, const uint8_t* source, size
 
 enum class Trial { warming, measuring, insufficientSource, sustained, slower, unavailable };
 
+struct Bitrate {
+    int minimum,maximum,mbps;
+    unsigned quiet=0;
+    explicit Bitrate(int hz):minimum(hz/6),maximum(hz/2),mbps(maximum) {}
+    int target(unsigned signal) {
+        if (signal&7) {
+            quiet=0;
+            int next=mbps*3/4;
+            return next<minimum?minimum:next;
+        }
+        if (signal==0x10 && ++quiet>=3) return mbps+2>maximum?maximum:mbps+2;
+        return mbps;
+    }
+};
+
 inline Trial assess(int target,int64_t elapsed,unsigned inputs,unsigned outputs,bool overloaded) {
     if (elapsed<2*ticks) return Trial::warming;
     if (elapsed<4*ticks) return Trial::measuring;

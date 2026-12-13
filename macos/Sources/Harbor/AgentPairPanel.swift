@@ -27,6 +27,20 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     private let status = NSTextField(labelWithString:"")
     private let measurements = NSTextField(labelWithString:"")
     private var stats = AgentLinkStats()
+    private var pressure = AgentPressure()
+    private var timings = [UInt64:FramePacingStats.Times]()
+    private var lastPresentation: UInt64 = 0
+
+    private func presented(_ serial: UInt64,at time: Double) {
+        guard time > 0, serial > lastPresentation, authenticated, let control else { return }
+        lastPresentation = serial
+        stats.presented(serial,at:time)
+        guard let timing = timings.removeValue(forKey:serial),
+              let signal = pressure.observe(timing,presented:time) else { return }
+        control.send(content:Data([signal]),completion:.contentProcessed { [weak self] error in
+            if error != nil { self?.fallback(L("Agent 连接中断")) }
+        })
+    }
     private let cache: AgentCapability.Cache?
     private var capability: AgentCapability?
     private(set) var qualified = false
@@ -307,6 +321,8 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                     return
                 }
                 self.stats.decoded(serial:serial,capture:frame.1.capture,size:data.count)
+                self.timings[serial] = frame.1
+                if self.timings.count > 32 { self.timings = self.timings.filter { serial-$0.key < 16 } }
                 if let valid = self.targetValid {
                     guard valid(), let target = self.target else { self.fallback(L("窗口身份变化")); return }
                     let first = self.firstAgentSerial == nil
@@ -318,7 +334,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                         }
                         if first { self.firstAgentSerial = serial }
                         guard target.displayAgent(frame.0,serial:serial,first:first,presented:{ [weak self] seq,time in
-                            self?.stats.presented(seq,at:time)
+                            self?.presented(seq,at:time)
                             guard let self, !self.switched, self.firstAgentSerial == seq,
                                   self.targetValid?() == true, self.grant != nil else { return }
                             self.switched = true
@@ -331,7 +347,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                 if !self.switched && self.viewer == nil {
                     self.viewer = AgentVideo.pairedWindow { [weak self] in self?.close() }
                     self.viewer?.onPairedPresentation = { [weak self] seq,time in
-                        self?.stats.presented(seq,at:time)
+                        self?.presented(seq,at:time)
                     }
                     self.status.stringValue = L("正在接收共享窗口画面")
                 }
