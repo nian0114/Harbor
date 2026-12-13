@@ -24,7 +24,10 @@ final class RemoteAppRenderingTests: XCTestCase {
     @MainActor func testStalledDecoderRestoresNativeCanvasWithinTwoSeconds() async throws {
         try await checkRecovery(stall:true)
     }
-    @MainActor private func checkRecovery(stall: Bool) async throws {
+    @MainActor func testRebindingBeforeFirstPresentationDiscardsOldCallbacksAndPendingImage() async throws {
+        try await checkRecovery(stall:false,rebind:true)
+    }
+    @MainActor private func checkRecovery(stall: Bool, rebind: Bool = false) async throws {
         guard let path = ProcessInfo.processInfo.environment["HARBOR_H264_FIXTURE"] else {
             throw XCTSkip("Requires the encoder fixture")
         }
@@ -59,15 +62,34 @@ final class RemoteAppRenderingTests: XCTestCase {
         var pixels = [UInt8](repeating:0,count:48)
         pixels.withUnsafeBytes { canvas.receiveSurface($0.baseAddress!,width:4,height:3) }
         var seen = false
+        var presented = [UInt64]()
+        if rebind {
+            XCTAssertTrue(canvas.displayAgent(image,serial:90,first:true) { _,_ in
+                XCTFail("Revoked binding delivered a presentation")
+            })
+            XCTAssertTrue(canvas.displayAgent(image,serial:91,first:false) { _,_ in })
+            canvas.restoreNative()
+        }
         XCTAssertTrue(canvas.displayAgent(image,serial:1,first:true) { serial,time in
-            if serial == 1 && time > 0 { seen = true }
+            if time > 0, presented.last != serial { presented.append(serial) }
+            if serial == (stall || rebind ? 1 : 3) && time > 0 { seen = true }
         })
+        if !stall && !rebind {
+            // No main-loop turn before the last update, then the source goes idle.
+            for serial in UInt64(2)...3 {
+                XCTAssertNotNil(try decoder.next(verify:true))
+                let next = try XCTUnwrap(decoder.image)
+                XCTAssertTrue(canvas.displayAgent(next,serial:serial,first:false) { _,_ in })
+            }
+        }
         let deadline = Date().addingTimeInterval(2)
         while !seen && Date() < deadline {
             CATransaction.flush()
             try await Task.sleep(nanoseconds:10_000_000)
         }
         if !seen { XCTFail("visibility=\(window.occlusionState.rawValue) bounds=\(canvas.bounds) layer=\(String(describing:canvas.imageLayer?.frame)) \(canvas.presentationDiagnostics)") }
+        if rebind { try await Task.sleep(nanoseconds:100_000_000) }
+        XCTAssertEqual(presented,stall || rebind ? [1] : [1,3])
         pixels = [UInt8](repeating:255,count:48)
         pixels.withUnsafeBytes { canvas.receiveSurface($0.baseAddress!,width:4,height:3) }
         if stall {

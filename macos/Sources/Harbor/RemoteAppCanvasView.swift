@@ -82,20 +82,31 @@ final class RemoteAppCanvasView: RdCanvasView {
     }
     private let renderer: TerminalMetalRenderer
     private var enhanced: (planes:AgentPlanes,serial:UInt64)?
+    private var pendingAgent: (planes:AgentPlanes,serial:UInt64)?
+    private var agentGeneration: UInt64 = 0
     private var waitingForPresentation = false
     func displayAgent(_ image: CVPixelBuffer, serial: UInt64, first: Bool,
                       presented: @escaping (UInt64,Double) -> Void) -> Bool {
         guard serial > 0, surface != nil || source.texture != nil else { return false }
-        if waitingForPresentation { return true }
         guard let planes = renderer.planes(image) else { return false }
+        if waitingForPresentation {
+            // The source may go idle before the first drawable is presented.
+            pendingAgent = (planes,serial)
+            return true
+        }
         enhanced = (planes,serial)
         if first {
             waitingForPresentation = true
             missedPresentations = 0
-            renderer.onFramePresented = { [weak self] seq,time in
-                guard let self, self.enhanced != nil, seq > 0, time > 0 else { return }
+            renderer.onFramePresented = { [weak self, generation = agentGeneration] seq,time in
+                guard let self, self.agentGeneration == generation, self.enhanced != nil, seq > 0, time > 0 else { return }
                 self.waitingForPresentation = false
                 presented(seq,time)
+                if self.agentGeneration == generation, let latest = self.pendingAgent {
+                    self.pendingAgent = nil
+                    self.enhanced = latest
+                    self.updateLayer()
+                }
             }
         }
         updateLayer()
@@ -103,13 +114,15 @@ final class RemoteAppCanvasView: RdCanvasView {
     }
     func restoreNative(onPresented: ((Double) -> Void)? = nil) {
         guard enhanced != nil else { return }
+        agentGeneration &+= 1
+        pendingAgent = nil
         enhanced = nil
         waitingForPresentation = false
         renderer.onFramePresented = nil
         if let onPresented {
             var reported = false
-            renderer.onFramePresented = { [weak self] serial,time in
-                guard let self, self.enhanced == nil, serial == 0, time > 0, !reported else { return }
+            renderer.onFramePresented = { [weak self, generation = agentGeneration] serial,time in
+                guard let self, self.agentGeneration == generation, self.enhanced == nil, serial == 0, time > 0, !reported else { return }
                 reported = true
                 self.renderer.onFramePresented = nil
                 onPresented(time)
