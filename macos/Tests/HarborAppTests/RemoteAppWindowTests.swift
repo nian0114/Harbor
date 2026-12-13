@@ -7,16 +7,54 @@ import XCTest
 @testable import Harbor
 
 final class RemoteAppWindowTests: XCTestCase {
-    private func fixture(origin: CGPoint = CGPoint(x:100,y:900)) throws -> (RdSession, RemoteAppWindows) {
+    private func fixture(origin: CGPoint = CGPoint(x:100,y:900), present:Bool = false) throws -> (RdSession, RemoteAppWindows) {
         _ = NSApplication.shared
         var opts = hb_rd_opts(); opts.proto = HB_RD_VNC; opts.port = 1
         let session = "127.0.0.1".withCString { opts.host = $0; return RdSession(opts:&opts) }
         session.stopSource()
-        guard let windows = RemoteAppWindows(session:session,origin:origin,pixelsPerPoint:2,present:false) else {
+        guard let windows = RemoteAppWindows(session:session,origin:origin,pixelsPerPoint:2,present:present) else {
             session.free_(); throw XCTSkip("Metal unavailable")
         }
         return (session,windows)
     }
+    func testLateRestoreCannotStealFocusFromNewerWindowChoice() throws {
+        let (session,windows) = try fixture(present:true)
+        let policy = NSApp.activationPolicy()
+        NSApp.setActivationPolicy(.accessory)
+        defer { NSApp.setActivationPolicy(policy) }
+        NSApp.activate(ignoringOtherApps:true)
+        defer { windows.invalidate(); session.free_() }
+        windows.onControl = { _,_,_ in true }
+        try window(windows,changes:["show":2])
+        try window(windows,id:20,generation:2,changes:["x":500])
+        XCTAssertNil(windows.focus(10,generation:1))
+        XCTAssertEqual(windows.focus(20,generation:2),20)
+        let current = try XCTUnwrap(windows.entries[20])
+        let deadline = CACurrentMediaTime()+3
+        while !current.window.isKeyWindow && CACurrentMediaTime()<deadline { pumpWindowEvents(0.01) }
+        XCTAssertTrue(current.window.isKeyWindow)
+        try window(windows)
+        pumpWindowEvents(0.1)
+        XCTAssertTrue(current.window.isKeyWindow)
+        XCTAssertTrue(current.window.firstResponder === current.canvas)
+        let restored = try XCTUnwrap(windows.entries[10])
+        try window(windows,changes:["show":2])
+        XCTAssertNil(windows.focus(10,generation:1))
+        try window(windows)
+        pumpWindowEvents(0.1)
+        XCTAssertTrue(restored.window.isKeyWindow)
+        try window(windows,id:20,generation:2,changes:["show":2])
+        XCTAssertNil(windows.focus(20,generation:2))
+        try window(windows,id:30,generation:3,changes:["x":950])
+        let clicked = try XCTUnwrap(windows.entries[30])
+        clicked.window.makeKeyAndOrderFront(nil)
+        pumpWindowEvents(0.1)
+        XCTAssertTrue(clicked.window.isKeyWindow)
+        try window(windows,id:20,generation:2)
+        pumpWindowEvents(0.1)
+        XCTAssertTrue(clicked.window.isKeyWindow)
+    }
+
     private func send(_ windows: RemoteAppWindows, stage: hb_rd_rail_stage, id: UInt64 = 10, generation: UInt64 = 1, json: [String: Any]? = nil) throws {
         var ev = hb_rd_event(); ev.type = HB_RD_EV_RAIL; ev.code = Int32(stage.rawValue); ev.id = id; ev.done = generation
         if let json {
@@ -277,13 +315,7 @@ final class RemoteAppWindowTests: XCTestCase {
         let policy = NSApp.activationPolicy()
         NSApp.setActivationPolicy(.accessory)
         defer { panel.orderOut(nil); NSApp.setActivationPolicy(policy) }
-        func pump(_ interval: Double) {
-            let until = Date(timeIntervalSinceNow:interval)
-            while Date() < until, let event = NSApp.nextEvent(matching:.any,until:until,inMode:.default,dequeue:true) {
-                NSApp.sendEvent(event)
-            }
-            NSApp.updateWindows()
-        }
+        let pump = pumpWindowEvents
         NSApp.activate(ignoringOtherApps:true)
         panel.makeKeyAndOrderFront(nil)
         let deadline = CACurrentMediaTime()+3
@@ -772,6 +804,13 @@ final class RemoteAppWindowTests: XCTestCase {
         let vnc = DesktopTab(hostId:id,title:"VNC fixture"); defer { vnc.kill() }
         XCTAssertFalse(vnc.supportsRemoteApp); XCTAssertFalse(vnc.remoteMenuEntries(.view).contains { $0.title == L("融合窗口模式…") })
         XCTAssertEqual(RemoteDesktopSettings.read(object),RemoteDesktopSettings())
+    }
+    private func pumpWindowEvents(_ interval: Double) {
+        let until = Date(timeIntervalSinceNow:interval)
+        while Date() < until, let event = NSApp.nextEvent(matching:.any,until:until,inMode:.default,dequeue:true) {
+            NSApp.sendEvent(event)
+        }
+        NSApp.updateWindows()
     }
     private func pump() { RunLoop.current.run(until:Date().addingTimeInterval(0.08)) }
     private func descendants(_ v: NSView) -> [NSView] { [v]+v.subviews.flatMap(descendants) }
