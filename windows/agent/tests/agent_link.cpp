@@ -38,6 +38,8 @@ int main(int argc,char** argv) {
             assert(!link.ready() && link.nonceMismatch() && harbor::stamp()-start<2*NGTCP2_SECONDS);
         } else {
             assert(link.ready());
+            while (!link.takeKeyRequest()) assert(link.pump());
+            assert(!link.takeKeyRequest());
             assert(!link.submit({}));
             for (unsigned i=1;i<=8;i++) {
                 while (!link.writable()) assert(link.pump());

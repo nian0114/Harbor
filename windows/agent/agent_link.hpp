@@ -17,6 +17,7 @@ class AgentLink : private QuicClient {
     uint8_t nonce[16]{};
     size_t sent=0,received=0;
     bool mismatch=false;
+    bool requested=false;
     ngtcp2_tstamp deadline=0;
     std::map<int64_t,std::vector<uint8_t>> pictures;
     int64_t writing=-1;
@@ -34,11 +35,16 @@ class AgentLink : private QuicClient {
     static int receive(ngtcp2_conn*,uint32_t flags,int64_t id,uint64_t offset,
                        const uint8_t* bytes,size_t n,void* context,void*) {
         auto& link=*static_cast<AgentLink*>(context);
-        if (id!=link.stream || offset!=link.received || flags&NGTCP2_STREAM_DATA_FLAG_FIN ||
-            n>sizeof link.nonce-link.received) return NGTCP2_ERR_CALLBACK_FAILURE;
-        if (n && memcmp(bytes,link.nonce+link.received,n)) {
+        if (id!=link.stream || offset!=link.received || flags&NGTCP2_STREAM_DATA_FLAG_FIN)
+            return NGTCP2_ERR_CALLBACK_FAILURE;
+        auto prefix=link.ready()?0:std::min(n,sizeof link.nonce-link.received);
+        if (prefix && memcmp(bytes,link.nonce+link.received,prefix)) {
             link.mismatch=true;
             return NGTCP2_ERR_CALLBACK_FAILURE;
+        }
+        for (size_t i=prefix;i<n;i++) {
+            if (bytes[i]!=1) return NGTCP2_ERR_CALLBACK_FAILURE;
+            link.requested=true;
         }
         link.received+=n;
         return 0;
@@ -51,7 +57,12 @@ public:
         if (fd>=0) close(fd);
 #endif
     }
-    bool ready() const { return received==sizeof nonce; }
+    bool ready() const { return received>=sizeof nonce; }
+    bool takeKeyRequest() {
+        bool result=requested;
+        requested=false;
+        return result;
+    }
     bool nonceMismatch() const { return mismatch; }
     size_t retainedBytes() const { return retained; }
     bool writable() const {
