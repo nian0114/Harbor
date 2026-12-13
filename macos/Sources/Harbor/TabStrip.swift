@@ -463,8 +463,10 @@ final class TabStrip: NSView {
     }
     func backgroundContextEntries() -> [VMenuEntry] {
         guard let owner = window as? MainWindow else { return [] }
+        let shortcut = ShortcutKit.shared.rows.first { $0.id == "reopen-tab" && !$0.key.isEmpty }
+            .map { ShortcutTable.label(key:$0.key,mods:$0.mods) }
         return [VMenuEntry(L("重新打开关闭的标签页"),enabled:owner.closedSessionStack.count > 0,
-            icon:"refresh",shortcut:"⌘⇧T",validate:{ [weak owner] in (owner?.closedSessionStack.count ?? 0) > 0 }) { [weak owner] in owner?.reopenClosedTab() }]
+            icon:"refresh",shortcut:shortcut,validate:{ [weak owner] in (owner?.closedSessionStack.count ?? 0) > 0 }) { [weak owner] in owner?.reopenClosedTab() }]
     }
     override func rightMouseDown(with event:NSEvent) {
         guard renamingID == nil else { return }
