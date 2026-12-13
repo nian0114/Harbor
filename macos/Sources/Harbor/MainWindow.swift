@@ -981,7 +981,23 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         if let banner { contentView?.addSubview(banner) }
         refreshRemoteImmersion()
     }
-    func windowDidExitFullScreen(_ n: Notification) { alignTrafficLights() }
+    private(set) var frameBeforeFullScreen: NSRect?
+    private(set) var enteredFullScreen = false
+    func windowWillEnterFullScreen(_ n: Notification) { frameBeforeFullScreen = frame }
+    func windowDidEnterFullScreen(_ n: Notification) {
+        enteredFullScreen = true
+        SessionLayoutEvents.changed()
+    }
+    func windowDidFailToEnterFullScreen(_ window: NSWindow) {
+        frameBeforeFullScreen = nil
+        SessionLayoutEvents.changed()
+    }
+    func windowDidExitFullScreen(_ n: Notification) {
+        enteredFullScreen = false
+        frameBeforeFullScreen = nil
+        alignTrafficLights()
+        SessionLayoutEvents.changed()
+    }
     func windowDidResignKey(_ n:Notification) {
         if hasWorkspaceDragFeedback { cancelDocking() }
         closeNotifs(notifPanel,restoreFocus:false)

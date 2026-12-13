@@ -351,6 +351,11 @@ final class DevServer {
         case "ime-commit": return cmdIme(arg, commit: true)
         case "resize":  return cmdResize(arg)
         case "newtab":  win?.newLocalTab(); return "OK"
+        case "recovery-fullscreen":
+            guard let win else { return "ERR no window" }
+            if arg == "toggle" { win.toggleFullScreen(nil); return "OK" }
+            if win.enteredFullScreen { return "FULL" }
+            return win.frameBeforeFullScreen == nil ? "NORMAL" : "ENTERING"
         case "newtab-secondary":
             guard let active=NSApp.keyWindow as? MainWindow, active !== win else { return "WAIT" }
             active.newLocalTab()

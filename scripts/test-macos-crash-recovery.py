@@ -28,7 +28,7 @@ def wait_for(process, probe, description):
     raise TimeoutError(description)
 
 
-def run(executable, root):
+def run(executable, root, fullscreen):
     env = dict(os.environ, HARBOR_DATA_DIR=str(root), HARBOR_DEK_FILE="1",
                HARBOR_DEV_ACTIONS="1", HARBOR_DEMO="1", HISTFILE="/dev/null")
     marker = uuid.uuid4().hex
@@ -86,6 +86,7 @@ def run(executable, root):
             return windows
 
     with launch() as first:
+        command("activate")
         command("newtab")
         command("newtab")
         script = f"printf '%s%s\\n' {marker[:16]} {marker[16:]}\n"
@@ -97,6 +98,16 @@ def run(executable, root):
         wait_for(first, lambda: command("newtab-secondary").strip() == b"OK", "secondary terminal")
         command("action split-down")
         before = wait_for(first, lambda: checkpoint("windows", 2), "two split windows")
+        if fullscreen:
+            def geometry(full):
+                for window in json.loads(state.read_bytes())["windows"]:
+                    if (len(window["tabs"]) >= 2 and bool(window.get("fullScreen")) == full):
+                        return tuple(window[k] for k in ("x", "y", "width", "height"))
+
+            original = wait_for(first, lambda: geometry(False), "normal window frame")
+            command("activate")
+            command("recovery-fullscreen toggle")
+            wait_for(first, lambda: geometry(True) == original, "full screen with normal frame")
         first.kill()
         if first.wait(timeout=5) != -signal.SIGKILL:
             raise AssertionError("missing SIGKILL")
@@ -112,12 +123,20 @@ def run(executable, root):
         restored = wait_for(second, lambda: checkpoint("windows", 2), "recovered windows")
         if restored != before or layout("pending_recovery_windows"):
             raise AssertionError("restoration changed the split, IDs, focus or pending list")
+        if fullscreen:
+            wait_for(second, lambda: geometry(True) == original and
+                     command("recovery-fullscreen").strip() == b"FULL", "reopened full screen")
+            command("recovery-fullscreen toggle")
+            wait_for(second, lambda: geometry(False) == original and
+                     command("recovery-fullscreen").strip() == b"NORMAL", "normal frame after exit")
+            print("PASS: full screen restored and normal frame retained")
     print("PASS: SIGKILL, explicit recovery, two windows, splits, tab and pane IDs, focus, terminal content exclusion")
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--app", type=Path, required=True)
+    parser.add_argument("--fullscreen", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="hb-recovery-", dir="/tmp") as directory:
-        run(args.app.resolve() / "Contents/MacOS/Harbor", Path(directory))
+        run(args.app.resolve() / "Contents/MacOS/Harbor", Path(directory), args.fullscreen)
