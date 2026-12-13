@@ -7,6 +7,11 @@ public struct BoardStatus:Codable {
     public let channel:UUID,memberID:UUID,contractVersion:Int,input:AgentAvailability.Input,works:[Work]
 }
 public struct BoardTaskContext:Codable {
+    public struct Target:Codable,Equatable {
+        public let workID:UUID,memberIDs:[UUID]
+    }
+    public internal(set) var deliveryTargets:[Target]?
+    public internal(set) var repairTarget:Target?
     public struct InputSummary:Codable,Equatable {
         public let id:UUID,kind:BoardPost.Kind,summary:String,hasDetail:Bool
     }

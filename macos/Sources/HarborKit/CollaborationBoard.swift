@@ -449,6 +449,14 @@ public final class CollaborationBoard {
         var context=BoardTaskContext(work:frozen?.work ?? work,workspaceGoal:frozen?.workspaceGoal ?? state.engine.graph.goal,
                                      assignment:frozen?.assignment ?? assignment,ticket:ticket)
         guard ticket != nil else { return context }
+        let graph=state.engine.graph
+        func target(_ work:CollaborationGraph.Work) -> BoardTaskContext.Target {
+            let participants=work.assignments.filter { $0.duty == .participant && $0.memberID != member }
+            return .init(workID:work.id,memberIDs:participants.map(\.memberID))
+        }
+        let direct=Set(graph.edges.filter { $0.from == id }.map(\.to))
+        context.deliveryTargets=graph.works.filter { direct.contains($0.id) }.map(target)
+        context.repairTarget=work.reworkTarget.flatMap { graph.work($0) }.map(target)
         var upstream=Set<UUID>()
         for dependency in state.engine.graph.upstream(id) {
             guard let run=state.engine.runs[dependency], run.phase == .passed else { continue }

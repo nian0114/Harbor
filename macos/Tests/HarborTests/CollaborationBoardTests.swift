@@ -85,6 +85,28 @@ final class CollaborationBoardTests:XCTestCase {
         return (graph,directory,board,credentials)
     }
     private func proposal(_ graph:CollaborationGraph) -> BoardPost { .init(channel:graph.id,workID:graph.works[0].id,round:1,kind:.propose,summary:"A proposal") }
+    func testDeliveryTargetsIncludeOnlyDirectParticipantsInGraphOrder() throws {
+        var (graph,_,board,credentials)=try fixture()
+        defer { board.close() }
+        let ids=graph.members.map(\.id)
+        let source=graph.works[0].id
+        graph.works[0].assignments=[.init(memberID:ids[0])]
+        var review=CollaborationGraph.Work(name:"Review",kind:.review)
+        review.assignments=[.init(memberID:ids[0]),.init(memberID:ids[1],prompt:"Private reviewer draft"),
+                            .init(memberID:ids[2],duty:.onDemand)]
+        var audit=CollaborationGraph.Work(name:"Audit",kind:.audit)
+        audit.assignments=[.init(memberID:ids[2])]
+        var end=CollaborationGraph.Work(name:"Later")
+        end.assignments=[.init(memberID:ids[1])]
+        graph.works.append(contentsOf:[review,audit,end])
+        graph.edges=[.init(from:source,to:audit.id),.init(from:source,to:review.id),.init(from:review.id,to:end.id)]
+        try board.updateGraph(graph)
+        XCTAssertNil(try board.task(source,credential:credentials[0]).deliveryTargets)
+        _=try board.claim(at:now)
+        let task=try board.task(source,credential:credentials[0])
+        XCTAssertEqual(task.deliveryTargets,[.init(workID:review.id,memberIDs:[ids[1]]),.init(workID:audit.id,memberIDs:[ids[2]])])
+        XCTAssertFalse(String(decoding:try JSONEncoder().encode(task),as:UTF8.self).contains("Private reviewer draft"))
+    }
     func testTicketInputsRespectRecipientAndIgnoreUnrelatedChat() throws {
         var (graph,_,board,credentials)=try fixture()
         defer { board.close() }
@@ -92,10 +114,14 @@ final class CollaborationBoardTests:XCTestCase {
         var review=CollaborationGraph.Work(name:"Check",kind:.review)
         review.assignments=graph.members.dropFirst().map { .init(memberID:$0.id) }
         review.concurrency=2
+        review.reworkTarget=graph.works[0].id
         graph.works.append(review)
         graph.edges=[.init(from:graph.works[0].id,to:review.id)]
         try board.updateGraph(graph)
         let ticket=try XCTUnwrap(try board.claim(at:now).first)
+        let active=try board.task(ticket.workID,credential:credentials[0])
+        XCTAssertEqual(active.deliveryTargets,[.init(workID:review.id,memberIDs:graph.members.dropFirst().map(\.id))])
+        XCTAssertNil(active.repairTarget)
         var delivery=BoardPost(channel:graph.id,workID:ticket.workID,round:ticket.round,kind:.deliver,summary:"Delivery")
         delivery.ticketID=ticket.id
         delivery.audience = .members
@@ -107,10 +133,13 @@ final class CollaborationBoardTests:XCTestCase {
         try board.post(chat,credential:credentials[0],at:now)
         XCTAssertNil(try board.task(review.id,credential:credentials[1]).upstreamMessageIDs)
         XCTAssertNil(try board.task(review.id,credential:credentials[1]).inputSummaries)
+        XCTAssertNil(try board.task(review.id,credential:credentials[1]).repairTarget)
         XCTAssertEqual(try board.claim(at:now).count,2)
         XCTAssertEqual(try board.task(review.id,credential:credentials[1]).upstreamMessageIDs,[delivery.id])
         XCTAssertEqual(try board.task(review.id,credential:credentials[2]).upstreamMessageIDs,[])
         let task=try board.task(review.id,credential:credentials[1])
+        XCTAssertEqual(task.deliveryTargets,[])
+        XCTAssertEqual(task.repairTarget,.init(workID:ticket.workID,memberIDs:[graph.members[0].id]))
         XCTAssertEqual(task.inputSummaries?.map { $0.id },[delivery.id])
         XCTAssertEqual(task.inputSummaries?.first?.summary,"Delivery")
         XCTAssertEqual(task.inputSummaries?.first?.hasDetail,true)
