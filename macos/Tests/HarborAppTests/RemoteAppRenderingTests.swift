@@ -7,6 +7,26 @@ import XCTest
 @testable import Harbor
 
 final class RemoteAppRenderingTests: XCTestCase {
+    @MainActor func testResourceSamplesCountOnlyShownRemoteAppsInThisSession() throws {
+        let owner=session(), other=session()
+        defer { owner.free_(); other.free_() }
+        var windows=[RemoteAppWindow]()
+        defer { windows.forEach { $0.close() } }
+        for s in [owner,owner,other] {
+            let source=try XCTUnwrap(RemoteAppFramebuffer(session:s))
+            let window=RemoteAppWindow(frame:NSRect(x:100,y:100,width:100,height:100))
+            windows.append(window)
+            window.contentView=try XCTUnwrap(RemoteAppCanvasView(source:source,state:try state()))
+            window.orderFrontRegardless()
+        }
+        var resources=MarkerResources()
+        resources.observe(at:0,rdpBytes:0,session:owner)
+        windows[1].orderOut(nil)
+        resources.observe(at:1,rdpBytes:1,session:owner)
+        resources.observe(at:5,rdpBytes:2,session:owner)
+        XCTAssertEqual(resources.samples.map(\.railWindows),[2,1])
+    }
+
     @MainActor func testNativeRailMarkersFollowPresentedSurfaces() async throws {
         try await checkMarkers(shared:false)
     }

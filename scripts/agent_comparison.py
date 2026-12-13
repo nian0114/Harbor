@@ -362,18 +362,26 @@ def compare(pairs):
         scene = probe.get("scene", "block")
         if scene not in ("block", "motion", "scroll", "idle"):
             raise ValueError("invalid probe scene")
-        configurations.add((probe["session"], probe["targetFPS"], scene, probe["seconds"]))
+        samples = report.get("macResources") or []
+        windows = [s.get("railWindows") for s in samples]
+        if any(n is not None for n in windows):
+            if any(type(n) is not int or n < 1 for n in windows):
+                raise ValueError("missing or invalid RemoteApp window count")
+            if len(set(windows)) != 1:
+                raise ValueError("RemoteApp window count changed during trial")
+        count = windows[0] if windows else None
+        configurations.add((probe["session"], probe["targetFPS"], scene, probe["seconds"], count))
         groups.setdefault(path_name(native, report), []).append(trial(probe, native, report))
     if len(configurations) != 1:
-        raise ValueError("expected one session, target, scene and duration")
-    session, tier, scene, duration = configurations.pop()
+        raise ValueError("expected one session, target, scene, duration and RemoteApp window count")
+    session, tier, scene, duration, count = configurations.pop()
     required = 3 if duration == 60 else 1
     summary = {}
     for name in sorted(set(groups) | {"native", "hardware", "software"}):
         runs = groups.get(name, [])
         summary[name] = dict(rounds=len(runs), missing=max(0, required-len(runs)),
                              minimumFPS=min((r["fps"] for r in runs), default=None), runs=runs)
-    return dict(session=session, targetFPS=tier, scene=scene, seconds=duration, paths=summary)
+    return dict(session=session, targetFPS=tier, scene=scene, seconds=duration, railWindows=count, paths=summary)
 
 
 def main():
