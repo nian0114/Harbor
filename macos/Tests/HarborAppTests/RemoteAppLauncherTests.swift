@@ -187,7 +187,18 @@ final class RemoteAppLauncherTests: XCTestCase {
         XCTAssertEqual(searches(),1)
         let old = popup.results(session.catalog.entries)
         session.allowCatalog(true)
+        session.receiveCatalog("invalid")
+        XCTAssertEqual(session.catalog.aliases,["Calc"])
+        XCTAssertEqual(error.stringValue,L("Helper 应用目录刷新失败"))
+        let menu = try XCTUnwrap(popup.menu)
+        popup.menuNeedsUpdate(menu)
+        XCTAssertNotNil(menu.item(withTitle:L("上次收到的 Helper 应用")))
+        session.allowCatalog(true)
         session.receiveCatalog("HarborRemoteApps/1 WyJFZGl0b3IiXQ==")
+        XCTAssertTrue(error.stringValue.isEmpty)
+        popup.menuNeedsUpdate(menu)
+        XCTAssertNil(menu.item(withTitle:L("上次收到的 Helper 应用")))
+        XCTAssertNotNil(menu.item(withTitle:L("本次连接的 Helper 应用")))
         XCTAssertEqual(searches(),1)
         old.performActionForItem(at:0)
         XCTAssertEqual(program.stringValue,"draft")
@@ -195,6 +206,14 @@ final class RemoteAppLauncherTests: XCTestCase {
         popup.results(session.catalog.entries).performActionForItem(at:0)
         XCTAssertEqual(program.stringValue,"||Editor")
         XCTAssertTrue(error.stringValue.isEmpty)
+        let search = try XCTUnwrap(descendants(sheet).compactMap { $0 as? NSSearchField }.first)
+        search.stringValue = "Editor"
+        session.setViewOnly(true)
+        XCTAssertTrue(search.isHidden)
+        XCTAssertTrue(search.stringValue.isEmpty)
+        XCTAssertTrue(session.catalog.entries.isEmpty)
+        popup.menuNeedsUpdate(menu)
+        XCTAssertNil(menu.item(withTitle:L("本次连接的 Helper 应用")))
     }
 
     func testOneShotHelperInbox() {
