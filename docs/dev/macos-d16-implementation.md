@@ -267,6 +267,14 @@ Task 19 基于 `b67549cb` 在 macOS 本机 Go 测试中复现首项落盘后替�
 
 Local 文件拖入使用原有 bracketed-paste 输入通道，不提交命令；按住 Option 时只插入文件名，否则插入本地绝对路径。多文件保留空格分隔和 Shell 引号，拒绝普通文字、网络 URL 与控制字符，结束/离线/共享视图不接收。4项原生回归通过，包括真实 Shell 的文件名特殊字符往返及真实 PTY 粘贴封装；日志：`local-drop-tests.log`。
 
+## FR-07 本机 RAIL 窗口帧号验收
+
+基于 `35e3a63d`，Mac arm64 Debug，内建屏 1、2×、120 Hz，低电量模式关闭。向独立窗口注入 1920×1080 RAIL 图面，持续更新移动色块与帧号，按呈现回调和 Metal 纹理读取的帧号统计。120 档单轮 60 秒识别 7200/7200 帧，首秒预热后 119.968 FPS，长间隔 2/7079，最大 16.67 ms。60 档 5 秒识别 300/300 帧，59.875 FPS。原 720p 回调基准也通过。未经过 Windows、网络或视频编解码，不能据此选择跨机档位。
+
+```sh
+env HARBOR_RAIL_SECONDS=60 HARBOR_RAIL_MARKER_FPS=120 HARBOR_RAIL_DISPLAY=builtin python3 scripts/test-macos-controllers.py --build-dir .cache/prd-macos-audit --filter 'RemoteAppWindowTests.testDynamicSurfacePresentation'
+```
+
 ## FR-07 Dock 代理等待首窗
 
 Task 13 在 `c56a2db7` 上复现 Dock 菜单和代理连续点击重复发送还原。现按窗口 ID 和代次合并等待中的请求，提交失败立即允许重试，未收到回执时一秒后允许用户再次点击。窗口删除、代次更换或成功恢复后不沿用旧请求。macOS arm64 Debug 的窗口、关系和 Dock 测试 51 项通过，另 1 项动态呈现指定内建屏单独通过。内建屏 1、120 Hz、低电量模式关闭，1280×720 本机动态呈现 119.75 FPS，长间隔 1/475。未验证 Windows 源帧号，本轮仅见内建屏，跨屏和真实 Dock 联验仍待完成。

@@ -305,9 +305,12 @@ final class RemoteAppWindowTests: XCTestCase {
             target == "builtin" ? CGDisplayIsBuiltin(displayID($0)) != 0 : displayID($0) == CGMainDisplayID()
         }, "Requested display unavailable")
         let id = displayID(screen)
-        let (session,windows) = try fixture(origin:CGPoint(x:screen.visibleFrame.midX-330,y:screen.visibleFrame.midY+200))
+        let markerRate = try process.environment["HARBOR_RAIL_MARKER_FPS"].map { try XCTUnwrap(Int($0)) }
+        let width = markerRate == nil ? 1280 : 1920, height = markerRate == nil ? 720 : 1080
+        let origin = CGPoint(x:screen.visibleFrame.midX-CGFloat(width)/4-10,
+                             y:screen.visibleFrame.midY+CGFloat(height)/4+20)
+        let (session,windows) = try fixture(origin:origin)
         defer { windows.invalidate(); session.free_() }
-        let width = 1280, height = 720
         try window(windows,changes:["width":width,"height":height,"client_width":width,"client_height":height,
                                     "visibility_known":false,"visibility":[]])
         let entry = try XCTUnwrap(windows.entries[10])
@@ -326,6 +329,46 @@ final class RemoteAppWindowTests: XCTestCase {
         frame.type = HB_RD_EV_RAIL; frame.code = Int32(HB_RD_RAIL_WINDOW_FRAME.rawValue)
         frame.id = 10; frame.done = 1; frame.w = Int32(width); frame.h = Int32(height)
         var pixels = [UInt32](repeating:0xff202830,count:width*height)
+        if let rate = markerRate {
+            let sample = try XCTUnwrap(canvas.nativeSample)
+            let seconds = try process.environment["HARBOR_RAIL_SECONDS"].map { try XCTUnwrap(Int($0)) } ?? 5
+            guard (3...3600).contains(seconds) else { return XCTFail("Invalid benchmark duration") }
+            XCTAssertEqual(panel.backingScaleFactor,2)
+            let start = CACurrentMediaTime()
+            for serial in 0...rate*seconds {
+                let value = serial == 0 ? UInt32.max : UInt32(serial)
+                let x = 192 + abs(512 - serial % 1024)
+                for y in 96..<160 {
+                    pixels[y*width+x-1] = 0xff202830
+                    pixels[y*width+x+64] = 0xff202830
+                    for i in x..<x+64 { pixels[y*width+i] = 0xff62c6ab }
+                }
+                pixels.withUnsafeMutableBytes { bytes in
+                    let offset = (64*width+64)*4
+                    let base = bytes.baseAddress!.assumingMemoryBound(to:UInt8.self)
+                    XCTAssertTrue(hb_marker_write(base+offset,bytes.count-offset,width*4,value))
+                    frame.px = base
+                    windows.receive(frame)
+                }
+                frame.x = 64; frame.y = 64; frame.hx = 769; frame.hy = 160
+                let next = start + 0.1 + Double(serial)/Double(rate)
+                pump(max(0.0001,next-CACurrentMediaTime()))
+                guard panel.screen.map(displayID) == id, screen.frame.contains(panel.frame),
+                      panel.occlusionState.contains(.visible) else { return XCTFail("Display changed or window obscured") }
+            }
+            pump(0.1)
+            let result = sample.report
+            XCTAssertEqual(result.unreadable,0)
+            XCTAssertEqual(result.lastMarker,UInt32(rate*seconds))
+            XCTAssertGreaterThan(result.pacing.measured,1)
+            XCTAssertGreaterThanOrEqual(result.pacing.fps,Double(rate)-0.5)
+            XCTAssertLessThan(try XCTUnwrap(result.pacing.lossRatio),0.01)
+            XCTAssertLessThan(result.pacing.longIntervalRatio,0.01)
+            XCTAssertLessThan(1-Double(result.pacing.shown)/Double(rate*seconds),0.01)
+            print("Local RAIL display=\(id) builtin=\(CGDisplayIsBuiltin(id)) maxHz=\(screen.maximumFramesPerSecond) lowPower=\(process.isLowPowerModeEnabled) generated=\(rate*seconds)")
+            print(String(decoding:try JSONEncoder().encode(result),as:UTF8.self))
+            return
+        }
         var count = 0, partial = 0
         func feed(seconds: Double) throws {
             let end = CACurrentMediaTime()+seconds
