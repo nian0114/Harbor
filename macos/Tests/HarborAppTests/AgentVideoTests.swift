@@ -485,6 +485,32 @@ final class AgentVideoTests: XCTestCase {
         XCTAssertNil(report.fallback(reply.prefix(15)))
     }
 
+    @MainActor func testDelayedCacheHitCannotQualifyAReplacementTrial() throws {
+        var options=hb_rd_opts()
+        let session=RdSession(opts:&options)
+        defer { session.free_() }
+        let host=UUID().uuidString
+        let cache=AgentCapability.Cache(root:Vault.shared.dataDir,host:host,rail:true)
+        defer { try? FileManager.default.removeItem(at:cache.file) }
+        let panel=AgentPairPanel(session,host:host,rail:true)
+        defer { panel.close() }
+        func report(_ tier:UInt8,_ sustained:UInt8=0) throws -> AgentCapability {
+            try XCTUnwrap(AgentCapability(Data([3,1,tier,sustained])+Data(repeating:1,count:12)))
+        }
+        XCTAssertTrue(try cache.evaluate(report(60,1)))
+        panel.updateCapability(try report(60))
+        panel.updateCapability(try report(30))
+        panel.updateCapability(try report(60))
+        let drained=expectation(description:"All cache replies delivered")
+        AgentCapability.Cache.queue.async { DispatchQueue.main.async { drained.fulfill() } }
+        wait(for:[drained],timeout:3)
+        XCTAssertFalse(panel.qualified)
+        XCTAssertFalse(FileManager.default.fileExists(atPath:cache.file.path))
+        panel.updateCapability(try report(60,1))
+        XCTAssertTrue(panel.qualified)
+        AgentCapability.Cache.queue.sync {}
+    }
+
     func testCapabilityCacheMatchesEnvironmentAndSession() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:root) }
