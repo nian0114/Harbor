@@ -121,7 +121,9 @@ struct Client {
         if (connect(fd,(sockaddr*)&peer,sizeof(peer)) || getsockname(fd,(sockaddr*)&local,&size)) return 1;
         ngtcp2_path path{{(sockaddr*)&local,size},{(sockaddr*)&peer,sizeof(peer)},nullptr};
         if (!setup(path,pin,protocol)) return 2;
-        auto deadline = stamp()+4*NGTCP2_SECONDS;
+        const bool paced = split && std::getenv("HARBOR_TEST_QUIC_PACED");
+        auto deadline = stamp()+(paced ? 70 : 4)*NGTCP2_SECONDS;
+        ngtcp2_tstamp origin = 0, frame = 0;
         size_t sent = 0, end = split ? 16 : message.size();
         int64_t picture = -1;
         const bool stress = std::getenv("HARBOR_TEST_QUIC_LOSS") != nullptr;
@@ -133,14 +135,19 @@ struct Client {
                 if (ngtcp2_conn_open_bidi_stream(conn,&stream,nullptr)) return 4;
             }
             ngtcp2_ssize used = 0;
-            if (split && sent==end && sent<message.size()) {
+            if (split && sent==end && sent<message.size() &&
+                (!paced || stamp() >= origin+frame*NGTCP2_SECONDS/120)) {
                 if (message.size()-sent < 48 || memcmp(message.data()+sent,"HAV2",4)) return 18;
                 uint32_t payload = 0;
                 memcpy(&payload,message.data()+sent+40,sizeof(payload));
                 if (!payload || payload>message.size()-sent-48) return 19;
                 picture = -1;
                 int opened = ngtcp2_conn_open_uni_stream(conn,&picture,nullptr);
-                if (!opened) end += 48+payload;
+                if (!opened) {
+                    if (frame==0) origin = stamp();
+                    ++frame;
+                    end += 48+payload;
+                }
                 else if (opened!=NGTCP2_ERR_STREAM_ID_BLOCKED) return 20;
             }
             const auto current = sent==end ? -1 : picture>=0 ? picture : stream;
@@ -163,6 +170,11 @@ struct Client {
             FD_ZERO(&readable);
             FD_SET(fd,&readable);
             timeval timeout{0,2000};
+            if (paced && sent==end && sent<message.size()) {
+                auto due = origin+frame*NGTCP2_SECONDS/120;
+                auto now = stamp();
+                if (due>now) timeout.tv_usec = long((due-now+999)/1000);
+            }
             int ready = select(int(fd)+1,&readable,nullptr,nullptr,&timeout);
             if (ready<0) return 7;
             if (ready) {
