@@ -78,6 +78,16 @@ def gpu_usage(samples):
     return result
 
 
+def bandwidth(samples, key):
+    if not samples or len(samples) < 2 or any(key not in s for s in samples):
+        return None
+    counts = [s[key] for s in samples]
+    if any(type(n) is not int or n < 0 for n in counts) or any(a > b for a, b in zip(counts, counts[1:])):
+        raise ValueError("invalid receive byte count")
+    elapsed = samples[-1]["seconds"] - samples[0]["seconds"]
+    return (counts[-1]-counts[0])*8e-6/elapsed
+
+
 def trial(probe, native, report):
     pacing = report["pacing"]
     tier = probe["targetFPS"]
@@ -100,6 +110,10 @@ def trial(probe, native, report):
         issues.add("duration")
     longest = pacing.get("maxIntervalMS")
     resources = process_resources(report.get("macResources"))
+    rdp_rate = bandwidth(report.get("macResources"), "rdpBytes")
+    agent_rate = bandwidth(report.get("macResources"), "agentBytes")
+    if not rdp_rate or (not native and not agent_rate):
+        issues.add("bandwidthCoverage")
     source_resources = process_resources(probe.get("probeResources"))
     agent_resources = process_resources(probe.get("agentResources"))
     gpu = gpu_usage(probe.get("gpuSamples"))
@@ -159,6 +173,7 @@ def trial(probe, native, report):
     return dict(startQPC100ns=start, lastPresentationSeconds=pacing["lastTimes"].get("present"),
                 sourceHz=probe["submitted"]/duration, fps=pacing["fps"], loss=pacing.get("lossRatio"),
                 measuredSeconds=pacing["seconds"], maxIntervalMS=longest,
+                rdpMbps=rdp_rate, agentMbps=agent_rate,
                 macResources=resources, probeResources=source_resources, agentResources=agent_resources, gpu=gpu,
                 longIntervals=pacing["longIntervalRatio"], p95MS=report.get("p95MS"),
                 p95UpperMS=report.get("p95UpperMS"), issues=sorted(issues))

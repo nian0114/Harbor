@@ -132,12 +132,13 @@ struct MarkerResources {
         let seconds: Double
         let residentBytes: UInt64
         let cpuSeconds: Double
+        let rdpBytes, agentBytes: UInt64?
     }
     private var origin: Double?
     private var next = 0.0
     private(set) var samples = [Sample]()
 
-    mutating func observe(at time: Double) {
+    mutating func observe(at time: Double, rdpBytes: UInt64?, agentBytes: UInt64? = nil) {
         guard time >= next, samples.count < 750 else { return }
         next = time+5
         var info = proc_taskinfo()
@@ -151,7 +152,8 @@ struct MarkerResources {
         let now = ProcessInfo.processInfo.systemUptime
         if origin == nil { origin = now }
         samples.append(Sample(seconds:now-(origin ?? now),residentBytes:info.pti_resident_size,
-                              cpuSeconds:seconds(usage.ru_utime)+seconds(usage.ru_stime)))
+                              cpuSeconds:seconds(usage.ru_utime)+seconds(usage.ru_stime),
+                              rdpBytes:rdpBytes,agentBytes:agentBytes))
     }
 }
 
@@ -243,7 +245,8 @@ struct PairedFrameSample {
         if pending.count > 64 { pending = pending.filter { $0.key > serial &- 32 } }
     }
 
-    mutating func presented(_ serial: UInt64, at time: Double, link: AgentLinkStats) {
+    mutating func presented(_ serial: UInt64, at time: Double, link: AgentLinkStats,
+                            rdpBytes: UInt64? = nil, agentBytes: UInt64? = nil) {
         guard time > 0, serial > lastStream,
               let (marker,raw) = pending.removeValue(forKey:serial) else { return }
         lastStream = serial
@@ -254,7 +257,7 @@ struct PairedFrameSample {
         var times = raw
         times.tier = nil // Keep the requested threshold even if the sender steps down.
         guard pacing.record(serial:UInt64(marker),at:time,times:times) else { return }
-        resources.observe(at:time)
+        resources.observe(at:time,rdpBytes:rdpBytes,agentBytes:agentBytes)
         if firstMarker == nil {
             firstMarker = marker
             firstCaptureSeconds = times.capture

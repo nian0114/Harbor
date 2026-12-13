@@ -212,6 +212,8 @@ SecIdentityRef hb_agent_create_identity(uint8_t fingerprint[32]) CF_RETURNS_RETA
 void hb_rd_set_audio(hb_rd *rd, bool enabled);
 /* PCM bytes successfully queued to the native output (not a claim of audibility). */
 uint64_t hb_rd_audio_bytes(hb_rd *rd);
+/* Latest FreeRDP transport byte count for this session, including all channels. */
+uint64_t hb_rd_rdp_received(hb_rd *rd);
 /* Successful macOS VideoToolbox AVC pictures, not presented FPS. Hardware is
  * the actual decoder property of the last successful picture; unknown before
  * the frame count becomes nonzero. Neither getter implies server negotiation. */

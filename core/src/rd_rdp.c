@@ -1405,6 +1405,9 @@ static bool rdp_run_attempt(hb_rd *rd, bool force_32)
                          det);
             goto out;
         }
+        UINT64 received = 0;
+        if (freerdp_get_stats(context->rdp, &received, NULL, NULL, NULL))
+            atomic_store(&rd->rdp_received, received);
         /* 输入 */
         rd_in in[64];
         size_t cnt = hb__rd_in_drain(rd, in, 64);

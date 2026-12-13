@@ -14,6 +14,7 @@ final class NativeRailSample {
     }
     private var pacing: FramePacingStats
     private var resources = MarkerResources()
+    weak var session: RdSession?
     private var firstMarker, lastMarker, previous: UInt32?
     private var unreadable = 0, duplicates = 0
     private var armed = false
@@ -51,7 +52,7 @@ final class NativeRailSample {
         }
         previous = marker
         if pacing.record(serial:UInt64(marker),at:time) {
-            resources.observe(at:time)
+            resources.observe(at:time,rdpBytes:session?.rd.map { hb_rd_rdp_received($0) })
             if firstMarker == nil { firstMarker = marker }
             lastMarker = marker
         }
@@ -297,6 +298,7 @@ final class RemoteAppCanvasView: RdCanvasView {
         // Failed drawable acquisition or upload backpressure retains damage.
         #if DEBUG
         if enhanced == nil, let nativeSample {
+            nativeSample.session = source.session
             let x = surface == nil ? Int(state.x) : 0
             let y = surface == nil ? Int(state.y) : 0
             let hd = surface == nil ? state.width == 1920 && state.height == 1080 :
