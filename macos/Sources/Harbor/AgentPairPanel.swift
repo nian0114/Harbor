@@ -518,8 +518,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         capabilityRevision &+= 1
         let revision = capabilityRevision
         // A static window can stop producing enough frames for a new trial.
-        let sameTrial = result != nil && capability?.encoder == result?.encoder &&
-            capability?.tier == result?.tier && capability?.environment == result?.environment
+        let sameTrial = result?.canReuse(capability) == true
         capability = result
         qualified = result?.sustained == true || (sameTrial && qualified)
         if let result, let cache {
