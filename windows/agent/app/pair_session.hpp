@@ -14,6 +14,7 @@ class PairSession {
     std::atomic_bool linked{false};
     std::atomic<uint16_t> encoding{0};
     std::atomic_bool keyRequested{false};
+    std::atomic_uint pressure{0};
     std::mutex mutex;
     hb_agent_pair displayed{};
     std::array<uint8_t,16> capability{};
@@ -64,6 +65,7 @@ class PairSession {
                     if (!link.pump()) { cancelled=true; break; }
                     linked=link.ready();
                     if (link.takeKeyRequest()) keyRequested=true;
+                    if (auto report=link.takeFeedback()) pressure.fetch_or(report);
                 }
                 if (!cancelled && !client.poll()) return;
             } else {
@@ -87,15 +89,18 @@ public:
         capability=value;
     }
     bool takeKeyRequest() { return keyRequested.exchange(false); }
+    unsigned takeFeedback() { return pressure.exchange(0); }
     bool connected() const { return linked && !cancelled && !finished; }
     bool sendPicture(const std::array<uint8_t,40>& header,std::span<const uint8_t> bytes,uint16_t width,uint16_t height,
                      uint64_t capture,uint64_t encoded) {
         if (!connected()) return false;
         std::lock_guard lock(mutex);
+        const auto dropped=frames.discarded();
         if (!frames.push(header,bytes,width,height,capture,encoded,GetTickCount64())) {
             cancel();
             return false;
         }
+        if (dropped!=frames.discarded()) pressure.fetch_or(0x14);
         return true;
     }
     hb_agent_pair snapshot() {

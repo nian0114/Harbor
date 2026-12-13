@@ -16,6 +16,21 @@ int main() {
     assert(packNV12(compact,6,rows,3,2,2) && compact[4]==5 && compact[5]==6);
     assert(!packNV12(compact,6,rows,3,1,2));
     Pending pending;
+    for (int tier : {30,60,120}) {
+        Bitrate rate(tier);
+        assert(rate.mbps==tier/2 && rate.target(0)==rate.mbps);
+        for (unsigned cause : {0x11,0x12,0x14}) {
+            auto before=rate.mbps;
+            rate.mbps=rate.target(cause);
+            assert(rate.mbps<before || rate.mbps==rate.minimum);
+        }
+        for (int i=0;i<20;i++) rate.mbps=rate.target(0x13);
+        assert(rate.mbps==tier/6);
+        assert(rate.target(0x10)==rate.mbps && rate.target(0x10)==rate.mbps);
+        assert(rate.target(0x10)==rate.mbps+2);
+        for (int i=0;i<50;i++) rate.mbps=rate.target(0x10);
+        assert(rate.mbps==tier/2);
+    }
     for (int i=0;i<32;++i) assert(pending.submit(i*100,i+1));
     assert(!pending.submit(3200,33));
     assert(pending.take(17)==0 && pending.take(300)==4 && pending.take(300)==0);

@@ -29,6 +29,14 @@ static int64_t now() {
 #define MF_CHECK(call) do { const HRESULT hr_=(call); if (FAILED(hr_)) return hr_; } while (0)
 struct Encoder {
     using Sink=std::function<bool(std::span<const uint8_t>,uint64_t,uint64_t)>;
+    HRESULT setBitrate(unsigned mbps) {
+        ComPtr<ICodecAPI> codec;
+        MF_CHECK(transform.As(&codec));
+        VARIANT value{};
+        value.vt=VT_UI4;
+        value.ulVal=mbps*1000000;
+        return codec->SetValue(&CODECAPI_AVEncCommonMeanBitRate,&value);
+    }
     Sink sink;
     HRESULT keyframe() {
         ComPtr<ICodecAPI> codec;

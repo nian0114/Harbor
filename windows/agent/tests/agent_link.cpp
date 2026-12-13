@@ -42,6 +42,7 @@ int main(int argc,char** argv) {
             assert(link.ready());
             while (!link.takeKeyRequest()) assert(link.pump());
             assert(!link.takeKeyRequest());
+            assert(link.takeFeedback()==0x13 && !link.takeFeedback());
             assert(!link.submit({}));
             for (unsigned i=1;i<=8;i++) {
                 while (!link.writable()) assert(link.pump());

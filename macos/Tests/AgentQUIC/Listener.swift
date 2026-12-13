@@ -75,7 +75,7 @@ enum Listener {
                         }
                         if link == "reject" { bytes[0] ^= 1 }
                         else {
-                            bytes.append(contentsOf:[1,2,3,1])
+                            bytes.append(contentsOf:[1,2,0x11,3,0x12,1])
                             connection.receive(minimumIncompleteLength:32,maximumLength:32) { reply,_,end,error in
                                 guard let reply, reply.count == 32, !end, error == nil,
                                       reply.starts(with:[2,1,60,0,0,0,0,0]), reply[8..<16].contains(where:{ $0 != 0 }),

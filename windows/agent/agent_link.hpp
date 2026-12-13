@@ -20,6 +20,7 @@ class AgentLink : private QuicClient {
     size_t sent=0,received=0;
     bool mismatch=false;
     bool requested=false;
+    unsigned feedback=0;
     uint16_t encoding=0;
     std::array<uint8_t,16> capability{};
     size_t replies=0,acknowledged=0;
@@ -78,6 +79,7 @@ class AgentLink : private QuicClient {
             return NGTCP2_ERR_CALLBACK_FAILURE;
         }
         for (size_t i=prefix;i<n;i++) {
+            if ((bytes[i]&0xfc)==0x10) { link.feedback|=bytes[i]; continue; }
             if ((bytes[i]==2 || bytes[i]==3) && link.heartbeat(bytes[i])) continue;
             if (bytes[i]!=1) return NGTCP2_ERR_CALLBACK_FAILURE;
             link.requested=true;
@@ -104,6 +106,11 @@ public:
         return result;
     }
     bool nonceMismatch() const { return mismatch; }
+    unsigned takeFeedback() {
+        auto value=feedback;
+        feedback=0;
+        return value;
+    }
     size_t retainedBytes() const { return retained; }
     bool writable() const {
         return ready() && writing<0 && pictures.size()<8 && retained<=8*1024*1024 &&
