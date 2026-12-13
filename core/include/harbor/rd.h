@@ -24,6 +24,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "common.h"
+#include "agent_pair.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -198,6 +199,10 @@ void hb_rd_set_quality(hb_rd *rd, hb_rd_quality q);
 /* Direction revocation also gates queued data and late server requests. */
 void hb_rd_set_clipboard_policy(hb_rd *rd, hb_rd_clipboard_policy policy);
 void hb_rd_allow_helper_catalog(hb_rd *rd, bool allow);
+bool hb_rd_agent_offer(hb_rd *rd, const hb_agent_pair *endpoint);
+bool hb_rd_agent_status(hb_rd *rd, hb_agent_pair *snapshot);
+bool hb_rd_agent_approve(hb_rd *rd, const hb_agent_pair *snapshot);
+void hb_rd_agent_revoke(hb_rd *rd);
 void hb_rd_set_audio(hb_rd *rd, bool enabled);
 /* PCM bytes successfully queued to the native output (not a claim of audibility). */
 uint64_t hb_rd_audio_bytes(hb_rd *rd);

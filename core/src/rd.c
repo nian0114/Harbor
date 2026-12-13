@@ -303,6 +303,10 @@ void hb__rd_cursor(hb_rd *rd, int w, int h, int hx, int hy, const uint8_t *bgra)
 
 void hb__rd_exit(hb_rd *rd)
 {
+    pthread_mutex_lock(&rd->rp_mu);
+    rd->pairing_ended=true;
+    hb_pair_clear(&rd->pairing,NULL);
+    pthread_mutex_unlock(&rd->rp_mu);
     hb_rd_event ev = { .type = HB_RD_EV_EXIT };
     pthread_mutex_lock(&rd->ev_mu);
     rd->exited = true;
@@ -645,13 +649,59 @@ void hb_rd_allow_helper_catalog(hb_rd *rd, bool allow) {
         atomic_store(&rd->helper_catalog,allow && !atomic_load(&rd->view_only));
 }
 
+bool hb_rd_agent_offer(hb_rd *rd,const hb_agent_pair *endpoint)
+{
+    if (!rd || !endpoint || rd->o.proto!=HB_RD_RDP) return false;
+    hb_agent_pair offer={.version=1,.action=HB_PAIR_OFFER};
+    memcpy(offer.ip,endpoint->ip,4);
+    memcpy(offer.port,endpoint->port,2);
+    memcpy(offer.mac,endpoint->mac,32);
+    randombytes_buf(offer.nonce,sizeof offer.nonce);
+    if (!hb_pair_endpoint(&offer)) return false;
+    pthread_mutex_lock(&rd->rp_mu);
+    bool ok=!rd->closing && !rd->pairing_ended && !atomic_load(&rd->view_only) &&
+            !rd->pairing.value.action;
+    if (ok) rd->pairing.value=offer;
+    pthread_mutex_unlock(&rd->rp_mu);
+    return ok;
+}
+
+bool hb_rd_agent_status(hb_rd *rd,hb_agent_pair *snapshot)
+{
+    if (!rd || !snapshot) return false;
+    pthread_mutex_lock(&rd->rp_mu);
+    *snapshot=rd->pairing.value;
+    pthread_mutex_unlock(&rd->rp_mu);
+    return snapshot->action!=0;
+}
+
+bool hb_rd_agent_approve(hb_rd *rd,const hb_agent_pair *snapshot)
+{
+    if (!rd) return false;
+    pthread_mutex_lock(&rd->rp_mu);
+    bool ok=!rd->closing && !atomic_load(&rd->view_only) && hb_pair_approve(&rd->pairing,snapshot);
+    pthread_mutex_unlock(&rd->rp_mu);
+    return ok;
+}
+
+void hb_rd_agent_revoke(hb_rd *rd)
+{
+    if (!rd) return;
+    pthread_mutex_lock(&rd->rp_mu);
+    hb_pair_clear(&rd->pairing,NULL);
+    pthread_mutex_unlock(&rd->rp_mu);
+}
+
 void hb_rd_set_view_only(hb_rd *rd, bool view_only) {
     pthread_mutex_lock(&rd->in_mu);
     atomic_store(&rd->view_only,view_only);
     if (view_only) atomic_store(&rd->helper_catalog,false);
     if(view_only)atomic_fetch_add(&rd->rail_control_epoch,1);
     pthread_mutex_unlock(&rd->in_mu);
-    if(view_only)cancel_file_offers(rd);
+    if(view_only) {
+        hb_rd_agent_revoke(rd);
+        cancel_file_offers(rd);
+    }
 }
 bool hb__rd_clip_receive(hb_rd *rd) {
     int p = atomic_load(&rd->clipboard_policy);
@@ -774,6 +824,7 @@ void hb_rd_close(hb_rd *rd)
     rd->closing = true;
     /* 唤醒可能在 CERT/PROMPT 等待中的 worker */
     pthread_mutex_lock(&rd->rp_mu);
+    hb_pair_clear(&rd->pairing,NULL);
     pthread_cond_broadcast(&rd->rp_cv);
     pthread_mutex_unlock(&rd->rp_mu);
     hb__rd_wake(rd);

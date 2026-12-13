@@ -153,6 +153,18 @@ static bool hb_dvc_catalog(rdpContext *context,const uint8_t *data,size_t size)
     hb_rd_event ev={.type=HB_RD_EV_HELPER_CATALOG,.text=strndup((const char *)data,size)};
     return ev.text && hb__rd_push_owned(rd,&ev);
 }
+static bool hb_dvc_pair(rdpContext *context,const void *owner,
+                        const hb_agent_pair *request,hb_agent_pair *reply)
+{
+    hb_rd *rd=ctx_rd(context);
+    if (!rd) return false;
+    pthread_mutex_lock(&rd->rp_mu);
+    bool ok=request && !rd->closing && !atomic_load(&rd->view_only) &&
+            hb_pair_exchange(&rd->pairing,owner,request,reply);
+    if (!ok) hb_pair_clear(&rd->pairing,owner);
+    pthread_mutex_unlock(&rd->rp_mu);
+    return ok;
+}
 #include "rd_dvc.h"
 #endif
 hb_rd *hb__rd_rdp_context(const rdpContext *c) { return ctx_rd(c); }
@@ -1405,6 +1417,7 @@ static bool rdp_run_attempt(hb_rd *rd, bool force_32)
         hb__rd_error(rd, HB_RD_ERR_DISCONNECTED, HB_TR("连接中断"), "session ended");
 out:
     freerdp_client_stop(context);
+    hb_rd_agent_revoke(rd);
     hb__rd_rail_free(be->rail);be->rail=NULL;
     if (wake)
         CloseHandle(wake);
