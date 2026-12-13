@@ -2,6 +2,12 @@
 #include "../preview_bounds.hpp"
 #include <cassert>
 int main() {
+    using harbor::EncodedSize;
+    using harbor::encodedSize;
+    static_assert(encodedSize(1,1)==EncodedSize{});
+    static_assert(encodedSize(3840,2160)==EncodedSize{1920,1080});
+    static_assert(encodedSize(1080,1920)==EncodedSize{606,1080});
+    static_assert(encodedSize(801,601)==EncodedSize{800,600});
     using harbor::PreviewBounds;
     using harbor::previewBounds;
     static_assert(previewBounds(1920,1080)==PreviewBounds{12,197,640,360});

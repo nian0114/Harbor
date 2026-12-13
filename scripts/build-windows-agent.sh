@@ -19,7 +19,7 @@ resource HarborAgent "$stage/agent.o"
 "$tools/bin/x86_64-w64-mingw32-clang++" -std=c++20 -O2 -Wall -Wextra -static \
     -municode -mwindows "$stage/agent.o" -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -DNOMINMAX \
     "$root/windows/agent/app/main.cpp" -o "$stage/HarborAgent.exe" \
-    -ld3d11 -ldxgi -lruntimeobject -lwtsapi32 -luser32 -ldwmapi -lgdi32 -lole32
+    -ld3d11 -ldxgi -lmfplat -lmfuuid -lruntimeobject -lwtsapi32 -luser32 -ldwmapi -lgdi32 -lole32
 resource HarborProbe "$stage/version.o"
 "$tools/bin/x86_64-w64-mingw32-clang++" -std=c++20 -O2 -Wall -Wextra -static \
     "-DHB_VERSION=\"$version\"" "$stage/version.o" \
