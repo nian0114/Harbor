@@ -218,6 +218,8 @@ Windows 会话内运行 `HarborProbe.exe --source 120 60 motion`，60 档改用 
 python3 scripts/agent_comparison.py --run native1.json native1.log --run agent1.json agent1.log
 ```
 
+Windows 探针的 source 模式在预热后以 QPC 计时，按左闭右开的完整秒统计成功提交的不同帧号，输出 `submittedPerSecond`。比较脚本核对数组长度和总数，报告最低单秒提交量 `minimumSourceHz` 和从 1 起算的未达标秒序号 `belowTargetSeconds`。任何一秒低于 T 都标记 `sourceRate`。旧记录缺少数组时标记 `sourceCadenceMissing`。这里统计源端提交，实际呈现仍以 Mac 回读帧号和呈现时间为准。
+
 输出按原生、硬件、软件、混合及未确认路径分组。每组列出轮数、距三轮还缺几轮、最低 FPS 和逐轮问题。失败轮次仍计入轮数。原生组按相同指标展示差距，软件组保留硬件条件未满足的标记。源端速率取提交数除以 60 秒，无法证明 WGC 捕获了同样数量的不同画面。原生没有跨机时钟证据，需人工核对日志配对。工具拒绝重复起始时间和重复末帧呈现时间，不替代正式验收结论。
 
 原生 RAIL 对照组使用 Debug 版 Harbor，启动时设置 `HARBOR_RAIL_MARKER_FPS=120` 或 `60`，保持原生画面模式。通过 RemoteApp 打开下面的纯渲染探针，先让等待动画在 Mac 显示，再按回车。关闭窗口后读取标准输出 `Native RAIL marker ` 后的 JSON。支持 1920×1080 独立图面或共享桌面中的 1920×1080 窗口，须实际呈现过等待标记才输出。没有报告时该轮缺乏证据。

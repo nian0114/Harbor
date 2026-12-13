@@ -10,6 +10,7 @@ def pair(index, path="hardware", tier=120, duration=60):
     start = 100*index
     n = duration*tier
     probe = dict(session=1, mode="source", seconds=duration, targetFPS=tier, width=1920, height=1080,
+                 submittedPerSecond=[tier]*duration,
                  startQPC100ns=start*10**7, submitted=n, firstSubmittedMarker=tier+1,
                  lastSubmittedMarker=tier+n, firstSubmitQPC100ns=start*10**7,
                  lastSubmitQPC100ns=(start+duration)*10**7-1)
@@ -218,10 +219,32 @@ class Comparison(unittest.TestCase):
                 self.assertEqual(run["leadingFramesMissing"], 30)
                 self.assertEqual(run["trailingFramesMissing"], trailing)
 
+    def test_source_burst_cannot_hide_a_slow_second(self):
+        for tier, duration in ((60, 60), (120, 3600)):
+            row = pair(1, tier=tier, duration=duration)
+            row[0]["submittedPerSecond"][-2:] = [tier+1, tier-1]
+            run = compare([row])["paths"]["hardware"]["runs"][0]
+            self.assertEqual(run["sourceHz"], tier)
+            self.assertEqual(run["minimumSourceHz"], tier-1)
+            self.assertEqual(run["belowTargetSeconds"], [duration])
+            self.assertIn("sourceRate", run["issues"])
+
+    def test_missing_or_inconsistent_source_seconds(self):
+        row = pair(1, "native")
+        del row[0]["submittedPerSecond"]
+        run = compare([row])["paths"]["native"]["runs"][0]
+        self.assertIn("sourceCadenceMissing", run["issues"])
+        self.assertIsNone(run["belowTargetSeconds"])
+        for counts in ([120]*59, [119]*60, [True,239]+[120]*58, [-1,241]+[120]*58):
+            row[0]["submittedPerSecond"] = counts
+            with self.assertRaisesRegex(ValueError, "per-second"):
+                compare([row])
+
     def test_alignment(self):
         probe, native, report = pair(1)
         report["lastCaptureSeconds"] += 100
         probe["submitted"] -= 1
+        probe["submittedPerSecond"][-1] -= 1
         probe["lastSubmittedMarker"] -= 1
         issues = compare([(probe,native,report)])["paths"]["hardware"]["runs"][0]["issues"]
         self.assertEqual(issues,["clockAlignment","markerAlignment","sourceRate"])

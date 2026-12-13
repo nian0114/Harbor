@@ -5,6 +5,17 @@
 
 int main() {
     using namespace probe;
+    Cadence source{120,ticks,4*ticks};
+    std::vector<uint32_t> bins(3);
+    source.add(1,ticks-1,&bins);
+    source.add(2,ticks,&bins);
+    source.add(2,ticks+1,&bins);
+    source.add(3,2*ticks,&bins);
+    source.add(4,2*ticks-1,&bins);
+    source.add(5,3*ticks-1,&bins);
+    source.add(6,4*ticks,&bins);
+    assert((bins==std::vector<uint32_t>{1,2,0}));
+    assert(source.samples==3 && source.duplicates==1 && source.stale==1);
     Cadence bounds{60,ticks,2*ticks};
     bounds.add(60,ticks-1);
     bounds.add(61,ticks);

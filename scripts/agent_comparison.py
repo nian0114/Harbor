@@ -122,7 +122,17 @@ def trial(probe, native, report):
             start <= probe["firstSubmitQPC100ns"] < probe["lastSubmitQPC100ns"] < start+duration*10_000_000):
         raise ValueError("invalid source bounds")
     issues = set() if native else set(report["receiverIssues"])
-    if probe["submitted"] < tier*duration:
+    counts = probe.get("submittedPerSecond")
+    slow_seconds = None
+    if counts is None:
+        issues.add("sourceCadenceMissing")
+    else:
+        if (not isinstance(counts, list) or len(counts) != duration
+                or any(type(n) is not int or n < 0 for n in counts)
+                or sum(counts) != probe["submitted"]):
+            raise ValueError("inconsistent per-second source counts")
+        slow_seconds = [i for i, n in enumerate(counts, start=1) if n < tier]
+    if probe["submitted"] < tier*duration or slow_seconds:
         issues.add("sourceRate")
     if report["unreadable"] or pacing["rejected"]:
         issues.add("marker")
@@ -210,6 +220,7 @@ def trial(probe, native, report):
             issues.add("latency")
     return dict(startQPC100ns=start, lastPresentationSeconds=pacing["lastTimes"].get("present"),
                 sourceHz=probe["submitted"]/duration, fps=pacing["fps"], loss=loss,
+                minimumSourceHz=min(counts) if counts else None, belowTargetSeconds=slow_seconds,
                 intervalLoss=pacing.get("lossRatio"), leadingFramesMissing=leading,
                 trailingFramesMissing=trailing,
                 measuredSeconds=pacing["seconds"], maxIntervalMS=longest,
