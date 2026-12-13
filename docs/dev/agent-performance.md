@@ -2,6 +2,10 @@
 
 ## M10 一小时呈现记录
 
+基于 `1b8d2d28`，Windows 探针的 `--source` 模式通过独立线程每 5 秒读取 PDH 的 GPU Engine 利用率。`gpuSamples` 记录相对秒数以及 `system`、`probe`、可选 `agent` 三组读数，每组依次为 3D、视频编码和其他引擎的百分比。先合并同一物理引擎的进程读数，再取各类中最忙的引擎。系统读数包含其他进程，不可单独归因于 RDP。没有可用实例时该项为 null，实际零负载保留为 0。
+
+对比脚本列出各类有效样本数、样本平均值与峰值。采样跨度比运行时间少超过 15 秒、空档超过 11 秒或计数器不可用时报告 `gpuCoverage`。硬件编码组有采样但未取得 Agent 视频编码计数时报告 `gpuEncoderMissing`。Windows x64 交叉编译、本机 C++ 引擎汇总测试和 11 项 Python 报告测试通过。尚未实测 Windows PDH 计数器及跨机 GPU 竞争。
+
 基于 `7dcb17e8`，Windows 探针在 `--source` 模式下每 5 秒采样自身的工作集和累计 CPU 时间。增强模式下从任务管理器的详细信息页确认 HarborAgent.exe 的 PID，例如 PID 为 1234 时运行 `HarborProbe.exe --source 120 3600 motion --agent-pid 1234`。原生对照组省略 `--agent-pid`。探针检查同一 Windows 会话及可执行文件名，持有该进程的查询和等待句柄，不跟随退出后的替代进程。
 
 对比脚本分别汇总 `probeResources` 和 `agentResources`，按 Windows 工作集字节数计算每分钟中位数及峰值。CPU 采用进程用户态和内核态时间之和，单核满载为 100%。一小时运行中采样跨度不足 3590 秒或空档超过 10 秒时标记 `probeCoverage` 或 `agentCoverage`。指定 Agent 在探针结束前退出会标记 `agentExited`。进程名和会话检查不能证明选中的 PID 就是发送端，联验时还需核对用户选择的 Agent 实例。

@@ -28,6 +28,8 @@ def pair(index, path="hardware", tier=120, duration=60):
                               for t in range(0, duration, 5)]
     probe["probeResources"] = [dict(seconds=t, cpuSeconds=t*0.1, residentBytes=20000)
                                for t in range(0, duration, 5)]
+    probe["gpuSamples"] = [dict(seconds=t, system=[20, 40, None], probe=[10, None, 0],
+                                agent=[None, 30, 0]) for t in range(5, duration, 5)]
     if path != "native":
         probe["agentRunning"] = True
         probe["agentResources"] = [dict(seconds=t, cpuSeconds=t*0.5, residentBytes=30000)
@@ -36,6 +38,23 @@ def pair(index, path="hardware", tier=120, duration=60):
 
 
 class Comparison(unittest.TestCase):
+    def test_gpu_missing_and_zero(self):
+        row = pair(1)
+        def run():
+            return compare([row])["paths"]["hardware"]["runs"][0]
+        samples = row[0]["gpuSamples"]
+        samples[0]["agent"][1] = None
+        gpu = run()["gpu"]["agent"]
+        self.assertEqual(gpu["videoEncode"]["samples"], 10)
+        self.assertEqual(gpu["videoEncode"]["meanPercent"], 30)
+        self.assertEqual(gpu["other"]["peakPercent"], 0)
+        self.assertIsNone(gpu["3D"]["meanPercent"])
+        for point in samples:
+            del point["agent"]
+        self.assertIn("gpuEncoderMissing", run()["issues"])
+        samples.clear()
+        self.assertIn("gpuCoverage", run()["issues"])
+
     def test_windows_resources_and_exit(self):
         row = pair(1, duration=3600)
         def run():

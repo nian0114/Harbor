@@ -53,6 +53,31 @@ def process_resources(samples):
                 minuteMedianBytes={str(k): statistics.median(v) for k, v in minutes.items()})
 
 
+def gpu_usage(samples):
+    if not samples:
+        return None
+    times = [sample["seconds"] for sample in samples]
+    if (any(not math.isfinite(t) or t < 0 for t in times)
+            or any(a >= b for a, b in zip(times, times[1:]))):
+        raise ValueError("invalid GPU timeline")
+    result = dict(samples=len(times), seconds=times[-1]-times[0],
+                  maxGapSeconds=max((b-a for a, b in zip(times, times[1:])), default=None))
+    for process in ("system", "probe", "agent"):
+        rows = [s[process] for s in samples if process in s]
+        if not rows:
+            continue
+        if any(not isinstance(row, list) or len(row) != 3 for row in rows):
+            raise ValueError("invalid GPU engine sample")
+        result[process] = {}
+        for i, engine in enumerate(("3D", "videoEncode", "other")):
+            values = [row[i] for row in rows if row[i] is not None]
+            if any(not 0 <= v <= 100 for v in values):
+                raise ValueError("invalid GPU utilization")
+            result[process][engine] = dict(samples=len(values), peakPercent=max(values, default=None),
+                                           meanPercent=statistics.mean(values) if values else None)
+    return result
+
+
 def trial(probe, native, report):
     pacing = report["pacing"]
     tier = probe["targetFPS"]
@@ -77,6 +102,11 @@ def trial(probe, native, report):
     resources = process_resources(report.get("macResources"))
     source_resources = process_resources(probe.get("probeResources"))
     agent_resources = process_resources(probe.get("agentResources"))
+    gpu = gpu_usage(probe.get("gpuSamples"))
+    if not gpu or gpu["seconds"] < duration-15 or gpu["maxGapSeconds"] > 11:
+        issues.add("gpuCoverage")
+    elif not native and path_name(native, report) == "hardware" and not gpu.get("agent", {}).get("videoEncode", {}).get("samples"):
+        issues.add("gpuEncoderMissing")
     if probe.get("agentRunning") is False:
         issues.add("agentExited")
     if native and "agentResources" in probe:
@@ -129,7 +159,7 @@ def trial(probe, native, report):
     return dict(startQPC100ns=start, lastPresentationSeconds=pacing["lastTimes"].get("present"),
                 sourceHz=probe["submitted"]/duration, fps=pacing["fps"], loss=pacing.get("lossRatio"),
                 measuredSeconds=pacing["seconds"], maxIntervalMS=longest,
-                macResources=resources, probeResources=source_resources, agentResources=agent_resources,
+                macResources=resources, probeResources=source_resources, agentResources=agent_resources, gpu=gpu,
                 longIntervals=pacing["longIntervalRatio"], p95MS=report.get("p95MS"),
                 p95UpperMS=report.get("p95UpperMS"), issues=sorted(issues))
 
