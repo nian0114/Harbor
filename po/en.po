@@ -10722,6 +10722,9 @@ msgstr "Helper apps for this connection"
 msgid "接收一次 Helper 应用列表"
 msgstr "Receive one Helper app list"
 
+msgid "清除本次连接的 Helper 应用列表"
+msgstr "Clear Helper app list for this connection"
+
 msgid "取消接收 Helper 应用列表"
 msgstr "Cancel receiving the Helper app list"
 

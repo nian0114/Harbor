@@ -81,6 +81,12 @@ final class RdSession {
         hb_rd_allow_helper_catalog(rd,allow)
     }
 
+    func clearCatalog() {
+        allowCatalog(false)
+        catalog = .init()
+        NotificationCenter.default.post(name:Self.catalogChanged,object:self)
+    }
+
     func offerAgent(_ identity: AgentSessionIdentity, ipv4: [UInt8], port: UInt16) -> Bool {
         guard let rd, !exited, ipv4.count == 4, port != 0 else { return false }
         var endpoint = hb_agent_pair()

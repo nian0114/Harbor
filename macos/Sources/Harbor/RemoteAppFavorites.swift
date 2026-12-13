@@ -49,6 +49,7 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
     private weak var windows: RemoteAppWindows?
     private weak var session: RdSession?
     private var selection: RemoteAppListing?
+    var catalogAllowed: () -> Bool = { false }
     private let search = NSSearchField()
 
     init(_ favorites: RemoteAppFavorites, sheet: HModal, program: NSTextField, arguments: NSTextField,
@@ -103,6 +104,15 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         while menu.numberOfItems > 1 { menu.removeItem(at:1) }
         if let inbox = session?.catalog {
+            if catalogAllowed() {
+                let title = inbox.waiting ? L("取消接收 Helper 应用列表") : L("接收一次 Helper 应用列表")
+                let toggle = menu.addItem(withTitle:title,action:#selector(changeReception(_:)),keyEquivalent:"")
+                toggle.target = self
+                toggle.tag = inbox.waiting ? 0 : 1
+                if !inbox.entries.isEmpty || inbox.refreshFailed {
+                    menu.addItem(withTitle:L("清除本次连接的 Helper 应用列表"),action:#selector(clearCatalog),keyEquivalent:"").target = self
+                }
+            }
             if inbox.refreshFailed {
                 menu.addItem(withTitle:L("Helper 应用目录刷新失败"),action:nil,keyEquivalent:"").isEnabled = false
             }
@@ -158,6 +168,18 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
             item.representedObject = path
             item.toolTip = path
         }
+    }
+
+    @objc private func changeReception(_ sender:NSMenuItem) {
+        guard catalogAllowed(), let session, !session.exited else { return }
+        let allow = sender.tag == 1
+        guard allow != session.catalog.waiting else { return }
+        session.allowCatalog(allow)
+    }
+
+    @objc private func clearCatalog() {
+        guard catalogAllowed(), let session, !session.exited else { return }
+        session.clearCatalog()
     }
 
     @objc private func searchCatalog() {
