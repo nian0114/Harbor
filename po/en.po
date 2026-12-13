@@ -9254,6 +9254,15 @@ msgstr "Raw source"
 msgid "渲染视图"
 msgstr "Rendered"
 
+msgid "取消置顶，点击终端时自动收起预览"
+msgstr "Unpin to close the preview when you click the terminal"
+
+msgid "置顶，点击终端时保持预览展开"
+msgstr "Pin to keep the preview open when you click the terminal"
+
+msgid "置顶阅读器"
+msgstr "Pin reader"
+
 msgid "取消置顶"
 msgstr "Unpin"
 

@@ -18,6 +18,17 @@ final class MarkdownPreviewTests:AppControllerTestCase {
     override func tearDownWithError() throws { window.close(); leaf = nil; window = nil; try super.tearDownWithError() }
     private func descendants(_ v:NSView) -> [NSView] { [v]+v.subviews.flatMap(descendants) }
     func testDrawerAndRawRenderAcrossThemesAndWindowSizes() throws {
+        try checkDrawer(prefix:"")
+    }
+    func testEnglishDrawerAcrossThemesAndWindowSizes() throws {
+        let saved = (Lang.appliedChoice, Lang.activeCode, Lang.table)
+        defer { Lang.apply(saved.0.rawValue,preferredLanguages:[saved.1],enTable:saved.2) }
+        let root = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+        Lang.apply("en",bundle:try XCTUnwrap(Bundle(url:root.appendingPathComponent("Harbor.app"))))
+        XCTAssertEqual(L("只读"),"Read-only")
+        try checkDrawer(prefix:"en-")
+    }
+    private func checkDrawer(prefix:String) throws {
         let source = "# Native preview\n\n\u{4e2d}\u{6587}\u{4e0e} English\n\n| Left | Right |\n| --- | --- |\n| one | two |\n\n```swift\nlet value = 42\n```\n"
         try ThemeCapture.run(in:window,widths:[1200,800]) { name in
             leaf.markdown.offer(source)
@@ -36,12 +47,22 @@ final class MarkdownPreviewTests:AppControllerTestCase {
                 XCTAssertEqual(inset,18,accuracy:1)
             }
             checkTop(try XCTUnwrap(descendants(drawer).compactMap { $0 as? NSTextField }.first { $0.stringValue=="Native preview" }))
-            try ThemeCapture.snapshot(drawer,name:"markdown-"+name)
+            var right: CGFloat = 0
+            for id in ["markdown-title","markdown-read-only","markdown-mode","markdown-pin","markdown-close"] {
+                let item = try XCTUnwrap(descendants(drawer).first { $0.accessibilityIdentifier() == id })
+                let rect = item.convert(item.bounds,to:drawer)
+                XCTAssertFalse(item.visibleRect.isEmpty,id)
+                XCTAssertGreaterThanOrEqual(rect.minX,right,id)
+                XCTAssertLessThanOrEqual(rect.maxX,drawer.bounds.width,id)
+                right = rect.maxX
+            }
+            try ThemeCapture.snapshot(drawer,name:"markdown-"+prefix+name)
+            drawer.togglePin()
             drawer.selectRaw(true)
             let raw = try XCTUnwrap(descendants(drawer).first { $0.accessibilityIdentifier() == "markdown-raw" } as? NSTextField)
             XCTAssertEqual(raw.stringValue,source)
             checkTop(raw)
-            try ThemeCapture.snapshot(drawer,name:"raw-"+name)
+            try ThemeCapture.snapshot(drawer,name:"raw-"+prefix+name)
         }
     }
     private func terminalText() throws -> String {
