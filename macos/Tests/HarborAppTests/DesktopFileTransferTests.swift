@@ -63,6 +63,7 @@ final class DesktopFileTransferTests:AppControllerTestCase {
         settle { pane.shown.contains { $0.name == file.lastPathComponent } }
         func children(_ view:NSView) -> [NSView] { [view] + view.subviews.flatMap(children) }
         try ThemeCapture.run(in:window,widths:[900,1440]) { name in
+            XCTAssertTrue([CGFloat(900),1440].contains(surface.bounds.width),name)
             XCTAssertEqual(panel.frame.maxX,surface.bounds.maxX,accuracy:1)
             XCTAssertEqual(panel.frame.width,min(620,surface.bounds.width*0.68),accuracy:1)
             XCTAssertEqual(pane.container.frame.width,panel.browser.bounds.width,accuracy:1)

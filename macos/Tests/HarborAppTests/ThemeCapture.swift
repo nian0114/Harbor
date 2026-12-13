@@ -7,11 +7,13 @@ enum ThemeCapture {
     static func run(in window:NSWindow, widths:[CGFloat], render:(String)throws->Void) throws {
         let old = Theme.appThemeID, mode = Theme.mode, appearance = window.appearance
         let size = window.contentView!.bounds.size
+        let minimum = window.contentMinSize
         defer {
             Theme.appThemeID = old
             Theme.mode = mode
             Theme.reapply()
             window.appearance = appearance
+            window.contentMinSize = minimum
             window.setContentSize(size)
             NotificationCenter.default.post(name:.init("hb.app.theme"),object:nil)
         }
@@ -21,11 +23,15 @@ enum ThemeCapture {
             Theme.reapply()
             window.appearance = NSAppearance(named:skin.isDark ? .darkAqua : .aqua)
             NotificationCenter.default.post(name:.init("hb.app.theme"),object:nil)
-            for width in widths {
-                window.setContentSize(NSSize(width:width,height:740))
+            let sizes = widths.map { NSSize(width:$0,height:740) } + [NSSize(width:1440,height:900)]
+            for size in sizes {
+                window.contentMinSize = size.height == 900 ? size : minimum
+                window.setContentSize(size)
                 window.contentView?.layoutSubtreeIfNeeded()
                 RunLoop.current.run(until:Date(timeIntervalSinceNow:0.04))
-                try render("\(skin.id)-\(Int(window.contentView!.bounds.width))")
+                let actual = try XCTUnwrap(window.contentView).bounds.size
+                if size.height == 900 { XCTAssertEqual(actual,size) }
+                try render("\(skin.id)-\(Int(actual.width))x\(Int(actual.height))")
             }
         }
     }
