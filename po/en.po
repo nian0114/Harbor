@@ -9233,8 +9233,11 @@ msgstr "Actual %d×%d · Requested %@"
 msgid "请求 %@ · 待服务器确认"
 msgstr "Requested %@ · Waiting for the server"
 
+msgid "Harbor 上次异常退出 · 是否恢复之前的 1 个标签页与分屏布局？"
+msgstr "Harbor quit unexpectedly. Restore the previous tab and its split layout?"
+
 msgid "Harbor 上次异常退出 · 是否恢复之前的 %d 个标签页与分屏布局？"
-msgstr "Harbor did not quit normally. Restore the previous %d tabs and split layouts?"
+msgstr "Harbor quit unexpectedly. Restore the previous %d tabs and their split layouts?"
 
 msgid "恢复上次会话"
 msgstr "Restore previous sessions"
@@ -9925,6 +9928,9 @@ msgstr "Automatic restoration requires manual host-key verification"
 
 msgid "已恢复 · 待认证"
 msgstr "Restored · Awaiting authentication"
+
+msgid "1 个恢复会话待连接"
+msgstr "1 restored session awaiting connection"
 
 msgid "%d 个恢复会话待连接"
 msgstr "%d restored sessions awaiting connection"
