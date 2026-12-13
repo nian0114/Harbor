@@ -349,10 +349,32 @@ def trial(probe, native, report):
                 p95UpperMS=report.get("p95UpperMS"), issues=sorted(issues))
 
 
+def session_policy(probe):
+    if "policyStart" not in probe and "policyEnd" not in probe:
+        return None
+    snapshots = []
+    for key in ("policyStart", "policyEnd"):
+        policy = probe.get(key)
+        if not isinstance(policy, dict) or set(policy) != {"DWMFRAMEINTERVAL", "gpuPolicy"}:
+            raise ValueError("incomplete session policy")
+        for value in policy.values():
+            if value is not None and value != "absent" and not (type(value) is int and 0 <= value <= 0xffffffff):
+                raise ValueError("invalid session policy")
+        snapshots.append(policy)
+    if snapshots[0] != snapshots[1]:
+        raise ValueError("session policy changed during trial")
+    return snapshots[0]
+
+
 def compare(pairs):
     groups = {}
     starts, presentations, configurations = set(), set(), set()
+    policy = None
     for probe, native, report in pairs:
+        current = session_policy(probe)
+        if starts and policy != current:
+            raise ValueError("session policy differs between trials")
+        policy = current
         start = probe["startQPC100ns"]
         end = report["pacing"]["lastTimes"].get("present")
         if start in starts or (end is not None and end in presentations):
@@ -381,10 +403,13 @@ def compare(pairs):
         runs = groups.get(name, [])
         summary[name] = dict(rounds=len(runs), missing=max(0, required-len(runs)),
                              minimumFPS=min((r["fps"] for r in runs), default=None), runs=runs)
-    return dict(session=session, targetFPS=tier, scene=scene, seconds=duration, railWindows=count, paths=summary)
+    return dict(session=session, targetFPS=tier, scene=scene, seconds=duration, railWindows=count,
+                sessionPolicy=policy, policyKnown=policy is not None and None not in policy.values(), paths=summary)
 
 
 def window_impact(baseline, loaded):
+    if baseline["sessionPolicy"] != loaded["sessionPolicy"]:
+        raise ValueError("session policy differs between window groups")
     if baseline["railWindows"] != 1 or (loaded["railWindows"] or 0) < 2:
         raise ValueError("expected one baseline window and at least two loaded windows")
     if any(baseline[k] != loaded[k] for k in ("session", "targetFPS", "scene", "seconds")):

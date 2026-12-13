@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../encoder.hpp"
+#include "../session_policy.hpp"
 #include <dxgi1_2.h>
 #include <vector>
 #include <psapi.h>
@@ -383,6 +384,7 @@ struct Measurement {
     HRESULT run(int hz, int seconds, const std::string& mode, bool record, const std::string& scene, DWORD agentPID) {
         DWORD sessionId = 0;
         PROBE_CHECK(remoteSession(sessionId));
+        const auto policyStart=harbor::sessionPolicySnapshot();
         AgentProcess agent;
         if (agentPID && !agent.open(agentPID,sessionId)) return E_INVALIDARG;
         ResourceTrace probeTrace, agentTrace;
@@ -493,6 +495,7 @@ struct Measurement {
                     converted.samples,converted.sustained(),encoded.samples,encoded.sustained(),
                     encoded.fps(),encoded.longRatio(),encoder.skipped,encoder.unmatched,encoder.bytes,
                     finalCPU.percent(baseline).c_str());
+        std::printf(",\"policyStart\":%s,\"policyEnd\":%s",policyStart.c_str(),harbor::sessionPolicySnapshot().c_str());
         if (sourceOnly) {
             if (idle) std::printf(",\"resumeMarker\":%u,\"resumeQPC100ns\":%lld,\"resumePresentStartQPC100ns\":%lld",
                                   resumeMarker,resumeTime,resumeStart);

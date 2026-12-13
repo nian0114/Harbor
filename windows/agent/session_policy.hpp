@@ -19,6 +19,9 @@ struct PolicyValue {
     std::string json() const {
         return state==present ? std::to_string(value) : "null";
     }
+    std::string snapshot() const {
+        return state==absent ? "\"absent\"" : json();
+    }
 };
 
 #ifdef _WIN32
@@ -29,6 +32,10 @@ inline PolicyValue readPolicy(SessionPolicy policy) {
     if (status==ERROR_SUCCESS) return {PolicyValue::present,value};
     if (status==ERROR_FILE_NOT_FOUND || status==ERROR_PATH_NOT_FOUND) return {PolicyValue::absent};
     return {};
+}
+inline std::string sessionPolicySnapshot() {
+    return "{\"DWMFRAMEINTERVAL\":"+readPolicy(frameInterval).snapshot()+
+           ",\"gpuPolicy\":"+readPolicy(graphicsPolicy).snapshot()+"}";
 }
 #endif
 

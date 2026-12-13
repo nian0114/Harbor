@@ -5,6 +5,7 @@ int main() {
     using namespace harbor;
     const PolicyValue missing{PolicyValue::absent}, unknown{}, disabled{PolicyValue::present,0};
     assert(unknown.json()=="null" && missing.json()=="null" && disabled.json()=="0");
+    assert(unknown.snapshot()=="null" && missing.snapshot()=="\"absent\"" && disabled.snapshot()=="0");
     const auto guide=sessionGuide(missing,disabled);
     assert(guide.find(LR"(reg.exe add "HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations" /v DWMFRAMEINTERVAL /t REG_DWORD /d 15)")!=std::wstring::npos);
     assert(guide.find(LR"(reg.exe delete "HKLM\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations" /v DWMFRAMEINTERVAL)")!=std::wstring::npos);

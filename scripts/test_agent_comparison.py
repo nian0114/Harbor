@@ -43,6 +43,30 @@ def pair(index, path="hardware", tier=120, duration=60):
 
 
 class Comparison(unittest.TestCase):
+    def test_policy_snapshots(self):
+        first, second = pair(1), pair(2)
+        self.assertFalse(compare([first])["policyKnown"])
+        policy = dict(DWMFRAMEINTERVAL="absent", gpuPolicy=0)
+        first[0].update(policyStart=policy, policyEnd=policy)
+        result = compare([first])
+        self.assertEqual(result["sessionPolicy"], policy)
+        self.assertTrue(result["policyKnown"])
+        with self.assertRaisesRegex(ValueError, "policy differs"):
+            compare([first, second])
+        for value in (None, 1, 0):
+            other = dict(DWMFRAMEINTERVAL=15, gpuPolicy=value)
+            second[0].update(policyStart=other, policyEnd=other)
+            self.assertEqual(compare([second])["policyKnown"], value is not None)
+            with self.assertRaisesRegex(ValueError, "policy differs"):
+                compare([first, second])
+            with self.assertRaisesRegex(ValueError, "policy differs"):
+                window_impact(dict(result, railWindows=1), dict(compare([second]), railWindows=2))
+        for end in (None, {}, dict(policy, gpuPolicy=False), dict(policy, gpuPolicy=1),
+                    dict(policy, gpuPolicy=-1), dict(policy, DWMFRAMEINTERVAL=2**32)):
+            first[0]["policyEnd"] = end
+            with self.assertRaisesRegex(ValueError, "session policy"):
+                compare([first])
+
     def test_window_impact(self):
         def group(count, path="hardware"):
             rows = [pair(count*10+i, path) for i in range(3)]
