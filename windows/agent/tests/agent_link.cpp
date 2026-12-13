@@ -31,13 +31,21 @@ int main(int argc,char** argv) {
         assert(!link.open(grant,client,key));
         grant.action=HB_PAIR_GRANTED;
         assert(link.open(grant,client,key));
+        assert(!link.submit({1,2,3}));
         const auto start=harbor::stamp();
         while (!link.ready() && link.pump()) {}
         if (!strcmp(argv[2],"reject")) {
             assert(!link.ready() && link.nonceMismatch() && harbor::stamp()-start<2*NGTCP2_SECONDS);
         } else {
             assert(link.ready());
-            while (harbor::stamp()-start<NGTCP2_SECONDS) assert(link.pump());
+            assert(!link.submit({}));
+            for (unsigned i=1;i<=8;i++) {
+                while (!link.writable()) assert(link.pump());
+                assert(link.submit(std::vector<uint8_t>(65536+i,i)));
+                assert(!link.writable());
+            }
+            while (link.retainedBytes() && harbor::stamp()-start<2*NGTCP2_SECONDS) assert(link.pump());
+            assert(!link.retainedBytes());
         }
     }
     X509_free(client);

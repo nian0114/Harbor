@@ -50,12 +50,23 @@ enum Listener {
             }
         }
         if let link {
+            var verified = Set<UInt64>()
             listener.newConnectionHandler = { connection in
                 connection.stateUpdateHandler = { state in
                     guard case .ready = state else { return }
                     connection.stateUpdateHandler = nil
-                    guard let meta = connection.metadata(definition:NWProtocolQUIC.definition) as? NWProtocolQUIC.Metadata,
-                          meta.streamIdentifier == 0 else { connection.cancel(); return }
+                    guard let meta = connection.metadata(definition:NWProtocolQUIC.definition) as? NWProtocolQUIC.Metadata else { exit(22) }
+                    if meta.streamIdentifier != 0 {
+                        let id = meta.streamIdentifier
+                        guard id % 4 == 2, id < 32, link == "accept" else { connection.cancel(); return }
+                        let index = Int(id / 4 + 1)
+                        connection.receive(minimumIncompleteLength:65545,maximumLength:65545) { bytes,_,end,error in
+                            guard end, error == nil, bytes == Data(repeating:UInt8(index),count:65536+index),
+                                  verified.insert(id).inserted else { exit(23) }
+                            connection.cancel()
+                        }
+                        return
+                    }
                     connection.receive(minimumIncompleteLength:16,maximumLength:16) { data,_,end,error in
                         guard !end, error == nil, var bytes = data, bytes == Data(1...16) else {
                             fputs("nonce count=\(data?.count ?? -1) end=\(end) error=\(String(describing:error))\n",stderr)
@@ -65,6 +76,7 @@ enum Listener {
                         connection.send(content:bytes,completion:.contentProcessed { error in
                             guard error == nil else { exit(21) }
                             DispatchQueue.main.asyncAfter(deadline:.now()+2) {
+                            if link == "accept", verified.count != 8 { exit(24) }
                                 connection.cancel()
                                 exit(0)
                             }

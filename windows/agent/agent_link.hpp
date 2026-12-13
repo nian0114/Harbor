@@ -1,6 +1,8 @@
 #pragma once
 #include "quic_client.hpp"
 #include <harbor/agent_pair.h>
+#include <map>
+#include <vector>
 
 namespace harbor {
 class AgentLink : private QuicClient {
@@ -16,6 +18,18 @@ class AgentLink : private QuicClient {
     size_t sent=0,received=0;
     bool mismatch=false;
     ngtcp2_tstamp deadline=0;
+    std::map<int64_t,std::vector<uint8_t>> pictures;
+    int64_t writing=-1;
+    size_t offset=0,retained=0;
+
+    static int closed(ngtcp2_conn*,uint32_t,int64_t id,uint64_t,void* context,void*) {
+        auto& link=*static_cast<AgentLink*>(context);
+        auto it=link.pictures.find(id);
+        if (it==link.pictures.end() || id==link.writing) return NGTCP2_ERR_CALLBACK_FAILURE;
+        link.retained-=it->second.size();
+        link.pictures.erase(it);
+        return 0;
+    }
 
     static int receive(ngtcp2_conn*,uint32_t flags,int64_t id,uint64_t offset,
                        const uint8_t* bytes,size_t n,void* context,void*) {
@@ -39,6 +53,21 @@ public:
     }
     bool ready() const { return received==sizeof nonce; }
     bool nonceMismatch() const { return mismatch; }
+    size_t retainedBytes() const { return retained; }
+    bool writable() const {
+        return ready() && writing<0 && pictures.size()<8 && retained<=8*1024*1024 &&
+            ngtcp2_conn_get_streams_uni_left(conn)>0;
+    }
+    bool submit(std::vector<uint8_t>&& frame) {
+        if (!writable() || frame.empty() || frame.size()>8*1024*1024) return false;
+        int64_t id=-1;
+        if (ngtcp2_conn_open_uni_stream(conn,&id,nullptr)) return false;
+        retained+=frame.size();
+        pictures.emplace(id,std::move(frame));
+        writing=id;
+        offset=0;
+        return true;
+    }
 
     bool open(const hb_agent_pair& grant,X509* cert,EVP_PKEY* key) {
         uint8_t digest[32];
@@ -58,7 +87,7 @@ public:
         socklen_t size=sizeof local;
         if (connect(fd,(sockaddr*)&peer,sizeof peer) || getsockname(fd,(sockaddr*)&local,&size)) return false;
         path={{(sockaddr*)&local,size},{(sockaddr*)&peer,sizeof peer},nullptr};
-        if (!initialize(path,cert,key,grant.mac,"harbor-agent-v1",receive,this)) return false;
+        if (!initialize(path,cert,key,grant.mac,"harbor-agent-v1",receive,this,closed)) return false;
         deadline=stamp()+5*NGTCP2_SECONDS;
         ngtcp2_conn_set_keep_alive_timeout(conn,NGTCP2_SECONDS);
         return true;
@@ -73,14 +102,22 @@ public:
         uint8_t packet[65536];
         ngtcp2_ssize used=-1;
         auto pending=stream>=0 && sent<sizeof nonce;
+        auto frame=writing>=0 ? &pictures.at(writing) : nullptr;
         auto count=ngtcp2_conn_write_stream(conn,nullptr,nullptr,packet,1350,&used,
-            NGTCP2_WRITE_STREAM_FLAG_NONE,pending?stream:-1,nonce+sent,pending?sizeof nonce-sent:0,stamp());
+            frame?NGTCP2_WRITE_STREAM_FLAG_FIN:NGTCP2_WRITE_STREAM_FLAG_NONE,
+            frame?writing:(pending?stream:-1),frame?frame->data()+offset:nonce+sent,
+            frame?frame->size()-offset:(pending?sizeof nonce-sent:0),stamp());
+        if (count==NGTCP2_ERR_STREAM_DATA_BLOCKED)
+            count=ngtcp2_conn_write_pkt(conn,nullptr,nullptr,packet,1350,stamp());
         if (count<0 || (count && send(fd,(const char*)packet,int(count),0)!=count)) return false;
-        if (used>0) sent+=size_t(used);
+        if (used>0 && frame) {
+            offset+=size_t(used);
+            if (offset==frame->size()) writing=-1;
+        } else if (used>0) sent+=size_t(used);
         fd_set readable;
         FD_ZERO(&readable);
         FD_SET(fd,&readable);
-        timeval wait{0,10000};
+        timeval wait{0,frame && count>0 ? 0 : 2000};
         int result=select(int(fd)+1,&readable,nullptr,nullptr,&wait);
         if (result<0) return false;
         if (result) {
