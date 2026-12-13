@@ -53,8 +53,9 @@ enum RemoteAppCatalog {
                   record.path.rangeOfCharacter(from:.controlCharacters) == nil,
                   record.alias != nil || !record.path.isEmpty else { return nil }
             if let alias = record.alias, !validAlias(alias) { return nil }
-            guard ids.insert(record.id).inserted else { continue }
+            guard !ids.contains(record.id) else { continue }
             if let alias = record.alias, !aliases.insert(alias.lowercased()).inserted { continue }
+            ids.insert(record.id)
             let icon = record.icon.flatMap(RemoteAppIcon.init(png:))
             guard record.icon == nil || icon != nil else { return nil }
             items.append(.init(id:record.id,name:record.name,path:record.path,alias:record.alias,icon:icon))

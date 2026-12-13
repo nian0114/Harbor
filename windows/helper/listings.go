@@ -33,13 +33,11 @@ func (d *directory) add(name, path, alias string) {
 	if d.seen == nil {
 		d.seen = make(map[string]bool)
 	}
-	key := "path:" + strings.ToLower(path)
+	pathKey := "path:" + strings.ToLower(path)
+	key := pathKey
 	if alias != "" {
 		if _, err := catalog([]string{alias}); err != nil {
 			return
-		}
-		if path != "" {
-			d.seen[key] = true
 		}
 		key = "alias:" + strings.ToLower(alias)
 	}
@@ -47,6 +45,9 @@ func (d *directory) add(name, path, alias string) {
 		return
 	}
 	d.seen[key] = true
+	if alias != "" && path != "" {
+		d.seen[pathKey] = true
+	}
 	d.items = append(d.items, listing{ID: fmt.Sprintf("%x", sha256.Sum256([]byte(key))), Name: name, Path: path, Alias: alias})
 }
 

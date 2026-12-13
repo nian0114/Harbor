@@ -39,6 +39,7 @@ func TestExportListingFixture(t *testing.T) {
 func TestListings(t *testing.T) {
 	var d directory
 	d.add("Paint", "C:\\Paint.exe", "Paint")
+	d.add("Duplicate alias", "C:\\Other.exe", "paint")
 	d.add("Duplicate", "c:\\paint.exe", "")
 	d.add("Other", "C:\\Other.exe", "")
 	d.add("Bad", "C:\\Bad.exe", "||Bad")
