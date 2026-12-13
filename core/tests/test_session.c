@@ -846,6 +846,7 @@ static void test_input_context(void)
     uint64_t before_write = hb_session_input_generation(s);
     hb_session_write(s, "sleep 1\n", 8);
     CHECK(hb_session_input_generation(s) > before_write);
+    CHECK(!hb_session_queue_notice(s, before_write, "stale", 5));
     CHECK(wait_input(s, HB_INPUT_BUSY));
     CHECK(wait_input(s, HB_INPUT_IDLE));
     const char *secret = "read -s -p 'Password: ' value\n";
@@ -856,6 +857,7 @@ static void test_input_context(void)
     CHECK(wait_input(s, HB_INPUT_IDLE));
     hb_session_close(s);
     CHECK(hb_session_input_state(s).state == HB_INPUT_ENDED);
+    CHECK(!hb_session_queue_notice(s, hb_session_input_generation(s), "closed", 6));
     hb_session_free(s);
 
     opts.shell = "/bin/cat";
