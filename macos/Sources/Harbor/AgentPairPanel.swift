@@ -15,6 +15,15 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     private let start = NSButton(title:L("发起配对"),target:nil,action:nil)
     private var listener: NWListener?
     private var control: NWConnection?
+    private var authenticated = false
+    private var viewer: AgentVideo?
+    private var queue = [UInt64:Data]()
+    private var next: UInt64 = 1
+    private var credit = 8
+    private var decoding = false
+    private var stalledSince: ContinuousClock.Instant?
+    private let decoder = AgentPictureDecoder()
+    private let decodeQueue = DispatchQueue(label:"harbor.agent.decode",qos:.userInteractive)
     private var pending: [ObjectIdentifier:NWConnection] = [:]
     private var timer: Timer?
     private var deadline = ContinuousClock.now
@@ -77,6 +86,10 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         timer = nil
         control?.cancel()
         control = nil
+        authenticated = false
+        viewer?.dismiss()
+        viewer = nil
+        queue.removeAll()
         pending.values.forEach { $0.cancel() }
         pending.removeAll()
         listener?.cancel()
@@ -113,6 +126,9 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
 
     private func listen(_ ip: IPv4Address,_ identity: AgentSessionIdentity) {
         let options = NWProtocolQUIC.Options(alpn:["harbor-agent-v1"])
+        options.initialMaxStreamsUnidirectional = credit
+        options.initialMaxStreamDataUnidirectional = 8*1024*1024
+        options.initialMaxData = 16*1024*1024
         let tls = options.securityProtocolOptions
         guard let local = sec_identity_create(identity.identity) else { failed(); return }
         sec_protocol_options_set_local_identity(tls,local)
@@ -129,17 +145,22 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         guard let server = try? NWListener(using:parameters) else { failed(); return }
         listener = server
         server.newConnectionHandler = { [weak self] connection in
-            guard let self, self.control == nil, self.pending.count < 4, self.grant != nil else { connection.cancel(); return }
+            guard let self, self.pending.count < 12, self.grant != nil else { connection.cancel(); return }
             let id = ObjectIdentifier(connection)
             self.pending[id] = connection
             connection.stateUpdateHandler = { [weak self,weak connection] state in
                 guard let self, let connection else { return }
                 switch state {
                 case .ready:
-                    guard self.pending.removeValue(forKey:id) != nil else { return }
-                    guard self.control == nil, self.grant != nil,
-                          let meta = connection.metadata(definition:NWProtocolQUIC.definition) as? NWProtocolQUIC.Metadata,
-                          meta.streamIdentifier == 0 else { connection.cancel(); return }
+                    guard self.pending[id] != nil else { return }
+                    guard self.grant != nil,
+                          let meta = connection.metadata(definition:NWProtocolQUIC.definition) as? NWProtocolQUIC.Metadata else { connection.cancel(); return }
+                    if meta.streamIdentifier % 4 == 2, self.authenticated, self.control?.endpoint == connection.endpoint {
+                        self.receivePicture(connection,serial:meta.streamIdentifier/4+1)
+                        return
+                    }
+                    self.pending[id] = nil
+                    guard self.control == nil, meta.streamIdentifier == 0 else { connection.cancel(); return }
                     self.control = connection
                     self.receiveNonce(connection)
                 case .failed, .cancelled:
@@ -178,14 +199,58 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         server.start(queue:.main)
     }
 
+    private func receivePicture(_ connection: NWConnection, serial: UInt64) {
+        guard serial >= next, serial-next < 8 else { close(); return }
+        let id = ObjectIdentifier(connection)
+        let limit = 8*1024*1024
+        connection.receive(minimumIncompleteLength:limit+1,maximumLength:limit+1) { [weak self,weak connection] data,_,end,error in
+            guard let self, let connection, self.pending.removeValue(forKey:id) != nil else { return }
+            connection.cancel()
+            guard self.grant != nil, end, error == nil, let data, data.count <= limit,
+                  self.queue[serial] == nil else { self.close(); return }
+            self.queue[serial] = data
+            self.decodeNext()
+        }
+    }
+
+    private func decodeNext() {
+        guard !decoding, let data = queue.removeValue(forKey:next) else { return }
+        decoding = true
+        let serial = next
+        decodeQueue.async { [weak self,decoder] in
+            let frame = try? decoder.decode(data,serial:serial)
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.authenticated else { return }
+                guard let frame, self.grant != nil,
+                      let meta = self.control?.metadata(definition:NWProtocolQUIC.definition) as? NWProtocolQUIC.Metadata else {
+                    self.close()
+                    return
+                }
+                if self.viewer == nil {
+                    self.viewer = AgentVideo.pairedWindow { [weak self] in self?.close() }
+                    self.status.stringValue = L("正在接收共享窗口画面")
+                }
+                guard let viewer = self.viewer else { self.close(); return }
+                viewer.display(frame.0,serial:serial,timing:frame.1)
+                self.next += 1
+                self.stalledSince = nil
+                self.credit += 1
+                meta.localMaxStreamsUnidirectional = self.credit
+                self.decoding = false
+                self.decodeNext()
+            }
+        }
+    }
+
     private func receiveNonce(_ connection: NWConnection) {
         connection.receive(minimumIncompleteLength:16,maximumLength:16) { [weak self,weak connection] data,_,end,error in
             guard let self, let connection, self.control === connection else { return }
             guard !end, error == nil, let grant = self.grant,
                   data == withUnsafeBytes(of:grant.nonce, { Data($0) }) else { self.close(); return }
+            self.authenticated = true
             connection.send(content:data,completion:.contentProcessed { [weak self] error in
                 guard let self, self.grant != nil, error == nil else { self?.close(); return }
-                self.status.stringValue = L("视频通道已连接，尚未共享画面")
+                if self.viewer == nil { self.status.stringValue = L("视频通道已连接，尚未共享画面") }
             })
             connection.receive(minimumIncompleteLength:1,maximumLength:1) { [weak self] _,_,_,_ in self?.close() }
         }
@@ -204,6 +269,11 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     }
 
     private func refresh() {
+        if !decoding && !queue.isEmpty && queue[next] == nil {
+            if let stalledSince {
+                if ContinuousClock.now - stalledSince >= .seconds(2) { close(); return }
+            } else { stalledSince = .now }
+        }
         guard var pair = session?.agentOffer, pair.action == HB_PAIR_GRANTED || ContinuousClock.now < deadline else {
             close()
             return

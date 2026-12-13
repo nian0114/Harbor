@@ -79,6 +79,29 @@ final class AgentVideoTests: XCTestCase {
         XCTAssertThrowsError(try decoder.decode(idr,key:false,width:1920,height:1080))
     }
 
+    func testPairedPictures() throws {
+        guard let path = ProcessInfo.processInfo.environment["HARBOR_H264_FIXTURE"] else {
+            throw XCTSkip("Requires the encoder fixture")
+        }
+        let file = try FileHandle(forReadingFrom:URL(fileURLWithPath:path))
+        defer { try? file.close() }
+        try file.seek(toOffset:16)
+        let decoder = AgentPictureDecoder()
+        for serial in UInt64(1)...30 {
+            let header = try XCTUnwrap(file.read(upToCount:48))
+            guard header.count == 48 else { return XCTFail("short header") }
+            let size = header.withUnsafeBytes { Int(UInt32(littleEndian:$0.loadUnaligned(fromByteOffset:40,as:UInt32.self))) }
+            let record = header + (try XCTUnwrap(file.read(upToCount:size)))
+            if serial == 1 {
+                XCTAssertThrowsError(try AgentPictureDecoder().decode(record,serial:2))
+                XCTAssertThrowsError(try AgentPictureDecoder().decode(record.dropLast(),serial:1))
+                XCTAssertThrowsError(try AgentPictureDecoder().decode(record + Data([0]),serial:1))
+            }
+            let (image,_) = try decoder.decode(record,serial:serial)
+            XCTAssertTrue(AgentH264.verify(image,serial:serial))
+        }
+    }
+
     func testH264FixtureAndMetalColor() throws {
         guard let path = ProcessInfo.processInfo.environment["HARBOR_H264_FIXTURE"] else {
             throw XCTSkip("Generate a fixture with scripts/test-agent-encoder.py --output PATH")

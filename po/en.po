@@ -10679,3 +10679,6 @@ msgstr "Waiting for confirmation in Windows Agent…"
 
 msgid "视频通道已连接，尚未共享画面"
 msgstr "Video channel connected. No video shared."
+
+msgid "正在接收共享窗口画面"
+msgstr "Receiving shared window video"
