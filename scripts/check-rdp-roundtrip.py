@@ -80,10 +80,10 @@ def loopback(tool, mib):
         source, middle, returned = (base / name for name in ("source", "middle", "returned"))
         fixture(source, mib)
         for start, end in ((source, middle), (middle, returned)):
-            before = set(base.iterdir())
+            before = manifest(base)
             subprocess.run([tool, start, end, "cancel"], check=True)
-            if set(base.iterdir()) != before:
-                raise RuntimeError("interrupted transfer left staging or published data")
+            if manifest(base) != before:
+                raise RuntimeError("interrupted transfer changed the tree or left staged data")
             subprocess.run([tool, start, end, "transfer"], check=True)
             compare(start, end)
         compare(source, returned)
