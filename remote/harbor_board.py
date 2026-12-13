@@ -3,6 +3,7 @@ import argparse
 import json
 import os
 import select
+import shlex
 import socket
 import stat
 import struct
@@ -93,12 +94,51 @@ def serve():
                         continue
 
 
-def request(args):
-    root = os.lstat(os.path.dirname(args.socket))
-    endpoint = os.lstat(args.socket)
+def exchange(path, message):
+    root = os.lstat(os.path.dirname(path))
+    endpoint = os.lstat(path)
     if (not stat.S_ISDIR(root.st_mode) or not stat.S_ISSOCK(endpoint.st_mode)
             or any(item.st_uid != os.geteuid() or item.st_mode & 0o077 for item in (root, endpoint))):
         raise ValueError("private socket required")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.settimeout(5)
+        client.connect(path)
+        client.sendall(frame(json.dumps(message, ensure_ascii=False).encode()))
+        return read_frame(client.fileno())
+
+
+def claude_settings(args):
+    command = " ".join(shlex.quote(part) for part in (
+        sys.executable, "-I", os.path.abspath(__file__), "--socket", args.socket,
+        "claude-prompt", str(args.id)))
+    hook = {"type": "command", "command": command, "timeout": 15}
+    print(json.dumps({"hooks": {"UserPromptSubmit": [{"hooks": [hook]}]}}))
+    return 0
+
+
+def claude_prompt(args):
+    event = json.loads(sys.stdin.buffer.read(LIMIT + 1))
+    if event.get("hook_event_name") != "UserPromptSubmit" or event.get("prompt") != "Harbor task":
+        return 0
+    try:
+        reply = json.loads(exchange(args.socket, {"version": 1, "operation": "task", "id": str(args.id)}))
+        task = reply.get("task") or {}
+        ticket = task.get("ticket") or {}
+        if (reply.get("ok") is not True or ticket.get("ownerConfirmed") is not True
+                or uuid.UUID(ticket.get("workID", "")) != args.id):
+            raise ValueError("no current ticket")
+        context = json.dumps(task, ensure_ascii=False, separators=(",", ":"))
+        if len(context.encode()) > 64000:
+            raise ValueError("use the task command for large assignments")
+    except (OSError, ValueError, EOFError, AttributeError):
+        print(json.dumps({"decision": "block", "reason": "Harbor task unavailable. Check the assignment and SSH connection."}))
+        return 0
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",
+                      "additionalContext": "Current Harbor assignment (JSON): " + context}}, ensure_ascii=False))
+    return 0
+
+
+def request(args):
     message = {"version": 1, "operation": args.operation}
     if args.operation == "post":
         data = sys.stdin.buffer.read(LIMIT + 1)
@@ -109,11 +149,7 @@ def request(args):
         message["id"] = str(args.id)
     if args.after:
         message["after"] = str(args.after)
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
-        client.settimeout(5)
-        client.connect(args.socket)
-        client.sendall(frame(json.dumps(message, ensure_ascii=False).encode()))
-        reply = read_frame(client.fileno())
+    reply = exchange(args.socket, message)
     sys.stdout.buffer.write(reply + b"\n")
     return 0 if json.loads(reply).get("ok") is True else 1
 
@@ -124,14 +160,19 @@ def main():
         return 0
     parser = argparse.ArgumentParser()
     parser.add_argument("--socket", required=True)
-    parser.add_argument("operation", choices=("hello", "status", "task", "list", "pending", "read", "ack", "post"))
+    parser.add_argument("operation", choices=("hello", "status", "task", "list", "pending", "read", "ack", "post",
+                                              "claude-settings", "claude-prompt"))
     parser.add_argument("id", nargs="?", type=uuid.UUID)
     parser.add_argument("--after", type=uuid.UUID)
     args = parser.parse_args()
-    if (args.id is not None) != (args.operation in ("task", "read", "ack")):
-        parser.error("task, read and ack require one UUID")
+    if (args.id is not None) != (args.operation in ("task", "read", "ack", "claude-settings", "claude-prompt")):
+        parser.error("expected one UUID for task, read, ack or Claude hooks only")
     if args.after and args.operation not in ("list", "pending"):
         parser.error("--after requires list or pending")
+    if args.operation == "claude-settings":
+        return claude_settings(args)
+    if args.operation == "claude-prompt":
+        return claude_prompt(args)
     return request(args)
 
 

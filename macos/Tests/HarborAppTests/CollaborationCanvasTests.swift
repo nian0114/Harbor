@@ -93,8 +93,8 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         let server=try LoopbackHTTPServer { request in
             guard request.path.hasPrefix("/v1/messages"),
                   let body=try? JSONSerialization.jsonObject(with:request.body) as? [String:Any],
-                  let last=(body["messages"] as? [[String:Any]])?.last,
-                  let data=try? JSONSerialization.data(withJSONObject:last) else { return .init(status:404) }
+                  let messages=body["messages"] as? [[String:Any]],
+                  let data=try? JSONSerialization.data(withJSONObject:messages) else { return .init(status:404) }
             let prompt=String(decoding:data,as:UTF8.self)
             let answer:String
             if let expected=try? Data(contentsOf:home.appendingPathComponent("repair.json")),
@@ -127,7 +127,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         env=dict(HOME=str(root), CLAUDE_CONFIG_DIR=str(root), PATH=os.path.dirname(exe)+":/usr/bin:/bin",
                  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", ANTHROPIC_API_KEY="local-fixture",
                  ANTHROPIC_BASE_URL="\#(server.baseURL)")
-        args=[exe,"-p","--model","claude-sonnet-4-6","--tools","","--verbose",
+        args=[exe,"-p","--settings",(root/"hooks.json").read_text(),"--model","claude-sonnet-4-6","--tools","","--verbose",
               "--input-format","stream-json","--output-format","stream-json"]
         with subprocess.Popen(args,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) as child:
             try:
@@ -136,8 +136,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
                 for name,source in [("first","issued.json"),("second","repair.json")]:
                     while not (root/source).exists():
                         time.sleep(.05)
-                    task=json.loads((root/source).read_text())["task"]
-                    msg=dict(type="user",message=dict(role="user",content=json.dumps(task)))
+                    msg=dict(type="user",message=dict(role="user",content="Harbor task"))
                     print(json.dumps(msg),file=child.stdin,flush=True)
                     for line in child.stdout:
                         event=json.loads(line)
@@ -153,7 +152,8 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         """#
         try script.write(to:home.appendingPathComponent("runner.py"),atomically:true,encoding:.utf8)
         try executable.write(to:home.appendingPathComponent("cli-path"),atomically:true,encoding:.utf8)
-        let start="\(command) > \"$HOME/issued.json\" && python3 -I \"$HOME/runner.py\" > \"$HOME/runner.log\" 2>&1 &\n"
+        let settings=command.replacingOccurrences(of:" task ",with:" claude-settings ",options:.backwards)
+        let start="\(settings) > \"$HOME/hooks.json\" && \(command) > \"$HOME/issued.json\" && python3 -I \"$HOME/runner.py\" > \"$HOME/runner.log\" 2>&1 &\n"
         hb_session_write(ssh.session?.sess,start,start.utf8.count)
         return server
     }
