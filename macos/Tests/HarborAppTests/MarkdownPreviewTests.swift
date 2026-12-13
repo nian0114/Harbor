@@ -77,6 +77,26 @@ final class MarkdownPreviewTests:AppControllerTestCase {
         let vt = try XCTUnwrap(leaf.session?.vt)
         let raw = try XCTUnwrap(hb_vt_get_text(vt,0,0,23,79,false)); defer { free(raw) }; return String(cString:raw)
     }
+    func testLongDocumentStartsAtTopAfterSwitchingModes() throws {
+        let source = "# Start\n\n" + String(repeating:"Paragraph with text.\n\n",count:120)
+            + String(repeating:"abcdef",count:250) + "\n\nEnd"
+        leaf.markdown.offer(source)
+        leaf.markdown.open()
+        let drawer = try XCTUnwrap(leaf.markdown.drawer)
+        let clip = drawer.scroll.contentView
+        let body = try XCTUnwrap(drawer.scroll.documentView)
+        for raw in [true,false] {
+            window.content.layoutSubtreeIfNeeded()
+            XCTAssertGreaterThan(body.bounds.height,clip.bounds.height)
+            clip.scroll(to:NSPoint(x:0,y:body.bounds.height-clip.bounds.height))
+            XCTAssertGreaterThan(clip.bounds.minY,0)
+            drawer.selectRaw(raw)
+            window.content.layoutSubtreeIfNeeded()
+            XCTAssertEqual(clip.bounds.minY,0,accuracy:1)
+            XCTAssertLessThanOrEqual(body.bounds.width,clip.bounds.width+1)
+        }
+    }
+
     func testFooterCopiesExactSourceAcrossModesAndTracksPin() throws {
         let source = "# Header\r\n\r\n  indentation\n"
         leaf.markdown.offer(source)

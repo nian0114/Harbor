@@ -117,6 +117,8 @@ final class MarkdownDrawer: NSView {
         view.widthAnchor.constraint(equalTo:body.widthAnchor,constant:-40).isActive = true
     }
     private func rebuild() {
+        scroll.contentView.scroll(to: .zero)
+        scroll.reflectScrolledClipView(scroll.contentView)
         for view in body.arrangedSubviews { body.removeArrangedSubview(view); view.removeFromSuperview() }
         if raw.selectedSegment == 1 {
             let value = text(document.source,size:12,mono:true,inline:false)
