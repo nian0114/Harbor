@@ -73,11 +73,14 @@ final class AgentFallback {
     #if DEBUG
     private(set) var presentedAt: Double?
     #endif
-    init(_ reason: String, canvas: RemoteAppCanvasView?, since: Double = CACurrentMediaTime()) {
+    enum Cause: String {
+        case ended, connection, stream, identity, decode, aspect, presentation, heartbeat, capability
+    }
+    init(_ reason: String, canvas: RemoteAppCanvasView?, cause: Cause = .ended, since: Double = CACurrentMediaTime()) {
         self.reason = reason
         #if DEBUG
         let trace = ProcessInfo.processInfo.environment["HARBOR_REMOTEAPP_MARKER_FPS"] == nil ? nil : UUID()
-        if let trace { PairedFrameSample.logRecovery(trace, phase:"start", time:since) }
+        if let trace { PairedFrameSample.logRecovery(trace, phase:"start", time:since, cause:cause) }
         #endif
         canvas?.restoreNative { [weak self] time in
             guard time >= since else { return }
@@ -115,7 +118,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         timings.removeValue(forKey:serial)
         guard let signal = pressure.observe(timing,presented:time,offset:stats.pressureOffset(at:time)) else { return }
         control.send(content:Data([signal]),completion:.contentProcessed { [weak self] error in
-            if error != nil { self?.fallback(L("Agent 连接中断")) }
+            if error != nil { self?.fallback(.connection, L("Agent 连接中断")) }
         })
     }
     private let cache: AgentCapability.Cache?
@@ -125,9 +128,9 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     private var sizeRevision: UInt64 = 0
     private(set) var awaitingResizeTrial = false
     private(set) var qualified = false
-    private var failure: (String,Double)?
-    private func fallback(_ reason: String, since: Double = CACurrentMediaTime()) {
-        failure = (reason,since)
+    private var failure: (String,Double,AgentFallback.Cause)?
+    private func fallback(_ cause: AgentFallback.Cause, _ reason: String, since: Double = CACurrentMediaTime()) {
+        failure = (reason,since,cause)
         close()
     }
     private let fingerprints = NSTextField(labelWithString:"")
@@ -174,7 +177,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     private func requestKeyframe(_ control: NWConnection) {
         presentationWatchdog.requestKeyframe(at:CACurrentMediaTime())
         control.send(content:Data([1]),completion:.contentProcessed { [weak self] error in
-            if error != nil { self?.fallback(L("Agent 连接中断")) }
+            if error != nil { self?.fallback(.connection, L("Agent 连接中断")) }
         })
     }
     private var queue = [UInt64:(data:Data, received:Double)]()
@@ -261,7 +264,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         #endif
         if bound {
             session?.agentFallback = AgentFallback(failure?.0 ?? L("共享已结束"),canvas:target,
-                                                   since:failure?.1 ?? CACurrentMediaTime())
+                                                   cause:failure?.2 ?? .ended, since:failure?.1 ?? CACurrentMediaTime())
         }
         target = nil
         targetValid = nil
@@ -373,7 +376,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                 self.startMonitoring()
                 self.refresh()
             case .failed, .waiting:
-                if self.active { self.fallback(L("Agent 连接中断")) } else { self.failed() }
+                if self.active { self.fallback(.connection, L("Agent 连接中断")) } else { self.failed() }
             default: break
             }
         }
@@ -383,30 +386,30 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     private func streamEnded(_ connection: NWConnection) {
         // The terminal state may arrive before the receive completion.
         if let started = pending.removeValue(forKey:ObjectIdentifier(connection))?.pictureStart {
-            fallback(L("视频流中断"),since:started)
+            fallback(.stream, L("视频流中断"),since:started)
         } else if control === connection {
-            fallback(L("Agent 连接中断"))
+            fallback(.connection, L("Agent 连接中断"))
         }
     }
 
     private func receivePicture(_ connection: NWConnection, serial: UInt64) {
-        guard serial >= next, serial-next < 8 else { fallback(L("视频流中断")); return }
+        guard serial >= next, serial-next < 8 else { fallback(.stream, L("视频流中断")); return }
         let id = ObjectIdentifier(connection)
         let limit = 8*1024*1024 + AgentWindowIdentity.size
         let started = CACurrentMediaTime()
         pending[id] = (connection,started)
         DispatchQueue.main.asyncAfter(deadline:.now()+1) { [weak self,weak connection] in
             guard let self, let connection, self.pending[id]?.connection === connection else { return }
-            self.fallback(L("视频流中断"),since:started)
+            self.fallback(.stream, L("视频流中断"),since:started)
         }
         connection.receive(minimumIncompleteLength:limit+1,maximumLength:limit+1) { [weak self,weak connection] data,_,end,error in
             let received = CACurrentMediaTime()
             guard let self, let connection, self.pending.removeValue(forKey:id) != nil else { return }
             connection.cancel()
             guard self.grant != nil, end, error == nil, let data, data.count <= limit,
-                  self.queue[serial] == nil else { self.fallback(L("视频流中断")); return }
+                  self.queue[serial] == nil else { self.fallback(.stream, L("视频流中断")); return }
             guard let identity = AgentWindowIdentity(data), self.source == nil || self.source == identity
-            else { self.fallback(L("窗口身份变化")); return }
+            else { self.fallback(.identity, L("窗口身份变化")); return }
             self.source = identity
             self.queue[serial] = (data.dropFirst(AgentWindowIdentity.size),received)
             #if DEBUG
@@ -432,10 +435,10 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
             #endif
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.authenticated else { return }
-                guard let frame else { self.fallback(L("视频解码失败")); return }
+                guard let frame else { self.fallback(.decode, L("视频解码失败")); return }
                 guard self.grant != nil,
                       let meta = self.control?.metadata(definition:NWProtocolQUIC.definition) as? NWProtocolQUIC.Metadata else {
-                    self.fallback(L("Agent 连接中断"))
+                    self.fallback(.connection, L("Agent 连接中断"))
                     return
                 }
                 let refresh = data[data.startIndex+6] & 4 != 0
@@ -454,13 +457,13 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                 if !refresh { self.timings[serial] = frame.1 }
                 if self.timings.count > 32 { self.timings = self.timings.filter { serial-$0.key < 16 } }
                 if let valid = self.targetValid {
-                    guard valid(), let target = self.target else { self.fallback(L("窗口身份变化")); return }
+                    guard valid(), let target = self.target else { self.fallback(.identity, L("窗口身份变化")); return }
                     let first = self.firstAgentSerial == nil
                     if !first || data[data.startIndex+6] & 1 != 0 {
                         if self.mode == .automatic {
                             let w = Double(CVPixelBufferGetWidth(frame.0)), h = Double(CVPixelBufferGetHeight(frame.0))
                             let ratio = w * Double(target.state.height) / (h * Double(target.state.width))
-                            guard abs(ratio-1) <= 0.05 else { self.fallback(L("画面比例不匹配")); return }
+                            guard abs(ratio-1) <= 0.05 else { self.fallback(.aspect, L("画面比例不匹配")); return }
                         }
                         if first {
                             self.firstAgentSerial = serial
@@ -497,7 +500,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                             self.viewer?.dismiss()
                             self.viewer = nil
                             self.status.stringValue = L("正在显示 Agent 画面")
-                        }) else { self.fallback(L("画面呈现失败")); return }
+                        }) else { self.fallback(.presentation, L("画面呈现失败")); return }
                     }
                 }
                 if !self.bound && self.viewer == nil {
@@ -541,7 +544,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         guard bound, mode == .automatic else { return }
         awaitingResizeTrial = true
         if firstAgentSerial != nil || switched {
-            session?.agentFallback = AgentFallback(L("等待编码能力验证"),canvas:target)
+            session?.agentFallback = AgentFallback(L("等待编码能力验证"),canvas:target,cause:.capability)
         }
         switched = false
         firstAgentSerial = nil
@@ -553,7 +556,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
 
     private func resumeAfterResize() {
         guard awaitingResizeTrial, qualified, let control else { return }
-        guard targetValid?() == true else { fallback(L("窗口身份变化")); return }
+        guard targetValid?() == true else { fallback(.identity, L("窗口身份变化")); return }
         awaitingResizeTrial = false
         requestKeyframe(control)
     }
@@ -583,7 +586,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         if awaitingResizeTrial {
             resumeAfterResize()
         } else if bound && mode == .automatic && !qualified {
-            fallback(reason ?? L("等待编码能力验证"))
+            fallback(.capability, reason ?? L("等待编码能力验证"))
         }
     }
 
@@ -591,7 +594,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         guard authenticated, let control else { return }
         let now = CACurrentMediaTime()
         stats.sample(at:now)
-        if stats.expired(at:now) { fallback(L("Agent 心跳超时"),since:stats.probe ?? now); return }
+        if stats.expired(at:now) { fallback(.heartbeat, L("Agent 心跳超时"),since:stats.probe ?? now); return }
         guard stats.beginProbe(at:now) else { return }
         let query = source != nil && decodedSize != nil
         let revision = sizeRevision
@@ -600,13 +603,13 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         #endif
         let length = query ? 64 : 16
         control.send(content:query ? Data([2,3,3,3]) : Data([2]),completion:.contentProcessed { [weak self] error in
-            if error != nil { self?.fallback(L("Agent 连接中断"),since:now) }
+            if error != nil { self?.fallback(.connection, L("Agent 连接中断"),since:now) }
         })
         control.receive(minimumIncompleteLength:length,maximumLength:length) { [weak self,weak control] bytes,_,end,error in
             guard let self, let control, self.control === control else { return }
             guard let bytes, bytes.count == length, !end, error == nil,
                   self.stats.accept(bytes.prefix(16),at:CACurrentMediaTime()) else {
-                self.fallback(L("Agent 连接中断"))
+                self.fallback(.connection, L("Agent 连接中断"))
                 return
             }
             let stats = self.stats
@@ -714,22 +717,22 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         }
         #endif
         if let start = decodeWatchdog.expiredStart(at:CACurrentMediaTime()) {
-            fallback(L("视频解码失败"),since:start)
+            fallback(.decode, L("视频解码失败"),since:start)
             return
         }
         let visible = target?.window?.occlusionState.contains(.visible) == true
         if let start = presentationWatchdog.expiredStart(at:CACurrentMediaTime(),visible:visible) {
-            fallback(L("画面呈现失败"),since:start)
+            fallback(.presentation, L("画面呈现失败"),since:start)
             return
         }
         heartbeat()
         guard active else { return }
         if let valid = targetValid {
-            guard valid() else { fallback(L("窗口身份变化")); return }
+            guard valid() else { fallback(.identity, L("窗口身份变化")); return }
         }
         if decodeWatchdog.started == nil && !queue.isEmpty && queue[next] == nil {
             if let stalledSince {
-                if CACurrentMediaTime()-stalledSince >= 1 { fallback(L("视频流中断"),since:stalledSince); return }
+                if CACurrentMediaTime()-stalledSince >= 1 { fallback(.stream, L("视频流中断"),since:stalledSince); return }
             } else { stalledSince = CACurrentMediaTime() }
         }
         guard var pair = session?.agentOffer, pair.action == HB_PAIR_GRANTED || ContinuousClock.now < deadline else {

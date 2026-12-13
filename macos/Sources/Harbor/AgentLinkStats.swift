@@ -190,11 +190,13 @@ struct PairedFrameSample {
 
     static func flushReports() { reports.sync {} }
 
-    static func logRecovery(_ id: UUID, phase: String, time: Double) {
+    static func logRecovery(_ id: UUID, phase: String, time: Double, cause: AgentFallback.Cause? = nil) {
         struct Event: Encodable {
             let id: UUID, phase: String, time: Double, detected: Double?
+            let cause: String?
         }
-        let event = Event(id:id,phase:phase,time:time,detected:phase == "start" ? CACurrentMediaTime() : nil)
+        let event = Event(id:id,phase:phase,time:time,detected:phase == "start" ? CACurrentMediaTime() : nil,
+                          cause:cause?.rawValue)
         reports.async {
             guard let data = try? JSONEncoder().encode(event) else { return }
             print("RemoteApp recovery " + String(decoding:data,as:UTF8.self))

@@ -436,9 +436,35 @@ class Comparison(unittest.TestCase):
             self.assertNotIn("nativeRecoverySlow", result["issues"])
             self.assertEqual(result["recoveries"][0]["elapsedMS"], 2000)
             self.assertEqual(result["recoveries"][0]["afterDetectionMS"], 1000)
+            self.assertEqual(result["recoveries"][0]["cause"], "unknown")
             for times in ((160.5,), (162, 162), (float("nan"),)):
                 with self.assertRaises(ValueError):
                     run(*times)
+
+    def test_recovery_by_cause(self):
+        with tempfile.TemporaryDirectory() as root:
+            source, log = Path(root)/"source.json", Path(root)/"mac.log"
+            probe, _, report = pair(1)
+            source.write_text(json.dumps(probe))
+            lines = ["RemoteApp marker "+json.dumps(report)]
+            for i, (cause, seconds) in enumerate([("decode", 2), ("decode", 3),
+                                                   ("connection", None), ("ended", 1)]):
+                start = 160 + i*10
+                lines.append("RemoteApp recovery "+json.dumps(dict(
+                    id=str(i), phase="start", time=start, detected=start, cause=cause)))
+                if seconds is not None:
+                    lines.append("RemoteApp recovery "+json.dumps(dict(
+                        id=str(i), phase="present", time=start+seconds)))
+            log.write_text("\n".join(lines))
+            paths = compare([read_pair(source, log)])["paths"]
+            self.assertEqual(paths["software"]["recoveryByCause"], {})
+            self.assertEqual(paths["hardware"]["recoveryByCause"], {
+                "decode": dict(attempts=2, missing=0, slow=1, worstMS=3000),
+                "connection": dict(attempts=1, missing=1, slow=0, worstMS=None),
+                "ended": dict(attempts=1, missing=0, slow=0, worstMS=1000)})
+            log.write_text("\n".join(lines).replace('"decode"', '"invalid"'))
+            with self.assertRaisesRegex(ValueError, "recovery cause"):
+                read_pair(source, log)
 
     def test_read_logs(self):
         with tempfile.TemporaryDirectory() as root:
