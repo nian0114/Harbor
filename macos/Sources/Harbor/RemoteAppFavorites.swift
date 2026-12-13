@@ -203,7 +203,9 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
 
     var publicationPasteboard: NSPasteboard = .general
     @objc private func copyPublicationValue(_ item: NSMenuItem) {
-        guard let value = item.representedObject as? String, !value.isEmpty else { return }
+        let choice = item.representedObject as? CatalogChoice
+        if let choice, !current(choice.entry) { return }
+        guard let value = choice?.value ?? (item.representedObject as? String), !value.isEmpty else { return }
         publicationPasteboard.clearContents()
         publicationPasteboard.setString(value,forType:.string)
     }
@@ -227,7 +229,7 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
                                       (L("复制 RDS 单应用发布命令"),RemoteAppPolicy.allowListCommand)] where !value.isEmpty {
                     let copy = publication.addItem(withTitle:title,action:#selector(copyPublicationValue(_:)),keyEquivalent:"")
                     copy.target = self
-                    copy.representedObject = value
+                    copy.representedObject = session == nil ? value as Any : CatalogChoice(value:value,entry:entry) as Any
                 }
                 item.submenu = publication
             }
