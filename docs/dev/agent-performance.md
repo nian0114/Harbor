@@ -2,6 +2,10 @@
 
 ## M10 一小时呈现记录
 
+基于 `c236f7e7`，Debug 原生 RAIL 和 Agent 标记报告的 `macResources` 从首个有效测量帧开始，每隔至少 5 秒在呈现回调中读取一次 Harbor 进程常驻内存、累计用户态和内核态 CPU 时间，最多 750 次。对比脚本按实际采样间隔计算平均 CPU（单核满载为 100%）、常驻内存峰值和每分钟中位数。无有效帧时不采样。一小时运行的资源记录跨度不足 3590 秒或空档超过 10 秒时标记 `resourceCoverage`。这些覆盖阈值用于提示缺失证据，内存趋势需单独分析，采样包含同一进程内其他窗口的开销。
+
+28 项视频测试、20 项渲染测试及 9 项对比脚本测试通过。进程资源读取使用真实 macOS API，长时间覆盖检查使用合成数据。尚缺一小时跨机运行记录、Windows 资源趋势和 GPU 占用证据。
+
 在 Windows 会话中运行 `HarborProbe.exe --source 120 3600 motion`，60 档将 120 换为 60。使用 `python3 scripts/agent_comparison.py --run source.json mac.log` 对照源端输出和 Mac 呈现日志。每组只接受同一会话、档位、场景和时长。60 秒性能测试按每条路径三轮统计，3600 秒连续运行按每条路径一轮统计。`missing` 仅表示缺少的轮数，单轮异常见 `issues`。
 
 `measuredSeconds` 为预热后首尾有效呈现的间隔，`maxIntervalMS` 为最长间隔。一小时记录缺少有效最长间隔时报告 `missingInterval`，达到一秒时标记 `presentationStall` 供复查。该阈值沿用可见窗口呈现超时。仍需结合进程存活、两端内存趋势、CPU、GPU 和带宽记录评估稳定性。

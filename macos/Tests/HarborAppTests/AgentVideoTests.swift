@@ -142,6 +142,8 @@ final class AgentVideoTests: XCTestCase {
             XCTAssertEqual(sample.report.receiverIssues,[])
             XCTAssertEqual(sample.report.firstMarker,UInt32(tier+1))
             XCTAssertEqual(sample.report.lastMarker,UInt32(60*tier))
+            XCTAssertEqual(sample.report.macResources.count,12)
+            XCTAssertGreaterThan(try XCTUnwrap(sample.report.macResources.last).cpuSeconds,0)
             XCTAssertEqual(try XCTUnwrap(sample.report.firstCaptureSeconds),12-1.032,accuracy:0.000001)
             XCTAssertEqual(try XCTUnwrap(sample.report.lastCaptureSeconds),71-1/Double(tier)-1.032,accuracy:0.000001)
             var stale = sample
