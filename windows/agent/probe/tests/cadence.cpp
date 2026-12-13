@@ -79,6 +79,25 @@ int main() {
     assert(!pipeline.expired(ticks+1));
     pipeline.sent(3,ticks+2);
     assert(!pipeline.expired(60*ticks));
+    pipeline.resizing(60*ticks);
+    pipeline.resizing(60*ticks+ticks/2);
+    pipeline.awaitingFirst(false,60*ticks+ticks/2);
+    assert(!pipeline.expired(61*ticks-1) && pipeline.expired(61*ticks));
+    OutputWatchdog resized;
+    resized.resizing(0);
+    resized.awaitingFirst(false,1);
+    assert(!resized.expired(5*ticks)); // initial software measurement
+    resized.captured(1,5*ticks);
+    resized.sent(1,5*ticks);
+    resized.captured(2,6*ticks);
+    resized.resizing(6*ticks+ticks/2);
+    assert(resized.expired(7*ticks)); // preserve the earlier output timeout
+    OutputWatchdog resumed;
+    resumed.sent(1,0);
+    resumed.resizing(ticks);
+    resumed.captured(2,ticks+1);
+    resumed.sent(2,ticks+2);
+    assert(!resumed.expired(300*ticks)); // static after resize
     window.update(60,2*ticks,0,0,0);
     assert(window.result==Trial::measuring);
     window.update(60,600*ticks,1,1,0);

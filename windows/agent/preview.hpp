@@ -387,6 +387,7 @@ public:
         HB_TRY(frame->get_ContentSize(&current));
         if (!supported(current)) return E_INVALIDARG;
         if (current.Width!=size.Width || current.Height!=size.Height) {
+            if (deliver) outputWatchdog.resizing(now());
             close(frame);
             size=current;
             previewPending=false;
