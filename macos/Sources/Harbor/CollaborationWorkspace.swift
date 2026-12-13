@@ -621,6 +621,7 @@ final class CollaborationWorkspace:NSObject {
             try localRuntime.synchronize(observations)
             let active = Set(localRuntime.attachments.values.map(\.directory))
             sentNotices = sentNotices.filter { active.contains($0.key) }
+            var idleMembers = [UUID]()
             for member in editor.graph.members where member.tool == .claude {
                 guard let binding = member.binding, let leaf = boundLeaf(binding) as? AgentTermTab,
                       leaf.channel == editor.graph.id, leaf.memberID == member.id,
@@ -640,7 +641,11 @@ final class CollaborationWorkspace:NSObject {
                     state.agentVerified = signal != nil
                     try board.updateAvailability(member:member.id,state,at:Date())
                 }
-                if input == .idle, board.snapshot.automatic { try deliverNotice(member.id,manual:false) }
+                if input == .idle { idleMembers.append(member.id) }
+            }
+            // A later member's 429 can free a slot for an earlier idle member.
+            if board.snapshot.automatic {
+                for id in idleMembers { try deliverNotice(id,manual:false) }
             }
             runtimeFailure=false
         }

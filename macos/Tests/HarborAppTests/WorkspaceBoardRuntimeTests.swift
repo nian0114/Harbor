@@ -50,8 +50,7 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         chip.updateStatus(state,at:now.addingTimeInterval(61))
         XCTAssertEqual(chip.icon,"check")
     }
-    func testLocalNoticesWaitForIdleAndOnlySendOnceToTheOriginalPTY() throws {
-        let (tab,design,id)=try design()
+    private func compileNoticeRecorder() throws {
         let compiler = Process()
         compiler.executableURL=URL(fileURLWithPath:"/usr/bin/clang")
         compiler.arguments=["-x","c","-","-o",directory.appendingPathComponent("claude").path]
@@ -69,6 +68,83 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         try pipe.fileHandleForWriting.close()
         compiler.waitUntilExit()
         XCTAssertEqual(compiler.terminationStatus,0)
+    }
+
+    func testEarlierIdleMemberTakesOverInSamePollAsLaterMembersRateLimit() throws {
+        let (_,design,backup)=try design()
+        try compileNoticeRecorder()
+        let primary=UUID()
+        let other=directory.appendingPathComponent("primary")
+        try FileManager.default.createDirectory(at:other,withIntermediateDirectories:false)
+        var work=CollaborationGraph.Work(name:"single")
+        work.assignments=[.init(memberID:primary),.init(memberID:backup)]
+        design.change { graph in
+            var launch=graph.members[0].launch
+            launch.customArguments=[]
+            launch.variables=[.init(key:"PATH",value:self.directory.path)]
+            graph.members=[.init(id:backup,name:"Backup",tool:.claude,launch:launch)]
+            launch.directory=other.path
+            graph.members.append(.init(id:primary,name:"Primary",tool:.claude,launch:launch))
+            graph.works=[work]
+            graph.edges=[]
+        }
+        func start(_ id:UUID) throws -> (ClaudeHookEvent.Kind)->Void {
+            let source=try design.launchLocalMember(id)
+            let leaf=try XCTUnwrap(source.ws.focusedLeaf as? AgentTermTab)
+            wait { design.localRuntime.attachments[id] != nil }
+            let hook=try XCTUnwrap(leaf.claudeHook)
+            let process=try XCTUnwrap(leaf.session?.foregroundAgentProcess)
+            let send:(ClaudeHookEvent.Kind)->Void = { kind in
+                hook.receive(.init(session:"fixture",kind:kind),pid:pid_t(process.pid),birth:process.birth)
+            }
+            send(.start)
+            design.synchronizeLocalRuntime()
+            let hello=Process()
+            hello.executableURL=try XCTUnwrap(design.localRuntime.attachments[id]?.helper)
+            hello.arguments=["hello"]
+            hello.standardOutput=FileHandle.nullDevice
+            try hello.run()
+            hello.waitUntilExit()
+            XCTAssertEqual(hello.terminationStatus,0)
+            return send
+        }
+        func notices(_ folder:URL) -> [Substring] {
+            ((try? String(contentsOf:folder.appendingPathComponent("notices"),encoding:.utf8)) ?? "").split(separator:"\n")
+        }
+        let standby=try start(backup), owner=try start(primary)
+        try design.board.setAutomatic(true)
+        standby(.permission)
+        standby(.idle)
+        owner(.idle)
+        design.synchronizeLocalRuntime()
+        wait { notices(other).count == 1 }
+        let first=try XCTUnwrap(design.board.snapshot.engine.runs[work.id]?.tickets.first)
+        XCTAssertEqual(first.memberID,primary)
+        XCTAssertTrue(notices(directory).isEmpty)
+        owner(.working)
+        owner(.rateLimit)
+        standby(.unknown)
+        standby(.idle)
+        design.synchronizeLocalRuntime()
+        // Assert before running the main loop, which could trigger another poll.
+        let run=try XCTUnwrap(design.board.snapshot.engine.runs[work.id])
+        XCTAssertEqual(run.tickets.map(\.memberID),[backup])
+        let replacement=try XCTUnwrap(run.tickets.first)
+        XCTAssertEqual(replacement.round,first.round)
+        XCTAssertNotEqual(replacement.id,first.id)
+        wait { notices(self.directory).count == 1 }
+        XCTAssertTrue(notices(directory).first?.contains(replacement.id.uuidString) == true)
+        for send in [standby,owner] { send(.unknown); send(.idle) }
+        design.synchronizeLocalRuntime()
+        pump()
+        XCTAssertEqual(notices(other).count,1)
+        XCTAssertEqual(notices(directory).count,1)
+        XCTAssertTrue(design.board.snapshot.availability[primary]?.cooldown.active(at:Date()) == true)
+    }
+
+    func testLocalNoticesWaitForIdleAndOnlySendOnceToTheOriginalPTY() throws {
+        let (tab,design,id)=try design()
+        try compileNoticeRecorder()
         design.change { graph in
             graph.members[0].tool = .claude
             graph.members[0].launch.customArguments=[]
