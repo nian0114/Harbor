@@ -231,6 +231,36 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         let notices=server.requests.map { String(decoding:$0.body,as:UTF8.self) }
         XCTFail("No assignment received, requests \(notices.count), assignment \(notices.contains { $0.contains("Harbor assignment") }), introduction \(notices.contains { $0.contains("collaboration contract") }), states \(phases)")
     }
+    func testTypingAfterNoticePasteCancelsAutomaticReturn() throws {
+        let (_,design,id)=try design()
+        try compileNoticeRecorder()
+        design.change { graph in
+            graph.members[0].tool = .claude
+            graph.members[0].launch.customArguments=[]
+            graph.members[0].launch.variables=[.init(key:"PATH",value:self.directory.path)]
+        }
+        let source=try design.launchLocalMember(id)
+        let leaf=try XCTUnwrap(source.ws.focusedLeaf as? AgentTermTab)
+        wait { design.localRuntime.attachments[id] != nil }
+        let attachment=try XCTUnwrap(design.localRuntime.attachments[id])
+        let session=try XCTUnwrap(leaf.session),process=try XCTUnwrap(session.foregroundAgentProcess)
+        let hook=try XCTUnwrap(leaf.claudeHook)
+        try design.board.setAutomatic(true)
+        let generation=hb_session_input_generation(session.sess)
+        for kind in [ClaudeHookEvent.Kind.start,.idle] {
+            hook.receive(.init(session:"fixture",kind:kind),pid:pid_t(process.pid),birth:process.birth)
+            design.synchronizeLocalRuntime()
+        }
+        XCTAssertEqual(hb_session_input_generation(session.sess),generation+1)
+        hb_session_write(session.sess,"draft",5)
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.45))
+        XCTAssertEqual(hb_session_input_generation(session.sess),generation+2)
+        let file=directory.appendingPathComponent("notices")
+        XCTAssertTrue(try Data(contentsOf:file).isEmpty)
+        hb_session_write(session.sess,"\r",1)
+        wait { (try? Data(contentsOf:file).isEmpty) == false }
+        XCTAssertEqual(try String(contentsOf:file,encoding:.utf8),"\u{1b}[200~"+attachment.introduction+"\u{1b}[201~draft\n")
+    }
     func testLocalNoticesWaitForIdleAndOnlySendOnceToTheOriginalPTY() throws {
         let (tab,design,id)=try design()
         try compileNoticeRecorder()
