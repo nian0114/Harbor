@@ -187,6 +187,22 @@ final class DesktopFileTransferTests:AppControllerTestCase {
                     edge = rect.maxX
                 }
                 try ThemeCapture.snapshot(bar,name:"vnc-toolbar-"+name)
+                let root = try XCTUnwrap(app.win.contentView)
+                for (control,kind) in zip(controls,["display","forwarding","view"]) {
+                    let button = try XCTUnwrap(control as? NSControl)
+                    defer { VMenu.close() }
+                    XCTAssertTrue(button.sendAction(button.action,to:button.target))
+                    let menu = try XCTUnwrap(descendants(root).compactMap { $0 as? VMenuPanel }.first)
+                    let rect = root.convert(menu.bounds,from:menu)
+                    XCTAssertTrue(root.bounds.contains(rect))
+                    XCTAssertFalse(rect.intersects(root.convert(button.bounds,from:button)))
+                    try ThemeCapture.snapshot(menu,name:"vnc-"+kind+"-"+name)
+                    let marks = descendants(menu).compactMap { $0 as? NSTextField }.filter { $0.stringValue.contains("✓") }
+                    XCTAssertEqual(marks.count,kind == "display" ? 2 : 1)
+                    for mark in marks { XCTAssertEqual(mark.hbText,"tab-menu-text") }
+                    XCTAssertTrue(button.sendAction(button.action,to:button.target))
+                    XCTAssertFalse(VMenu.isOpen(in:app.win))
+                }
             }
         }
         let file = root.appendingPathComponent("VNC upload.txt")

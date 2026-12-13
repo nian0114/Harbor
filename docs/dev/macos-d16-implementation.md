@@ -95,7 +95,7 @@ Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper �
 | 2353640 | 键鼠透传与激活 | FR-07 | RemoteAppCanvasView | 键盘透传 | RemoteAppLiveTests | 计算器键鼠通过 | 验证通过 |
 | 2353640 | 无缝窗口管理 | FR-07 | 窗口关系与移动 | 多窗口 | RemoteAppWindowTests | 跨屏及 Dock 待验 | 实现中 |
 | d830d5e | 紧凑工具栏布局 | FR-07 | 分组控件 | 紧凑规格 | RemoteDesktopControlsTests、DesktopFileTransferTests | 560 点长路由与四按钮间距通过，VNC 连接后六主题 900/1440 点 2× 截图通过 | 验证通过 |
-| 869bce8 | 显示转发视图菜单 | FR-07 | 分组下拉菜单 | 工具栏 | RemoteDesktopControlsTests | 待主题复核 | 已实现待验证 |
+| 869bce8 | 显示转发视图菜单 | FR-07 | 分组下拉菜单 | 工具栏 | RemoteDesktopControlsTests、DesktopFileTransferTests | VNC 六主题、两宽度、三菜单共 36 组定位、勾选与再次点击收起通过 | 验证通过 |
 | 8cef388 | 协议能力边界 | FR-07 | RDP 与 VNC 设置 | 协议规格 | RemoteDesktopSettingsTests | 待实机矩阵 | 已实现待验证 |
 | 0503f04 | VNC 菜单与表单 | FR-07 | RFB 能力过滤 | 菜单显隐 | RemoteDesktopControlsTests、DesktopFileTransferTests | 本机直连与隧道首帧后核对实际尺寸、色深、剪贴板方向及 RDP 专属入口过滤，19 项通过 | 验证通过 |
 | 7a0cec6 | 最近关闭和退出策略 | FR-24 | 20 项栈及快照 | 恢复规格 | SessionRecoveryTests | 跨屏待验 | 已实现待验证 |
