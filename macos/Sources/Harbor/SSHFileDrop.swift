@@ -24,14 +24,16 @@ private final class FileDropOverlay:NSView {
         super.layout(); let frame = bounds.insetBy(dx:14,dy:14)
         if right.isHidden { left.frame = frame }
         else {
-            left.frame = NSRect(x:frame.minX,y:frame.minY,width:max(0,frame.width*0.62-5),height:frame.height)
-            right.frame = NSRect(x:left.frame.maxX+10,y:frame.minY,width:max(0,frame.width*0.38-5),height:frame.height)
+            let divider = bounds.minX + bounds.width * FileDropConfiguration.uploadFraction
+            left.frame = NSRect(x:frame.minX,y:frame.minY,width:max(0,divider-5-frame.minX),height:frame.height)
+            right.frame = NSRect(x:divider+5,y:frame.minY,width:max(0,frame.maxX-divider-5),height:frame.height)
         }
     }
     func update(config:FileDropConfiguration,action:FileDropConfiguration.Action,directory:String,files:String) {
         right.isHidden = config.mode != .zones
         leftText.stringValue = (config.mode == .zones || action == .upload ? L("上传到远端目录")+"\n"+directory : L("仅插入文件名"))+"\n\n"+files
-        rightText.stringValue = (action == .localPath ? L("插入本地完整路径") : L("仅插入文件名"))+"\n\n"+L("按住 ⌥ 插入本地完整路径")
+        rightText.stringValue = action == .localPath ? L("插入本地完整路径") : L("仅插入文件名")
+        rightText.toolTip = action == .localPath ? nil : L("按住 ⌥ 插入本地完整路径")
         let activeLeft = config.mode != .zones || action == .upload
         for (panel,active) in [(left,activeLeft),(right,!activeLeft)] {
             panel.layer?.hbBorder = active ? "blue" : "line"
