@@ -476,6 +476,32 @@ final class RemoteAppWindowTests: XCTestCase {
         XCTAssertFalse(entry.window.ignoresMouseEvents)
         XCTAssertFalse(entry.canvas.needsMouseTracking)
     }
+    func testClosingSiblingDoesNotReleaseAnotherWindowsDrag() throws {
+        let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
+        let pixels = [UInt8](repeating:0,count:440*260*4)
+        XCTAssertTrue(pixels.withUnsafeBufferPointer { hb_test_rd_update(session.rd,$0.baseAddress,440,260,0,0,440,260) })
+        _ = try XCTUnwrap(windows.source.prepare())
+        try window(windows)
+        try window(windows,id:20,generation:2)
+        let sibling = try XCTUnwrap(windows.entries[20])
+        let entry = try XCTUnwrap(windows.entries[10])
+        var releases = 0, moves = 0
+        windows.onInput = {
+            if case .releaseAll = $0 { releases += 1 }
+            if case .pointer = $0 { moves += 1 }
+        }
+        entry.canvas.mouseDown(with:try mouse(.leftMouseDown,window:entry.window,remote:CGPoint(x:40,y:60)))
+        XCTAssertTrue(entry.canvas.hasPressedPointerButtons)
+        sibling.canvas.mouseMoved(with:try mouse(.mouseMoved,window:sibling.window,remote:CGPoint(x:50,y:60)))
+        XCTAssertEqual(moves,1)
+        try send(windows,stage:HB_RD_RAIL_WINDOW_DELETED,id:20,generation:2)
+        XCTAssertNil(windows.entries[20])
+        XCTAssertEqual(releases,0)
+        try send(windows,stage:HB_RD_RAIL_WINDOW_DELETED,id:10)
+        XCTAssertEqual(releases,1)
+        XCTAssertFalse(entry.canvas.hasPressedPointerButtons)
+    }
+
     func testDragReleaseInsideHoleUsesLastValidRemotePoint() throws {
         let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
         try window(windows,changes:["rects_known":true,"rects":[[0,0,100,200]]])

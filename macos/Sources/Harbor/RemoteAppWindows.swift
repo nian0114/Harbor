@@ -84,6 +84,7 @@ final class RemoteAppWindows {
         if !tracking { shapeTimer?.invalidate(); shapeTimer = nil }
     }
     private var applyingPeer = false
+    private weak var pointerOwner: RemoteAppCanvasView?
     private(set) var localMove: RemoteAppMoveTracker?
     private(set) var invalidated = false
     var viewOnly = false {
@@ -250,6 +251,11 @@ final class RemoteAppWindows {
             }
             canvas.onInput = { [weak self] input in
                 guard let owner = current(self), !owner.viewOnly else { return }
+                // RDP has one pointer for the entire session, even across RAIL windows.
+                if case .releaseAll = input {
+                    guard owner.pointerOwner === window.contentView else { return }
+                    owner.pointerOwner = nil
+                }
                 if !owner.relations.enabled.contains(id) {
                     switch input {
                     case .key(_,_,false), .releaseAll: owner.onInput?(input)
@@ -263,6 +269,14 @@ final class RemoteAppWindows {
                 if owner.localMove?.id == id {
                     if case .key(_,_,false) = input { owner.onInput?(input) }
                     return
+                }
+                switch input {
+                case .pointer, .wheel:
+                    if let drag = owner.pointerOwner, drag !== window.contentView, drag.hasPressedPointerButtons { return }
+                    if case .pointer(_,_,let mask) = input {
+                        owner.pointerOwner = mask == 0 ? nil : owner.entries[id]?.canvas
+                    }
+                default: break
                 }
                 owner.onInput?(input)
             }
