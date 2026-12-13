@@ -594,7 +594,9 @@ final class DesktopTab: TermTab, ConnDelegate {
     private weak var popoutOwner: MainWindow?
     private var desktopConstraints: [NSLayoutConstraint] = []
     private var remotePlaceholder: RdPopoutPlaceholder?
-    private var settingsModal: HModal?
+    private var settingsModal: HModal? {
+        didSet { if settingsModal == nil { remoteAppFallbackController?.modalDismissed() } }
+    }
     private var resizeWork: DispatchWorkItem?
     private var backingWork:DispatchWorkItem?
     private var requestedSize: RemoteDesktopLayout?
@@ -629,7 +631,9 @@ final class DesktopTab: TermTab, ConnDelegate {
     private(set) var remoteAppStatus = ""
     var supportsRemoteApp: Bool { proto == "rdp" }
     var remoteAppActive: Bool { remoteAppRequest != nil }
-    private var remoteAppModal: HModal?
+    private var remoteAppModal: HModal? {
+        didSet { if remoteAppModal == nil { remoteAppFallbackController?.modalDismissed() } }
+    }
     private var remoteAppFailure: String?
     private var remoteAppPanel: NSView?
     private var remoteAppStatusField: NSTextField?
@@ -907,7 +911,9 @@ final class DesktopTab: TermTab, ConnDelegate {
             remoteAppFallbackController?.cancel()
             remoteAppFallbackController = RemoteAppFallbackController(isCurrent:{ [weak self,weak r] in
                 guard let self, let r else { return false }
-                return !self.dead && self.gen == attempt && self.rd === r && self.remoteAppRequest == request && self.remoteAppModal == nil && self.settingsModal == nil
+                return !self.dead && self.gen == attempt && self.rd === r && self.remoteAppRequest == request
+            },blocked:{ [weak self] in
+                self?.remoteAppModal != nil || self?.settingsModal != nil
             },fallback:{ [weak self] reason in self?.applyRemoteAppFallback(reason) })
             windows.passthrough = passthrough
             windows.onControl = { [weak r] id,generation,control in r?.remoteWindow(id,generation:generation,control:control) ?? false }

@@ -35,6 +35,28 @@ final class RemoteAppFallbackTests: XCTestCase {
             deferred[0](); deferred[0](); XCTAssertEqual(applied,[reason])
         }
     }
+    func testModalDefersFallbackUntilDismissalAndRechecksAttempt() throws {
+        for outcome in ["resume","replace","cancel"] {
+            var blocked = true, current = true, actions: [() -> Void] = []
+            var applied: [RemoteAppFallbackReason] = []
+            let controller = RemoteAppFallbackController(schedule:{ actions.append($0) },
+                isCurrent:{ current },blocked:{ blocked },fallback:{ applied.append($0) })
+            send(controller,key:"desktop_not_ready")
+            try XCTUnwrap(actions.first)()
+            XCTAssertTrue(applied.isEmpty)
+            controller.modalDismissed()
+            try XCTUnwrap(actions.last)() // Another sheet is still open.
+            XCTAssertTrue(applied.isEmpty)
+            blocked = false
+            controller.modalDismissed()
+            controller.modalDismissed()
+            XCTAssertEqual(actions.count,3)
+            if outcome == "replace" { current = false }
+            if outcome == "cancel" { controller.cancel() }
+            try XCTUnwrap(actions.last)()
+            XCTAssertEqual(applied,outcome == "resume" ? [.desktopNotReady] : [])
+        }
+    }
     func testLateCompletionCannotSwitchANewAttemptOrAnEditedOrClosedTab() {
         var current = true, deferred: [() -> Void] = [], calls = 0
         let controller = RemoteAppFallbackController(schedule:{ deferred.append($0) },isCurrent:{ current },fallback:{ _ in calls += 1 })
