@@ -61,6 +61,20 @@ struct CaptureCadence {
     }
 };
 
+struct CaptureOffers {
+    int64_t last=-1;
+    unsigned count=0;
+    // A deferred picture may first qualify on retry, then wait for MF credits.
+    bool qualify(CaptureCadence& candidate,int64_t capture,int hz,int64_t retryAt,bool measuring) {
+        if (!candidate.accept(capture,hz,retryAt)) return false;
+        if (capture>last) {
+            last=capture;
+            if (measuring) ++count;
+        }
+        return true;
+    }
+};
+
 struct IdleRefresh {
     int64_t capture=-1,submitted=0;
     bool refreshed=false,requested=false;

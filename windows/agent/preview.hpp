@@ -74,7 +74,7 @@ class LocalEncoding {
     ComPtr<IMFMediaBuffer> latest;
     bool boosted=false;
     probe::ProcessCPU baseline;
-    unsigned inputs=0;
+    probe::CaptureOffers offers;
     probe::Cadence completed{};
     probe::TrialWindow trial;
 public:
@@ -130,7 +130,7 @@ public:
     HRESULT poll() {
         if (!baseline.time && now()>=completed.start) baseline.sample();
         HB_TRY(encoder.poll(completed));
-        trial.update(tier,now()-startTime,inputs,completed.samples,busy);
+        trial.update(tier,now()-startTime,offers.count,completed.samples,busy);
         return S_OK;
     }
     bool requestKey() {
@@ -154,8 +154,7 @@ public:
         auto begin=now();
         if (capture<=cadence.last) return S_OK;
         auto candidate=cadence;
-        if (!candidate.accept(capture,tier,retry?begin:0)) return S_FALSE;
-        if (!retry && begin>=completed.start) ++inputs;
+        if (!offers.qualify(candidate,capture,tier,retry?begin:0,begin>=completed.start)) return S_FALSE;
         if (encoder.events && !encoder.credits) return S_FALSE;
         if (boosted) {
             HB_TRY(encoder.setBitrate(bitrate.mbps));
