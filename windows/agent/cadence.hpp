@@ -22,10 +22,10 @@ enum class Trial { warming, measuring, insufficientSource, sustained, slower, un
 
 struct CaptureCadence {
     int64_t last=-1,next=0;
-    bool accept(int64_t capture,int hz) {
+    bool accept(int64_t capture,int hz,int64_t retryAt=0) {
         if (capture<=last || hz<=0) return false;
         const auto period=ticks/hz;
-        if (capture<next-period/4) return false;
+        if (capture<next-period/4 && retryAt<next) return false;
         // Keep the target phase under jitter, but never catch up after a pause.
         next=(last<0 || capture-next>=period ? capture : next)+period;
         last=capture;
