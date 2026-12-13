@@ -12,7 +12,7 @@ namespace {
 using harbor::WindowIdentity;
 DWORD sessionId;
 HWND list, output, outputSummary, startButton, stopButton, status;
-HWND encodeBox, test120Box;
+HWND encodeBox, test120Box, hdrBox;
 bool mfReady=false,encoding=false;
 ULONGLONG nextUpdate=0;
 enum { Refresh=1, Start, Stop, List, Pair=6, Confirm, Revoke, Share };
@@ -119,6 +119,7 @@ void stop(HWND parent,const wchar_t* reason) {
     EnableWindow(list,TRUE);
     EnableWindow(encodeBox,mfReady);
     EnableWindow(test120Box,mfReady);
+    EnableWindow(hdrBox,TRUE);
     SendMessageW(list,LB_SETCURSEL,-1,0);
     SetWindowTextW(status,reason);
     InvalidateRect(parent,nullptr,TRUE);
@@ -167,13 +168,15 @@ void start(HWND parent,bool share=false) {
     encoding=share || (mfReady && SendMessageW(encodeBox,BM_GETCHECK,0,0)==BST_CHECKED);
     nextUpdate=0;
     const bool test120=encoding && SendMessageW(test120Box,BM_GETCHECK,0,0)==BST_CHECKED;
-    if (FAILED(preview->start(item.Get(),output,encoding,token,test120)) || !SetTimer(parent,1,16,nullptr)) {
-        stop(parent,L"Unable to start Windows Graphics Capture.");
+    const bool hdr=SendMessageW(hdrBox,BM_GETCHECK,0,0)==BST_CHECKED;
+    if (FAILED(preview->start(item.Get(),output,encoding,token,test120,hdr)) || !SetTimer(parent,1,16,nullptr)) {
+        stop(parent,hdr ? L"HDR capture unavailable. Capture stopped." : L"Unable to start Windows Graphics Capture.");
         return;
     }
     EnableWindow(list,FALSE);
     EnableWindow(encodeBox,FALSE);
     EnableWindow(test120Box,FALSE);
+    EnableWindow(hdrBox,FALSE);
     EnableWindow(startButton,FALSE);
     EnableWindow(stopButton,TRUE);
     SetFocus(stopButton);
@@ -195,9 +198,10 @@ LRESULT CALLBACK procedure(HWND parent,UINT message,WPARAM w,LPARAM l) {
         child(L"BUTTON",L"&Refresh",Refresh,WS_TABSTOP,12,155,90,30);
         startButton=child(L"BUTTON",L"&Preview",Start,WS_TABSTOP,110,155,90,30);
         stopButton=child(L"BUTTON",L"&Stop",Stop,WS_TABSTOP,208,155,90,30);
-        encodeBox=child(L"BUTTON",L"Test H.264 encoding",5,BS_AUTOCHECKBOX|WS_TABSTOP,312,155,180,30);
-        test120Box=child(L"BUTTON",L"Try 120 FPS",10,BS_AUTOCHECKBOX|WS_TABSTOP,498,155,154,30);
-        if (!test120Box) return -1;
+        encodeBox=child(L"BUTTON",L"Test H.264",5,BS_AUTOCHECKBOX|WS_TABSTOP,308,155,102,30);
+        test120Box=child(L"BUTTON",L"Try 120 FPS",10,BS_AUTOCHECKBOX|WS_TABSTOP,414,155,110,30);
+        hdrBox=child(L"BUTTON",L"HDR to SDR",11,BS_AUTOCHECKBOX|WS_TABSTOP,528,155,124,30);
+        if (!test120Box || !hdrBox) return -1;
         EnableWindow(test120Box,mfReady);
         status=child(L"STATIC",L"",0,SS_CENTERIMAGE,12,562-shrink,640,26);
         output=child(L"STATIC",L"",0,SS_BLACKRECT,12,197,640,360-shrink);

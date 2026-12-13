@@ -15,6 +15,10 @@ resource() {
 }
 clang++ -std=c++20 -Wall -Wextra -Werror "$root/windows/agent/tests/window_identity.cpp" -o "$stage/identity"
 "$stage/identity"
+if command -v glslangValidator >/dev/null; then
+    "$stage/identity" --shader | glslangValidator --stdin -D -V -S vert -e vertex -o "$stage/hdr-vertex.spv"
+    "$stage/identity" --shader | glslangValidator --stdin -D -V -S frag -e pixel -o "$stage/hdr-pixel.spv"
+fi
 clang++ -std=c++20 -Wall -Wextra -Werror -I"$root/core/include" -I"$root/core/src" \
     "$root/windows/agent/tests/pairing.cpp" -o "$stage/pairing"
 "$stage/pairing"

@@ -1,7 +1,23 @@
 #include "../window_identity.hpp"
 #include "../preview_bounds.hpp"
+#include "../tone_map.hpp"
 #include <cassert>
-int main() {
+#include <cstdio>
+#include <string_view>
+int main(int argc,char** argv) {
+    if (argc==2 && std::string_view(argv[1])=="--shader") {
+        std::puts(harbor::toneShader);
+        return 0;
+    }
+    assert(harbor::sdrScale(0)==1 && harbor::sdrScale(0.75f)==1);
+    assert(harbor::sdrScale(1)==0.875f);
+    float previous=0;
+    for (int i=1;i<=1600;++i) {
+        float peak=i/16.f;
+        float mapped=peak*harbor::sdrScale(peak);
+        assert(mapped>=previous && mapped<=1);
+        previous=mapped;
+    }
     using harbor::EncodedSize;
     using harbor::encodedSize;
     static_assert(encodedSize(1,1)==EncodedSize{});
