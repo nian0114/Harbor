@@ -18,6 +18,40 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     private var authenticated = false
     private var viewer: AgentVideo?
     private(set) var source: AgentWindowIdentity?
+    private weak var target: RemoteAppCanvasView?
+    private var targetValid: (() -> Bool)?
+    private var firstAgentSerial: UInt64?
+    private var switched = false
+    private var bindingDeadline = ContinuousClock.now
+    private var mode = RemoteDesktopSettings.VideoMode.native
+    var bound: Bool { targetValid != nil }
+
+    func confirmTarget(_ windows: RemoteAppWindows, id: UInt32, generation: UInt64,
+                       mode: RemoteDesktopSettings.VideoMode) {
+        guard !bound, mode != .native, let session, windows.source.session === session,
+              let entry = windows.entries[id], entry.generation == generation, let source,
+              grant != nil, authenticated else { return }
+        let alert = NSAlert()
+        alert.messageText = L("确认共享窗口与当前 RemoteApp 对应？")
+        alert.informativeText = "RAIL \(id)   \(entry.state.title.prefix(100))\nHWND \(source.handle)   PID \(source.pid)"
+        alert.addButton(withTitle:L("取消"))
+        alert.addButton(withTitle:L("使用共享画面"))
+        guard alert.runModal() == .alertSecondButtonReturn, !bound, grant != nil,
+              self.source == source, let control else { return }
+        let valid = { [weak windows,weak session,weak canvas = entry.canvas] in
+            guard let session, let windows, let canvas, windows.source.session === session,
+                  let current = windows.entries[id] else { return false }
+            return current.generation == generation && current.canvas === canvas && !windows.viewOnly
+        }
+        guard valid() else { return }
+        self.mode = mode
+        target = entry.canvas
+        targetValid = valid
+        bindingDeadline = .now + .seconds(5)
+        control.send(content:Data([1]),completion:.contentProcessed { [weak self] error in
+            if error != nil { self?.close() }
+        })
+    }
     private var queue = [UInt64:Data]()
     private var next: UInt64 = 1
     private var credit = 8
@@ -83,6 +117,9 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     func show() { window.makeKeyAndOrderFront(nil) }
     @objc func close() { window.close() }
     func windowWillClose(_ notification: Notification) {
+        target?.restoreNative()
+        target = nil
+        targetValid = nil
         timer?.invalidate()
         timer = nil
         control?.cancel()
@@ -229,12 +266,34 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                     self.close()
                     return
                 }
-                if self.viewer == nil {
+                if let valid = self.targetValid {
+                    guard valid(), let target = self.target else { self.close(); return }
+                    let first = self.firstAgentSerial == nil
+                    if !first || data[data.startIndex+6] & 1 != 0 {
+                        if self.mode == .automatic {
+                            let w = Double(CVPixelBufferGetWidth(frame.0)), h = Double(CVPixelBufferGetHeight(frame.0))
+                            let ratio = w * Double(target.state.height) / (h * Double(target.state.width))
+                            guard abs(ratio-1) <= 0.05 else { self.close(); return }
+                        }
+                        if first { self.firstAgentSerial = serial }
+                        guard target.displayAgent(frame.0,serial:serial,first:first,presented:{ [weak self] seq,_ in
+                            guard let self, !self.switched, self.firstAgentSerial == seq,
+                                  self.targetValid?() == true, self.grant != nil else { return }
+                            self.switched = true
+                            self.viewer?.dismiss()
+                            self.viewer = nil
+                            self.status.stringValue = L("正在显示 Agent 画面")
+                        }) else { self.close(); return }
+                    }
+                }
+                if !self.switched && self.viewer == nil {
                     self.viewer = AgentVideo.pairedWindow { [weak self] in self?.close() }
                     self.status.stringValue = L("正在接收共享窗口画面")
                 }
-                guard let viewer = self.viewer else { self.close(); return }
-                viewer.display(frame.0,serial:serial,timing:frame.1)
+                if !self.switched {
+                    guard let viewer = self.viewer else { self.close(); return }
+                    viewer.display(frame.0,serial:serial,timing:frame.1)
+                }
                 self.next += 1
                 self.stalledSince = nil
                 self.credit += 1
@@ -272,6 +331,10 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     }
 
     private func refresh() {
+        if let valid = targetValid, !valid() || (!switched && ContinuousClock.now >= bindingDeadline) {
+            close()
+            return
+        }
         if !decoding && !queue.isEmpty && queue[next] == nil {
             if let stalledSince {
                 if ContinuousClock.now - stalledSince >= .seconds(2) { close(); return }

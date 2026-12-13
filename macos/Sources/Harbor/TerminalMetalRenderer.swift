@@ -35,6 +35,7 @@ enum TerminalPaint {
     case text(CTLine, CGPoint, CGPoint, CGRect, Theme.RGBA)
     case image(MTLTexture, CGRect)
     case nv12(AgentPlanes, CGRect)
+    case nv12Region(AgentPlanes, CGRect, uv: CGRect)
     case imageRegion(MTLTexture, CGRect, source: CGRect)
 }
 
@@ -397,6 +398,10 @@ final class TerminalMetalRenderer {
             case .nv12(let planes, let rect):
                 guard !rect.isEmpty else { continue }
                 quad(rect,uv:CGRect(x:0,y:0,width:1,height:1),color:Theme.RGBA(0xffffff),opaque:true,texture:planes.y)
+                batches[batches.count-1].video = planes
+            case .nv12Region(let planes, let rect, let uv):
+                guard !rect.isEmpty, !uv.isEmpty else { continue }
+                quad(rect,uv:uv,color:Theme.RGBA(0xffffff),opaque:true,texture:planes.y)
                 batches[batches.count-1].video = planes
             case .image(let texture, let rect):
                 quad(rect,uv:CGRect(x:0,y:0,width:1,height:1),color:Theme.RGBA(0xffffff),opaque:true,texture:texture)

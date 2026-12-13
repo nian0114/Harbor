@@ -8,6 +8,62 @@ import XCTest
 
 final class RemoteAppRenderingTests: XCTestCase {
     private enum FixtureError: Error { case invalidState }
+    @MainActor func testPairedPicturePreservesNativeCanvasAndLatestSurface() async throws {
+        guard let path = ProcessInfo.processInfo.environment["HARBOR_H264_FIXTURE"] else {
+            throw XCTSkip("Requires the encoder fixture")
+        }
+        let file = try FileHandle(forReadingFrom:URL(fileURLWithPath:path))
+        defer { try? file.close() }
+        var decoder = try AgentRawDecoder { try file.read(upToCount:$0) ?? Data() }
+        XCTAssertNotNil(try decoder.next(verify:true))
+        let image = try XCTUnwrap(decoder.image)
+        let s = session()
+        defer { s.free_() }
+        let source = try XCTUnwrap(RemoteAppFramebuffer(session:s))
+        let canvas = try XCTUnwrap(RemoteAppCanvasView(source:source,state:try state()))
+        let window = NSWindow(contentRect:NSRect(x:100,y:100,width:320,height:240),
+                              styleMask:.borderless,backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false
+        window.contentView = canvas
+        let screen = try XCTUnwrap(NSScreen.screens.first {
+            guard let id = $0.deviceDescription[.init("NSScreenNumber")] as? NSNumber else { return false }
+            return CGDisplayIsBuiltin(id.uint32Value) != 0
+        } ?? NSScreen.main)
+        window.setFrameOrigin(NSPoint(x:screen.visibleFrame.midX-160,y:screen.visibleFrame.midY-120))
+        window.collectionBehavior = [.canJoinAllSpaces,.fullScreenAuxiliary]
+        NSApp.activate(ignoringOtherApps:true)
+        window.level = .floating
+        window.orderFrontRegardless()
+        window.displayIfNeeded()
+        CATransaction.flush()
+        try await Task.sleep(nanoseconds:150_000_000)
+        defer { window.close() }
+        let frame = window.frame
+        let responder = window.firstResponder
+        var pixels = [UInt8](repeating:0,count:48)
+        pixels.withUnsafeBytes { canvas.receiveSurface($0.baseAddress!,width:4,height:3) }
+        var seen = false
+        XCTAssertTrue(canvas.displayAgent(image,serial:1,first:true) { serial,time in
+            if serial == 1 && time > 0 { seen = true }
+        })
+        let deadline = Date().addingTimeInterval(2)
+        while !seen && Date() < deadline {
+            CATransaction.flush()
+            try await Task.sleep(nanoseconds:10_000_000)
+        }
+        if !seen { XCTFail("visibility=\(window.occlusionState.rawValue) bounds=\(canvas.bounds) layer=\(String(describing:canvas.imageLayer?.frame)) \(canvas.presentationDiagnostics)") }
+        pixels = [UInt8](repeating:255,count:48)
+        pixels.withUnsafeBytes { canvas.receiveSurface($0.baseAddress!,width:4,height:3) }
+        canvas.restoreNative()
+        XCTAssertTrue(window.contentView === canvas)
+        XCTAssertTrue(window.firstResponder === responder)
+        XCTAssertTrue(source.session === s)
+        XCTAssertEqual(window.frame,frame)
+        let texture = try XCTUnwrap(canvas.surface)
+        let rect = CGRect(x:0,y:0,width:4,height:3)
+        let latest = try XCTUnwrap(source.renderer.image([.image(texture,rect)],background:.init(0),size:rect.size))
+        XCTAssertEqual(try rgba(latest),pixels)
+    }
     private func state(_ changes: [String: Any] = [:], id: UInt32 = 10) throws -> RemoteAppWindowState {
         var json: [String: Any] = ["id":10,"owner":0,"style":0,"extended_style":0,"show":5,"title":"Editor",
             "x":2,"y":1,"width":4,"height":3,"client_x":2,"client_y":1,"client_width":4,"client_height":3,

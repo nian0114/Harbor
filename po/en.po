@@ -10694,3 +10694,15 @@ msgstr "Automatic enhancement"
 
 msgid "优先 Agent"
 msgstr "Prefer Agent"
+
+msgid "确认共享窗口与当前 RemoteApp 对应？"
+msgstr "Does the shared window match this RemoteApp?"
+
+msgid "使用共享画面"
+msgstr "Use Shared Video"
+
+msgid "正在显示 Agent 画面"
+msgstr "Showing Agent video"
+
+msgid "切回原生 RDP"
+msgstr "Return to Native RDP"
