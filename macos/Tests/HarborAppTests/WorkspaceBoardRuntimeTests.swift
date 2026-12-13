@@ -241,7 +241,8 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         }
         let source=try design.launchLocalMember(id)
         let leaf=try XCTUnwrap(source.ws.focusedLeaf as? AgentTermTab)
-        wait { design.localRuntime.attachments[id] != nil }
+        let file=directory.appendingPathComponent("notices")
+        wait { design.localRuntime.attachments[id] != nil && FileManager.default.fileExists(atPath:file.path) }
         let attachment=try XCTUnwrap(design.localRuntime.attachments[id])
         let session=try XCTUnwrap(leaf.session),process=try XCTUnwrap(session.foregroundAgentProcess)
         let hook=try XCTUnwrap(leaf.claudeHook)
@@ -255,7 +256,6 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         hb_session_write(session.sess,"draft",5)
         RunLoop.main.run(until:Date(timeIntervalSinceNow:0.45))
         XCTAssertEqual(hb_session_input_generation(session.sess),generation+2)
-        let file=directory.appendingPathComponent("notices")
         XCTAssertTrue(try Data(contentsOf:file).isEmpty)
         hb_session_write(session.sess,"\r",1)
         wait { (try? Data(contentsOf:file).isEmpty) == false }
