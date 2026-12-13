@@ -195,9 +195,51 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         XCTAssertEqual(design.board.snapshot.availability[id]?.input,.permission)
     }
 
+    func testInteractiveWorkspaceRateLimitTransfersTicketToStandby() throws {
+        guard let cli=ProcessInfo.processInfo.environment["HARBOR_TEST_CLAUDE"] else {
+            throw XCTSkip("Set HARBOR_TEST_CLAUDE to the installed executable")
+        }
+        let (tab,design,primary)=try design()
+        let backup=design.editor.graph.members[1].id
+        let reviewer=UUID(),job=UUID(),delivery=UUID(),marker=UUID().uuidString
+        design.change { graph in
+            graph.members.append(.init(id:reviewer,name:"Review",tool:.claude))
+            graph.members[0].launch.estimatedCooldownSeconds=300
+            var work=CollaborationGraph.Work(id:job,name:"Delivery")
+            work.assignments=[.init(memberID:primary,role:.backend,prompt:marker),
+                              .init(memberID:backup,role:.backend,prompt:marker)]
+            var review=CollaborationGraph.Work(name:"Check",kind:.review)
+            review.assignments=[.init(memberID:reviewer,role:.testing)]
+            review.reworkTarget=job
+            graph.works=[work,review]
+            graph.edges=[.init(from:job,to:review.id)]
+        }
+        let owner=try launchWorkspaceClaude(cli,design:design,id:primary,workID:job,messageID:delivery,
+            recipient:reviewer,marker:marker,upstream:nil,rateLimit:true)
+        app.win.selectTab(tab)
+        pump()
+        let chip=try XCTUnwrap(descendants(design.view).compactMap { $0 as? CollaborationMemberChip }.first { $0.memberID == primary })
+        XCTAssertEqual(chip.icon,"clock")
+        let original=try XCTUnwrap(design.board.snapshot.engine.runs[job]?.dispatched?.first)
+        XCTAssertEqual(original.processIdentity,owner.1)
+        XCTAssertNil(design.localRuntime.attachments[backup])
+        let standby=try launchWorkspaceClaude(cli,design:design,id:backup,workID:job,messageID:delivery,
+            recipient:reviewer,marker:marker,upstream:nil)
+        let snapshot=design.board.snapshot
+        let run=try XCTUnwrap(snapshot.engine.runs[job])
+        XCTAssertEqual(run.dispatched?.map(\.memberID),[primary,backup])
+        XCTAssertEqual(run.dispatched?.map(\.round),[original.round,original.round])
+        XCTAssertTrue(run.failures.isEmpty)
+        XCTAssertEqual(snapshot.messages.map(\.sender),[backup])
+        XCTAssertEqual(snapshot.availability[primary]?.cooldown.backoffLevel,1)
+        XCTAssertTrue(snapshot.availability[primary]?.cooldown.active(at:Date()) == true)
+        XCTAssertEqual(owner.0.session?.foregroundAgentProcess?.identity,owner.1)
+        XCTAssertNotEqual(standby.1,owner.1)
+    }
+
     private func launchWorkspaceClaude(_ cli:String,design:CollaborationWorkspace,id:UUID,workID:UUID,
                                        messageID:UUID,recipient:UUID,marker:String,upstream:UUID?,
-                                       permissionTab:WsTab? = nil) throws -> (AgentTermTab,UUID) {
+                                       permissionTab:WsTab? = nil,rateLimit:Bool = false) throws -> (AgentTermTab,UUID) {
         let home=URL(fileURLWithPath:"/private/tmp/hb-"+UUID().uuidString),project=home.appendingPathComponent("project")
         try FileManager.default.createDirectory(at:home,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
         addTeardownBlock { try? FileManager.default.removeItem(at:home) }
@@ -251,6 +293,10 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
             if body.contains("Harbor assignment "),body.contains(workID.uuidString),
                let json=try? JSONSerialization.jsonObject(with:request.body) as? [String:Any],
                let messages=json["messages"] as? [[String:Any]] {
+                if rateLimit {
+                    return .init(status:429,json:#"{"type":"error","error":{"type":"rate_limit_error","message":"Rate limit exceeded"}}"#,
+                                 headers:["x-should-retry":"false"])
+                }
                 let results=messages.compactMap { $0["content"] as? [[String:Any]] }.flatMap { $0 }
                     .filter { $0["type"] as? String == "tool_result" }
                 if results.isEmpty { answer=readRequest }
@@ -354,11 +400,16 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
                 return (leaf,attachment.processIdentity)
             }
             if let state=snapshot.availability[id] {
+                if rateLimit, state.cooldown.active(at:Date()) {
+                    XCTAssertEqual(state.cooldown.source,.structured)
+                    XCTAssertTrue(snapshot.engine.runs[workID]?.tickets.isEmpty == true)
+                    return (leaf,attachment.processIdentity)
+                }
                 phases.insert("\(state.input) verified=\(state.agentVerified) hello=\(state.contractAcknowledged) tickets=\(snapshot.engine.runs.values.flatMap(\.tickets).count)")
                 if !state.agentVerified && deadline.timeIntervalSinceNow < 70 { break }
             }
             if let run=snapshot.engine.runs[workID],run.phase == .passed {
-                let ticket=try XCTUnwrap(run.dispatched?.first)
+                let ticket=try XCTUnwrap(run.dispatched?.last)
                 XCTAssertEqual(run.results.map(\.messageID),[messageID])
                 XCTAssertEqual(snapshot.messages.last?.sender,id)
                 XCTAssertEqual(snapshot.messages.last?.summary,marker)

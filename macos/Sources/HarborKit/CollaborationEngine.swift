@@ -320,7 +320,9 @@ public struct CollaborationEngine: Codable, Equatable {
             for assignment in work.assignments {
                 let prior = graph.members.first { $0.id == assignment.memberID }?.binding
                 let current = next.members.first { $0.id == assignment.memberID }?.binding
-                if prior != current { affected.insert(work.id) }
+                // Starting a planned standby for the first time does not replace
+                // an existing terminal or invalidate the current handoff.
+                if prior != nil && prior != current { affected.insert(work.id) }
             }
         }
         for id in Array(affected) { affected.formUnion(next.downstream(id)); affected.formUnion(graph.downstream(id)) }
