@@ -2,6 +2,7 @@
 
 #include "../encoder.hpp"
 #include <dxgi1_2.h>
+#include <vector>
 #include <windows.graphics.directx.direct3d11.interop.h>
 #include <windows.foundation.h>
 
@@ -107,13 +108,45 @@ struct Measurement {
         return pool->CreateCaptureSession(item.Get(),&session);
     }
 
+    ComPtr<ID3D11Texture2D> panorama;
+    HRESULT prepareMotion() {
+        // Duplicate each row so every panning strip is a single GPU copy.
+        std::vector<uint32_t> pixels(2*width*height);
+        for (UINT y=0;y<height;++y) {
+            for (UINT x=0;x<width;++x) {
+                uint32_t seed = (x/8)*73856093u ^ (y/8)*19349663u;
+                seed = (seed ^ (seed>>16))*0x45d9f3bu;
+                const auto color = 0xff000000u | (seed & 0xffffffu);
+                pixels[y*2*width+x] = pixels[y*2*width+x+width] = color;
+            }
+        }
+        D3D11_TEXTURE2D_DESC desc{};
+        desc.Width=width*2;
+        desc.Height=height;
+        desc.MipLevels=desc.ArraySize=desc.SampleDesc.Count=1;
+        desc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;
+        desc.Usage=D3D11_USAGE_IMMUTABLE;
+        desc.BindFlags=D3D11_BIND_SHADER_RESOURCE;
+        D3D11_SUBRESOURCE_DATA data{pixels.data(),width*8,0};
+        return device->CreateTexture2D(&desc,&data,&panorama);
+    }
+
     HRESULT render(uint32_t serial,bool waiting=false) {
         ComPtr<ID3D11Texture2D> target;
         ComPtr<ID3D11RenderTargetView> view;
         PROBE_CHECK(swap->GetBuffer(0,IID_PPV_ARGS(&target)));
-        PROBE_CHECK(device->CreateRenderTargetView(target.Get(),nullptr,&view));
-        const float background[]{0.04f,0.13f,0.18f,1};
-        context->ClearRenderTargetView(view.Get(),background);
+        if (panorama) {
+            for (UINT i=0;i<12;++i) {
+                const UINT shift = (serial*(5+2*i))%width;
+                const UINT left = i%2 ? width-shift : shift;
+                D3D11_BOX strip{left,i*height/12,0,left+width,(i+1)*height/12,1};
+                context->CopySubresourceRegion(target.Get(),0,0,strip.top,0,panorama.Get(),0,&strip);
+            }
+        } else {
+            PROBE_CHECK(device->CreateRenderTargetView(target.Get(),nullptr,&view));
+            const float background[]{0.04f,0.13f,0.18f,1};
+            context->ClearRenderTargetView(view.Get(),background);
+        }
         uint8_t marker[HB_MARKER_HEIGHT * HB_MARKER_WIDTH * 4];
         hb_marker_write(marker,sizeof(marker),HB_MARKER_WIDTH*4,waiting ? UINT32_MAX : serial);
         D3D11_BOX box{markerX,markerY,0,markerX+HB_MARKER_WIDTH,markerY+HB_MARKER_HEIGHT,1};
@@ -165,11 +198,12 @@ struct Measurement {
         return S_OK;
     }
 
-    HRESULT run(int hz, int seconds, const std::string& mode, bool record) {
+    HRESULT run(int hz, int seconds, const std::string& mode, bool record, bool motion) {
         DWORD sessionId = 0;
         PROBE_CHECK(remoteSession(sessionId));
         const bool sourceOnly=mode=="source";
         PROBE_CHECK(setup(sourceOnly));
+        if (motion) PROBE_CHECK(prepareMotion());
         if (!sourceOnly && mode != "capture") PROBE_CHECK(converter.open(device.Get(),context.Get(),hz,mode=="dxgi"));
         if (mode == "hardware" || mode == "software" || mode == "dxgi")
             PROBE_CHECK(encoder.open(mode != "software",hz,mode=="dxgi" ? device.Get() : nullptr));
@@ -238,7 +272,7 @@ struct Measurement {
                     "\"submitted\":%u,\"submitHz\":%.4f,\"captured\":%u,\"captureHz\":%.4f,"
                     "\"captureFPS\":%.4f,\"longIntervalRatio\":%.6f,"
                     "\"duplicates\":%u,\"stale\":%u,\"invalidMarkers\":%u,"
-                    "\"mode\":\"%s\",\"converted\":%u,\"conversionHz\":%.4f,"
+                    "\"mode\":\"%s\",\"scene\":\"%s\",\"converted\":%u,\"conversionHz\":%.4f,"
                     "\"encoded\":%u,\"encodeHz\":%.4f,\"encodeFPS\":%.4f,"
                     "\"encodeLongRatio\":%.6f,\"backpressure\":%u,\"unmatched\":%u,"
                     "\"encodedBytes\":%llu,\"processCPUPercent\":%s}\n",
@@ -247,7 +281,7 @@ struct Measurement {
                     captured.first,captured.last,
                     generated.samples,generated.sustained(),
                     captured.samples,captured.sustained(),captured.fps(),captured.longRatio(),
-                    captured.duplicates,captured.stale,invalid,mode.c_str(),
+                    captured.duplicates,captured.stale,invalid,mode.c_str(),motion ? "motion" : "block",
                     converted.samples,converted.sustained(),encoded.samples,encoded.sustained(),
                     encoded.fps(),encoded.longRatio(),encoder.skipped,encoder.unmatched,encoder.bytes,
                     finalCPU.percent(baseline).c_str());

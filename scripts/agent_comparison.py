@@ -94,17 +94,20 @@ def compare(pairs):
             raise ValueError("reused marker run")
         starts.add(start)
         presentations.add(end)
-        configurations.add((probe["session"], probe["targetFPS"]))
+        scene = probe.get("scene", "block")
+        if scene not in ("block", "motion"):
+            raise ValueError("invalid probe scene")
+        configurations.add((probe["session"], probe["targetFPS"], scene))
         groups.setdefault(path_name(native, report), []).append(trial(probe, native, report))
     if len(configurations) != 1:
-        raise ValueError("expected one session and target")
-    session, tier = configurations.pop()
+        raise ValueError("expected one session, target and scene")
+    session, tier, scene = configurations.pop()
     summary = {}
     for name in sorted(set(groups) | {"native", "hardware", "software"}):
         runs = groups.get(name, [])
         summary[name] = dict(rounds=len(runs), missing=max(0, 3-len(runs)),
                              minimumFPS=min((r["fps"] for r in runs), default=None), runs=runs)
-    return dict(session=session, targetFPS=tier, paths=summary)
+    return dict(session=session, targetFPS=tier, scene=scene, paths=summary)
 
 
 def main():

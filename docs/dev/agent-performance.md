@@ -1,5 +1,11 @@
 # Agent 与 RemoteApp 帧统计
 
+## M10 全屏运动探针
+
+Windows 会话内运行 `HarborProbe.exe --source 120 60 motion`，60 档改用 `--source 60 60 motion`。预览时完成窗口绑定，按回车开始。D3D11 从预生成纹理复制 12 条交错平移的色块带，保留原有方块和帧号标记。用于可重复的全屏运动编码负载，真实视频播放需另测。
+
+源端 JSON 的 `scene` 为 `motion` 或默认的 `block`。旧日志按 `block` 处理。`scripts/agent_comparison.py` 要求同组的会话、档位、场景一致。基于 `eba367c7` 完成 Windows x64 交叉编译和场景分组回归，尚未实测 Windows 图形输出。
+
 ## M9 可见窗口呈现停顿
 
 基于 `09fd7ce0`，内建 120 Hz 屏、低电量关闭，使用 AppKit 的 `orderOut` 隐藏真实 RemoteAppWindow，提交 H.264 样本前三帧。隐藏 5.2 秒期间无呈现回调，恢复显示后 Metal 依次呈现第 1、3 帧，并可切回最新原生纹理。20 项渲染测试通过。此用例验证窗口呈现路径，未连接 Windows 或模拟系统最小化。
