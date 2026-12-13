@@ -185,6 +185,38 @@ final class MarkdownPreviewTests:AppControllerTestCase {
         XCTAssertTrue(ssh.session?.alive == true)
         XCTAssertNil(window.attachedSheet)
     }
+    func testMarkdownMenuShortcutAndPinnedRawEscapeRestoreTerminalFocus() throws {
+        let previous = NSApp.delegate, menu = NSApp.mainMenu
+        let app = App()
+        app.win = window
+        NSApp.delegate = app
+        defer { NSApp.delegate = previous; NSApp.mainMenu = menu }
+        app.buildMenus()
+        let main = try XCTUnwrap(NSApp.mainMenu)
+        func shortcuts(_ menu:NSMenu) -> [NSMenuItem] {
+            menu.items.flatMap { item -> [NSMenuItem] in
+                if let child = item.submenu { return shortcuts(child) }
+                return item.keyEquivalent.lowercased() == "m" && item.keyEquivalentModifierMask == [.command,.shift] ? [item] : []
+            }
+        }
+        XCTAssertEqual(shortcuts(main).compactMap { $0.identifier?.rawValue },["markdown-preview"])
+        window.makeFirstResponder(leaf.term)
+        leaf.markdown.offer("# Shortcut\n\n- local")
+        XCTAssertTrue(NSApp.target(forAction:#selector(App.openMarkdown)) as? App === app)
+        let key = try XCTUnwrap(CGEvent(keyboardEventSource:nil,virtualKey:46,keyDown:true))
+        key.flags = [.maskCommand,.maskShift]
+        let preview = try XCTUnwrap(NSEvent(cgEvent:key))
+        XCTAssertTrue(main.performKeyEquivalent(with:preview))
+        let drawer = try XCTUnwrap(leaf.markdown.drawer)
+        drawer.selectRaw(true)
+        drawer.togglePin()
+        let escape = try XCTUnwrap(NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],
+            timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:window.windowNumber,context:nil,
+            characters:"\u{1b}",charactersIgnoringModifiers:"\u{1b}",isARepeat:false,keyCode:53))
+        NSApp.sendEvent(escape)
+        XCTAssertNil(leaf.markdown.drawer)
+        XCTAssertTrue(window.firstResponder === leaf.term)
+    }
     func testUnpinnedOutsideClickClosesAndPinnedDrawerConsumesEscape() throws {
         leaf.markdown.offer("# Reading\n- stays plain"); leaf.markdown.open()
         func deliver(_ event:NSEvent) {
