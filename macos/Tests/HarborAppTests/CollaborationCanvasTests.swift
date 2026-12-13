@@ -612,6 +612,43 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         XCTAssertEqual(design.editor.graph.work(id)?.roundLimit,5)
         canvas.undo(nil); XCTAssertEqual(design.editor.graph,original)
     }
+    func testWheelZoomKeepsAnchorAndReviewDragPreservesDuty() throws {
+        var graph=CollaborationGraph()
+        let member=CollaborationGraph.Member(name:"Judge")
+        var a=CollaborationGraph.Work(name:"A",kind:.review,position:.init(x:0,y:0))
+        let b=CollaborationGraph.Work(name:"B",kind:.review,position:.init(x:360,y:0))
+        a.assignments=[.init(memberID:member.id,duty:.onDemand,role:.adjudication,prompt:"Judge draft")]
+        graph.members=[member]; graph.works=[a,b]
+        let editor=try CollaborationEditor(graph),canvas=CollaborationCanvas(editor:editor)
+        let host=NSWindow(contentRect:.init(x:0,y:0,width:1050,height:610),styleMask:[.borderless],backing:.buffered,defer:false)
+        host.isReleasedWhenClosed=false; host.contentView=canvas; host.makeKeyAndOrderFront(nil)
+        defer { host.close() }
+        canvas.fit()
+        let event=try XCTUnwrap(NSEvent(cgEvent:try XCTUnwrap(CGEvent(scrollWheelEvent2Source:nil,units:.pixel,wheelCount:1,wheel1:15,wheel2:0,wheel3:0))))
+        let anchor=canvas.convert(event.locationInWindow,from:nil)
+        let before=canvas.viewport.world(anchor),zoom=canvas.viewport.zoom
+        canvas.scrollWheel(with:event)
+        XCTAssertNotEqual(canvas.viewport.zoom,zoom)
+        XCTAssertEqual(canvas.viewport.world(anchor).x,before.x,accuracy:0.001)
+        XCTAssertEqual(canvas.viewport.world(anchor).y,before.y,accuracy:0.001)
+        canvas.fit(); canvas.zoom(0.8)
+        let start=canvas.viewport.screen(.init(x:27,y:179))
+        let end=canvas.viewport.screen(.init(x:450,y:60))
+        let same=canvas.viewport.screen(.init(x:110,y:60))
+        try mouse(canvas,.leftMouseDown,start)
+        try mouse(canvas,.leftMouseDragged,same)
+        try mouse(canvas,.leftMouseUp,same)
+        XCTAssertEqual(editor.graph,graph)
+        for copy in [true,false] {
+            try mouse(canvas,.leftMouseDown,start)
+            try mouse(canvas,.leftMouseDragged,end)
+            try mouse(canvas,.leftMouseUp,end,flags:copy ? [.option] : [])
+            XCTAssertEqual(editor.graph.work(b.id)?.assignments,a.assignments)
+            XCTAssertEqual(editor.graph.work(a.id)?.assignments,copy ? a.assignments : [])
+            canvas.undo(nil)
+            XCTAssertEqual(editor.graph,graph)
+        }
+    }
     func testAvatarRemovalOnlyAffectsHoveredAssignmentAtZoom() throws {
         var graph=CollaborationGraph()
         let member=CollaborationGraph.Member(name:"Shared")
