@@ -194,7 +194,11 @@ kind appropriate to that work; posting arbitrary prose never completes work.
 Messages carry a caller-generated UUID and canonical request hash: retrying the
 same post returns its original record, while reusing an ID for different content
 or another sender is rejected. Old-round posts remain marked `stale` in history
-and never enter current-round evaluation. Receipt progression is queued →
+and never enter current-round evaluation. Local and SSH clients can receive
+`ok: true` and `message.stale: true` together. This confirms storage only.
+Refresh `task` and check the active ticket before acting. Replaying the old
+UUID returns the original receipt. A new result requires a fresh UUID.
+Receipt progression is queued →
 delivered → acknowledged; delayed delivery callbacks cannot regress an ack.
 Expiry/restart preserves cooldown and messages while revoking process readiness
 and outstanding process claims. Configuration observations cannot silently clear

@@ -377,11 +377,16 @@ final class CollaborationBoardTests:XCTestCase {
         graph.works[0].goal = "New requirements"; try board.updateGraph(graph)
         var request = proposal(graph); request.kind = .deliver; request.ticketID = ticket.id
         let stale = try board.post(request,credential:credential,at:now)
+        let oldRequest=request
         XCTAssertTrue(stale.stale); XCTAssertNotEqual(board.snapshot.engine.runs[ticket.workID]?.phase,.passed)
         request.id = UUID(); request.round = 2
         XCTAssertThrowsError(try board.post(request,credential:credential,at:now))
         let current = try XCTUnwrap(try board.claim(at:now).first)
         XCTAssertEqual(current.memberID,ticket.memberID); request.ticketID = current.id
+        let beforeRetry=board.snapshot
+        XCTAssertEqual(try board.post(oldRequest,credential:credential,at:now.addingTimeInterval(1)),stale)
+        XCTAssertEqual(board.snapshot,beforeRetry)
+        XCTAssertEqual(try board.task(ticket.workID,credential:credential).ticket,current)
         _ = try board.post(request,credential:credential,at:now)
         XCTAssertEqual(board.snapshot.engine.runs[ticket.workID]?.phase,.passed)
         XCTAssertEqual(board.snapshot.messages.count,2)
