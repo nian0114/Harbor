@@ -101,6 +101,36 @@ final class AgentVideoTests: XCTestCase {
             XCTAssertTrue(AgentH264.verify(image,serial:serial))
         }
     }
+    func testAgentHeartbeatAndPresentationMetrics() throws {
+        var stats = AgentLinkStats()
+        stats.sample(at:20)
+        var reply = Data([2,1,60,0,0,0,0,0])
+        withUnsafeBytes(of:UInt64(10_000_000_000).littleEndian) { reply.append(contentsOf:$0) }
+        XCTAssertFalse(stats.accept(reply,at:20))
+        XCTAssertTrue(stats.beginProbe(at:20))
+        XCTAssertFalse(stats.beginProbe(at:20.5))
+        XCTAssertFalse(stats.accept(reply.dropLast(),at:20.01))
+        XCTAssertTrue(stats.accept(reply,at:20.02))
+        XCTAssertEqual(try XCTUnwrap(stats.uncertainty),0.01,accuracy:0.00001)
+        XCTAssertEqual(stats.tier,60)
+        XCTAssertEqual(stats.encoder,1)
+        stats.decoded(serial:1,capture:10.01,size:125000)
+        stats.presented(1,at:0)
+        stats.presented(1,at:20.05)
+        stats.presented(1,at:20.06)
+        stats.sample(at:21)
+        XCTAssertEqual(stats.fps,1)
+        XCTAssertEqual(stats.mbps,1)
+        XCTAssertEqual(try XCTUnwrap(stats.p95),0.03,accuracy:0.00001)
+        stats.sample(at:22)
+        XCTAssertEqual(stats.fps,0)
+        XCTAssertNil(stats.p95)
+        XCTAssertFalse(stats.expired(at:22))
+        XCTAssertTrue(stats.beginProbe(at:22))
+        XCTAssertFalse(stats.expired(at:22.99))
+        XCTAssertTrue(stats.expired(at:23))
+        XCTAssertFalse(stats.accept(reply,at:23))
+    }
 
     func testWindowIdentityEnvelope() throws {
         var header = Data("HAW1".utf8)

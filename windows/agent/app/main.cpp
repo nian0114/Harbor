@@ -232,6 +232,7 @@ LRESULT CALLBACK procedure(HWND parent,UINT message,WPARAM w,LPARAM l) {
             stop(parent,L"Sharing ended. Native RDP active.");
             return 0;
         }
+        if (sharing) pairing->setEncoding(preview->encodingInfo());
         if (preview && (!consent.valid(token,identify(target)) || FAILED(preview->draw())))
             stop(parent,L"Window unavailable. Preview stopped.");
         if (preview && encoding && GetTickCount64()>=nextUpdate) {

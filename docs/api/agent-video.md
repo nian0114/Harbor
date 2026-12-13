@@ -4,6 +4,8 @@
 
 After the complete nonce echo, Mac may send byte 0x01 on stream 0 to request an IDR. The Agent coalesces outstanding requests before asking the active encoder for a keyframe. Unknown bytes end the link.
 
+Mac sends 0x02 on stream 0 approximately every 400 ms with at most one probe outstanding. The 16-byte response contains 0x02, encoder (0 inactive, 1 hardware, 2 software), target FPS (0 inactive, otherwise 30, 60 or 120), five zero bytes and little-endian uint64 nanoseconds in the capture clock domain. Mac ends enhancement after one second without a reply. The lowest observed RTT sample is refreshed after five seconds. Its midpoint estimates the clock offset with half the round trip as uncertainty. Displayed P95 uses capture through actual presentation for distinct frames in the latest sampling interval. Bitrate counts HAV2 records without transport overhead.
+
 After [PAIR and the stream 0 nonce exchange](dvc.md), the user separately selects and confirms one window. Each client unidirectional stream carries a 40-byte HAW1 window header followed by one HAV2 picture and ends with FIN. Stream ID `2 + 4 × (sequence − 1)` carries that sequence. This profile implies the HAV2 preamble for H.264 NV12, maximum 1920 × 1080, nominal 60 Hz. Do not send a preamble on stream 0. The actual software encoder may run at 30 Hz. Timestamps are nanoseconds in the sender’s monotonic clock domain.
 
 The header starts with ASCII HAW1 followed by little-endian session ID (32 bits), HWND (64), process ID (32), thread ID (32), process creation FILETIME (64), and consent generation (64). All fields must be nonzero and identical throughout one grant. Never infer a RAIL mapping from a title or numeric HWND alone. The 8 MiB picture limit excludes these 40 bytes.

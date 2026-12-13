@@ -10706,3 +10706,9 @@ msgstr "Showing Agent video"
 
 msgid "切回原生 RDP"
 msgstr "Return to Native RDP"
+
+msgid "硬件编码"
+msgstr "Hardware encoding"
+
+msgid "软件编码"
+msgstr "Software encoding"

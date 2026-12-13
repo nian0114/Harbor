@@ -169,6 +169,9 @@ public:
     using Output=std::function<bool(std::span<const uint8_t>,uint16_t,uint16_t,uint64_t,uint64_t)>;
     Output deliver;
     bool available() const { return encoding!=nullptr; }
+    uint16_t encodingInfo() const {
+        return encoding ? uint16_t((encoding->hardware ? 0x100 : 0x200) | encoding->tier) : 0;
+    }
     bool requestKey() { return encoding && encoding->requestKey(); }
     ~Preview() {
         if (watched) watched->remove_Closed(cookie);

@@ -76,6 +76,7 @@ final class AgentVideo: NSObject, NSWindowDelegate {
     private var status: Int32 = 1
     private var onClose: (() -> Void)?
     private var standalone = true
+    var onPairedPresentation: ((UInt64,Double) -> Void)?
 
     static func pairedWindow(onClose: @escaping () -> Void) -> AgentVideo? {
         guard let screen = NSScreen.main, let viewer = AgentVideo(screen:screen) else { return nil }
@@ -286,6 +287,7 @@ final class AgentVideo: NSObject, NSWindowDelegate {
 
     private func presented(_ serial: UInt64, _ time: Double) {
         guard standalone || onClose != nil else { return }
+        onPairedPresentation?(serial,time)
         completed += 1
         defer { finishIfReady() }
         let timing = inFlight.removeValue(forKey:serial) ?? .init()

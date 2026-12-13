@@ -51,6 +51,7 @@ enum Listener {
         }
         if let link {
             var verified = Set<UInt64>()
+            var heartbeat = false
             listener.newConnectionHandler = { connection in
                 connection.stateUpdateHandler = { state in
                     guard case .ready = state else { return }
@@ -73,11 +74,19 @@ enum Listener {
                             exit(20)
                         }
                         if link == "reject" { bytes[0] ^= 1 }
-                        else { bytes.append(contentsOf:[1,1]) }
+                        else {
+                            bytes.append(contentsOf:[1,2,1])
+                            connection.receive(minimumIncompleteLength:16,maximumLength:16) { reply,_,end,error in
+                                guard let reply, reply.count == 16, !end, error == nil,
+                                      reply.starts(with:[2,1,60,0,0,0,0,0]), reply.suffix(8).contains(where:{ $0 != 0 })
+                                else { exit(25) }
+                                heartbeat = true
+                            }
+                        }
                         connection.send(content:bytes,completion:.contentProcessed { error in
                             guard error == nil else { exit(21) }
                             DispatchQueue.main.asyncAfter(deadline:.now()+2) {
-                            if link == "accept", verified.count != 8 { exit(24) }
+                            if link == "accept", verified.count != 8 || !heartbeat { exit(24) }
                                 connection.cancel()
                                 exit(0)
                             }
