@@ -29,6 +29,7 @@ final class SessionUploadJob:ConnDelegate {
     private(set) var resolvedDirectory:String?
     private(set) var error:String?
     private var stopping = false
+    private var pendingByName:[String:[Int]] = [:]
     private var disposed = false
     var onChange:(() -> Void)?
     var finished:Bool { [.done,.failed,.cancelled].contains(state) }
@@ -54,6 +55,10 @@ final class SessionUploadJob:ConnDelegate {
     }
     func cancel() {
         guard !finished else { return }; stopping = true
+        for group in pendingByName.values {
+            for index in group { items[index].finished = true; items[index].skipped = true }
+        }
+        pendingByName.removeAll()
         if let session = connection.sess {
             for item in items where item.request != 0 && !item.finished { hb_sftp_cancel(session.sess,item.request) }
             if realpathRequest != 0 { hb_sftp_cancel(session.sess,realpathRequest) }
@@ -105,18 +110,21 @@ final class SessionUploadJob:ConnDelegate {
                 return
             }
             let directory = String(cString:path); resolvedDirectory = directory; state = .uploading; timer?.invalidate(); timer = nil
+            var names:[String] = [],seen = Set<String>()
             for index in items.indices {
-                let path = SftpKit.pathJoin(directory,items[index].url.lastPathComponent),owner = UUID()
-                let key = TransferClaims.Key(source:.init(storage:.local,path:items[index].url.path),destination:.init(storage:.remote(target.storageID),path:path))
-                if claims.reserve(key,owner:owner) != nil {
+                let url = items[index].url,name = url.lastPathComponent
+                guard seen.insert(url.path).inserted else {
+                    items[index].finished = true; items[index].skipped = true; continue
+                }
+                if pendingByName[name] == nil { names.append(name) }
+                else if conflict != HB_SFTP_RENAME {
                     items[index].error = L("目标正在被另一任务写入"); items[index].finished = true; continue
                 }
-                items[index].claim = owner
-                items[index].request = hb_sftp_upload(session.sess,items[index].url.path,path,conflict)
-                if items[index].request == 0 {
-                    claims.release(owner); items[index].claim = nil; items[index].finished = true
-                    items[index].error = L("无法启动文件传输")
-                }
+                pendingByName[name,default:[]].append(index)
+            }
+            for name in names {
+                pendingByName[name]?.reverse()
+                submitNext(name,session:session)
             }
             checkCompletion(); onChange?(); return
         }
@@ -127,8 +135,25 @@ final class SessionUploadJob:ConnDelegate {
             items[index].path = result.path.map { String(cString:$0) }
             if result.status != HB_SFTP_OK { items[index].error = result.message.str.isEmpty ? L("文件传输失败") : result.message.str }
             if let claim = items[index].claim { claims.release(claim); items[index].claim = nil }
+            submitNext(items[index].url.lastPathComponent,session:session)
         }
         checkCompletion(); onChange?()
+    }
+    // Wait for the previous file to be published before Core resolves the next rename.
+    private func submitNext(_ name:String,session:Session) {
+        guard !stopping,let directory = resolvedDirectory else { return }
+        while let index = pendingByName[name]?.popLast() {
+            let path = SftpKit.pathJoin(directory,items[index].url.lastPathComponent),owner = UUID()
+            let key = TransferClaims.Key(source:.init(storage:.local,path:items[index].url.path),destination:.init(storage:.remote(target.storageID),path:path))
+            if claims.reserve(key,owner:owner) != nil {
+                items[index].error = L("目标正在被另一任务写入"); items[index].finished = true; continue
+            }
+            items[index].claim = owner
+            items[index].request = hb_sftp_upload(session.sess,items[index].url.path,path,conflict)
+            if items[index].request != 0 { return }
+            claims.release(owner); items[index].claim = nil; items[index].finished = true
+            items[index].error = L("无法启动文件传输")
+        }
     }
     private func checkCompletion() {
         guard items.allSatisfy(\.finished) else { return }
