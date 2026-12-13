@@ -105,7 +105,7 @@ def reset_trial(folder,app):
             recovery = (video["recoveryPresentations"][0]-reset)*1000
             print(json.dumps(dict(resetToPresentMS=recovery)))
             if not (stats["sourceVerified"] and video["visible"] and video["idrRequests"]==1
-                    and recovery>0
+                    and 0<recovery<250
                     and len(video["recoveryMS"])==1 and video["pendingRecoveries"]==0
                     and video["rejectedPictures"]==0 and video["received"]==720
                     and 600<video["decodedPictures"]<=718 and stats["lostFrames"]>=2):

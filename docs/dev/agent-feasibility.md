@@ -31,6 +31,20 @@
 
 最初固定 2 ms 轮询时一轮 6 秒短测仅 119.39 FPS，后续按下一帧到期时间等待。三轮日志在 `.cache/d16-implementation/quic-playback.log`。本项为本机预编码回放，未同时施加丢包，未测 Windows 采集、网络端到端延迟或跨机稳定性。
 
+### 实时 QUIC 重置恢复
+
+执行 `python3 scripts/test-agent-quic.py --app .cache/prd-macos-audit/Harbor.app --reset`。Mac 内建屏 1、120 Hz、低电量模式关闭。实时 VideoToolbox 编码 720 个合成画面，在第 241 帧头发出后重置单向流。接收端通过控制流请求 IDR。恢复时间使用本机 CLOCK_UPTIME_RAW 和 Metal 实际呈现时间，包含发现序号缺口前的等待。
+
+初测某轮重置至呈现 327.31 ms，其中重置至收到请求 271.60 ms。改为收到后续帧后最多等待两个帧周期，三轮分别如下。
+
+| 轮次 | 重置至请求 ms | 重置至 IDR 进入发送端 ms | 重置至恢复呈现 ms | 成功解码 |
+|---|---|---|---|---|
+| 1 | 10.89 | 18.26 | 48.68 | 718 |
+| 2 | 14.98 | 27.78 | 71.30 | 717 |
+| 3 | 16.49 | 26.76 | 73.26 | 717 |
+
+三轮均收到一次请求、末帧序号 720、零解码拒绝。250 ms 为本机回归阈值，不能用于判断跨机 P95 延迟。测试显式重置一帧，尚未覆盖真实拥塞触发的过期选择和跨机时钟校准。
+
 ## 2026-12-13 · 构建验证
 
 在 arm64 Mac 上执行 `bash scripts/build-windows-agent.sh`。引导脚本固定 llvm-mingw 20261202 macOS Universal UCRT 版本，下载后校验 SHA-256，工具链解压至 `.cache/windows-tools`。
