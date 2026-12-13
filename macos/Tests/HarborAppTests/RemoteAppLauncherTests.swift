@@ -113,7 +113,7 @@ final class RemoteAppLauncherTests: XCTestCase {
         let session = "127.0.0.1".withCString { options.host = $0; return RdSession(opts:&options) }
         defer { session.free_() }
         session.allowCatalog(true)
-        session.receiveCatalog(try String(contentsOfFile:path,encoding:.utf8))
+        session.receiveCatalog(try String(contentsOfFile:path,encoding:.utf8),grant:session.catalogGrant)
         let program = NSTextField(string:"||Paint")
         let popup = RemoteAppFavoritesMenu(favorites,sheet:HModal(title:"Test"),program:program,
             arguments:NSTextField(),directory:NSTextField(),error:NSTextField(),session:session)
@@ -209,16 +209,21 @@ final class RemoteAppLauncherTests: XCTestCase {
         let catalog = "HarborRemoteApps/1 WyJDYWxjIl0="
         try invoke(receive)
         XCTAssertTrue(session.catalog.waiting)
+        let cancelled = session.catalogGrant
         try invoke(L("取消接收 Helper 应用列表"))
-        session.receiveCatalog(catalog)
+        session.receiveCatalog(catalog,grant:session.catalogGrant)
         XCTAssertTrue(session.catalog.entries.isEmpty)
         try invoke(receive)
-        session.receiveCatalog(catalog)
+        XCTAssertNotEqual(cancelled,session.catalogGrant)
+        session.receiveCatalog(catalog,grant:cancelled)
+        XCTAssertTrue(session.catalog.waiting)
+        XCTAssertTrue(session.catalog.entries.isEmpty)
+        session.receiveCatalog(catalog,grant:session.catalogGrant)
         XCTAssertFalse(session.catalog.waiting)
         picker.results(session.catalog.entries).performActionForItem(at:0)
         try invoke(receive)
         try invoke(L("清除本次连接的 Helper 应用列表"))
-        session.receiveCatalog(catalog)
+        session.receiveCatalog(catalog,grant:session.catalogGrant)
         XCTAssertTrue(session.catalog.entries.isEmpty)
         XCTAssertFalse(try XCTUnwrap(modal.permitsDismissal)(true))
         picker.menuNeedsUpdate(menu)
@@ -246,18 +251,18 @@ final class RemoteAppLauncherTests: XCTestCase {
         }
         XCTAssertEqual(searches(),0)
         session.allowCatalog(true)
-        session.receiveCatalog("HarborRemoteApps/1 WyJDYWxjIl0=")
+        session.receiveCatalog("HarborRemoteApps/1 WyJDYWxjIl0=",grant:session.catalogGrant)
         XCTAssertEqual(searches(),1)
         let old = popup.results(session.catalog.entries)
         session.allowCatalog(true)
-        session.receiveCatalog("invalid")
+        session.receiveCatalog("invalid",grant:session.catalogGrant)
         XCTAssertEqual(session.catalog.aliases,["Calc"])
         XCTAssertEqual(error.stringValue,L("Helper 应用目录刷新失败"))
         let menu = try XCTUnwrap(popup.menu)
         popup.menuNeedsUpdate(menu)
         XCTAssertNotNil(menu.item(withTitle:L("上次收到的 Helper 应用")))
         session.allowCatalog(true)
-        session.receiveCatalog("HarborRemoteApps/1 WyJFZGl0b3IiXQ==")
+        session.receiveCatalog("HarborRemoteApps/1 WyJFZGl0b3IiXQ==",grant:session.catalogGrant)
         XCTAssertTrue(error.stringValue.isEmpty)
         popup.menuNeedsUpdate(menu)
         XCTAssertNil(menu.item(withTitle:L("上次收到的 Helper 应用")))
@@ -475,7 +480,7 @@ final class RemoteAppLauncherTests: XCTestCase {
         func publish(_ path:String) throws {
             let data = try JSONEncoder().encode([["id":String(repeating:"a",count:64),"name":"Editor","alias":"Edit","path":path]])
             session.allowCatalog(true)
-            session.receiveCatalog("HarborRemoteApps/2 "+data.base64EncodedString())
+            session.receiveCatalog("HarborRemoteApps/2 "+data.base64EncodedString(),grant:session.catalogGrant)
             XCTAssertEqual(session.catalog.entries.first?.path,path)
         }
         try publish("old.exe")
@@ -527,7 +532,7 @@ final class RemoteAppLauncherTests: XCTestCase {
             let early = window.contentView?.bounds.width == 1440
             func deliver() {
                 session.allowCatalog(true)
-                session.receiveCatalog("HarborRemoteApps/1 WyJDYWxjIl0=")
+                session.receiveCatalog("HarborRemoteApps/1 WyJDYWxjIl0=",grant:session.catalogGrant)
             }
             if early { deliver() }
             launcher.present(in:window)

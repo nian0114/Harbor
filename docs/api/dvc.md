@@ -1,5 +1,11 @@
 # Harbor RDP dynamic virtual channels v1
 
+Enable one delivery in the RDP menu or the launcher before Helper sends HELLO.
+Core binds the channel to the current local reception ID and attaches that ID
+to the catalog event. Cancellation and re-enabling issue distinct generations.
+Older fragments cannot complete a new reception, and queued events from a
+previous generation are ignored. The ID is local and adds no wire fields.
+
 Version 2 catalogs contain 1 to 256 records. Each record has a stable lowercase SHA-256 hex `id`, UTF-8 display `name` (1 to 255 bytes) and `path` (up to 4096 bytes). The optional `alias` identifies a published program. Only this alias can be selected for launch. Without it the record requires a nonempty path. Optional `icon` is base64 PNG, at most 256 KiB decoded, single square image of 16 to 256 pixels per side. Reject malformed updates without replacing the previous list. Keep the first occurrence of an ID or case-insensitive alias.
 
 HarborHelper message 17 carries a fragment of one `HarborRemoteApps/2 ` ASCII envelope containing a base64 JSON array. Each payload begins with total envelope size and byte offset as two little-endian uint32 values. The maximum envelope is 8 MiB. Send contiguous pieces of 65528 bytes, except for a possibly shorter final piece. Start at zero. Do not interleave catalogs. The client checks one-shot consent throughout and sends ACK only after the entire envelope has been accepted into its event queue. Disconnect discards incomplete data.

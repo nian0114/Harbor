@@ -14,14 +14,14 @@ static bool hb_dvc_pair(rdpContext *ctx,const void *owner,const hb_agent_pair *r
     return false;
 }
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"failed line %d: %s\n",__LINE__,#x); abort(); } } while(0)
-static bool allowed;
-static bool hb_dvc_allowed(rdpContext *ctx) { (void)ctx; return allowed; }
+static uint64_t allowed;
+static uint64_t hb_dvc_grant(rdpContext *ctx) { (void)ctx; return allowed; }
 static unsigned delivered, writes, channel;
 static const char *catalog="HarborRemoteApps/1 WyJhYmMiXQ==";
-static bool hb_dvc_catalog(rdpContext *ctx,const uint8_t *data,size_t n)
+static bool hb_dvc_catalog(rdpContext *ctx,uint64_t grant,const uint8_t *data,size_t n)
 {
     (void)ctx;
-    if (!allowed || n!=strlen(catalog) || memcmp(data,catalog,n)) return false;
+    if (!allowed || allowed!=grant || n!=strlen(catalog) || memcmp(data,catalog,n)) return false;
     delivered++;
     return true;
 }
@@ -197,7 +197,7 @@ int main(void)
         }
         if (channel==1) {
             const char *original=catalog;
-            for (unsigned attempt=0;attempt<3;attempt++) {
+            for (unsigned attempt=0;attempt<5;attempt++) {
                 writes=delivered=0;
                 BOOL accepted=TRUE;
                 IWTSVirtualChannelCallback *cb=NULL;
@@ -213,6 +213,7 @@ int main(void)
                 feed(cb,meta,8);
                 feed(cb,(uint8_t *)body,65528);
                 CHECK(writes==1 && !delivered);
+                if (attempt==3) allowed+=2; /* cancel and re-arm before the last fragment */
                 if (attempt) {
                     meta[4]=attempt==1?247:248;
                     meta[5]=255;
@@ -220,7 +221,7 @@ int main(void)
                     feed(cb,header,12);
                     feed(cb,meta,8);
                     feed(cb,(uint8_t *)body,9);
-                    CHECK(delivered==(attempt==2) && writes==1+delivered);
+                    CHECK(delivered==(attempt==2 || attempt==4) && writes==1+delivered);
                 }
                 CHECK(cb->OnClose(cb)==0);
             }

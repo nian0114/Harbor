@@ -88,7 +88,7 @@ struct hb_rd {
     /* 后端私有 */
     void *be;
     atomic_bool view_only;
-    atomic_bool helper_catalog;
+    _Atomic uint64_t helper_catalog; /* odd = armed, even = inactive */
     hb_pair_state pairing; /* rp_mu */
     bool pairing_ended;
     atomic_int clipboard_policy;

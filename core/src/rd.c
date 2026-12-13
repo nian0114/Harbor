@@ -88,7 +88,7 @@ bool hb__rd_opts_copy(hb_rd *rd, const hb_rd_opts *o)
     rd->o.remote_app_local_move = o->remote_app_local_move;
     rd->o.remote_app_avc420 = o->remote_app_avc420;
     atomic_init(&rd->view_only,o->view_only);
-    atomic_init(&rd->helper_catalog,false);
+    atomic_init(&rd->helper_catalog,0);
     atomic_init(&rd->clipboard_policy,o->clipboard);
     atomic_init(&rd->audio_enabled,o->audio);
     atomic_init(&rd->audio_bytes,0);
@@ -676,9 +676,14 @@ static void cancel_file_offers(hb_rd *rd)
     uint64_t latest=atomic_load(&rd->file_offer_sequence);if(!latest)return;
     rd_in input={.t=RD_IN_FILES_CANCEL,.id=latest,.x=1};in_enqueue(rd,&input);
 }
-void hb_rd_allow_helper_catalog(hb_rd *rd, bool allow) {
-    if (rd && rd->o.proto == HB_RD_RDP)
-        atomic_store(&rd->helper_catalog,allow && !atomic_load(&rd->view_only));
+uint64_t hb_rd_allow_helper_catalog(hb_rd *rd, bool allow) {
+    if (!rd || rd->o.proto != HB_RD_RDP) return 0;
+    uint64_t old=atomic_load(&rd->helper_catalog), next;
+    do {
+        next=(old|UINT64_C(1))+1;
+        if (allow && !atomic_load(&rd->view_only)) next++;
+    } while (!atomic_compare_exchange_weak(&rd->helper_catalog,&old,next));
+    return (next&1) ? next : 0;
 }
 
 bool hb_rd_agent_offer(hb_rd *rd,const hb_agent_pair *endpoint)
@@ -727,7 +732,7 @@ void hb_rd_agent_revoke(hb_rd *rd)
 void hb_rd_set_view_only(hb_rd *rd, bool view_only) {
     pthread_mutex_lock(&rd->in_mu);
     atomic_store(&rd->view_only,view_only);
-    if (view_only) atomic_store(&rd->helper_catalog,false);
+    if (view_only) hb_rd_allow_helper_catalog(rd,false);
     if(view_only)atomic_fetch_add(&rd->rail_control_epoch,1);
     pthread_mutex_unlock(&rd->in_mu);
     if(view_only) {
