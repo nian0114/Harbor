@@ -36,6 +36,24 @@ static void closeObject(ComPtr<T>& object) {
 #include "encoder.hpp"
 
 namespace probe {
+struct ProcessCPU {
+    int64_t time = 0;
+    uint64_t used = 0;
+
+    void sample() {
+        FILETIME created{}, ended{}, kernel{}, user{};
+        if (GetProcessTimes(GetCurrentProcess(),&created,&ended,&kernel,&user)) {
+            auto value = [](FILETIME t) { return (uint64_t(t.dwHighDateTime)<<32) | t.dwLowDateTime; };
+            used = value(kernel)+value(user);
+            time = now();
+        }
+    }
+    std::string percent(const ProcessCPU& base) const {
+        if (!base.time || time <= base.time || used < base.used) return "null";
+        return std::to_string(100.0*(used-base.used)/(time-base.time));
+    }
+};
+
 struct Measurement {
     Conversion converter;
     Encoder encoder;
@@ -190,6 +208,7 @@ struct Measurement {
         const auto origin = now(), start = origin+ticks, end = start+seconds*ticks;
         Cadence generated{hz,start,end}, captured{hz,start,end};
         converted = encoded = generated;
+        ProcessCPU baseline, finalCPU;
         uint32_t serial = 0;
         int64_t next = origin;
         while (now() < end+ticks/4) {
@@ -200,6 +219,8 @@ struct Measurement {
             }
             if (!IsWindow(window)) return E_ABORT;
             auto t = now();
+            if (!baseline.time && t >= start && t < end) baseline.sample();
+            if (!finalCPU.time && t >= end) finalCPU.sample();
             if (t < end && t >= next) {
                 HRESULT hr = render(++serial);
                 if (hr != S_OK) return FAILED(hr) ? hr : E_FAIL;
@@ -221,13 +242,14 @@ struct Measurement {
                     "\"mode\":\"%s\",\"converted\":%u,\"conversionHz\":%.4f,"
                     "\"encoded\":%u,\"encodeHz\":%.4f,\"encodeFPS\":%.4f,"
                     "\"encodeLongRatio\":%.6f,\"backpressure\":%u,\"unmatched\":%u,"
-                    "\"encodedBytes\":%llu}\n",
+                    "\"encodedBytes\":%llu,\"processCPUPercent\":%s}\n",
                     hz,seconds,sessionId,width,height,(unsigned long long)window,
                     generated.samples,generated.sustained(),
                     captured.samples,captured.sustained(),captured.fps(),captured.longRatio(),
                     captured.duplicates,captured.stale,invalid,mode.c_str(),
                     converted.samples,converted.sustained(),encoded.samples,encoded.sustained(),
-                    encoded.fps(),encoded.longRatio(),encoder.skipped,encoder.unmatched,encoder.bytes);
+                    encoded.fps(),encoded.longRatio(),encoder.skipped,encoder.unmatched,encoder.bytes,
+                    finalCPU.percent(baseline).c_str());
         return captured.samples > 1 && (!converter.processor || converted.samples > 1)
             && (!encoder.transform || (encoded.samples > 1 && !encoder.unmatched)) ? S_OK : E_FAIL;
     }
