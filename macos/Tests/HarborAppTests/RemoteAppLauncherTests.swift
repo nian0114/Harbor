@@ -167,6 +167,36 @@ final class RemoteAppLauncherTests: XCTestCase {
         XCTAssertNil(RemoteAppCatalog.listings(try envelope(Array(repeating:other,count:257))))
     }
 
+    func testCatalogArrivesAfterLaunchFormAndReplacesOldMenu() throws {
+        var options = hb_rd_opts()
+        options.proto = HB_RD_RDP
+        options.port = 3389
+        let session = "127.0.0.1".withCString { options.host = $0; return RdSession(opts:&options) }
+        defer { session.free_() }
+        let sheet = HModal(title:"Test")
+        let program = NSTextField(string:"draft"), error = NSTextField()
+        let favorites = RemoteAppFavorites(dataDir:FileManager.default.temporaryDirectory,hostID:UUID().uuidString)
+        let popup = RemoteAppFavoritesMenu(favorites,sheet:sheet,program:program,
+            arguments:NSTextField(),directory:NSTextField(),error:error,session:session)
+        func searches() -> Int {
+            descendants(sheet).filter { $0.accessibilityIdentifier()=="remote-app-catalog-search" }.count
+        }
+        XCTAssertEqual(searches(),0)
+        session.allowCatalog(true)
+        session.receiveCatalog("HarborRemoteApps/1 WyJDYWxjIl0=")
+        XCTAssertEqual(searches(),1)
+        let old = popup.results(session.catalog.entries)
+        session.allowCatalog(true)
+        session.receiveCatalog("HarborRemoteApps/1 WyJFZGl0b3IiXQ==")
+        XCTAssertEqual(searches(),1)
+        old.performActionForItem(at:0)
+        XCTAssertEqual(program.stringValue,"draft")
+        XCTAssertFalse(error.stringValue.isEmpty)
+        popup.results(session.catalog.entries).performActionForItem(at:0)
+        XCTAssertEqual(program.stringValue,"||Editor")
+        XCTAssertTrue(error.stringValue.isEmpty)
+    }
+
     func testOneShotHelperInbox() {
         let text = "HarborRemoteApps/1 WyJDYWxjIiwiRWRpdG9yIl0="
         var inbox = RemoteAppCatalogInbox()

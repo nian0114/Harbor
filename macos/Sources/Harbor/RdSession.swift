@@ -65,6 +65,12 @@ final class RdSession {
     var onEvent: ((hb_rd_event) -> Void)?
     var exited = false
     private(set) var catalog = RemoteAppCatalogInbox()
+    static let catalogChanged = Notification.Name("Harbor.RdSession.catalogChanged")
+    func receiveCatalog(_ text: String) {
+        guard !exited, catalog.waiting else { return }
+        catalog.receive(text)
+        NotificationCenter.default.post(name:Self.catalogChanged,object:self)
+    }
     var pairPanel: AgentPairPanel?
     var agentFallback: AgentFallback?
     private(set) var timing = DesktopConnectionTiming()
@@ -123,9 +129,10 @@ final class RdSession {
                 pairPanel?.close()
                 exited = true
                 catalog = .init()
+                NotificationCenter.default.post(name:Self.catalogChanged,object:self)
             }
             if ev.type == HB_RD_EV_HELPER_CATALOG {
-                catalog.receive(ev.text.str)
+                receiveCatalog(ev.text.str)
             }
             onEvent?(ev)
             hb_rd_event_clear(&ev)
