@@ -61,7 +61,7 @@ for platform in mac windows; do
     if [[ $platform == mac ]]; then
         /usr/bin/clang++ -std=c++20 -Wall -Wextra -Werror "$picture" -o "$dest/picture"
         "$dest/picture"
-        /usr/bin/clang -mmacosx-version-min=13.0 "$check" "${link[@]}" -o "$dest/check"
+        /usr/bin/clang -mmacosx-version-min=13.0 "$check" "${link[@]}" -framework Security -framework CoreFoundation -o "$dest/check"
         "$dest/check"
         /usr/bin/clang++ -std=c++20 -mmacosx-version-min=13.0 "$client" "${link[@]}" -o "$dest/client"
     else
