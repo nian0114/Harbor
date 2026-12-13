@@ -5,7 +5,10 @@
 The native owner may preview a single eligible assignment for a connected
 member with a current hello and unknown input state. Confirmation rechecks
 the channel credential, member, round, instructions, dependencies, concurrency
-and cooldown. The optional ticket field `ownerConfirmed: true` records this
+and cooldown. Any availability change for the selected member invalidates
+the open preview, even if the member returns to the same state. Other
+members' availability changes do not invalidate it by themselves.
+The optional ticket field `ownerConfirmed: true` records this
 decision. No RPC can grant it. The member remains unverified if it was
 unverified before. The UI copies a `task WORK_UUID` command for the user to
 run. This ticket never triggers an automatic PTY notice. Pausing, revoking,

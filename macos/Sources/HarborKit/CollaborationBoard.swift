@@ -106,6 +106,7 @@ public final class CollaborationBoard {
     private let lock = NSRecursiveLock(),storage:CollaborationBoardStorage
     private var state:CollaborationBoardSnapshot
     private var credentials:[UUID:Credential] = [:]
+    private var manualPreviews:[UUID:UUID] = [:]
     private var closed = false
     public var snapshot:CollaborationBoardSnapshot { lock.lock(); defer { lock.unlock() }; return state }
     public init(directory:URL,initialGraph:CollaborationGraph) throws {
@@ -123,7 +124,15 @@ public final class CollaborationBoard {
     private func commit<T>(_ body:(inout CollaborationBoardSnapshot)throws->T) throws -> T {
         guard !closed else { throw CollaborationError.storage }
         var draft = state; let result = try body(&draft); try draft.validate()
-        if draft != state { try storage.write(draft); state = draft }; return result
+        if draft != state {
+            try storage.write(draft)
+            // Returning to an earlier input state must not revive an open confirmation.
+            manualPreviews = manualPreviews.filter { id,_ in
+                draft.availability[id] == state.availability[id]
+            }
+            state = draft
+        }
+        return result
     }
     /// Only the native owner may register an observed bound process. Credentials
     /// are ephemeral and never appear in the graph, board journal or logs.
@@ -238,6 +247,7 @@ public final class CollaborationBoard {
     /// Ephemeral preview. A new hello after reconnect cannot reuse a prior offer.
     public struct ManualOffer {
         public let ticket:CollaborationEngine.Ticket
+        fileprivate let revision:UUID
         fileprivate let credential:Credential
         fileprivate let run:CollaborationEngine.Run
     }
@@ -247,19 +257,22 @@ public final class CollaborationBoard {
         var engine=state.engine
         guard let ticket=try engine.claim(availability:state.availability,at:now,only:member,ownerConfirmed:true).first,
               ticket.processIdentity == process, let run=state.engine.runs[ticket.workID] else { return nil }
-        return ManualOffer(ticket:ticket,credential:credential,run:run)
+        let revision=manualPreviews[member] ?? UUID()
+        manualPreviews[member]=revision
+        return ManualOffer(ticket:ticket,revision:revision,credential:credential,run:run)
     }
     public func confirmManual(_ offer:ManualOffer,at now:Date) throws -> CollaborationEngine.Ticket {
         lock.lock(); defer { lock.unlock() }
         let member=try authenticate(offer.credential)
         var engine=state.engine
-        guard state.engine.runs[offer.ticket.workID] == offer.run,
+        guard manualPreviews[member] == offer.revision, state.engine.runs[offer.ticket.workID] == offer.run,
               let ticket=try engine.claim(availability:state.availability,at:now,only:member,ownerConfirmed:true).first,
               ticket.processIdentity == offer.ticket.processIdentity, ticket.workID == offer.ticket.workID,
               ticket.round == offer.ticket.round, ticket.instructions == offer.ticket.instructions else {
             throw CollaborationError.staleRound
         }
         try commit { $0.engine=engine }
+        manualPreviews[member]=nil
         return ticket
     }
 

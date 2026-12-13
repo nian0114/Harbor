@@ -4,6 +4,29 @@ import XCTest
 
 final class CollaborationBoardTests:XCTestCase {
     private let now = Date(timeIntervalSince1970:1_800_000_000)
+    func testManualOfferExpiresAcrossTemporaryInputAndPauseChanges() throws {
+        let (graph,_,board,credentials)=try fixture()
+        let member=graph.members[0], process=credentials[0].processIdentity
+        var state=try XCTUnwrap(board.snapshot.availability[member.id])
+        state.input = .unknown
+        try board.updateAvailability(member:member.id,state,at:now)
+        func offer() throws -> CollaborationBoard.ManualOffer {
+            try XCTUnwrap(board.manualOffer(member:member.id,process:process,at:now))
+        }
+        let first=try offer()
+        state.input = .permission
+        try board.updateAvailability(member:member.id,state,at:now)
+        state.input = .unknown
+        try board.updateAvailability(member:member.id,state,at:now)
+        XCTAssertThrowsError(try board.confirmManual(first,at:now))
+        let second=try offer()
+        try board.setPaused(member:member,paused:true,at:now)
+        try board.setPaused(member:member,paused:false,at:now)
+        XCTAssertThrowsError(try board.confirmManual(second,at:now))
+        let fresh=try offer()
+        try board.setPaused(member:graph.members[2],paused:true,at:now)
+        XCTAssertNoThrow(try board.confirmManual(fresh,at:now))
+    }
     func testManualOfferIsSingleUseAndNeverMarksUnknownInputIdle() throws {
         let (_,_,board,credentials)=try fixture()
         let credential=credentials[0], member=credential.memberID
