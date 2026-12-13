@@ -22,7 +22,7 @@ Mac 上运行 `bash scripts/build-windows-agent.sh`。脚本使用固定的 llvm
 
 签名使用 `bash scripts/sign-windows.sh 新目录 证书链.pem 私钥.pem 验证CA.pem`。默认调用 PATH 中的 osslsigncode，可通过 OSSLSIGNCODE 指定可执行文件。脚本先核对未签名文件的哈希，逐个签名并验签，全部成功后交付新目录和签名后的哈希。密钥与证书由签名环境提供，不进入版本库。当前未配置时间戳服务。
 
-2026-12-13 在 Mac 上用 osslsigncode 2.16 和临时自签证书完成两个产物的离线签名和验签。正式证书仍为外部条件阻塞。Windows 运行时版本输出和系统信任链待实机复核。
+2026-12-14 在 Mac 上用 osslsigncode 2.16 和临时自签证书完成 Agent、Probe、Helper 三个产物的离线签名和验签。构建后运行 `bash scripts/test-windows-signing.sh` 可复测。签名脚本先复制三个程序，按构建脚本的固定顺序重新计算清单并逐字节核对，再对同一批副本签名。缺少 Agent 摘要或用 Probe 替换 Agent 时，回归确认不会生成交付目录。正式证书仍为外部条件阻塞。Windows 运行时版本输出和系统信任链待实机复核。
 
 ## 可选的 Agent 单应用发布
 
