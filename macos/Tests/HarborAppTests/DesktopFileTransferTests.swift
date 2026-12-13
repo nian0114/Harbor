@@ -153,12 +153,28 @@ final class DesktopFileTransferTests:AppControllerTestCase {
             let state = try XCTUnwrap(JSONSerialization.jsonObject(with:Data(tab.devState.utf8)) as? [String:Any])
             return XCTFail("No VNC frame \(tab.sessionListDetail) \(state.filter { ["connected","lastRdError","frameNotifications","boundPort","proto"].contains($0.key) })")
         }
+        let display = tab.remoteMenuEntries(.display).map(\.title)
+        XCTAssertTrue(display.first?.contains("640×480") == true, "\(display)")
+        XCTAssertTrue(display.contains(L("真彩色 (32-bit)")))
+        XCTAssertFalse(display.contains(L("增强色 (24-bit)")))
+        let forwarding = tab.remoteMenuEntries(.forwarding)
+        XCTAssertTrue(forwarding.contains { $0.header && $0.title == L("剪贴板仅支持纯文本") })
+        XCTAssertFalse(forwarding.contains { $0.title == L("声音转发") || $0.title == L("接收远端剪贴板文件…") })
+        let directions = forwarding.filter { $0.icon == "clipboard" }
+        XCTAssertEqual(directions.map(\.title), RemoteDesktopSettings.Clipboard.allCases.map(\.label))
+        XCTAssertEqual(directions.filter(\.checked).count,1)
+        let views = tab.remoteMenuEntries(.view).map(\.title)
+        XCTAssertTrue(views.contains(L("独立窗口")))
+        XCTAssertFalse(views.contains(L("融合窗口模式…")))
+        XCTAssertFalse(views.contains(L("Harbor Agent 配对")))
+        let files = try XCTUnwrap(forwarding.first { $0.title == L("远端桌面文件…") })
+        XCTAssertTrue(files.enabled && files.validate?() == true)
         let file = root.appendingPathComponent("VNC upload.txt")
         let bytes = Data("test payload".utf8)
         try bytes.write(to:file)
         if tunnel {
             XCTAssertEqual(tab.fileTransferContext()?.target.hostID,hostID)
-            tab.showDesktopFiles()
+            try XCTUnwrap(files.fire)()
             func findDrawer(_ view:NSView) -> DesktopSftpDrawer? {
                 if let drawer = view as? DesktopSftpDrawer { return drawer }
                 return view.subviews.compactMap(findDrawer).first
