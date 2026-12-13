@@ -30,7 +30,10 @@ final class RemoteAppRenderingTests: XCTestCase {
     @MainActor func testAutomaticBindingRestoresNativeOnUnverifiedDowngrade() async throws {
         try await checkRecovery(stall:false,downgrade:true)
     }
-    @MainActor private func checkRecovery(stall: Bool, rebind: Bool = false, downgrade: Bool = false) async throws {
+    @MainActor func testPictureStreamEndingBeforeReceiveRestoresNative() async throws {
+        try await checkRecovery(stall:false,streamEnded:true)
+    }
+    @MainActor private func checkRecovery(stall: Bool, rebind: Bool = false, downgrade: Bool = false, streamEnded: Bool = false) async throws {
         guard let path = ProcessInfo.processInfo.environment["HARBOR_H264_FIXTURE"] else {
             throw XCTSkip("Requires the encoder fixture")
         }
@@ -113,6 +116,17 @@ final class RemoteAppRenderingTests: XCTestCase {
         if stall {
             s.pairPanel = AgentPairPanel(s,host:"",rail:true)
             s.pairPanel?.simulateStalledDecode(on:canvas)
+        } else if streamEnded {
+            let panel = AgentPairPanel(s,host:"",rail:true)
+            s.pairPanel = panel
+            panel.simulateAutomaticBinding(on:canvas)
+            panel.simulatePictureEnd(received:true)
+            XCTAssertTrue(panel.bound)
+            XCTAssertNil(s.agentFallback)
+            panel.simulatePictureEnd(received:false)
+            XCTAssertFalse(panel.bound)
+            XCTAssertNil(s.pairPanel)
+            XCTAssertEqual(s.agentFallback?.reason,L("视频流中断"))
         } else if downgrade {
             let panel = AgentPairPanel(s,host:"",rail:true)
             s.pairPanel = panel
