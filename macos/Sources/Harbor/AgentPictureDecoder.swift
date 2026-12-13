@@ -32,14 +32,24 @@ final class AgentPictureDecoder {
     }
     private let input = Input()
     private var decoder: AgentRawDecoder?
+    private var lastCapture: UInt64?
+    private var lastStream: UInt64 = 0
 
     func decode(_ record: Data, serial: UInt64) throws -> (CVPixelBuffer,FramePacingStats.Times) {
-        if decoder == nil { decoder = try AgentRawDecoder(read:input.read) }
+        if decoder == nil {
+            decoder = try AgentRawDecoder(read:input.read)
+            decoder?.pairedRefresh = true
+        }
         guard record.count > 48, record.count <= 8*1024*1024,
-              decoder!.serial + 1 == serial else { throw CocoaError(.fileReadCorruptFile) }
+              lastStream < UInt64.max, lastStream + 1 == serial else { throw CocoaError(.fileReadCorruptFile) }
+        let capture = record.withUnsafeBytes { UInt64(littleEndian:$0.loadUnaligned(fromByteOffset:24,as:UInt64.self)) }
+        let refresh = record[record.startIndex+6] & 4 != 0
+        guard refresh == (lastCapture == capture) else { throw CocoaError(.fileReadCorruptFile) }
         input.bytes = record
         guard try decoder!.next(verify:false) != nil, input.bytes.isEmpty,
               let image = decoder!.image else { throw CocoaError(.fileReadCorruptFile) }
+        lastStream = serial
+        lastCapture = capture
         return (image,decoder!.times)
     }
 }

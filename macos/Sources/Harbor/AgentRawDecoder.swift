@@ -23,6 +23,7 @@ struct AgentRawDecoder {
     var requestIDR: (() throws -> Void)?
     var adaptive = false
     var allowDisposableSkip = false
+    var pairedRefresh = false
     private(set) var skippedPictures = 0
     private var tier: Int?
     private var refreshed = false
@@ -122,7 +123,7 @@ struct AgentRawDecoder {
                 && announced <= (tier ?? fps ?? 0)
             guard data.starts(with:"HAV2".utf8), data.u16(4) == 48, flags <= 7,
                   data.u16(8) == (h264 == nil ? 256 : 513), (1...maxWidth).contains(w), (1...maxHeight).contains(h),
-                  refresh ? (sequence == serial && serial > 0 && !refreshed && !resized && lastWire == serial)
+                  refresh ? (sequence == serial && serial > 0 && (!refreshed || pairedRefresh) && !resized && lastWire == serial)
                           : (feedback ? sequence > lastWire : sequence == expected), encode >= capture,
                   announced == 0 || rateChange, !resized || key || feedback,
                   gap || (flags & 2 != 0) == (resized && serial != 0) || (feedback && resized && !key),

@@ -110,6 +110,23 @@ final class AgentVideoTests: XCTestCase {
             let size = header.withUnsafeBytes { Int(UInt32(littleEndian:$0.loadUnaligned(fromByteOffset:40,as:UInt32.self))) }
             let record = header + (try XCTUnwrap(file.read(upToCount:size)))
             if serial == 1 {
+                let still = AgentPictureDecoder()
+                _ = try still.decode(record,serial:1)
+                var refresh = record
+                refresh[6] = 5
+                for index in UInt64(2)...3 {
+                    let (image,_) = try still.decode(refresh,serial:index)
+                    XCTAssertTrue(AgentH264.verify(image,serial:1))
+                }
+                var invalid = refresh
+                invalid[24] ^= 1
+                XCTAssertThrowsError(try still.decode(invalid,serial:4))
+                let next = try XCTUnwrap(file.read(upToCount:48))
+                let count = next.withUnsafeBytes { Int(UInt32(littleEndian:$0.loadUnaligned(fromByteOffset:40,as:UInt32.self))) }
+                let body = try XCTUnwrap(file.read(upToCount:count))
+                let resumed = try still.decode(next+body,serial:4)
+                XCTAssertTrue(AgentH264.verify(resumed.0,serial:2))
+                try file.seek(toOffset:UInt64(16+record.count))
                 XCTAssertThrowsError(try AgentPictureDecoder().decode(record,serial:2))
                 XCTAssertThrowsError(try AgentPictureDecoder().decode(record.dropLast(),serial:1))
                 XCTAssertThrowsError(try AgentPictureDecoder().decode(record + Data([0]),serial:1))

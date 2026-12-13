@@ -33,6 +33,20 @@ struct CaptureCadence {
     }
 };
 
+struct IdleRefresh {
+    int64_t capture=-1,submitted=0;
+    bool refreshed=false,requested=false;
+    void update(int64_t source,int64_t when) {
+        capture=source;
+        submitted=when;
+        refreshed=requested=false;
+    }
+    bool due(int64_t when) const {
+        return capture>=0 && (requested || (!refreshed && when-submitted>=ticks/2));
+    }
+    void sent() { refreshed=true; requested=false; }
+};
+
 struct Bitrate {
     int minimum,maximum,mbps;
     unsigned quiet=0;
@@ -61,22 +75,23 @@ inline Trial assess(int target,int64_t elapsed,unsigned inputs,unsigned outputs,
 
 // Match an output timestamp only once, and only to a submitted picture.
 struct Pending {
-    struct Picture { int64_t pts; uint32_t serial; int64_t capture; };
+    struct Picture { int64_t pts; uint32_t serial; int64_t capture; bool refresh; };
     Picture frames[32]{};
-    bool submit(int64_t pts, uint32_t serial,int64_t capture=0) {
+    bool submit(int64_t pts, uint32_t serial,int64_t capture=0,bool refresh=false) {
         for (auto& frame : frames) {
             if (!frame.serial) {
-                frame = {pts,serial,capture};
+                frame = {pts,serial,capture,refresh};
                 return true;
             }
         }
         return false;
     }
-    uint32_t take(int64_t pts,int64_t* capture=nullptr) {
+    uint32_t take(int64_t pts,int64_t* capture=nullptr,bool* refresh=nullptr) {
         for (auto& frame : frames) {
             if (frame.serial && frame.pts == pts) {
                 auto id = frame.serial;
                 if (capture) *capture=frame.capture;
+                if (refresh) *refresh=frame.refresh;
                 frame = {};
                 return id;
             }

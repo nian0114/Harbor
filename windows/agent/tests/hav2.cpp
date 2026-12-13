@@ -13,6 +13,9 @@ int main(int argc,char** argv) {
     assert(pack.picture(std::span(key).last(5),640,480,0,1).empty());
     auto first=pack.picture(key,640,480,1,2);
     assert(first.size()==66 && first[6]==1 && first[16]==1 && first[51]==1);
+    auto refresh=pack.picture(key,640,480,1,5);
+    assert(refresh.at(6)==5 && refresh.at(16)==1);
+    assert(pack.picture(delta,640,480,1,6).empty());
     assert(pack.picture(delta,320,240,2,3).empty());
     assert(pack.picture(delta,640,480,2,3).at(16)==2);
     auto next=pack.picture(key,320,240,4,5);

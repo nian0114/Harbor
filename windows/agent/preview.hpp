@@ -70,6 +70,9 @@ class LocalEncoding {
     unsigned serial=0;
     int64_t startTime=0, busy=0;
     probe::CaptureCadence cadence;
+    probe::IdleRefresh idle;
+    ComPtr<IMFMediaBuffer> latest;
+    bool boosted=false;
     probe::ProcessCPU baseline;
     unsigned inputs=0;
     probe::Cadence completed{};
@@ -80,7 +83,7 @@ public:
 
     void feedback(unsigned signal) {
         pressure|=signal;
-        if (fixed || !pressure || now()<nextAdjust) return;
+        if (fixed || boosted || !pressure || now()<nextAdjust) return;
         nextAdjust=now()+ticks/2;
         int target=bitrate.target(pressure);
         pressure=0;
@@ -127,19 +130,45 @@ public:
         if (!baseline.time && now()>=completed.start) baseline.sample();
         return encoder.poll(completed);
     }
-    bool requestKey() { return SUCCEEDED(encoder.keyframe()); }
+    bool requestKey() {
+        idle.requested=true;
+        return true;
+    }
+    HRESULT refresh() {
+        if (!latest || !idle.due(now()) || (encoder.events && !encoder.credits)) return S_FALSE;
+        if (FAILED(encoder.keyframe())) {
+            if (idle.requested) return E_FAIL;
+            idle.sent();
+            return S_FALSE;
+        }
+        if (!boosted && !fixed) boosted=SUCCEEDED(encoder.setBitrate(tier));
+        auto skipped=encoder.skipped;
+        HB_TRY(encoder.push(latest.Get(),++serial,idle.capture,true));
+        if (encoder.skipped==skipped) idle.sent();
+        return poll();
+    }
     HRESULT submit(ID3D11DeviceContext* context,ID3D11Texture2D* frame,int64_t capture) {
         auto begin=now();
         if (!cadence.accept(capture,tier)) return S_FALSE;
         if (begin>=completed.start) ++inputs;
         if (encoder.events && !encoder.credits) return S_FALSE;
+        if (boosted) {
+            HB_TRY(encoder.setBitrate(bitrate.mbps));
+            boosted=false;
+        }
+        if (idle.requested) HB_TRY(encoder.keyframe());
         ComPtr<IMFMediaBuffer> buffer;
         HB_TRY(conversion.convert(context,frame,&buffer));
         if (!hardware && pendingSink && assessment()==probe::Trial::sustained) {
             HB_TRY(encoder.keyframe());
             encoder.sink=std::move(pendingSink);
         }
+        auto skipped=encoder.skipped;
         HB_TRY(encoder.push(buffer.Get(),++serial,capture));
+        if (encoder.sink && encoder.skipped==skipped) {
+            idle.update(capture,begin);
+            latest=buffer;
+        }
         HB_TRY(poll());
         if (begin>=completed.start) busy+=now()-begin;
         return S_OK;
@@ -304,7 +333,7 @@ public:
         }
         ComPtr<cap::IDirect3D11CaptureFrame> frame;
         HB_TRY(pool->TryGetNextFrame(&frame));
-        if (!frame) return S_FALSE;
+        if (!frame) return encoding ? encoding->refresh() : S_FALSE;
         SizeInt32 current{};
         HB_TRY(frame->get_ContentSize(&current));
         if (!supported(current)) return E_INVALIDARG;
