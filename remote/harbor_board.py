@@ -21,14 +21,24 @@ def frame(data):
     return struct.pack("!I", len(data)) + data
 
 
-def read_frame(fd):
+class ChannelClosed(Exception):
+    pass
+
+
+def read_frame(fd, *, watch_stdin=False):
     deadline = time.monotonic() + 10
+    inputs = [fd, 0] if watch_stdin else [fd]
 
     def exact(size):
         result = bytearray()
         while len(result) < size:
             remaining = deadline - time.monotonic()
-            if remaining <= 0 or not select.select([fd], [], [], remaining)[0]:
+            if remaining <= 0:
+                raise TimeoutError()
+            readable = select.select(inputs, [], [], remaining)[0]
+            if watch_stdin and 0 in readable:
+                raise ChannelClosed()
+            if not readable:
                 raise TimeoutError()
             chunk = os.read(fd, size - len(result))
             if not chunk:
@@ -66,7 +76,11 @@ def serve():
                 client, _ = listener.accept()
                 with client:
                     try:
-                        request = read_frame(client.fileno())
+                        request = read_frame(client.fileno(), watch_stdin=True)
+                    except ChannelClosed:
+                        if os.read(0, 1):
+                            raise ValueError("unexpected reply")
+                        return
                     except (ValueError, EOFError, OSError):
                         continue
                     send(request)
