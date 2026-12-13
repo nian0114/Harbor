@@ -1,5 +1,7 @@
 # macOS ab87a43 → d16a114 增量实施
 
+2026-12-13 Task 21 已实现 [SSH Board 通道](../api/collaboration.md) 的 Core 传输、Python 3 远端助手与 Mac 成员身份绑定。隔离 sshd 同一连接上验证助手缺失、两次开关、hello、256 KiB 响应、原 PTY 输出和 SSH 主会话关闭。权限测试覆盖本地与远端双向 post、ack、重连、旧通道撤销。工作区接入及跨机联验待完成。
+
 2026-12-13 Task 20 已增加 [Board 未确认消息分页](../api/collaboration.md) 与幂等回执。成员重连后可用 `board pending` 主动拉取，按 UUID 去重。Board 本机测试覆盖已确认游标、接收人范围、撤销和重复确认。Claude Code 2.1.197 在隔离目录使用本机 HTTP 429 服务，真实 CLI 已回传工作中与限流信号。工作区支持手动和自动投递。真实 PTY 加测试 CLI、合成状态事件验证了忙碌保护、空闲带入、真实 hello、任务票据及重复通知抑制。真实 Claude 交互空闲和完整任务闭环、SSH 远端通道待完成。
 
 2026-12-13 Task 19 已加入 [Helper 桌面与资源管理器目录接收入口](windows-helper.md)。Windows OLE 和 Shell 接口已交叉编译，文件树校验、分块读取后的完整性、冲突清理、目录 URL 与歧义拒绝已做本机测试。反向传输保留文件剪贴板。Windows 实机落盘与鼠标目标、其他协议的 UI 补验仍在进行。

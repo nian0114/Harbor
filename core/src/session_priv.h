@@ -7,6 +7,8 @@
 
 typedef struct {
     void *ctx;
+    bool supports_board;
+    bool (*buffered)(void *ctx);
 
     int      (*fd)(void *ctx);                                   /* poll 用 fd */
     ssize_t  (*read)(void *ctx, char *buf, size_t len);          /* EAGAIN 表示暂无 */
@@ -53,6 +55,8 @@ void  hb__session_set_udata(hb_session *s, void *p);
 void *hb__session_udata(hb_session *s);
 /* UI 线程戳醒 session 线程（请求入队/取消后）。 */
 void  hb__session_wake(hb_session *s);
+int hb__session_board_fd(hb_session *s);
+void hb__session_board_closed(hb_session *s);
 int   hb__session_cmd_fd(hb_session *s);   /* 命令管道读端（供 tr.run poll） */
 /* SFTP 请求结果事件（HB_SESS_EV_SFTP）：r 由事件队列接管所有权。 */
 struct hb_sftp_result;

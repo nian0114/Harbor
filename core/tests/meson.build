@@ -54,6 +54,9 @@ test_ssh_os = executable('test_ssh_os', 'test_ssh_os.c',
     include_directories: include_directories('../src'),
 )
 test('ssh-os', test_ssh_os)
+test_board_ssh = executable('test_board_ssh', 'test_board_ssh.c', 'sshd_fixture.c',
+    dependencies:harbor_core_dep)
+test('board-ssh', test_board_ssh, args:[files('../../remote/harbor_board.py')], timeout:45)
 
 test_hostio = executable('test_hostio', 'test_hostio.c',
     dependencies: harbor_core_dep,

@@ -250,7 +250,11 @@ Reconnecting invalidates the old attachment, including when the process ID
 is unchanged. A late disconnect cannot revoke the replacement. A new hello
 is required. Channel establishment alone leaves CLI readiness unknown.
 
-The optional POSIX bridge requires Python 3. Run `python3 -I harbor_board.py --stdio`
+The optional POSIX bridge requires Python 3. The remote user installs
+`remote/harbor_board.py` at `$HOME/.local/lib/harbor/harbor_board.py`.
+`hb_ssh_board_open` accepts one attachment per connected ordinary SSH terminal
+and returns an owned nonblocking socket. Closing the socket detaches the bridge.
+The existing SSH worker runs `python3 -I "$HOME/.local/lib/harbor/harbor_board.py" --stdio`
 on a dedicated SSH exec channel without a PTY. Each payload is prefixed with
 its unsigned 32-bit big-endian byte count (1 through 2097152). The first
 payload is a JSON object with `version: 1` and `socket`, an absolute path

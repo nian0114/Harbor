@@ -96,6 +96,7 @@ typedef struct {
     bool        command_hints;
     bool        noninteractive;
     void       *persistent; /* ssh_persistent.c, owned */
+    struct ssh_board *board;
 } hb_ssh;
 
 void hb__persist_stop(void *context);
