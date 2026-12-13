@@ -1,5 +1,7 @@
 # macOS ab87a43 → d16a114 增量实施
 
+Task 30（2026-12-14）基于 `74f5443a`，新增[静止与恢复场景](agent-performance.md)，Mac 采样覆盖无新帧时间段。Windows 交叉构建、64 项视频与渲染回归、21 项报告测试通过。未在 Windows 运行探针。
+
 Task 30（2026-12-14）基于 `1045f69d`，Windows 源探针支持[双栏代码滚动](agent-performance.md)，交叉编译和报告分组测试通过。真实应用画面与输入响应仍需单独联验。
 
 Task 15（2026-12-14）基于 `f8164b30`，一次性接收编号从 Helper HELLO 传递到本机事件队列。取消再授权后，旧分片与已排队的旧目录均不能消耗新授权。10 项 Core RDP 测试、19 项启动器测试通过。使用进程内 FreeRDP 插件及 AppKit，Windows DVC 实机待验。

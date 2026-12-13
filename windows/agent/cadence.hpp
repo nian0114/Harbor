@@ -38,6 +38,10 @@ constexpr int width = 1920, height = 1080;
 constexpr unsigned markerX = 64, markerY = 64;
 constexpr int64_t ticks = 10000000; // WinRT TimeSpan units, 100 ns
 
+constexpr bool idleWindow(int64_t elapsed) {
+    return elapsed>=10*ticks && elapsed<50*ticks;
+}
+
 // Round up so a wake exactly on the deadline belongs to the new frame slot.
 constexpr int64_t nextFrameDeadline(int64_t elapsed, int hz) {
     const int64_t slot = elapsed*hz/ticks + 1;

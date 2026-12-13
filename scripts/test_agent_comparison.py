@@ -168,6 +168,41 @@ class Comparison(unittest.TestCase):
         row[2].update(pair(1)[2])
         self.assertIn("duration", issues())
 
+    def test_idle_recovery_and_resource_coverage(self):
+        row = pair(1)
+        probe, _, report = row
+        first = probe["firstSubmittedMarker"]
+        resume = first+1200
+        probe.update(scene="idle", submittedPerSecond=[120]*10+[0]*40+[120]*10,
+                     submitted=2400, lastSubmittedMarker=first+2399,
+                     resumeMarker=resume, resumeQPC100ns=probe["startQPC100ns"]+500000000)
+        report.update(lastMarker=first+2399, latencyCount=2400, receiverIssues=["fps"])
+        pacing = report["pacing"]
+        pacing.update(measured=2400, sourceFrames=2400, fps=2399/pacing["seconds"],
+                      maxIntervalMS=40000+1000/120, longIntervals=1, longIntervalRatio=1/2399,
+                      beforeMaxInterval=resume-1, afterMaxInterval=resume)
+        def run():
+            return compare([row])["paths"]["hardware"]["runs"][0]
+        self.assertEqual(run()["issues"], [])
+        self.assertEqual(run()["idle"]["missedAfterResume"], 0)
+        self.assertEqual(run()["idle"]["presentedPerActiveSecond"], 120)
+        pacing.update(measured=2388, lostFrames=12, lossRatio=12/2400, fps=2387/pacing["seconds"],
+                      longIntervalRatio=1/2387)
+        self.assertIn("activeRate", run()["issues"])
+        pacing.update(measured=2400, lostFrames=0, lossRatio=0, fps=2399/pacing["seconds"],
+                      longIntervalRatio=1/2399)
+        self.assertEqual(run()["idle"]["resources"]["mac"]["seconds"], 30)
+        pacing["afterMaxInterval"] += 1
+        self.assertIn("resumeMarkerLost", run()["issues"])
+        pacing["afterMaxInterval"] -= 2
+        self.assertIn("idleRecoveryMissing", run()["issues"])
+        probe["submittedPerSecond"][0] -= 1
+        probe["submittedPerSecond"][20] += 1
+        self.assertIn("idleSourceActivity", run()["issues"])
+        self.assertIn("sourceRate", run()["issues"])
+        report["macResources"] = report["macResources"][:4]
+        self.assertIn("macIdleCoverage", run()["issues"])
+
     def test_scene_isolation(self):
         motion = pair(2)
         motion[0]["scene"] = "motion"

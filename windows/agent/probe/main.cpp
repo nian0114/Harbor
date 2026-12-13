@@ -96,9 +96,10 @@ int main(int argc, char **argv) {
         seconds=parse(argv[3]);
         const int option = argc >= 5 && std::strcmp(argv[4],"--agent-pid") ? 5 : 4;
         if (argc == option+2 && std::strcmp(argv[option],"--agent-pid")==0) agentPID=parse(argv[option+1]);
-        if ((scene!="block" && scene!="motion" && scene!="scroll") ||
+        if ((scene!="block" && scene!="motion" && scene!="scroll" && scene!="idle") ||
+            (scene=="idle" && seconds!=60) ||
             (argc != option && agentPID <= 0) || (hz!=60 && hz!=120) || (seconds!=60 && seconds!=3600)) {
-            std::fputs("Usage: HarborProbe.exe --source 60|120 60|3600 [block|motion|scroll] [--agent-pid PID]\n",stderr);
+            std::fputs("Usage: HarborProbe.exe --source 60|120 60|3600 [block|motion|scroll|idle] [--agent-pid PID] (idle: 60 seconds only)\n",stderr);
             return 2;
         }
     } else if (argc != 1) {
