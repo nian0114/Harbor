@@ -161,12 +161,16 @@ final class CollaborationWorkspace:NSObject {
         let library=button(L("成员库"),id:"collaboration-members") { [weak self] in self?.showLibrary() }
         libraryButton=library
         let bottom=NSStackView(views:[add,library,poolScroll]); bottom.spacing=8; bottom.edgeInsets = .init(top:4,left:12,bottom:4,right:12)
+        // A permanent horizontal scroller takes height away from the member chips.
+        let preferredHeight=bottom.heightAnchor.constraint(equalToConstant:46)
+        preferredHeight.priority = .defaultHigh
         for child in [top,goalBox,content,bottom] { child.translatesAutoresizingMaskIntoConstraints=false; view.addSubview(child) }
         NSLayoutConstraint.activate([
             top.topAnchor.constraint(equalTo:view.topAnchor,constant:8),top.leadingAnchor.constraint(equalTo:view.leadingAnchor,constant:14),top.trailingAnchor.constraint(equalTo:view.trailingAnchor,constant:-14),top.heightAnchor.constraint(equalToConstant:38),
             goalBox.leadingAnchor.constraint(equalTo:top.leadingAnchor),goalBox.trailingAnchor.constraint(equalTo:top.trailingAnchor),goalBox.topAnchor.constraint(equalTo:top.bottomAnchor,constant:6),
             content.topAnchor.constraint(equalTo:goalBox.bottomAnchor,constant:8),content.leadingAnchor.constraint(equalTo:view.leadingAnchor),content.trailingAnchor.constraint(equalTo:view.trailingAnchor),content.bottomAnchor.constraint(equalTo:bottom.topAnchor),
-            bottom.leadingAnchor.constraint(equalTo:view.leadingAnchor),bottom.trailingAnchor.constraint(equalTo:view.trailingAnchor),bottom.bottomAnchor.constraint(equalTo:view.bottomAnchor),bottom.heightAnchor.constraint(equalToConstant:46)])
+            bottom.leadingAnchor.constraint(equalTo:view.leadingAnchor),bottom.trailingAnchor.constraint(equalTo:view.trailingAnchor),bottom.bottomAnchor.constraint(equalTo:view.bottomAnchor),
+            bottom.heightAnchor.constraint(greaterThanOrEqualToConstant:46),preferredHeight])
     }
     private func feedback() { terminalInputFeedback(L("无法应用编排修改，请检查字段或依赖"),in:view) }
     func change(_ body:@escaping (inout Graph)throws->Void) {

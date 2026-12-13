@@ -752,6 +752,26 @@ final class CollaborationCanvasTests:AppControllerTestCase {
             }
         }
     }
+    func testMemberPoolKeepsFullHeightWithPermanentAndOverlayScrollers() throws {
+        let (_,design)=try design()
+        let pool=try XCTUnwrap(descendants(design.view).compactMap { $0 as? CollaborationMemberPool }.first)
+        for width:CGFloat in [900,1440] {
+            window.setContentSize(.init(width:width,height:740))
+            for style in [NSScroller.Style.legacy,.overlay,.legacy] {
+                pool.scrollerStyle=style
+                pump()
+                let chips=descendants(pool).compactMap { $0 as? CollaborationMemberChip }
+                XCTAssertFalse(chips.isEmpty)
+                XCTAssertGreaterThanOrEqual(pool.contentSize.height,34)
+                for chip in chips {
+                    XCTAssertEqual(chip.bounds.height,34)
+                    let bounds=chip.convert(chip.bounds,to:pool.contentView)
+                    XCTAssertGreaterThanOrEqual(bounds.minY,pool.contentView.bounds.minY)
+                    XCTAssertLessThanOrEqual(bounds.maxY,pool.contentView.bounds.maxY)
+                }
+            }
+        }
+    }
     func testAllSixApplicationThemesRenderWithFixedInspectorHeaderAndCenteredFit() throws {
         let (_,design)=try design(); try scene(2,design)
         let old=Theme.appThemeID,mode=Theme.mode; defer { Theme.appThemeID=old; Theme.mode=mode; Theme.reapply() }
