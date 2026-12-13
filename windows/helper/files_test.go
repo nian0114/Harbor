@@ -49,6 +49,11 @@ func TestFileListDistinguishesLiteralReplacementFromInvalidUTF16(t *testing.T) {
 }
 
 func TestFileListLimits(t *testing.T) {
+	for _, name := range []string{"COM0.log", "lpt0", "Clock$ .txt", "bad\u0085name"} {
+		if _, err := parseFiles(listFixture(name)); err == nil {
+			t.Fatal(name)
+		}
+	}
 	for _, names := range [][]string{{"..\\bad"}, {"A", "a"}, {"CON.txt"}, {"name."}, {"x:bad"}, {"C:\\foo"}, {"dir\\orphan"}, {"a", "a\\child"}, {"a\\..\\b"}, {"/dir", "dir\\foo/bar"}} {
 		if _, err := parseFiles(listFixture(names...)); err == nil {
 			t.Fatal(names)

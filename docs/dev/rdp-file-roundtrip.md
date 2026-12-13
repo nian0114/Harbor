@@ -1,5 +1,7 @@
 # RDP 文件目录往返验收
 
+2026-12-14 基于 `93798db3`，统一 Core 和 Helper 对 COM0、LPT0、CLOCK$ 及 C1 控制字符的拒收规则。将合法 U+FFFD 文件名加入目录样本后，macOS arm64 的 rd-file-offer、rd-file-receive、rd-rdp-receive、rd-rdp-roundtrip 均通过。Helper Go 测试、Windows x64 vet 和构建通过。尚未验证 Windows 与 Finder 实机往返。
+
 2026-12-13 基于 `7f80ff00` 加目录回环测试，Mac arm64 Debug、FreeRDP 3.32.2。Core 的 11 项 RDP 测试和 Mac 的 17 项文件剪贴板测试通过。回环使用生产发送快照、FileGroupDescriptorW 编解码、FileContents 分块读取和目录接收器。两次传输分别核对源、中间和返回目录，文件按 SHA-256 和字节数核对，目录包括空目录，名称按 Unicode NFC 对齐。遇到同名目标时保留原内容，分块中断后无暂存树或已发布目标。
 
 ## 复测
