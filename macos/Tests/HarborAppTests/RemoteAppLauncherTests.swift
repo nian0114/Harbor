@@ -5,6 +5,95 @@ import XCTest
 @testable import Harbor
 
 final class RemoteAppLauncherTests: XCTestCase {
+    @MainActor func testProxyColdLaunchReactivationAndShutdown() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let host = root.appendingPathComponent("Receiver.app")
+        let binary = host.appendingPathComponent("Contents/MacOS/Receiver")
+        try fm.createDirectory(at:binary.deletingLastPathComponent(),withIntermediateDirectories:true)
+        defer { try? fm.removeItem(at:root) }
+        let id = "app.harbor.test.receiver." + UUID().uuidString
+        let info = ["CFBundleIdentifier":id,"CFBundleExecutable":"Receiver","CFBundlePackageType":"APPL","CFBundleVersion":"1"]
+        try PropertyListSerialization.data(fromPropertyList:info,format:.xml,options:0)
+            .write(to:host.appendingPathComponent("Contents/Info.plist"))
+        let source = root.appendingPathComponent("receiver.m")
+        try #"""
+        #import <AppKit/AppKit.h>
+        @interface Receiver : NSObject <NSApplicationDelegate>
+        @end
+        @implementation Receiver
+        - (void)application:(NSApplication *)app openURLs:(NSArray<NSURL *> *)urls {
+            NSURL *dir = NSBundle.mainBundle.bundleURL.URLByDeletingLastPathComponent;
+            for (NSURL *url in urls) {
+                NSString *name = [@"opened-" stringByAppendingString:NSUUID.UUID.UUIDString];
+                [url.path writeToURL:[dir URLByAppendingPathComponent:name] atomically:YES encoding:NSUTF8StringEncoding error:nil];
+            }
+        }
+        @end
+        int main(void) {
+            @autoreleasepool {
+                NSApplication *app = NSApplication.sharedApplication;
+                __attribute__((objc_precise_lifetime)) Receiver *delegate = [Receiver new];
+                app.delegate = delegate;
+                [app run];
+            }
+            return 0;
+        }
+        """#.write(to:source,atomically:true,encoding:.utf8)
+        let compiler = Process()
+        compiler.executableURL = URL(fileURLWithPath:"/usr/bin/clang")
+        compiler.arguments = ["-fobjc-arc","-framework","AppKit",source.path,"-o",binary.path]
+        try compiler.run()
+        compiler.waitUntilExit()
+        guard compiler.terminationStatus == 0 else { return XCTFail("Receiver build failed") }
+        let favorites = RemoteAppFavorites(dataDir:root,hostID:UUID().uuidString)
+        try favorites.update("||fixture",add:true)
+        let proxy = try RemoteAppShortcut.install("||fixture",favorites:favorites,applications:root,harbor:host)
+        let proxyID = try XCTUnwrap(Bundle(url:proxy)?.bundleIdentifier)
+        let key = String(proxyID.dropFirst("app.harbor.remote.".count))
+        func processes(_ identifier:String) -> [NSRunningApplication] {
+            NSRunningApplication.runningApplications(withBundleIdentifier:identifier)
+        }
+        defer {
+            for app in processes(id) + processes(proxyID) { app.terminate() }
+        }
+        func waitUntil(_ predicate:() -> Bool) async throws {
+            let end = ContinuousClock.now + .seconds(5)
+            while !predicate() {
+                guard ContinuousClock.now < end else { throw CocoaError(.executableLoad) }
+                try await Task.sleep(nanoseconds:50_000_000)
+            }
+        }
+        func records() -> [URL] {
+            (try? fm.contentsOfDirectory(at:root,includingPropertiesForKeys:nil))?.filter {
+                $0.lastPathComponent.hasPrefix("opened-")
+            } ?? []
+        }
+        XCTAssertTrue(processes(id).isEmpty)
+        let first = try await NSWorkspace.shared.openApplication(at:proxy,configuration:.init())
+        try await waitUntil { !records().isEmpty && processes(id).first?.isActive == true }
+        let receiver = try XCTUnwrap(processes(id).first)
+        XCTAssertEqual(records().count,1)
+        let second = try await NSWorkspace.shared.openApplication(at:proxy,configuration:.init())
+        XCTAssertEqual(first.processIdentifier,second.processIdentifier)
+        try await waitUntil { records().count >= 2 }
+        XCTAssertEqual(processes(id).map(\.processIdentifier),[receiver.processIdentifier])
+        XCTAssertEqual(records().count,2)
+        for file in records() {
+            let path = try String(contentsOf:file,encoding:.utf8)
+            let resolved = try RemoteAppShortcut.resolve(URL(fileURLWithPath:path),dataDir:root)
+            XCTAssertEqual(resolved.0,favorites.hostID)
+            XCTAssertEqual(resolved.1.program,"||fixture")
+        }
+        RemoteAppShortcut.stopProxy(key)
+        try await waitUntil { first.isTerminated }
+        XCTAssertFalse(receiver.isTerminated)
+        let restarted = try await NSWorkspace.shared.openApplication(at:proxy,configuration:.init())
+        try await waitUntil { records().count >= 3 }
+        XCTAssertTrue(receiver.terminate())
+        try await waitUntil { receiver.isTerminated && restarted.isTerminated }
+    }
+
     func testGoCatalogFixture() throws {
         guard let path = ProcessInfo.processInfo.environment["HARBOR_HELPER_FIXTURE"] else {
             throw XCTSkip("Use TestExportListingFixture from windows/helper")
