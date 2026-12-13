@@ -233,6 +233,9 @@ and cooldown expiry cannot clear connection, permission, input verification or
 contract gates, claim a task, or increment repair-failure counts. Native details
 show these independent conditions and actual stored 429 evidence, distinguishing
 reported resets from estimates; the UI never synthesizes a 429 to populate them.
+For different event IDs with the same observation time, the latest explicit
+reset wins over any estimate. These events advance backoff only once. A newer
+observation starts a new window, and older events cannot change the deadline.
 
 The native work/availability labels update from the current board without
 rebuilding active editors. Owner actions have no design Undo entry. Safe input
