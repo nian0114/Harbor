@@ -28,7 +28,7 @@ def wait_for(process, probe, description):
     raise TimeoutError(description)
 
 
-def run(executable, root, fullscreen, removed_display):
+def run(executable, root, fullscreen, removed_display, multiple_fullscreen=False):
     env = dict(os.environ, HARBOR_DATA_DIR=str(root), HARBOR_DEK_FILE="1",
                HARBOR_DEV_ACTIONS="1", HARBOR_DEMO="1", HISTFILE="/dev/null")
     marker = uuid.uuid4().hex
@@ -98,16 +98,28 @@ def run(executable, root, fullscreen, removed_display):
         wait_for(first, lambda: command("newtab-secondary").strip() == b"OK", "secondary terminal")
         command("action split-down")
         before = wait_for(first, lambda: checkpoint("windows", 2), "two split windows")
-        if fullscreen:
-            def geometry(full):
+        if fullscreen or multiple_fullscreen:
+            targets = [key for key, (_, tabs) in before.items() if multiple_fullscreen or len(tabs) >= 2]
+
+            def geometry(key, full):
                 for window in json.loads(state.read_bytes())["windows"]:
-                    if (len(window["tabs"]) >= 2 and bool(window.get("fullScreen")) == full):
+                    if window["id"] == key and bool(window.get("fullScreen")) == full:
                         return tuple(window[k] for k in ("x", "y", "width", "height"))
 
-            original = wait_for(first, lambda: geometry(False), "normal window frame")
+            original = {key: geometry(key, False) for key in targets}
+            if not original or None in original.values():
+                raise AssertionError("missing normal window frame")
+
+            def matches(key, full):
+                expected = b"FULL" if full else b"NORMAL"
+                return (geometry(key, full) == original[key] and
+                        command(f"recovery-fullscreen {key}").strip() == expected)
+
             command("activate")
-            command("recovery-fullscreen toggle")
-            wait_for(first, lambda: geometry(True) == original, "full screen with normal frame")
+            for key in targets:
+                command(f"recovery-fullscreen toggle {key}")
+                wait_for(first, lambda: matches(key, True), f"enter full screen {key}")
+            wait_for(first, lambda: all(matches(k, True) for k in targets), "simultaneous full screen")
         first.kill()
         if first.wait(timeout=5) != -signal.SIGKILL:
             raise AssertionError("missing SIGKILL")
@@ -135,13 +147,14 @@ def run(executable, root, fullscreen, removed_display):
             wait_for(second, lambda: command("recovery-visible").strip() == b"2",
                      "two windows inside the available display area")
             print("PASS: both windows visible after simulated display removal")
-        if fullscreen:
-            wait_for(second, lambda: geometry(True) == original and
-                     command("recovery-fullscreen").strip() == b"FULL", "reopened full screen")
-            command("recovery-fullscreen toggle")
-            wait_for(second, lambda: geometry(False) == original and
-                     command("recovery-fullscreen").strip() == b"NORMAL", "normal frame after exit")
-            print("PASS: full screen restored and normal frame retained")
+        if fullscreen or multiple_fullscreen:
+            wait_for(second, lambda: all(matches(k, True) for k in targets), "reopened full screen")
+            for key in reversed(targets):
+                command(f"recovery-fullscreen toggle {key}")
+                wait_for(second, lambda: matches(key, False), f"normal frame after exit {key}")
+            if layout("windows") != before or not all(matches(k, False) for k in targets):
+                raise AssertionError("layout changed after leaving full screen")
+            print(f"PASS: {len(targets)} full screen windows restored and normal frames retained")
     print("PASS: SIGKILL, explicit recovery, two windows, splits, tab and pane IDs, focus, terminal content exclusion")
 
 
@@ -150,7 +163,9 @@ if __name__ == "__main__":
     parser.add_argument("--app", type=Path, required=True)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--fullscreen", action="store_true")
+    mode.add_argument("--multiple-fullscreen", action="store_true")
     mode.add_argument("--removed-display", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="hb-recovery-", dir="/tmp") as directory:
-        run(args.app.resolve() / "Contents/MacOS/Harbor", Path(directory), args.fullscreen, args.removed_display)
+        run(args.app.resolve() / "Contents/MacOS/Harbor", Path(directory), args.fullscreen,
+            args.removed_display, args.multiple_fullscreen)

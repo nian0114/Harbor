@@ -983,13 +983,21 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     }
     private(set) var frameBeforeFullScreen: NSRect?
     private(set) var enteredFullScreen = false
+    var onRestoredFullScreen: (() -> Void)?
+    private func finishFullScreenRestore() {
+        let completion = onRestoredFullScreen
+        onRestoredFullScreen = nil
+        completion?()
+    }
     func windowWillEnterFullScreen(_ n: Notification) { frameBeforeFullScreen = frame }
     func windowDidEnterFullScreen(_ n: Notification) {
         enteredFullScreen = true
+        finishFullScreenRestore()
         SessionLayoutEvents.changed()
     }
     func windowDidFailToEnterFullScreen(_ window: NSWindow) {
         frameBeforeFullScreen = nil
+        finishFullScreenRestore()
         SessionLayoutEvents.changed()
     }
     func windowDidExitFullScreen(_ n: Notification) {
@@ -1003,6 +1011,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         closeNotifs(notifPanel,restoreFocus:false)
     }
     func windowWillClose(_ n: Notification) {
+        finishFullScreenRestore()
         sessionWindowClosed = true
         (NSApp.delegate as? App)?.recovery?.windowClosed(self)
         if hasWorkspaceDragFeedback { cancelDocking() }

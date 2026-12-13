@@ -105,11 +105,34 @@ final class SessionRecoveryCoordinator {
         updateBanner(); schedule()
     }
     /// Return unresolved records, retaining missing hosts for a later retry.
+    // AppKit can ignore a second space transition while the first is animating.
+    private var fullScreenQueue: [UUID] = []
+    private weak var enteringFullScreen: MainWindow?
+    private func restoreNextFullScreen() {
+        guard !finished, enteringFullScreen == nil else { return }
+        while !fullScreenQueue.isEmpty {
+            let id = fullScreenQueue.removeFirst()
+            guard let target = app?.mainWindows.first(where: { $0.sessionLayoutID == id }),
+                  target.isVisible, !target.styleMask.contains(.fullScreen),
+                  target.frameBeforeFullScreen == nil else { continue }
+            enteringFullScreen = target
+            target.onRestoredFullScreen = { [weak self] in
+                self?.enteringFullScreen = nil
+                DispatchQueue.main.async { [weak self] in self?.restoreNextFullScreen() }
+            }
+            target.toggleFullScreen(nil)
+            return
+        }
+    }
+
     @discardableResult private func install(_ saved:[SessionLayout.Window],activateLocal:Bool) -> [SessionLayout.Window] {
         guard let app else { return saved }
         installing = true
         defer {
             installing=false
+            if !fullScreenQueue.isEmpty {
+                DispatchQueue.main.async { [weak self] in self?.restoreNextFullScreen() }
+            }
             if activateLocal,let window=app.mainWindows.first(where:{ $0.isKeyWindow }) ?? app.mainWindows.first,
                window.tabs.indices.contains(window.selTab) { SessionRestoration.activateFocusedWithoutInteraction(window.tabs[window.selTab]) }
         }
@@ -137,11 +160,7 @@ final class SessionRecoveryCoordinator {
             else { target.select(record.selectedPinnedPage == "sftp" ? 1 : 0) }
             target.suspendsRestoredActivation = false
             if record.fullScreen == true, existing == nil {
-                DispatchQueue.main.async { [weak target] in
-                    guard let target, target.isVisible, !target.styleMask.contains(.fullScreen),
-                          target.frameBeforeFullScreen == nil else { return }
-                    target.toggleFullScreen(nil)
-                }
+                fullScreenQueue.append(record.id)
             }
             if activateLocal,target.tabs.indices.contains(target.selTab) {
                 // Local processes cannot cause password/Touch ID cascades.

@@ -358,10 +358,18 @@ final class DevServer {
             }
             return String(visible.count)
         case "recovery-fullscreen":
-            guard let win else { return "ERR no window" }
-            if arg == "toggle" { win.toggleFullScreen(nil); return "OK" }
-            if win.enteredFullScreen { return "FULL" }
-            return win.frameBeforeFullScreen == nil ? "NORMAL" : "ENTERING"
+            var args = arg.split(separator: " ")
+            let toggle = args.first == "toggle"
+            if toggle { args.removeFirst() }
+            var target = win
+            if let raw = args.first {
+                guard args.count == 1, let id = UUID(uuidString: String(raw)) else { return "ERR window ID" }
+                target = (NSApp.delegate as? App)?.mainWindows.first { $0.sessionLayoutID == id }
+            }
+            guard let target else { return "ERR no window" }
+            if toggle { target.toggleFullScreen(nil); return "OK" }
+            if target.enteredFullScreen { return "FULL" }
+            return target.frameBeforeFullScreen == nil ? "NORMAL" : "ENTERING"
         case "newtab-secondary":
             guard let active=NSApp.keyWindow as? MainWindow, active !== win else { return "WAIT" }
             active.newLocalTab()

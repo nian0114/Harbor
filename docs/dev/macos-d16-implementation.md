@@ -242,7 +242,7 @@ Tab及全屏工具栏收敛为“画面 / 转发 / 视图 / 结束动作”。�
 | FR-10 | `db7c1108` 的 LogsBrowserTests 三项通过，中英文六主题、600 和 1200 点两档验证六列、旧记录、日期双向排序、主机到结果的连续搜索及失败原因提示。24 张 Retina 截图中复核窄窗时间及英文标签。长原因放不下时显示简短结果，完整原因保留在提示及搜索中 | [原型对照已完成](logs-no-saved.md) |
 | FR-22 | MarkdownDocumentTests、MarkdownPreviewTests 覆盖真实 PTY、Raw、置顶、退出及经校验的 SFTP 文件读取。AppKit 回归通过 12 项，含默认菜单 ⌘⇧M 打开、置顶 Raw 后 Esc 关闭与焦点恢复、改绑和冲突解绑。对照原型 mdDrawerInnerHTML 补齐固定底栏，验证两种模式原文复制、混合换行计数及置顶状态。六主题两档宽度生成 24 张截图，抽查亮色 800 点布局 | 完整原型截图对照 |
 | FR-24 状态 | SessionLayoutTests 13 项通过，覆盖栈上限、原子替换、非法字段、符号链接、分屏比例、全屏标志兼容与跨屏定位 | 实际多屏拔插与不同 DPI |
-| FR-24 原生全屏 | 2026-12-13 基于 `52f2cdeb` 的 arm64 Debug 实例连续三轮通过双窗口 SIGKILL 测试。主窗口收到全屏完成通知后终止进程，确认恢复后重新进入全屏，退出后普通窗口位置和大小与原值一致 | 同时恢复多个全屏空间待验证 |
+| FR-24 原生全屏 | 2026-12-13 基于 `4dcd70bc` 的 arm64 Debug 实例在内建 Retina 屏上两次复现第二个全屏空间未恢复。按 AppKit 回调串行恢复后，`scripts/test-macos-crash-recovery.py --multiple-fullscreen` 连续三轮通过双窗口 SIGKILL、确认恢复、同时全屏及退出后的普通窗口几何、分屏和焦点核对。单窗口全屏和模拟拔屏也通过 | 真实跨屏与混合 DPI 待验 |
 | FR-24 异常退出 | 2026-12-13 基于 `7c8729a2` 的 arm64 Debug 独立实例通过双窗口 SIGKILL 恢复。确认前原窗口和标签均未打开，确认后两个窗口的左右及上下分屏、标签顺序和选择、窗格 ID 与焦点保持一致。终端输出的随机标记未写入快照 | 本轮使用本地终端，跨屏与远程连接另验 |
 | FR-24 延迟连接 | SafeSSHRestorationTests、SafeDesktopRestorationTests 的本机用例通过 | Windows 远程连接的三项恢复用例 |
 
