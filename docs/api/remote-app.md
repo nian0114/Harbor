@@ -344,6 +344,10 @@ proxy. Canceling the sheet or reconnecting the unchanged request keeps it.
 Failure of the initial launch or loss of RAIL availability ends the proxy
 while keeping the tab's request for manual retry. Failure of an additional
 launch on the same connection leaves the primary proxy attached.
+When the last tracked window is explicitly deleted, Harbor waits one second
+before releasing the proxy. A replacement window or a session reset cancels
+the timer. An outstanding additional launch defers the decision until its
+result arrives. This is a window lifetime heuristic, not a process exit signal.
 Quitting only the proxy leaves the session open. Version 1 launchers remain
 one-shot until removed and recreated. Physical Command-Tab switching and
 live Windows cold launch still need verification.
