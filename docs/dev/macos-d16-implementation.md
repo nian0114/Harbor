@@ -257,6 +257,16 @@ Local 文件拖入使用原有 bracketed-paste 输入通道，不提交命令；
 
 2026-12-14 基于 `6e5d445b`，双轮冷启动复现 macOS WinPR 3.32 关闭事件后，旧会话重复关闭命令管道描述符，导致新监听器失效。改为创建空事件后再绑定读端。Mac 调试构建通过，DesktopFileTransferTests 8 项通过（含回环 VNC）。另跑 15 组双轮测试，30 次均通过隔离 sshd 收到 X.224 请求，重复打开未增加标签，模拟握手中断后释放代理关联，下一轮读取更新后的目标端口。测试从 App 收到代理包 URL 开始，实际 Dock 点击、⌘Tab、Windows 登录及 RAIL 首窗仍待联验。该结果不计入 Task 14 的 30 次真实连接。
 
+## FR-07 连续连接诊断
+
+2026-12-14 Task 14 基于 `0cbebc30`。在已发布 `||Harbor.Calculator` 的隔离 Windows 测试账户上，设置 `HARBOR_RDP_TEST_HOST`、`HARBOR_RDP_TEST_USER` 和已核对的 `HARBOR_RDP_TEST_PIN`，保持 Mac 主屏可见。密码通过终端提示输入一次。只在专用测试环境执行，重复启动可能在远端保留计算器窗口。
+
+```sh
+HARBOR_RAIL_LIVE=1 HARBOR_RAIL_RELIABILITY=1 python3 scripts/test-macos-controllers.py --build-dir .cache/prd-macos-audit --filter RemoteAppLiveTests/testThirtyCalculatorConnections
+```
+
+每轮新建 RDP 连接，等待最多 30 秒，要求连接成功、收到启动回执、可见的中英文计算器窗口有 Metal 呈现记录。允许 Windows 复用远端进程。每轮 JSON 中的 `presentedMS` 是主线程约每 20 ms 轮询首次观察到呈现的耗时，包含调度延迟。汇总按连接错误码、RAIL 不可用、执行失败、提前退出、各阶段超时与成功分类。认证失败、证书被拒或取消时提前终止。Mac 本地 3 项通过，2 项实机测试因未配置 Windows 环境跳过，尚无 30 轮实测结果。
+
 ## FR-07 RemoteApp 还原与焦点
 
 2026-12-14 基于 `eb02bba5`，可见 AppKit 窗口复现已最小化窗口的还原回执晚到时抢回键盘焦点。新窗口选择和本地键窗口变化会取消旧请求，未发生切换时还原仍激活目标窗口。38 项窗口测试通过，含单独在内建屏补跑的 1280×720 动态呈现测试。低电量关闭，测量 477 帧，120.002 FPS，长间隔为零。使用受控窗口事件，未验证 Windows 源帧号或物理 ⌘Tab。
