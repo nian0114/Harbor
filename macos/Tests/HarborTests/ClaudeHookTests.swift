@@ -170,7 +170,11 @@ final class ClaudeHookTests: XCTestCase {
         ])
         let messageID = UUID()
         let marker = UUID().uuidString
-        let commands = ["./board hello","./board read \(messageID.uuidString)","./board ack \(messageID.uuidString)"]
+        let replyID = UUID()
+        var work = CollaborationGraph.Work(name:"Review fixture")
+        let ack = "./board ack \(messageID.uuidString)"
+        let postReply = "./board post --id \(replyID.uuidString) --work \(work.id.uuidString) --round 1 --kind reply --summary received --reply-to \(messageID.uuidString) --to work"
+        let commands = ["./board hello","./board read \(messageID.uuidString)",ack,ack,postReply,postReply,"./board pending"]
         let calls = try commands.enumerated().map { index, command in
             let input = String(decoding:try JSONEncoder().encode(["command":command]),as:UTF8.self)
             let encoded = String(decoding:try JSONEncoder().encode(input),as:UTF8.self)
@@ -200,7 +204,9 @@ final class ClaudeHookTests: XCTestCase {
                 }
                 let succeeded = replies.count == step && replies.allSatisfy { $0.ok && $0.version == 1 }
                 let read = step < 2 || (succeeded && replies[1].message?.id == messageID && replies[1].message?.summary == marker)
-                let answer = valid && succeeded && read && step < calls.count ? calls[step] : reply
+                let posted = step < 5 || (succeeded && replies[4].message?.id == replyID)
+                let retried = step < 6 || (succeeded && replies[5].message == replies[4].message)
+                let answer = valid && succeeded && read && posted && retried && step < calls.count ? calls[step] : reply
                 return .init(headers:["Content-Type":"text/event-stream"],body:Data(answer.utf8))
             }
             let answer = awaitIdle && !String(decoding:request.body,as:UTF8.self).contains("Harbor assignment ") ? reply : stream
@@ -253,7 +259,6 @@ final class ClaudeHookTests: XCTestCase {
         var graph = CollaborationGraph()
         var member = CollaborationGraph.Member(name:"Interactive",binding:.init(tabID:UUID(),paneID:UUID()))
         member.tool = .claude
-        var work = CollaborationGraph.Work(name:"Review fixture")
         work.assignments = [.init(memberID:member.id)]
         let sender = CollaborationGraph.Member(name:"Sender",binding:.init(tabID:UUID(),paneID:UUID()))
         graph.members = receipt ? [member,sender] : [member]
@@ -324,6 +329,20 @@ final class ClaudeHookTests: XCTestCase {
                     XCTAssertEqual(snapshot.availability[member.id]?.contractAcknowledged,true)
                     let message = try XCTUnwrap(snapshot.messages.first { $0.id == messageID })
                     XCTAssertEqual(message.deliveries[member.id],.acknowledged)
+                    XCTAssertEqual(snapshot.messages.count,2)
+                    let response = try XCTUnwrap(snapshot.messages.first { $0.id == replyID })
+                    XCTAssertEqual(response.replyTo,messageID)
+                    XCTAssertEqual(response.sender,member.id)
+                    XCTAssertEqual(response.recipients,[sender.id])
+                    let last = try XCTUnwrap(server.requests.last { $0.path.hasPrefix("/v1/messages") })
+                    let json = try XCTUnwrap(JSONSerialization.jsonObject(with:last.body) as? [String:Any])
+                    let history = try XCTUnwrap(json["messages"] as? [[String:Any]])
+                    let blocks = try XCTUnwrap(history.last?["content"] as? [[String:Any]])
+                    let pending = try XCTUnwrap(blocks.first { $0["tool_use_id"] as? String == "toolu_board_6" })
+                    let text = try XCTUnwrap(pending["content"] as? String)
+                    let result = try JSONDecoder().decode(BoardRPCReply.self,from:Data(text.utf8))
+                    XCTAssertTrue(result.ok)
+                    XCTAssertEqual(result.messages,[])
                     return
                 }
                 continue
