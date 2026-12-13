@@ -162,6 +162,22 @@ def idle_metrics(probe, native, report, counts, issues):
         missed = after-resume
         if missed:
             issues.add("resumeMarkerLost")
+    latency = None
+    if not native and missed is not None and "resumeSource" not in issues:
+        gap = report.get("gapPresentation")
+        if not gap or gap.get("marker") != after:
+            issues.add("resumeTimingMissing")
+        else:
+            present, delta, error = (gap[k] for k in ("present", "offset", "uncertainty"))
+            if not all(math.isfinite(v) for v in (present, delta, error)) or not 0 <= error < 0.5:
+                raise ValueError("invalid resume clock sample")
+            elapsed = present-delta-probe["resumeQPC100ns"]/1e7
+            if elapsed < -error or present > pacing["lastTimes"]["present"]:
+                issues.add("resumeClockAlignment")
+            else:
+                latency = dict(marker=after, estimateMS=elapsed*1000, errorMS=error*1000,
+                               lowerMS=max(0, elapsed-error)*1000, upperMS=(elapsed+error)*1000)
+
     def middle(samples):
         return [s for s in samples or [] if 15 <= s["seconds"] <= 45]
     mac = middle(report.get("macResources"))
@@ -178,6 +194,7 @@ def idle_metrics(probe, native, report, counts, issues):
     if active_hz < probe["targetFPS"]-0.5:
         issues.add("activeRate")
     return dict(resumeMarker=resume, resumeSourceSeconds=offset, missedAfterResume=missed,
+                resumeToPresentation=latency,
                 presentedPerActiveSecond=active_hz,
                 rdpMbps=bandwidth(mac, "rdpBytes"), agentMbps=bandwidth(mac, "agentBytes"),
                 resources=activity)

@@ -86,7 +86,7 @@ final class AgentVideoTests: XCTestCase {
 
     func testIdleResourceSamplesDoNotCountAsPresentations() throws {
         var sample = try XCTUnwrap(PairedFrameSample(target:120))
-        let link = AgentLinkStats()
+        var link = AgentLinkStats()
         func present(_ serial: UInt64, _ time: Double) {
             sample.submit(serial,marker:UInt32(serial),hd:true,times:.init())
             sample.presented(serial,at:time,link:link,rdpBytes:100,agentBytes:200)
@@ -99,13 +99,24 @@ final class AgentVideoTests: XCTestCase {
         }
         XCTAssertEqual(sample.report.macResources.count,9)
         XCTAssertEqual(sample.report.pacing.measured,1)
+        XCTAssertTrue(link.beginProbe(at:43))
+        var stamp = UInt64(42_000_000_000).littleEndian
+        let reply = Data([2,1,120,0,0,0,0,0])+withUnsafeBytes(of:&stamp) { Data($0) }
+        XCTAssertTrue(link.accept(reply,at:43.004))
         present(3,43.01)
         present(4,43.02)
+        let gap = try XCTUnwrap(sample.report.gapPresentation)
+        XCTAssertEqual(gap.marker,3)
+        XCTAssertEqual(gap.present,43.01)
+        XCTAssertEqual(gap.offset,1.002,accuracy:0.000001)
+        XCTAssertEqual(gap.uncertainty,0.002,accuracy:0.000001)
         let pacing = sample.report.pacing
         XCTAssertEqual(pacing.beforeMaxInterval,2)
         XCTAssertEqual(pacing.afterMaxInterval,3)
         XCTAssertEqual(pacing.maxIntervalMS,40010,accuracy:0.01)
         XCTAssertEqual(pacing.lostFrames,0)
+        present(5,90)
+        XCTAssertNil(sample.report.gapPresentation)
     }
 
     func testPairedSampleUsesVisibleMarkersAndIgnoresTransportSequenceGaps() throws {

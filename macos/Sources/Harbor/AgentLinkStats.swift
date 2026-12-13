@@ -241,7 +241,13 @@ struct PairedFrameSample {
     enum ReceiverIssue: String, Encodable {
         case display, hardware, tier, resolution, marker, duration, fps, loss, longIntervals, latency
     }
+    struct GapPresentation: Encodable {
+        let marker: UInt32
+        let present, offset, uncertainty: Double
+    }
+    private var gapPresentation: GapPresentation?
     struct Report: Encodable {
+        let gapPresentation: GapPresentation?
         let macResources: [MarkerResources.Sample]
         let firstMarker, lastMarker: UInt32?
         let firstCaptureSeconds, lastCaptureSeconds: Double?
@@ -297,6 +303,12 @@ struct PairedFrameSample {
         var times = raw
         times.tier = nil // Keep the requested threshold even if the sender steps down.
         guard pacing.record(serial:UInt64(marker),at:time,times:times) else { return }
+        if pacing.afterMaxInterval == UInt64(marker) {
+            gapPresentation = nil
+            if link.hasRecentSync(at:time), let offset = link.clockOffset, let error = link.uncertainty {
+                gapPresentation = GapPresentation(marker:marker,present:time,offset:offset,uncertainty:error)
+            }
+        }
         resources.observe(at:time,rdpBytes:rdpBytes,agentBytes:agentBytes)
         if firstMarker == nil {
             firstMarker = marker
@@ -337,7 +349,7 @@ struct PairedFrameSample {
         if (summary.lossRatio ?? 1) >= 0.01 { issues.append(.loss) }
         if summary.longIntervalRatio >= 0.01 { issues.append(.longIntervals) }
         if verdict != .withinLimit { issues.append(.latency) }
-        return Report(macResources:resources.samples,firstMarker:firstMarker,lastMarker:lastMarker,
+        return Report(gapPresentation:gapPresentation,macResources:resources.samples,firstMarker:firstMarker,lastMarker:lastMarker,
                       firstCaptureSeconds:firstCaptureSeconds,lastCaptureSeconds:lastCaptureSeconds,
                       receiverIssues:issues,display:display,encoding:encoding,displayEligible:display.eligible,
                       pacing:summary,unreadable:unreadable,wrongSize:wrongSize,

@@ -40,7 +40,8 @@ struct FramePacingStats {
     private var lastTimes = Times()
     private var gaps: UInt64 = 0
     private var maxIntervalMS = 0.0
-    private var beforeMaxInterval, afterMaxInterval: UInt64?
+    private var beforeMaxInterval: UInt64?
+    private(set) var afterMaxInterval: UInt64?
     private var shown = 0, measured = 0, longIntervals = 0, rejected = 0
 
     init(targetFPS: Int, sourceVerified: Bool) {
