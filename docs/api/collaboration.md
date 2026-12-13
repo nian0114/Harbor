@@ -288,8 +288,10 @@ corresponding `id`, `after` or `post` fields. The Mac supplies the credential
 from memory. Client-supplied identity fields have no effect. The same 2 MiB
 limit, recipient checks and reply schema apply as for local board requests.
 Reconnecting invalidates the old attachment, including when the process ID
-is unchanged. A late disconnect cannot revoke the replacement. A new hello
-is required. Channel establishment alone leaves CLI readiness unknown.
+is unchanged. A late disconnect cannot revoke the replacement. Each attachment
+requires its own successful `hello`. Until then all other valid operations
+return `unauthorized` and leave pending receipts untouched. A successful
+`hello` alone leaves CLI readiness unknown.
 
 The optional POSIX bridge requires Python 3. The remote user installs
 `remote/harbor_board.py` at `$HOME/.local/lib/harbor/harbor_board.py`.

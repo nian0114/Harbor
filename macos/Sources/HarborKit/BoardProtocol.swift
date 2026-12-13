@@ -40,6 +40,7 @@ public final class BoardRPC {
             if let bound {
                 let remote = try JSONDecoder().decode(SSHBoardRequest.self,from:data)
                 request = try remote.request(for:bound)
+                if request.operation != .hello { try board.requireSSHHello(bound) }
             } else {
                 request = try JSONDecoder().decode(BoardRPCRequest.self,from:data)
             }
