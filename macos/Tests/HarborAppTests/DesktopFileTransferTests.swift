@@ -83,6 +83,79 @@ final class DesktopFileTransferTests:AppControllerTestCase {
             try ThemeCapture.snapshot(panel,name:"vnc-files-"+name)
         }
     }
+    func testRemoteAppShortcutStartsOneTunnelAndReleasesOnHandshakeFailure() throws {
+        let host = try XCTUnwrap(hb_obj_new("host"))
+        defer { hb_obj_free(host) }
+        hb_obj_set_str(host,"proto","rdp")
+        hb_obj_set_str(host,"address","127.0.0.1")
+        hb_obj_set_str(host,"user","fixture")
+        hb_obj_set_str(host,"auth","password")
+        hb_obj_set_str(host,"tunnel","ssh")
+        hb_obj_set_str(host,"via",hostID)
+        let id = hb_obj_id(host).str
+        ids.append(id)
+        let favorites = RemoteAppFavorites(dataDir:Vault.shared.dataDir,hostID:id)
+        try favorites.update("||Editor",add:true)
+        defer { try? FileManager.default.removeItem(at:favorites.file) }
+        let proxy = try RemoteAppShortcut.install("||Editor",favorites:favorites,applications:root,harbor:Bundle.main.bundleURL)
+        let path = try XCTUnwrap(Bundle(url:proxy)?.infoDictionary?["HarborShortcut"] as? String)
+        let url = URL(fileURLWithPath:path)
+        defer { try? FileManager.default.removeItem(at:url) }
+        let application = App()
+        application.win = MainWindow(startServices:false)
+        defer { application.mainWindows.forEach { w in w.tabs.forEach { $0.kill() }; w.close() } }
+        func readable(_ fd:Int32) -> Bool {
+            var event = pollfd(fd:fd,events:Int16(POLLIN),revents:0)
+            return poll(&event,1,0)>0 && event.revents & Int16(POLLIN) != 0
+        }
+        for attempt in 1...2 {
+            var listener = socket(AF_INET,SOCK_STREAM,0)
+            guard listener >= 0 else { return XCTFail("Loopback socket unavailable") }
+            defer { if listener >= 0 { Darwin.close(listener) } }
+            var address = sockaddr_in()
+            address.sin_family = sa_family_t(AF_INET)
+            address.sin_addr.s_addr = inet_addr("127.0.0.1")
+            address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+            var length = socklen_t(address.sin_len)
+            try withUnsafeMutablePointer(to:&address) { ptr in
+                try ptr.withMemoryRebound(to:sockaddr.self,capacity:1) {
+                    guard Darwin.bind(listener,$0,length)==0, listen(listener,4)==0,
+                          getsockname(listener,$0,&length)==0 else { throw POSIXError(.EIO) }
+                }
+            }
+            hb_obj_set_int(host,"port",Int64(UInt16(bigEndian:address.sin_port)))
+            XCTAssertEqual(hb_vault_put(Vault.shared.vault,host),HB_OK)
+            XCTAssertEqual(hb_vault_set_secret(Vault.shared.vault,id,"password","fixture"),HB_OK)
+            application.application(NSApp,open:[url,url])
+            if attempt == 1 { application.enableRemoteShortcuts() }
+            let tab = try XCTUnwrap(application.win.tabs.compactMap { $0 as? DesktopTab }.last)
+            XCTAssertEqual(tab.remoteAppRequest?.program,"||Editor")
+            settle { readable(listener) }
+            guard readable(listener) else { return }
+            let client = accept(listener,nil,nil)
+            let failure = errno
+            guard client >= 0 else { return XCTFail("Attempt \(attempt), listener \(listener), accept errno \(failure)") }
+            defer { Darwin.close(client) }
+            var bytes = [UInt8](repeating:0,count:7)
+            settle { recv(client,&bytes,7,MSG_PEEK | MSG_DONTWAIT)==7 }
+            XCTAssertEqual(Array(bytes.prefix(2)),[3,0])
+            XCTAssertEqual(bytes[5],0xe0)
+            let state = try XCTUnwrap(JSONSerialization.jsonObject(with:Data(tab.devState.utf8)) as? [String:Any])
+            XCTAssertEqual(state["useTunnel"] as? Bool,true)
+            let bound = try XCTUnwrap(state["boundPort"] as? Int)
+            XCTAssertGreaterThan(bound,0)
+            XCTAssertNotEqual(bound,Int(UInt16(bigEndian:address.sin_port)))
+            application.application(NSApp,open:[url])
+            XCTAssertEqual(application.win.tabs.compactMap { $0 as? DesktopTab }.count,attempt)
+            XCTAssertNotNil(tab.shortcutKey)
+            XCTAssertFalse(readable(listener))
+            Darwin.close(listener)
+            listener = -1
+            shutdown(client,SHUT_RDWR)
+            settle { tab.shortcutKey == nil }
+        }
+    }
+
     func testLiveVNCDirect() throws { try exerciseVNC(tunnel:false) }
     func testLiveVNCTunnel() throws { try exerciseVNC(tunnel:true) }
     private func exerciseVNC(tunnel:Bool) throws {
