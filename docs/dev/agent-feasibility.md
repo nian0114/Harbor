@@ -90,6 +90,7 @@ Agent 当前版本仅在 RDP 会话中提供本地预览。选择可见的顶层
 | capture（默认） | WGC 与标记回读 |
 | convert | 增加 D3D11 Video Processor 全范围 BGRA 到 BT.709 限幅 NV12、同步回读和行填充移除 |
 | hardware | 增加首个硬件 H.264 MFT 的内存输入与编码完成统计 |
+| dxgi | 使用独立 NV12 纹理和 DXGI 设备管理器直接输入硬件 MFT，不回读完整画面 |
 | software | 增加首个同步软件 H.264 MFT 的内存输入与编码完成统计 |
 
 请求 High Profile、低延迟、零 B 帧。144 FPS 负载使用 Level 5.2，超过 5.1 的宏块速率上限，仅供压力测试。初始化失败时保留 HRESULT，不自动切换编码器。硬编若只接受 DXGI 表面，须另测 GPU 直通路径，不能据此判断硬件上限。
@@ -99,6 +100,10 @@ conversionHz 和 encodeHz 以整段秒数为分母。encodeFPS 与 encodeLongRat
 processCPUPercent 取预热后测量窗口内探针进程用户态与内核态时间增量，除以对应 QPC 实际间隔。100% 对应一个逻辑核，无法采样时为 null。包含渲染、采集和回读，不含外部服务。GPU 占用仍需在实机单独记录。
 
 arm64 macOS 上已通过固定工具链交叉构建和可移植测试，覆盖 NV12 行跨度、容量、时间戳乱序匹配、重复回执与在途上限。尚无 Windows 运行证据。
+
+### GPU 输入对照
+
+`HarborProbe.exe --measure 120 60 dxgi` 使用同一 D3D11 设备和支持 MF_SA_D3D11_AWARE 的硬件编码器。仍回读标记小区域以验证来源，转换计数表示 GPU 命令已提交，实际编码完成以输出匹配为准。每个在途样本独占纹理。若硬件不支持此模式会返回错误，不混用其他编码路径的结果。仅通过交叉编译和选档脚本测试，尚未在 Windows 验证设备管理器或真实吞吐。
 
 ### 录制样本
 

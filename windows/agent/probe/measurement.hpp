@@ -179,7 +179,7 @@ struct Measurement {
         context->Unmap(staging.Get(),0);
         if (ok) stats.add(id,time.Duration);
         else if (time.Duration >= stats.start && time.Duration < stats.end) ++invalid;
-        if (ok && id > lastInput && converter.processor && time.Duration < stats.end) {
+        if (ok && id > lastInput && converter.gpu.processor && time.Duration < stats.end) {
             lastInput = id;
             ComPtr<IMFMediaBuffer> buffer;
             PROBE_CHECK(converter.convert(context.Get(),texture.Get(),&buffer));
@@ -194,9 +194,9 @@ struct Measurement {
         DWORD sessionId = 0;
         PROBE_CHECK(remoteSession(sessionId));
         PROBE_CHECK(setup());
-        if (mode != "capture") PROBE_CHECK(converter.open(device.Get(),context.Get(),hz));
-        if (mode == "hardware" || mode == "software")
-            PROBE_CHECK(encoder.open(mode == "hardware",hz));
+        if (mode != "capture") PROBE_CHECK(converter.open(device.Get(),context.Get(),hz,mode=="dxgi"));
+        if (mode == "hardware" || mode == "software" || mode == "dxgi")
+            PROBE_CHECK(encoder.open(mode != "software",hz,mode=="dxgi" ? device.Get() : nullptr));
         if (record) {
             encoder.recording = CreateFileW(L"HarborProbe.h264",GENERIC_WRITE,0,nullptr,
                 CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
@@ -249,7 +249,7 @@ struct Measurement {
                     converted.samples,converted.sustained(),encoded.samples,encoded.sustained(),
                     encoded.fps(),encoded.longRatio(),encoder.skipped,encoder.unmatched,encoder.bytes,
                     finalCPU.percent(baseline).c_str());
-        return captured.samples > 1 && (!converter.processor || converted.samples > 1)
+        return captured.samples > 1 && (!converter.gpu.processor || converted.samples > 1)
             && (!encoder.transform || (encoded.samples > 1 && !encoder.unmatched)) ? S_OK : E_FAIL;
     }
 };

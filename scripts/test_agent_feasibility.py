@@ -36,6 +36,12 @@ class Evidence(unittest.TestCase):
         with self.assertRaises(ValueError):
             summarize(self.rows[:-1])
 
+    def test_dxgi_is_an_independent_path(self):
+        direct = [dict(row,mode="dxgi") for row in self.rows]
+        self.assertEqual(summarize(direct)["candidate"],120)
+        with self.assertRaises(ValueError):
+            summarize(direct[:-1]+self.rows[-1:])
+
 
 if __name__ == "__main__":
     unittest.main()

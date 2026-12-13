@@ -90,11 +90,11 @@ int main(int argc, char **argv) {
     bool record = argc == 6;
     if (argc != 1) {
         if (argc < 4 || argc > 6 || std::string(argv[1]) != "--measure" ||
-            (record && (std::strcmp(argv[5],"--record") || (mode != "hardware" && mode != "software"))) ||
-            (mode != "capture" && mode != "convert" && mode != "hardware" && mode != "software") ||
+            (record && (std::strcmp(argv[5],"--record") || (mode != "hardware" && mode != "software" && mode != "dxgi"))) ||
+            (mode != "capture" && mode != "convert" && mode != "hardware" && mode != "software" && mode != "dxgi") ||
             ((hz=parse(argv[2])) != 30 && hz != 60 && hz != 120 && hz != 144) ||
             (seconds=parse(argv[3])) < 1 || seconds > 120) {
-            std::fputs("Usage: HarborProbe.exe [--measure 30|60|120|144 seconds [capture|convert|hardware|software] [--record]]\n",stderr);
+            std::fputs("Usage: HarborProbe.exe [--measure 30|60|120|144 seconds [capture|convert|hardware|software|dxgi] [--record]]\n",stderr);
             return 2;
         }
     }
