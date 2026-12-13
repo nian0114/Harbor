@@ -1,0 +1,146 @@
+import Foundation
+import Darwin
+
+/// Only these fields cross the local socket. Hook stdin may include prompts,
+/// tool arguments, answers and transcript paths.
+struct ClaudeHookEvent: Codable {
+    enum Kind: String, Codable { case start, working, permission, idle, unknown, rateLimit, ended }
+    let session: String
+    let kind: Kind
+
+    static func parse(_ data: Data) throws -> Self {
+        struct Input: Decodable {
+            let session_id: String
+            let hook_event_name: String
+            let notification_type: String?
+            let error: String?
+            let agent_id: String?
+        }
+        guard data.count <= 1024 * 1024 else { throw CollaborationError.invalidMessage }
+        let input = try JSONDecoder().decode(Input.self, from: data)
+        guard !input.session_id.isEmpty, input.session_id.utf8.count <= 256,
+              input.agent_id == nil else { throw CollaborationError.invalidMessage }
+        let kind: Kind
+        switch input.hook_event_name {
+        case "SessionStart": kind = .start
+        case "UserPromptSubmit", "PreToolUse", "PostToolUse": kind = .working
+        case "PermissionRequest": kind = .permission
+        case "Notification":
+            switch input.notification_type {
+            case "idle_prompt": kind = .idle
+            case "permission_prompt", "elicitation_dialog", "elicitation_url_dialog": kind = .permission
+            default: kind = .unknown
+            }
+        case "StopFailure": kind = input.error == "rate_limit" ? .rateLimit : .unknown
+        case "Stop", "Interrupt": kind = .unknown
+        case "SessionEnd": kind = .ended
+        default: throw CollaborationError.invalidMessage
+        }
+        return Self(session: PersistentSessionReference.fingerprint(input.session_id), kind: kind)
+    }
+}
+
+public final class ClaudeHook {
+    private let socket = BoardSocket()
+    private let directory: String
+    private let lock = NSLock()
+    private var parent: (pid_t, UInt64)?
+    private var session: String?
+    private var input = AgentAvailability.Input.unknown
+    private var limit: AgentRateLimitEvent?
+    private var idleUntil: TimeInterval = 0
+    private var generation: UInt64?
+    private var failed = false
+
+    public static func forward(path: String) {
+        do {
+            var data = Data()
+            while let bytes = try FileHandle.standardInput.read(upToCount:65536), !bytes.isEmpty {
+                data.append(bytes)
+                guard data.count <= 1024 * 1024 else { return }
+            }
+            let event = try ClaudeHookEvent.parse(data)
+            _ = try BoardSocket.request(path:path,payload:JSONEncoder().encode(event))
+        } catch {
+            // An unavailable observer must not affect Claude's approval decisions.
+        }
+    }
+
+    public init() throws {
+        directory = "/tmp/harbor-hook-" + UUID().uuidString
+        guard mkdir(directory,0o700) == 0 else { throw CollaborationError.storage }
+        do {
+            try socket.start(path:directory+"/events") { [weak self] peer, bytes in
+                if bytes.count <= 512, let event = try? JSONDecoder().decode(ClaudeHookEvent.self,from:bytes),
+                   let process = Self.process(peer), let parent = Self.process(process.kp_eproc.e_ppid) {
+                    let start = parent.kp_proc.p_starttime
+                    let birth = UInt64(start.tv_sec) * 1_000_000 + UInt64(start.tv_usec)
+                    self?.receive(event,pid:process.kp_eproc.e_ppid,birth:birth)
+                }
+                return Data([1])
+            }
+        } catch { rmdir(directory); throw error }
+    }
+
+    private static func process(_ pid: pid_t) -> kinfo_proc? {
+        var mib: [Int32] = [CTL_KERN,KERN_PROC,KERN_PROC_PID,pid]
+        var info = kinfo_proc(), size = MemoryLayout<kinfo_proc>.size
+        guard pid > 0, sysctl(&mib,4,&info,&size,nil,0) == 0, size > 0 else { return nil }
+        return info
+    }
+
+    deinit { socket.stop(); rmdir(directory) }
+
+    public func sample(_ observation: AgentProcessObservation, inputGeneration: UInt64)
+        -> (input: AgentAvailability.Input, limit: AgentRateLimitEvent?)? {
+        lock.lock(); defer { lock.unlock() }
+        guard !failed, let parent, observation.suggestedTool == .claude,
+              observation.pid == Int64(parent.0), observation.birth == parent.1 else { return nil }
+        if input == .idle && (generation != inputGeneration || ProcessInfo.processInfo.systemUptime >= idleUntil) {
+            input = .unknown
+        }
+        generation = inputGeneration
+        return (input,limit)
+    }
+
+    public func configure(_ plan: AgentLaunchPlan, executable: String) throws -> AgentLaunchPlan {
+        guard executable.hasPrefix("/"), plan.arguments.count <= 254,
+              !plan.arguments.contains(where:{ $0 == "--settings" || $0.hasPrefix("--settings=") || $0 == "--bare" })
+        else { throw AgentLaunchError.invalidArguments }
+        let command = "exec '" + executable.replacingOccurrences(of:"'",with:"'\\''") + "' claude-hook " + directory + "/events"
+        let handler: [String:Any] = ["type":"command","command":command,"timeout":3]
+        let events = ["SessionStart","UserPromptSubmit","PreToolUse","PostToolUse","PermissionRequest",
+                      "Notification","Stop","StopFailure","Interrupt","SessionEnd"]
+        let hooks = Dictionary(uniqueKeysWithValues:events.map { ($0,[["hooks":[handler]]]) })
+        let data = try JSONSerialization.data(withJSONObject:["hooks":hooks])
+        var args = plan.arguments
+        args.insert(contentsOf:["--settings",String(decoding:data,as:UTF8.self)],at:1)
+        return AgentLaunchPlan(arguments:args,environment:plan.environment,directory:plan.directory)
+    }
+
+    func receive(_ event: ClaudeHookEvent, pid: pid_t, birth: UInt64) {
+        lock.lock(); defer { lock.unlock() }
+        if parent == nil, event.kind == .start {
+            parent = (pid,birth)
+            session = event.session
+        }
+        guard let parent, parent == (pid,birth), !failed else { return }
+        guard session == event.session else { failed = true; return }
+        if input == .ended { return }
+        switch event.kind {
+        case .start, .unknown: input = .unknown
+        case .working: input = .working
+        case .permission: input = .permission
+        case .ended: input = .ended
+        case .idle:
+            // An idle notification is useful only briefly, and never while
+            // a permission dialog is pending.
+            guard input == .unknown else { return }
+            input = .idle
+            idleUntil = ProcessInfo.processInfo.systemUptime + 3
+        case .rateLimit:
+            input = .unknown
+            limit = AgentRateLimitEvent(id:UUID().uuidString,at:Date(),source:.structured)
+        }
+    }
+}

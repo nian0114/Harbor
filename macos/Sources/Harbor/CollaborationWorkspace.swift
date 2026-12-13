@@ -1,4 +1,5 @@
 import AppKit
+import CHarbor
 import HarborKit
 
 private final class CollaborationSurface:NSView {
@@ -475,7 +476,27 @@ final class CollaborationWorkspace:NSObject {
             guard let observation=candidate else { continue }
             observations[member.id]=observation
         }
-        do { try localRuntime.synchronize(observations); runtimeFailure=false }
+        do {
+            try localRuntime.synchronize(observations)
+            for member in editor.graph.members where member.tool == .claude {
+                guard let binding = member.binding, let leaf = boundLeaf(binding) as? AgentTermTab,
+                      leaf.channel == editor.graph.id, leaf.memberID == member.id,
+                      let observation = observations[member.id], let session = leaf.session,
+                      let hook = leaf.claudeHook, var state = board.snapshot.availability[member.id],
+                      state.processIdentity == observation.identity else { continue }
+                let signal = hook.sample(observation,inputGeneration:hb_session_input_generation(session.sess))
+                let input = signal?.input ?? .unknown
+                if let limit = signal?.limit, limit.at > (state.cooldown.last429At ?? .distantPast) {
+                    try board.rateLimit(member:member.id,event:limit)
+                }
+                if state.input != input || state.agentVerified != (signal != nil) {
+                    state.input = input
+                    state.agentVerified = signal != nil
+                    try board.updateAvailability(member:member.id,state,at:Date())
+                }
+            }
+            runtimeFailure=false
+        }
         catch { runtimeFailure=true }
         updateCommunicationStatus()
     }
@@ -515,7 +536,9 @@ final class CollaborationWorkspace:NSObject {
         if runtimeFailure { label.stringValue=L("对讲机 · 本地通道不可用") }
         else if editor.graph.members.first(where:{ $0.id == id })?.binding?.hostID != nil { label.stringValue=L("对讲机 · 远端通道待接入") }
         else if localRuntime.attachments[id] == nil { label.stringValue=state?.input == .ended ? L("对讲机 · 连接中断") : L("对讲机 · 等待本地进程") }
-        else { label.stringValue=state?.contractAcknowledged == true ? L("对讲机 · 契约已确认，输入状态待验证") : L("对讲机 · 契约待确认") }
+        else if state?.contractAcknowledged == true && state?.agentVerified == true {
+            label.stringValue = L("对讲机 · 契约已确认")
+        } else { label.stringValue=state?.contractAcknowledged == true ? L("对讲机 · 契约已确认，输入状态待验证") : L("对讲机 · 契约待确认") }
     }
     private func showCommunicationContract(_ id:UUID) {
         synchronizeLocalRuntime()

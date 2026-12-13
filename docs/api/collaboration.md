@@ -239,6 +239,24 @@ rebuilding active editors. Owner actions have no design Undo entry. Safe input
 adapters, actual CLI dispatch, live output-based 429 recognition and the full
 runtime navigation/message surface remain separate implementation work.
 
+## Local Claude Code events
+
+New local Claude members launched by Harbor use a per-launch inline
+`--settings` object following the [Claude Code hook reference](https://code.claude.com/docs/en/hooks).
+Harbor preserves existing processes and explicit `--settings` or `--bare` launches.
+The child reads at most 1 MiB of hook JSON. Only a session digest and event category
+go to a private per-launch Unix socket. The observer checks the hook process parent
+against the foreground CLI PID and start time. An unmatched process or changed
+session has no verified input state. This is lifecycle evidence, not binary attestation.
+
+`UserPromptSubmit` and tool activity indicate working. Permission prompts suspend
+readiness. `Stop` clears readiness. Only `Notification.idle_prompt` from an inactive
+turn can signal idle, for at most three seconds and invalidated by new local input.
+The hook never supplies an approval decision. `StopFailure.error=rate_limit` records
+a structured cooldown with an estimated reset. No transcript or prompt parsing
+is used. Contract acknowledgment, pause, connection and cooldown checks remain
+independent. These observations alone do not send keystrokes.
+
 ## Native editor and session integration
 
 The macOS New Tab menu opens an AppKit collaboration workspace. Its design view

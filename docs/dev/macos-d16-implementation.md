@@ -1,6 +1,6 @@
 # macOS ab87a43 → d16a114 增量实施
 
-2026-12-13 Task 20 已增加 [Board 未确认消息分页](../api/collaboration.md) 与幂等回执。成员重连后可用 `board pending` 主动拉取，按 UUID 去重。Board 本机测试覆盖已确认游标、接收人范围、撤销和重复确认。官方 CLI 空闲信号、自动投递及 SSH 远端通道待完成。
+2026-12-13 Task 20 已增加 [Board 未确认消息分页](../api/collaboration.md) 与幂等回执。成员重连后可用 `board pending` 主动拉取，按 UUID 去重。Board 本机测试覆盖已确认游标、接收人范围、撤销和重复确认。Claude Code 2.1.197 在隔离目录使用本机 HTTP 429 服务，真实 CLI 已回传工作中与限流信号。权限和空闲通知目前用合成事件验证，真实交互空闲、自动投递及 SSH 远端通道待完成。
 
 2026-12-13 Task 19 已加入 [Helper 桌面与资源管理器目录接收入口](windows-helper.md)。Windows OLE 和 Shell 接口已交叉编译，文件树校验、分块读取后的完整性、冲突清理、目录 URL 与歧义拒绝已做本机测试。反向传输保留文件剪贴板。Windows 实机落盘与鼠标目标、其他协议的 UI 补验仍在进行。
 
