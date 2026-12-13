@@ -190,12 +190,12 @@ int main() {
     assert(pending.submit(500,5,50,false,true,60));
     assert(pending.submit(600,6,60,false,true,30));
     assert(pending.submit(700,7,60,true,true,30));
-    for (int pts : {500,400,600,700}) {
+    for (int pts : {500,600,400,700}) {
         int tier=0;
         int64_t stamp=0;
         assert(pending.take(pts,&stamp,&refresh,&share,&tier) && share);
         assert(tier==(pts==400?120:pts==500?60:30));
-        changedRate.record(false,tier,stamp);
+        changedRate.record(false,tier,stamp,refresh);
     }
     assert(changedRate.software[0]==1 && changedRate.software[1]==1 &&
            changedRate.software[2]==1 && changedRate.refreshes==1);

@@ -273,9 +273,9 @@ class Preview {
             Encoder::Sink sink;
             if (deliver) {
                 auto out=encodedSize(size.Width,size.Height);
-                sink=[this,out,hw=choice.hardware](auto sample,auto capture,auto encoded,int tier) {
+                sink=[this,out,hw=choice.hardware](auto sample,auto capture,auto encoded,int tier,bool refresh) {
                     if (closed->fired || !deliver(sample,out.width,out.height,capture,encoded)) return false;
-                    sharedOutputs.record(hw,tier,capture);
+                    sharedOutputs.record(hw,tier,capture,refresh);
                     outputWatchdog.sent(capture/100,now());
                     return true;
                 };

@@ -28,7 +28,7 @@ static int64_t now() {
 
 #define MF_CHECK(call) do { const HRESULT hr_=(call); if (FAILED(hr_)) return hr_; } while (0)
 struct Encoder {
-    using Sink=std::function<bool(std::span<const uint8_t>,uint64_t,uint64_t,int)>;
+    using Sink=std::function<bool(std::span<const uint8_t>,uint64_t,uint64_t,int,bool)>;
     HRESULT setBitrate(unsigned mbps) {
         ComPtr<ICodecAPI> codec;
         MF_CHECK(transform.As(&codec));
@@ -225,7 +225,7 @@ struct Encoder {
             BYTE* data=nullptr;
             DWORD size=0;
             MF_CHECK(buffer->Lock(&data,nullptr,&size));
-            bool ok=captured>=0 && encoded>=captured && sink({data,size},captured*100,encoded*100,tier);
+            bool ok=captured>=0 && encoded>=captured && sink({data,size},captured*100,encoded*100,tier,refresh);
             MF_CHECK(buffer->Unlock());
             if (!ok) return E_ABORT;
         }
