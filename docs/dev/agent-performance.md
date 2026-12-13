@@ -2,6 +2,8 @@
 
 ## M9 可见窗口呈现停顿
 
+基于 `3b944443` 将绑定时的 5 秒等待限制在首个关键帧提交前。提交后只按可见窗口的呈现进度判断停顿。19 项 RemoteAppRenderingTests 通过，模拟缺失关键帧、提交后遮挡超过 5 秒及恢复可见后首帧呈现。尚未在 Windows 联验中实际切换桌面或最小化窗口。
+
 2026-12-13 基于 `b82649bd`，RemoteApp 窗口有 Agent 帧等待呈现时，连续一秒未呈现更新帧即回退。持续提交与重复回调不会推迟超时。窗口被遮挡时暂停检查，重新可见后重新计时。静止且没有待呈现帧时不计时。
 
 内建屏 1、120 Hz、低电量关闭，18 项 RemoteAppRenderingTests 通过。单独复测 `testStalledPresentationRestoresNativeCanvasWithinTwoSeconds`，在监测器注入无呈现回调的待显示帧，到 Metal 实际呈现原生画面耗时 1023.73 ms。最新原生纹理、窗口位置、焦点与会话保持。未模拟整个 GPU 或主线程停顿，Windows 跨机回退仍待验证。

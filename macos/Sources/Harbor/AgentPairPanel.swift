@@ -19,12 +19,18 @@ extension PairedFrameSample.Display {
 #endif
 
 struct AgentPresentationWatchdog {
+    private var awaitingKeyframeSince: Double?
     private var submitted: UInt64 = 0
     private var shown: UInt64 = 0
     private var waitingSince: Double?
 
+    mutating func requestKeyframe(at now: Double) {
+        awaitingKeyframeSince = now
+    }
+
     mutating func submit(_ serial: UInt64, at now: Double) {
         guard serial > submitted else { return }
+        awaitingKeyframeSince = nil
         submitted = serial
         if waitingSince == nil { waitingSince = now }
     }
@@ -36,6 +42,7 @@ struct AgentPresentationWatchdog {
     }
 
     mutating func expiredStart(at now: Double, visible: Bool) -> Double? {
+        if let start = awaitingKeyframeSince, now-start >= 5 { return start }
         guard visible, submitted > shown else { waitingSince = nil; return nil }
         guard let waitingSince else { self.waitingSince = now; return nil }
         return now-waitingSince >= 1 ? waitingSince : nil
@@ -109,7 +116,6 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     private var targetValid: (() -> Bool)?
     private var firstAgentSerial: UInt64?
     private var switched = false
-    private var bindingDeadline = ContinuousClock.now
     private var mode = RemoteDesktopSettings.VideoMode.native
     var bound: Bool { targetValid != nil }
 
@@ -136,7 +142,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         self.mode = mode
         target = entry.canvas
         targetValid = valid
-        bindingDeadline = .now + .seconds(5)
+        presentationWatchdog.requestKeyframe(at:CACurrentMediaTime())
         control.send(content:Data([1]),completion:.contentProcessed { [weak self] error in
             if error != nil { self?.close() }
         })
@@ -595,7 +601,6 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         guard active else { return }
         if let valid = targetValid {
             guard valid() else { fallback(L("窗口身份变化")); return }
-            if !switched && ContinuousClock.now >= bindingDeadline { fallback(L("画面呈现失败")); return }
         }
         if decodeWatchdog.started == nil && !queue.isEmpty && queue[next] == nil {
             if let stalledSince {
