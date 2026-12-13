@@ -63,17 +63,21 @@ final class AgentH264 {
     }
 
     static func verify(_ image: CVPixelBuffer, serial: UInt64) -> Bool {
+        marker(image) == UInt32(truncatingIfNeeded:serial)
+    }
+
+    static func marker(_ image: CVPixelBuffer) -> UInt32? {
         guard CVPixelBufferGetWidth(image) >= 192, CVPixelBufferGetHeight(image) >= 96,
-              CVPixelBufferLockBaseAddress(image,.readOnly) == 0 else { return false }
+              CVPixelBufferLockBaseAddress(image,.readOnly) == 0 else { return nil }
         defer { CVPixelBufferUnlockBaseAddress(image,.readOnly) }
         guard let y = CVPixelBufferGetBaseAddressOfPlane(image,0)?.assumingMemoryBound(to:UInt8.self)
-            else { return false }
+            else { return nil }
         let stride = CVPixelBufferGetBytesPerRowOfPlane(image,0)
         var marker = [UInt8](repeating:0,count:128*32*4)
         for row in 0..<32 {
             for x in 0..<128 { marker[(row*128+x)*4+1] = y[(64+row)*stride+64+x] }
         }
         var id: UInt32 = 0
-        return hb_marker_read(marker,marker.count,512,&id) && id == UInt32(truncatingIfNeeded:serial)
+        return hb_marker_read(marker,marker.count,512,&id) ? id : nil
     }
 }

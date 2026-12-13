@@ -5,6 +5,36 @@ import Metal
 @testable import Harbor
 
 final class AgentVideoTests: XCTestCase {
+    func testPairedSampleUsesVisibleMarkersAndIgnoresTransportSequenceGaps() throws {
+        XCTAssertNil(PairedFrameSample(target:90))
+        var sample = try XCTUnwrap(PairedFrameSample(target:120))
+        var link = AgentLinkStats()
+        XCTAssertTrue(link.beginProbe(at:10))
+        var stamp = UInt64(9_000_000_000).littleEndian
+        let reply = Data([2,1,60,0,0,0,0,0])+withUnsafeBytes(of:&stamp) { Data($0) }
+        XCTAssertTrue(link.accept(reply,at:10.002))
+        func show(_ serial: UInt64,_ marker: UInt32?,_ time: Double) {
+            sample.submit(serial,marker:marker,hd:true,times:.init(tier:60,capture:time-1.021))
+            sample.presented(serial,at:time,link:link)
+        }
+        show(1,1,10.1)
+        show(2,2,11.2)
+        show(4,2,11.205)
+        show(5,nil,11.206)
+        show(7,3,11.208)
+        show(8,5,11.224)
+        let result = sample.report
+        XCTAssertEqual(result.pacing.targetFPS,120)
+        XCTAssertEqual(result.pacing.measured,3)
+        XCTAssertEqual(result.pacing.lostFrames,1)
+        XCTAssertEqual(result.pacing.longIntervals,1)
+        XCTAssertEqual(result.pacing.rejected,1)
+        XCTAssertEqual(result.unreadable,1)
+        XCTAssertEqual(result.latencyCount,3)
+        XCTAssertEqual(try XCTUnwrap(result.p95MS),20,accuracy:0.001)
+        XCTAssertEqual(try XCTUnwrap(result.maxClockErrorMS),1,accuracy:0.001)
+    }
+
     func testCongestedSenderRestartsAtRealIDR() throws {
         guard let path = ProcessInfo.processInfo.environment["HARBOR_RECOVERY_FIXTURE"] else {
             throw XCTSkip("Requires the C++ picture queue fixture")
@@ -18,7 +48,7 @@ final class AgentVideoTests: XCTestCase {
             let count = header.withUnsafeBytes { Int(UInt32(littleEndian:$0.loadUnaligned(fromByteOffset:40,as:UInt32.self))) }
             let record = header + (try XCTUnwrap(file.read(upToCount:count)))
             let (picture,_) = try decoder.decode(record,serial:UInt64(index+1))
-            XCTAssertTrue(AgentH264.verify(picture,serial:UInt64(source)))
+            XCTAssertEqual(AgentH264.marker(picture),UInt32(source))
         }
         XCTAssertNil(try file.read(upToCount:1))
     }

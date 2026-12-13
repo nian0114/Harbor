@@ -37,6 +37,9 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     private let measurements = NSTextField(labelWithString:"")
     private let encodingFallback = NSTextField(labelWithString:"")
     private var stats = AgentLinkStats()
+    #if DEBUG
+    private var sample = PairedFrameSample(target:ProcessInfo.processInfo.environment["HARBOR_REMOTEAPP_MARKER_FPS"].flatMap(Int.init))
+    #endif
     private var pressure = AgentPressure()
     private var timings = [UInt64:FramePacingStats.Times]()
     private var lastPresentation: UInt64 = 0
@@ -172,6 +175,12 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     func show() { window.makeKeyAndOrderFront(nil) }
     @objc func close() { window.close() }
     func windowWillClose(_ notification: Notification) {
+        #if DEBUG
+        if bound, let report = sample?.report, let json = try? JSONEncoder().encode(report) {
+            print("RemoteApp marker " + String(decoding:json,as:UTF8.self))
+        }
+        sample = nil
+        #endif
         if bound {
             session?.agentFallback = AgentFallback(failure?.0 ?? L("共享已结束"),canvas:target,
                                                    since:failure?.1 ?? CACurrentMediaTime())
@@ -319,8 +328,14 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         guard decodeWatchdog.started == nil, let data = queue.removeValue(forKey:next) else { return }
         decodeWatchdog.started = CACurrentMediaTime()
         let serial = next
+        #if DEBUG
+        let measure = sample != nil && bound
+        #endif
         decodeQueue.async { [weak self,decoder] in
             let frame = try? decoder.decode(data,serial:serial)
+            #if DEBUG
+            let marker = measure ? frame.flatMap { AgentH264.marker($0.0) } : nil
+            #endif
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.authenticated else { return }
                 guard let frame else { self.fallback(L("视频解码失败")); return }
@@ -343,7 +358,19 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                             guard abs(ratio-1) <= 0.05 else { self.fallback(L("画面比例不匹配")); return }
                         }
                         if first { self.firstAgentSerial = serial }
+                        #if DEBUG
+                        if measure && !refresh {
+                            var timing = frame.1
+                            timing.submit = CACurrentMediaTime()
+                            self.sample?.submit(serial,marker:marker,
+                                hd:CVPixelBufferGetWidth(frame.0)==1920 && CVPixelBufferGetHeight(frame.0)==1080,
+                                times:timing)
+                        }
+                        #endif
                         guard target.displayAgent(frame.0,serial:serial,first:first,presented:{ [weak self] seq,time in
+                            #if DEBUG
+                            if let self { self.sample?.presented(seq,at:time,link:self.stats) }
+                            #endif
                             self?.presented(seq,at:time)
                             guard let self, !self.switched, self.firstAgentSerial == seq,
                                   self.targetValid?() == true, self.grant != nil else { return }
