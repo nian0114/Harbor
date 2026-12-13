@@ -33,6 +33,32 @@ final class AgentVideoTests: XCTestCase {
         XCTAssertEqual(result.latencyCount,3)
         XCTAssertEqual(try XCTUnwrap(result.p95MS),20,accuracy:0.001)
         XCTAssertEqual(try XCTUnwrap(result.maxClockErrorMS),1,accuracy:0.001)
+        XCTAssertEqual(result.latencyVerdict,.inconclusive)
+    }
+
+    func testPairedLatencyVerdictIncludesClockUncertaintyAndMissingSamples() throws {
+        var link = AgentLinkStats()
+        XCTAssertTrue(link.beginProbe(at:10))
+        var stamp = UInt64(9_000_000_000).littleEndian
+        let reply = Data([2,1,60,0,0,0,0,0])+withUnsafeBytes(of:&stamp) { Data($0) }
+        XCTAssertTrue(link.accept(reply,at:10.004))
+        func report(_ delay: Double, missing: Bool = false) throws -> PairedFrameSample.Report {
+            var sample = try XCTUnwrap(PairedFrameSample(target:60))
+            for serial in 1...3 {
+                let time = 10.5+Double(serial)
+                let capture = missing && serial == 3 ? nil : time-1.002-delay/1000
+                sample.submit(UInt64(serial),marker:UInt32(serial),hd:true,times:.init(capture:capture))
+                sample.presented(UInt64(serial),at:time,link:link)
+            }
+            return sample.report
+        }
+        XCTAssertEqual(try report(47).latencyVerdict,.withinLimit)
+        XCTAssertEqual(try report(53).latencyVerdict,.overLimit)
+        XCTAssertEqual(try report(47,missing:true).latencyVerdict,.inconclusive)
+        let uncertain = try report(49)
+        XCTAssertEqual(uncertain.latencyVerdict,.inconclusive)
+        XCTAssertEqual(try XCTUnwrap(uncertain.p95LowerMS),47,accuracy:0.001)
+        XCTAssertEqual(try XCTUnwrap(uncertain.p95UpperMS),51,accuracy:0.001)
     }
 
     func testCongestedSenderRestartsAtRealIDR() throws {
