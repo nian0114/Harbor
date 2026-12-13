@@ -10,6 +10,12 @@ Both peers know the selected mode and reference file before the test starts. The
 
 The receiver replies with `pong` only after verifying the entire expected input. This receipt covers byte integrity. The viewer reports decode and presentation independently. Production pairing, flow control and recovery messages remain unspecified for this test ALPN.
 
+### Live reset trial
+
+With `--reset --app PATH`, a live encoder sends a 16-byte HAV2 preamble on stream 0 and one picture on each client unidirectional stream. Sequence n uses stream ID 2 + 4 × (n − 1). After sending the header for picture 241, the sender resets that stream with application code 1. The receiver drops partial data. After a gap it waits up to two 120 Hz periods from the first later picture before releasing subsequent records. Late streams return credit without entering the decoder.
+
+The decoder skips broken dependencies and sends a single byte 0x01 on the reverse direction of stream 0 to request IDR. The client forwards that request to the test encoder. The final pong marks delivery through sequence 720 including the intentional gap. Viewer JSON reports the final sequence as received, successful H.264 decodes as decodedPictures, and recovery presentation times in local monotonic seconds as recoveryPresentations.
+
 ## HAV1 stream
 
 Use an ordered binary byte stream. Each record has a 20-byte header followed by one tightly packed update rectangle. All integers are unsigned little-endian. The canvas is fixed at 1280 × 720, top-left origin, BGRA8 with alpha 255.

@@ -142,6 +142,7 @@ private final class LiveReceiver {
     private var allowance = 32
     private var feedback: DispatchSourceRead?
     private var resets = 0
+    private var waitingFor: UInt64?
 
     func accept(_ connection: NWConnection) {
         connection.stateUpdateHandler = { [self] state in
@@ -177,19 +178,21 @@ private final class LiveReceiver {
             guard let meta = connection.metadata(definition:NWProtocolQUIC.definition) as? NWProtocolQUIC.Metadata,
                   meta.streamIdentifier % 4 == 2 else { return }
             let serial = meta.streamIdentifier/4+1
-            guard serial >= next, serial <= 720, pending[serial] == nil else { exit(21) }
+            guard serial <= 720, pending[serial] == nil else { exit(21) }
+            allowance += 1
+            meta.localMaxStreamsUnidirectional = allowance
+            connection.cancel()
             if error != nil {
                 resets += 1
+                guard serial >= next else { return }
                 pending[serial] = Data()
             } else {
+                guard serial >= next else { return }
                 guard done, let bytes, bytes.count >= 49, bytes.prefix(4) == Data("HAV2".utf8),
                       bytes.withUnsafeBytes({ UInt64(littleEndian:$0.loadUnaligned(fromByteOffset:16,as:UInt64.self)) }) == serial,
                       bytes.withUnsafeBytes({ Int(UInt32(littleEndian:$0.loadUnaligned(fromByteOffset:40,as:UInt32.self))) }) == bytes.count-48 else { exit(22) }
                 pending[serial] = bytes
             }
-            allowance += 1
-            meta.localMaxStreamsUnidirectional = allowance
-            connection.cancel()
             flush()
         }
     }
@@ -201,6 +204,17 @@ private final class LiveReceiver {
             next += 1
         }
         guard pending.count <= 32 else { exit(23) }
+        // A late RESET_STREAM must not hold all subsequent pictures hostage.
+        // The decoder handles sequence gaps and suppresses dependent pictures.
+        if !pending.isEmpty, waitingFor != next {
+            let missing = next
+            waitingFor = missing
+            DispatchQueue.main.asyncAfter(deadline:.now()+2.0/120) { [self] in
+                guard next == missing, let first = pending.keys.min() else { return }
+                next = first
+                flush()
+            }
+        }
         if next == 721 {
             guard resets == 1 else { exit(24) }
             control.send(content:Data("pong".utf8),completion:.contentProcessed { error in
