@@ -61,6 +61,29 @@ final class BoardOwnerActionTests:XCTestCase {
         _=try board.workAction(id:id,kind:.approve,work:work,run:run,reason:"Must be recorded",at:now)
         XCTAssertEqual(board.snapshot.ownerActions?.count,1);XCTAssertEqual(board.snapshot.engine.runs[work.id]?.phase,.passed)
     }
+    func testOwnerReasonRequiresConsentAndCurrentTargetTicket() throws {
+        let (graph,_,board)=try fixture(), member=graph.members[0], process=UUID()
+        let target=graph.works[0], review=graph.works[1]
+        let credential=try board.register(member:member.id,process:process)
+        var observed=AgentAvailability()
+        observed.connected=true; observed.agentVerified=true; observed.processIdentity=process; observed.input = .idle
+        try board.updateAvailability(member:member.id,observed,at:now)
+        try board.hello(credential)
+        for share in [false,true,false] {
+            let run=try XCTUnwrap(board.snapshot.engine.runs[review.id])
+            let id=UUID(), reason="Repair round \(run.round)"
+            let receipt=try board.workAction(id:id,kind:.repair,work:review,run:run,target:target.id,
+                                             reason:reason,shareWith:share ? target : nil,at:now)
+            XCTAssertEqual(receipt.sharedWithRepairTeam == true,share)
+            XCTAssertThrowsError(try board.workAction(id:id,kind:.repair,work:review,run:run,target:target.id,
+                                                      reason:reason,shareWith:share ? nil : target,at:now))
+            XCTAssertNil(try board.task(target.id,credential:credential).ownerRepairReason)
+            XCTAssertEqual(try board.claim(at:now).count,1)
+            let task=try board.task(target.id,credential:credential)
+            XCTAssertEqual(task.ownerRepairReason,share ? reason : nil)
+            XCTAssertTrue(board.snapshot.messages.isEmpty)
+        }
+    }
     func testPauseAndResumeKeepCooldownConnectionAndPermissionGatesIndependent() throws {
         let (graph,_,board)=try fixture(),member=graph.members[0],process=UUID()
         let credential=try board.register(member:member.id,process:process)

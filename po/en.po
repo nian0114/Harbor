@@ -10450,6 +10450,12 @@ msgid "退回工作"
 msgstr "Rework Target"
 
 #. macOS collaboration owner controls
+msgid "向本轮返工成员共享原因（可能发送给模型）"
+msgstr "Share the reason with this round’s assignees (may reach the model)"
+
+msgid "已授权共享返工原因"
+msgstr "Sharing authorized for this repair"
+
 msgid "判定或邀请原因（必填）"
 msgstr "Decision or Invitation Reason (Required)"
 
