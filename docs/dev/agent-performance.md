@@ -1,5 +1,9 @@
 # Agent 与 RemoteApp 帧统计
 
+## 2026-12-14 · 配对窗口双缓冲
+
+Task 28、29 基于 `cd0828db`，独立查看与同窗口增强在 Metal 使用两个 drawable。回退时恢复原窗口缓冲配置。21 项渲染测试通过，真实 VideoToolbox 解码样本配合本机受控窗口，核对增强时两个、回退后三个 drawable，停滞回退分别为 1018.31、1021.73 ms。尚未测量 Windows 源端跨机延迟。
+
 ## 2026-12-14 · 限速计时复测
 
 基于 `eaa6949c`，改用限速起点和累计载荷计算下一帧发送时刻，消除轮询误差叠加。运行 `python3 scripts/test-agent-quic.py --app .cache/prd-macos-audit/Harbor.app --adaptive --seconds 60`，内建屏 1、120 Hz、低电量关闭。Mac 本机 VideoToolbox 拖动场景 1080p120，三轮各接收 7200 帧。第 2 至 3 秒预算 17469 字节，按整帧开流均发送 96 帧共 17580 字节。之前相同预算下实际开流仅 85 帧。

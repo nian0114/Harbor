@@ -111,6 +111,7 @@ final class AgentVideo: NSObject, NSWindowDelegate {
     static func pairedWindow(onClose: @escaping () -> Void) -> AgentVideo? {
         guard let screen = NSScreen.main, let viewer = AgentVideo(screen:screen) else { return nil }
         viewer.standalone = false
+        viewer.layer.maximumDrawableCount = 2
         viewer.onClose = onClose
         return viewer
     }

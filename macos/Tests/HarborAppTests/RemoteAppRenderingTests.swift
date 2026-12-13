@@ -198,6 +198,9 @@ final class RemoteAppRenderingTests: XCTestCase {
         pixels.withUnsafeBytes { canvas.receiveSurface($0.baseAddress!,width:4,height:3) }
         var seen = false
         var presented = [UInt64]()
+        let layer = try XCTUnwrap(canvas.imageLayer as? CAMetalLayer)
+        let nativeCount = layer.maximumDrawableCount
+        XCTAssertEqual(nativeCount,3)
         if hidden {
             window.orderOut(nil)
             CATransaction.flush()
@@ -214,6 +217,7 @@ final class RemoteAppRenderingTests: XCTestCase {
             if time > 0, presented.last != serial { presented.append(serial) }
             if serial == (stall || rebind ? 1 : 3) && time > 0 { seen = true }
         })
+        XCTAssertEqual(layer.maximumDrawableCount,2)
         if !stall && !rebind {
             // No main-loop turn before the last update, then the source goes idle.
             for serial in UInt64(2)...3 {
@@ -293,6 +297,7 @@ final class RemoteAppRenderingTests: XCTestCase {
             XCTAssertNil(s.pairPanel)
         }
         XCTAssertLessThan(elapsed,2000)
+        XCTAssertEqual(layer.maximumDrawableCount,nativeCount)
         print("Agent native presentation recovery ms=\(elapsed)")
         XCTAssertTrue(window.contentView === canvas)
         XCTAssertTrue(window.firstResponder === responder)
