@@ -371,6 +371,45 @@ final class CollaborationBoardTests:XCTestCase {
         let saved = try XCTUnwrap(CollaborationBoardStorage(directory:directory).read())
         XCTAssertEqual(saved.messages.last?.id,message.id); XCTAssertEqual(saved.engine.runs[ticket.workID]?.phase,.passed)
     }
+    func testReworkSkipsSupersededAndLateNotificationsButPreservesHistory() throws {
+        var (graph,_,board,credentials) = try fixture()
+        defer { board.close() }
+        let recipient = credentials[2]
+        func post(_ round: Int) throws -> BoardMessage {
+            var request = proposal(graph)
+            request.round = round
+            request.audience = .all
+            return try board.post(request,credential:credentials[0],at:now)
+        }
+        func notice() throws -> CollaborationBoard.Notice? {
+            try board.notice(member:recipient.memberID,process:recipient.processIdentity,
+                             manual:false,alreadySent:[],at:now)
+        }
+        try board.setAutomatic(true)
+        let queued = try post(1)
+        XCTAssertEqual(try notice(),.message(queued.id))
+        graph.works[0].goal = "Updated acceptance criteria"
+        try board.updateGraph(graph)
+        let late = try post(1)
+        XCTAssertTrue(late.stale)
+        XCTAssertNil(try notice())
+        let current = try post(2)
+        XCTAssertEqual(try notice(),.message(current.id))
+        XCTAssertEqual(try board.messages(recipient).map(\.id),[queued.id,late.id,current.id])
+        let rpc = BoardRPC(board:board)
+        func pending() throws -> [UUID]? {
+            let request = BoardRPCRequest(operation:.pending,credential:recipient)
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .secondsSince1970
+            return try decoder.decode(BoardRPCReply.self,from:rpc.handle(JSONEncoder().encode(request))).messages?.map(\.id)
+        }
+        XCTAssertEqual(try pending(),[queued.id,late.id,current.id])
+        XCTAssertTrue(try board.acknowledge(queued.id,credential:recipient))
+        XCTAssertTrue(try board.acknowledge(late.id,credential:recipient))
+        XCTAssertEqual(try pending(),[current.id])
+        XCTAssertEqual(try notice(),.message(current.id))
+    }
+
     func testOldRoundIsRecordedButCannotAdvanceCurrentWorkAndCurrentResultNeedsExactTicket() throws {
         var (graph,_,board,credentials) = try fixture()
         let ticket = try XCTUnwrap(try board.claim(at:now).first),credential = try XCTUnwrap(credentials.first { $0.memberID == ticket.memberID })

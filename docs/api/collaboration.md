@@ -205,6 +205,10 @@ and never enter current-round evaluation. Local and SSH clients can receive
 `ok: true` and `message.stale: true` together. This confirms storage only.
 Refresh `task` and check the active ticket before acting. Replaying the old
 UUID returns the original receipt. A new result requires a fresh UUID.
+Terminal notifications only select messages from the active round of an
+existing work item. This excludes late posts and messages queued before
+rework. Explicit `pending`, `list`, `read` and `ack` retain their usual
+visibility and receipt rules for earlier rounds.
 Receipt progression is queued →
 delivered → acknowledged; delayed delivery callbacks cannot regress an ack.
 Expiry/restart preserves cooldown and messages while revoking process readiness
