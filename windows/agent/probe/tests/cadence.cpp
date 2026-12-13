@@ -106,6 +106,29 @@ int main() {
     assert(window.result==Trial::sustained && window.fps==60);
     window.update(60,604*ticks,241,201,0);
     assert(window.result==Trial::slower && window.fps==40);
+    assert(window.measuredLowerTier(60)==30);
+    for (unsigned frames : {120u,119u,118u,60u,59u,58u}) {
+        TrialWindow live;
+        live.update(120,4*ticks,240,frames,0);
+        assert(live.measuredLowerTier(120)==(frames>=119?60:frames>=59?30:0));
+    }
+    TrialWindow idleWindow;
+    idleWindow.update(120,4*ticks,120,120,0);
+    assert(!idleWindow.measuredLowerTier(120));
+    SampleClock clock;
+    uint32_t sequence=1;
+    int64_t end=0;
+    for (int hz : {120,60,30}) {
+        const int periods=120/hz;
+        auto begin=end;
+        for (int i=0;i<hz;++i) {
+            assert(clock.at(sequence,120)==end);
+            end=clock.at(sequence,120,periods);
+            clock.accepted(periods);
+            ++sequence;
+        }
+        assert(end-begin==ticks);
+    }
     TrialWindow limited;
     limited.update(120,4*ticks,120,120,0);
     assert(limited.retryLowerSourceTier(120,true));
