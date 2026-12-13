@@ -141,7 +141,43 @@ final class ClaudeHookTests: XCTestCase {
         var resumeReply: UUID? = nil
     }
 
-    private func runInteractiveClaude(awaitIdle:Bool,receipt:Bool = false,question:Question? = nil) throws {
+    func testInteractiveAutomaticHandoffAfterRateLimit() throws {
+        let directory=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:directory) }
+        var graph=CollaborationGraph()
+        graph.members=["Primary","Backup"].map { name in
+            var member=CollaborationGraph.Member(name:name,binding:.init(tabID:UUID(),paneID:UUID()))
+            member.tool = .claude
+            member.launch.estimatedCooldownSeconds=300
+            return member
+        }
+        let template=AgentPromptTemplate(name:"Review",role:.backend,prompt:"Check the API contract")
+        var work=CollaborationGraph.Work(name:"API contract")
+        work.concurrency=1
+        work.assignments=graph.members.map { .init(memberID:$0.id,role:template.role,prompt:template.prompt,
+            templateVersion:template.version,templateID:template.id,templateName:template.name) }
+        graph.works=[work]
+        let board=try CollaborationBoard(directory:directory,initialGraph:graph)
+        defer { board.close() }
+        let handoff=Handoff(board:board,work:work,template:template,primary:graph.members[0],backup:graph.members[1])
+        try runInteractiveClaude(awaitIdle:true,handoff:handoff)
+        let run=try XCTUnwrap(board.snapshot.engine.runs[work.id])
+        let tickets=try XCTUnwrap(run.dispatched)
+        XCTAssertEqual(tickets.map(\.memberID),graph.members.map(\.id))
+        XCTAssertEqual(tickets.map(\.round),[1,1])
+        XCTAssertTrue(tickets.allSatisfy { $0.ownerConfirmed != true })
+        XCTAssertNotEqual(tickets.first?.processIdentity,tickets.last?.processIdentity)
+    }
+
+    private struct Handoff {
+        let board: CollaborationBoard
+        let work: CollaborationGraph.Work
+        let template: AgentPromptTemplate
+        let primary, backup: CollaborationGraph.Member
+    }
+
+    private func runInteractiveClaude(awaitIdle:Bool,receipt:Bool = false,question:Question? = nil,
+                                      handoff:Handoff? = nil,isBackup:Bool = false) throws {
         let env = ProcessInfo.processInfo.environment
         guard let executable = env["HARBOR_TEST_CLAUDE"], let harbor = env["HARBOR_TEST_EXECUTABLE"] else {
             throw XCTSkip("Set HARBOR_TEST_CLAUDE and HARBOR_TEST_EXECUTABLE to test the installed CLI")
@@ -179,10 +215,10 @@ final class ClaudeHookTests: XCTestCase {
             #"{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":4}}"#
         ])
         let messageID = question?.messageID ?? UUID()
-        let template = AgentPromptTemplate(name:"Fixture review",role:.backend,prompt:"Review \(UUID().uuidString)")
+        let template = handoff?.template ?? AgentPromptTemplate(name:"Fixture review",role:.backend,prompt:"Review \(UUID().uuidString)")
         let marker = question?.marker ?? UUID().uuidString
         let replyID = UUID()
-        var work = question?.work ?? CollaborationGraph.Work(name:"Review fixture")
+        var work = handoff?.work ?? question?.work ?? CollaborationGraph.Work(name:"Review fixture")
         let ack = "./board ack \(messageID.uuidString)"
         let postReply = "./board post --id \(replyID.uuidString) --work \(work.id.uuidString) --round 1 --kind reply --summary received --reply-to \(messageID.uuidString) --to work"
         let postQuestion = "./board post --id \(messageID.uuidString) --work \(work.id.uuidString) --round 1 --kind question --summary \(marker) --to work"
@@ -229,6 +265,10 @@ final class ClaudeHookTests: XCTestCase {
                     let text = String(decoding:request.body,as:UTF8.self)
                     guard text.contains("Harbor assignment ") else {
                         return .init(headers:["Content-Type":"text/event-stream"],body:Data(reply.utf8))
+                    }
+                    if handoff != nil && !isBackup {
+                        return .init(status:429,json:#"{"type":"error","error":{"type":"rate_limit_error","message":"Rate limit exceeded"}}"#,
+                                     headers:["x-should-retry":"false"])
                     }
                     if step == 0 {
                         return .init(headers:["Content-Type":"text/event-stream"],body:Data(calls[0].utf8))
@@ -303,11 +343,14 @@ final class ClaudeHookTests: XCTestCase {
         var buffer = [UInt8](repeating:0,count:8192)
         var generation: UInt64 = 0
         var member = question?.sender ?? CollaborationGraph.Member(name:"Interactive",binding:.init(tabID:UUID(),paneID:UUID()))
+        if let handoff { member = isBackup ? handoff.backup : handoff.primary }
         member.tool = .claude
         var sender = CollaborationGraph.Member(name:"Sender",binding:.init(tabID:UUID(),paneID:UUID()))
         sender.tool = .claude
         let board: CollaborationBoard
-        if let question {
+        if let handoff {
+            board = handoff.board
+        } else if let question {
             board = question.board
         } else {
             var graph = CollaborationGraph()
@@ -320,7 +363,7 @@ final class ClaudeHookTests: XCTestCase {
             graph.works = [work]
             board = try CollaborationBoard(directory:home.appendingPathComponent("board"),initialGraph:graph)
         }
-        defer { if question == nil { board.close() } }
+        defer { if question == nil && handoff == nil { board.close() } }
         let runtime = BoardLocalRuntime(board:board,executable:URL(fileURLWithPath:harbor))
         defer { runtime.stop() }
         var expectedLine: String?
@@ -373,6 +416,16 @@ final class ClaudeHookTests: XCTestCase {
             }
             let observation = hook.sample(process,inputGeneration:generation)
             let state = observation?.input
+            if let handoff,!isBackup,let limit=observation?.limit {
+                XCTAssertEqual(generation,1)
+                XCTAssertEqual(limit.source,.structured)
+                try board.rateLimit(member:member.id,event:limit)
+                XCTAssertTrue(board.snapshot.engine.runs[work.id]?.tickets.isEmpty == true)
+                try runInteractiveClaude(awaitIdle:true,handoff:handoff,isBackup:true)
+                XCTAssertTrue(child.isRunning)
+                XCTAssertTrue(board.snapshot.availability[member.id]?.cooldown.active(at:Date()) == true)
+                return
+            }
             if receipt {
                 if observation?.completedAt != nil {
                     let snapshot = board.snapshot
