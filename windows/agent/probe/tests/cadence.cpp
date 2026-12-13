@@ -184,6 +184,21 @@ int main() {
     assert(pending.take(200,nullptr,&refresh,&share)==2 && share && !refresh);
     assert(pending.take(100,nullptr,&refresh,&share)==1 && !share && !refresh);
     assert(pending.take(300,nullptr,&refresh,&share)==3 && share && refresh);
+    // Output may lag a live software rate change. Attribute by submission.
+    SharedOutputCounts changedRate;
+    assert(pending.submit(400,4,40,false,true,120));
+    assert(pending.submit(500,5,50,false,true,60));
+    assert(pending.submit(600,6,60,false,true,30));
+    assert(pending.submit(700,7,60,true,true,30));
+    for (int pts : {500,400,600,700}) {
+        int tier=0;
+        int64_t stamp=0;
+        assert(pending.take(pts,&stamp,&refresh,&share,&tier) && share);
+        assert(tier==(pts==400?120:pts==500?60:30));
+        changedRate.record(false,tier,stamp);
+    }
+    assert(changedRate.software[0]==1 && changedRate.software[1]==1 &&
+           changedRate.software[2]==1 && changedRate.refreshes==1);
     IdleRefresh idle;
     IdleRefresh software;
     for (auto state : {Trial::warming,Trial::measuring,Trial::insufficientSource,Trial::slower,Trial::unavailable}) {
