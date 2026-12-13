@@ -40,7 +40,7 @@ final class TerminalMarkdownPreview {
     }
     private func begin(_ command:String) {
         self.command = command; candidatePath = MarkdownDocument.commandPath(command)
-        document = nil; hidePill(); revision = UUID(); loading = false; reader?.cancel(); reader = nil; idleCheck?.cancel()
+        document = nil; hidePill(); cancelRead(); idleCheck?.cancel()
     }
     func receive(_ event:hb_sess_event) {
         switch event.type {
@@ -176,7 +176,15 @@ final class TerminalMarkdownPreview {
         }
         ViewEntrance.show(drawer,duration:0.22,offset:12)
     }
+    private func cancelRead() {
+        guard loading else { return }
+        revision = UUID()
+        loading = false
+        reader?.cancel()
+        reader = nil
+    }
     func close(restoreFocus:Bool = true) {
+        cancelRead()
         drawer?.onPinChanged = nil
         drawer?.onClose = nil
         drawer?.removeFromSuperview(); drawer = nil
@@ -185,7 +193,7 @@ final class TerminalMarkdownPreview {
         host = nil
     }
     func invalidate() {
-        revision = UUID(); loading = false; idleCheck?.cancel(); reader?.cancel(); reader = nil; hidePill(); close(restoreFocus:false)
+        idleCheck?.cancel(); hidePill(); close(restoreFocus:false)
     }
 }
 
