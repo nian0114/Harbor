@@ -45,7 +45,7 @@ public:
         // the entire unsent chain. Keep the original transport stall deadline.
         const bool supersede=(data[6]&1) && !frames.empty() && now-frames.front().queuedAt>=50;
         if (frames.size()>=3 || supersede) {
-            if (!waitingSince) waitingSince=supersede ? frames.front().queuedAt : now;
+            if (!waitingSince) waitingSince=frames.front().queuedAt;
             dropped+=frames.size();
             frames.clear();
         }

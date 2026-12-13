@@ -39,7 +39,7 @@ int main(int argc,char** argv) {
     auto immediate=queue.pop();
     assert(immediate.at(40+16)==3 && immediate.at(40+6)==1 && queue.empty());
     assert(push(key,380) && push(delta,390) && push(delta,400) && push(delta,410));
-    assert(!queue.expired(1409) && queue.expired(1410) && !push(key,1410));
+    assert(!queue.expired(1379) && queue.expired(1380) && !push(key,1380));
     // An IDR queued behind a blocked transport has not recovered the link.
     harbor::PictureQueue blocked;
     auto offer=[&](std::span<const uint8_t> sample,uint64_t at) {
@@ -51,8 +51,17 @@ int main(int argc,char** argv) {
     assert(offer(delta,70) && offer(delta,80) && offer(delta,90));
     assert(!blocked.requestKey(100) && blocked.requestKey(290));
     assert(offer(key,300) && !blocked.requestKey(600));
-    assert(!blocked.expired(1039) && blocked.expired(1040));
-    assert(!offer(key,1040));
+    assert(!blocked.expired(1009) && blocked.expired(1010));
+    assert(!offer(key,1010));
+    // A sparse burst just before timeout cannot buy a second stall window.
+    harbor::PictureQueue burst;
+    assert(burst.push(header,key,640,480,10,11,0));
+    for (uint64_t t=996;t<=998;++t) {
+        assert(burst.push(header,delta,640,480,t,t+1,t));
+    }
+    assert(burst.empty() && burst.requestKey(998));
+    assert(burst.push(header,key,640,480,999,1000,999));
+    assert(!burst.expired(999) && burst.expired(1000));
     harbor::PictureQueue sparse;
     assert(!sparse.expired(10000));
     assert(sparse.push(header,key,640,480,10,11,10000));
