@@ -158,6 +158,9 @@ final class RemoteAppRenderingTests: XCTestCase {
     @MainActor func testPictureStreamEndingBeforeReceiveRestoresNative() async throws {
         try await checkRecovery(stall:false,streamEnded:true)
     }
+    @MainActor func testStreamEndingWhileHiddenPresentsLatestNativeOnRestore() async throws {
+        try await checkRecovery(stall:false,streamEnded:true,hidden:true)
+    }
     @MainActor func testIdleHeartbeatTimeoutRestoresLatestNativeFrame() async throws {
         try await checkRecovery(stall:false,interruption:.heartbeat)
     }
@@ -218,8 +221,9 @@ final class RemoteAppRenderingTests: XCTestCase {
         var presented = [UInt64]()
         let layer = try XCTUnwrap(canvas.imageLayer as? CAMetalLayer)
         let nativeCount = layer.maximumDrawableCount
+        if hidden && streamEnded { layer.framebufferOnly = false }
         XCTAssertEqual(nativeCount,3)
-        if hidden {
+        if hidden && !streamEnded {
             window.orderOut(nil)
             CATransaction.flush()
             XCTAssertFalse(window.isVisible)
@@ -244,7 +248,7 @@ final class RemoteAppRenderingTests: XCTestCase {
                 XCTAssertTrue(canvas.displayAgent(next,serial:serial,first:false) { _,_ in })
             }
         }
-        if hidden {
+        if hidden && !streamEnded {
             try await Task.sleep(nanoseconds:5_200_000_000)
             XCTAssertFalse(window.isVisible)
             XCTAssertTrue(presented.isEmpty)
@@ -269,6 +273,26 @@ final class RemoteAppRenderingTests: XCTestCase {
         XCTAssertFalse(display.hidden || display.clipped)
         print("Agent display evidence \(String(decoding:try JSONEncoder().encode(display),as:UTF8.self))")
         XCTAssertEqual(presented,stall || rebind ? [1] : [1,3])
+        var firstRestoredPixel: (Double,[UInt8])?
+        if hidden && streamEnded {
+            window.orderOut(nil)
+            CATransaction.flush()
+            XCTAssertFalse(window.isVisible)
+            canvas.inspectDrawable = { command,texture in
+                guard let buffer=texture.device.makeBuffer(length:256,options:.storageModeShared),
+                      let blit=command.makeBlitCommandEncoder() else { return { _ in XCTFail("Missing pixel readback") } }
+                blit.copy(from:texture,sourceSlice:0,sourceLevel:0,
+                          sourceOrigin:MTLOrigin(x:texture.width/2,y:texture.height/2,z:0),
+                          sourceSize:MTLSize(width:1,height:1,depth:1),to:buffer,destinationOffset:0,
+                          destinationBytesPerRow:256,destinationBytesPerImage:256)
+                blit.endEncoding()
+                return { time in
+                    if time > 0 && firstRestoredPixel == nil {
+                        firstRestoredPixel = (time,Array(UnsafeRawBufferPointer(start:buffer.contents(),count:4)))
+                    }
+                }
+            }
+        }
         pixels = [UInt8](repeating:255,count:48)
         pixels.withUnsafeBytes { canvas.receiveSurface($0.baseAddress!,width:4,height:3) }
         var identityChangedAt: Double?
@@ -333,12 +357,27 @@ final class RemoteAppRenderingTests: XCTestCase {
         } else {
             s.agentFallback = AgentFallback("fixture",canvas:canvas)
         }
+        if hidden && streamEnded {
+            CATransaction.flush()
+            try await Task.sleep(nanoseconds:300_000_000)
+            XCTAssertNil(s.agentFallback?.presentedAt)
+            window.orderFrontRegardless()
+        }
         let limit = Date().addingTimeInterval(2)
         while s.agentFallback?.milliseconds == nil && Date() < limit {
+            if hidden && streamEnded, let event = NSApp.nextEvent(matching:.any,until:Date().addingTimeInterval(0.01),
+                                                                 inMode:.default,dequeue:true) {
+                NSApp.sendEvent(event)
+            }
             CATransaction.flush()
             try await Task.sleep(nanoseconds:10_000_000)
         }
         let elapsed = try XCTUnwrap(s.agentFallback?.milliseconds)
+        if hidden && streamEnded {
+            let pixel = try XCTUnwrap(firstRestoredPixel)
+            XCTAssertEqual(pixel.0,s.agentFallback?.presentedAt)
+            XCTAssertEqual(pixel.1,[255,255,255,255])
+        }
         if let identityChangedAt {
             let recovery = (try XCTUnwrap(s.agentFallback?.presentedAt) - identityChangedAt)*1000
             XCTAssertEqual(s.agentFallback?.reason,L("窗口身份变化"))

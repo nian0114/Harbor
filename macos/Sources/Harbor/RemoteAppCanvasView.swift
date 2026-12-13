@@ -160,6 +160,9 @@ final class RemoteAppCanvasView: RdCanvasView {
         if window.ignoresMouseEvents != ignore { window.ignoresMouseEvents = ignore }
     }
     private let renderer: TerminalMetalRenderer
+    #if DEBUG
+    var inspectDrawable: ((MTLCommandBuffer, MTLTexture) -> (CFTimeInterval) -> Void)?
+    #endif
     private var enhanced: (planes:AgentPlanes,serial:UInt64)?
     private var pendingAgent: (planes:AgentPlanes,serial:UInt64)?
     private var agentGeneration: UInt64 = 0
@@ -316,6 +319,7 @@ final class RemoteAppCanvasView: RdCanvasView {
         }
         // Failed drawable acquisition or upload backpressure retains damage.
         #if DEBUG
+        renderer.inspectFrame = inspectDrawable
         if enhanced == nil, let nativeSample {
             nativeSample.session = source.session
             let x = surface == nil ? Int(state.x) : 0
@@ -324,7 +328,7 @@ final class RemoteAppCanvasView: RdCanvasView {
                 texture.width == 1920 && texture.height == 1080
             let marker = CGRect(x:64,y:64,width:128,height:32)
             let visible = regions.contains { $0.contains(surface == nil ? marker : marker.applying(scale.inverted())) }
-            renderer.inspectFrame = { command in
+            renderer.inspectFrame = { command,_ in
                 guard hd && visible else { return { nativeSample.presented(nil,at:$0) } }
                 return nativeSample.inspect(texture,x:x+64,y:y+64,command:command)
             }
