@@ -207,6 +207,14 @@ class Preview {
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
     ComPtr<IDXGISwapChain1> swap;
+    bool previewPending=false;
+    HRESULT presentPreview() {
+        if (!previewPending) return S_FALSE;
+        auto hr=swap->Present(0,DXGI_PRESENT_DO_NOT_WAIT);
+        if (hr==DXGI_ERROR_WAS_STILL_DRAWING) return S_FALSE;
+        previewPending=false;
+        return hr;
+    }
     ComPtr<dx::Direct3D11::IDirect3DDevice> winrt;
     ComPtr<cap::IDirect3D11CaptureFramePool> pool;
     ComPtr<cap::IDirect3D11CaptureFrame> deferred;
@@ -350,13 +358,17 @@ public:
         const bool retry=!frame && deferred;
         if (retry) frame=std::move(deferred);
         else if (deferred) close(deferred);
-        if (!frame) return encoding ? encoding->refresh() : S_FALSE;
+        if (!frame) {
+            if (encoding) HB_TRY(encoding->refresh());
+            return presentPreview();
+        }
         SizeInt32 current{};
         HB_TRY(frame->get_ContentSize(&current));
         if (!supported(current)) return E_INVALIDARG;
         if (current.Width!=size.Width || current.Height!=size.Height) {
             close(frame);
             size=current;
+            previewPending=false;
             resetEncoding(requestedChoice);
             if (!fit()) return E_FAIL;
             HB_TRY(swap->ResizeBuffers(0,size.Width,size.Height,DXGI_FORMAT_UNKNOWN,0));
@@ -371,6 +383,7 @@ public:
         if (!retry) {
             HB_TRY(swap->GetBuffer(0,IID_PPV_ARGS(&back)));
             context->CopyResource(back.Get(),source.Get());
+            previewPending=true;
         }
         ABI::Windows::Foundation::TimeSpan capture{};
         HB_TRY(frame->get_SystemRelativeTime(&capture));
@@ -380,7 +393,7 @@ public:
             else if (hr==S_FALSE) deferred=std::move(frame);
         }
         if (frame) close(frame);
-        return retry?S_FALSE:swap->Present(0,0);
+        return presentPreview();
     }
 };
 #undef HB_TRY
