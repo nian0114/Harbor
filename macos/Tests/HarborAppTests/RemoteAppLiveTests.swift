@@ -3,9 +3,27 @@ import CHarbor
 import HarborKit
 import Vision
 import XCTest
+import CryptoKit
 @testable import Harbor
 
 final class RemoteAppLiveTests: XCTestCase {
+    func testAgentSessionIdentity() throws {
+        let first = try XCTUnwrap(AgentSessionIdentity())
+        let second = try XCTUnwrap(AgentSessionIdentity())
+        XCTAssertNotEqual(first.fingerprint, second.fingerprint)
+        var cert: SecCertificate?
+        var key: SecKey?
+        XCTAssertEqual(SecIdentityCopyCertificate(first.identity, &cert), errSecSuccess)
+        XCTAssertEqual(SecIdentityCopyPrivateKey(first.identity, &key), errSecSuccess)
+        let leaf = try XCTUnwrap(cert)
+        XCTAssertEqual(Data(SHA256.hash(data: SecCertificateCopyData(leaf) as Data)), first.fingerprint)
+        let algorithm = SecKeyAlgorithm.rsaSignatureMessagePSSSHA256
+        let signature = try XCTUnwrap(SecKeyCreateSignature(try XCTUnwrap(key), algorithm,
+                                                           second.fingerprint as CFData, nil))
+        XCTAssertTrue(SecKeyVerifySignature(try XCTUnwrap(SecCertificateCopyKey(leaf)), algorithm,
+                                             second.fingerprint as CFData, signature, nil))
+    }
+
     func testTimingKeepsFirstEventAndExcludesPeerStrings() throws {
         var timing = DesktopConnectionTiming(start:10)
         var event = hb_rd_event()

@@ -25,6 +25,9 @@
 #include <stdint.h>
 #include "common.h"
 #include "agent_pair.h"
+#ifdef __APPLE__
+#include <Security/SecIdentity.h>
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -203,6 +206,9 @@ bool hb_rd_agent_offer(hb_rd *rd, const hb_agent_pair *endpoint);
 bool hb_rd_agent_status(hb_rd *rd, hb_agent_pair *snapshot);
 bool hb_rd_agent_approve(hb_rd *rd, const hb_agent_pair *snapshot);
 void hb_rd_agent_revoke(hb_rd *rd);
+#ifdef __APPLE__
+SecIdentityRef hb_agent_create_identity(uint8_t fingerprint[32]) CF_RETURNS_RETAINED;
+#endif
 void hb_rd_set_audio(hb_rd *rd, bool enabled);
 /* PCM bytes successfully queued to the native output (not a claim of audibility). */
 uint64_t hb_rd_audio_bytes(hb_rd *rd);
