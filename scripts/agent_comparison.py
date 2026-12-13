@@ -1,0 +1,123 @@
+"""Compare three 60-second marker trials per path for one Windows session."""
+import argparse
+import json
+import math
+from pathlib import Path
+
+
+def read_pair(source, log):
+    probe = json.loads(source.read_text(encoding="utf-8-sig"))
+    reports = []
+    for line in log.read_text(encoding="utf-8-sig").splitlines():
+        for prefix in ("Native RAIL marker ", "RemoteApp marker "):
+            if line.startswith(prefix):
+                reports.append((prefix.startswith("Native"), json.loads(line[len(prefix):])))
+    if len(reports) != 1:
+        raise ValueError(f"{log} must contain exactly one marker report")
+    return (probe, *reports[0])
+
+
+def path_name(native, report):
+    if native:
+        return "native"
+    encoding = report["encoding"]
+    if encoding["unknown"] or encoding["unconfirmed"]:
+        return "unconfirmed"
+    paths = [name for name in ("hardware", "software") if encoding[name] > 0]
+    return paths[0] if len(paths) == 1 else "mixed" if paths else "unconfirmed"
+
+
+def trial(probe, native, report):
+    pacing = report["pacing"]
+    tier = probe["targetFPS"]
+    if (probe["mode"] != "source" or probe["seconds"] != 60 or
+            (probe["width"], probe["height"]) != (1920, 1080) or tier not in (60, 120)
+            or pacing["targetFPS"] != tier or pacing["sourceVerified"] is not True):
+        raise ValueError("incompatible marker run")
+    start = probe["startQPC100ns"]
+    first, last = probe["firstSubmittedMarker"], probe["lastSubmittedMarker"]
+    if not (0 < first <= last and last-first+1 == probe["submitted"] and
+            start <= probe["firstSubmitQPC100ns"] < probe["lastSubmitQPC100ns"] < start+600_000_000):
+        raise ValueError("invalid source bounds")
+    issues = set() if native else set(report["receiverIssues"])
+    if probe["submitted"] < tier*60:
+        issues.add("sourceRate")
+    if report["unreadable"] or pacing["rejected"]:
+        issues.add("marker")
+    if pacing["seconds"] + 1/tier < 59:
+        issues.add("duration")
+    measured = pacing["measured"]
+    if measured < 2:
+        issues.add("insufficientFrames")
+    else:
+        lo, hi = report["firstMarker"], report["lastMarker"]
+        if not (0 < lo < hi and hi-lo+1 == pacing["sourceFrames"] == measured+pacing["lostFrames"]
+                and 0 <= pacing["lostFrames"] and 0 <= pacing["longIntervals"] < measured
+                and pacing["seconds"] > 0
+                and math.isclose(pacing["fps"], (measured-1)/pacing["seconds"])
+                and math.isclose(pacing["lossRatio"], pacing["lostFrames"]/(hi-lo+1))
+                and math.isclose(pacing["longIntervalRatio"], pacing["longIntervals"]/(measured-1))):
+            raise ValueError("inconsistent Mac frame counts")
+        if lo < first or hi > last:
+            issues.add("markerAlignment")
+        if pacing["fps"] < tier-0.5:
+            issues.add("fps")
+        if pacing["lossRatio"] >= 0.01:
+            issues.add("loss")
+        if pacing["longIntervalRatio"] >= 0.01:
+            issues.add("longIntervals")
+        if not native:
+            begin = start/1e7
+            if not (begin <= report["firstCaptureSeconds"] < report["lastCaptureSeconds"] < begin+61):
+                issues.add("clockAlignment")
+    if not native:
+        if report["displayEligible"] is not True:
+            issues.add("display")
+        if report["encoding"]["tiers"] != [tier]:
+            issues.add("tier")
+        if (report["latencyCount"] != measured or report["latencyVerdict"] != "withinLimit"
+                or not 0 <= report.get("p95MS", -1) <= report.get("p95UpperMS", -1) <= 50):
+            issues.add("latency")
+    return dict(startQPC100ns=start, lastPresentationSeconds=pacing["lastTimes"].get("present"),
+                sourceHz=probe["submitted"]/60, fps=pacing["fps"], loss=pacing.get("lossRatio"),
+                longIntervals=pacing["longIntervalRatio"], p95MS=report.get("p95MS"),
+                p95UpperMS=report.get("p95UpperMS"), issues=sorted(issues))
+
+
+def compare(pairs):
+    groups = {}
+    starts, presentations, configurations = set(), set(), set()
+    for probe, native, report in pairs:
+        start = probe["startQPC100ns"]
+        end = report["pacing"]["lastTimes"].get("present")
+        if start in starts or (end is not None and end in presentations):
+            raise ValueError("reused marker run")
+        starts.add(start)
+        presentations.add(end)
+        configurations.add((probe["session"], probe["targetFPS"]))
+        groups.setdefault(path_name(native, report), []).append(trial(probe, native, report))
+    if len(configurations) != 1:
+        raise ValueError("expected one session and target")
+    session, tier = configurations.pop()
+    summary = {}
+    for name in sorted(set(groups) | {"native", "hardware", "software"}):
+        runs = groups.get(name, [])
+        summary[name] = dict(rounds=len(runs), missing=max(0, 3-len(runs)),
+                             minimumFPS=min((r["fps"] for r in runs), default=None), runs=runs)
+    return dict(session=session, targetFPS=tier, paths=summary)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--run", nargs=2, type=Path, action="append", required=True,
+                        metavar=("PROBE_JSON", "MAC_LOG"))
+    args = parser.parse_args()
+    try:
+        result = compare(read_pair(*pair) for pair in args.run)
+        print(json.dumps(result, indent=2, allow_nan=False))
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+        parser.error(str(error))
+
+
+if __name__ == "__main__":
+    main()
