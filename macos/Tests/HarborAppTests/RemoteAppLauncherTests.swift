@@ -397,6 +397,57 @@ final class RemoteAppLauncherTests: XCTestCase {
         var event = hb_rd_event(); event.type = HB_RD_EV_RAIL; event.id = id; event.code = Int32(stage.rawValue)
         key.withCString { event.text = UnsafeMutablePointer(mutating:$0); launcher.receive(event) }
     }
+    func testChangedAliasTargetRequiresReselectionBeforeLaunch() throws {
+        let window = window()
+        window.makeKeyAndOrderFront(nil)
+        var options = hb_rd_opts()
+        options.proto = HB_RD_RDP
+        options.port = 3389
+        let session = "127.0.0.1".withCString { options.host = $0; return RdSession(opts:&options) }
+        var requests = [RemoteAppLaunchRequest]()
+        let launcher = RemoteAppLauncher(isCurrent:{ true },available:{ true },send:{ requests.append($0); return 1 })
+        defer { launcher.invalidate(); window.close(); session.free_() }
+        launcher.session = session
+        launcher.favorites = RemoteAppFavorites(dataDir:FileManager.default.temporaryDirectory,hostID:UUID().uuidString)
+        func publish(_ path:String) throws {
+            let data = try JSONEncoder().encode([["id":String(repeating:"a",count:64),"name":"Editor","alias":"Edit","path":path]])
+            session.allowCatalog(true)
+            session.receiveCatalog("HarborRemoteApps/2 "+data.base64EncodedString())
+            XCTAssertEqual(session.catalog.entries.first?.path,path)
+        }
+        try publish("old.exe")
+        launcher.present(in:window)
+        let modal = try XCTUnwrap(launcher.modal)
+        let menu = try XCTUnwrap(descendants(modal).compactMap { $0 as? RemoteAppFavoritesMenu }.first)
+        menu.results(session.catalog.entries).performActionForItem(at:0)
+        XCTAssertEqual(try field(launcher,"program").stringValue,"||Edit")
+        let arguments = try field(launcher,"arguments"), directory = try field(launcher,"directory")
+        arguments.stringValue = "--draft"
+        directory.stringValue = "C:\\Documents"
+        try publish("new.exe")
+        XCTAssertFalse(try XCTUnwrap(modal.permitsDismissal)(true))
+        XCTAssertTrue(menu.validateSelection("manual.exe"))
+        XCTAssertFalse(menu.validateSelection(" ||edit "))
+        let choices = try XCTUnwrap(menu.menu)
+        menu.menuNeedsUpdate(choices)
+        let save = try XCTUnwrap(choices.item(withTitle:L("在本机收藏当前路径或别名")))
+        choices.performActionForItem(at:choices.index(of:save))
+        let favorites = try XCTUnwrap(launcher.favorites)
+        defer { try? FileManager.default.removeItem(at:favorites.file) }
+        XCTAssertTrue(try favorites.load().isEmpty)
+        XCTAssertTrue(requests.isEmpty)
+        XCTAssertTrue(launcher.modal === modal)
+        XCTAssertEqual(arguments.stringValue,"--draft")
+        XCTAssertEqual(directory.stringValue,"C:\\Documents")
+        guard requests.isEmpty else { return }
+        menu.results(session.catalog.entries).performActionForItem(at:0)
+        XCTAssertEqual(try field(launcher,"program").stringValue,"||Edit")
+        XCTAssertTrue(launcher.canLaunch)
+        try submit(launcher)
+        XCTAssertEqual(requests.map(\.program),["||Edit"])
+        XCTAssertNil(launcher.modal)
+    }
+
     func testLauncherWithCatalogAcrossThemes() throws {
         let window = window()
         window.makeKeyAndOrderFront(nil)
