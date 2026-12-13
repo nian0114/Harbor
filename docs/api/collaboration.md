@@ -396,6 +396,11 @@ An on-demand review assignment instead receives a `verdict` draft
 `reviewDecisions` maps those message UUIDs to decisions. The same visibility
 filter applies to summaries. A missing result gives no indication of its vote.
 
+For a participant holding a review ticket, `judgeIDs` names the on-demand
+judges of that review. The SSH check draft includes them as proposed recipients.
+Removing a judge from the final recipients keeps that check private from them.
+Receiving a check does not issue a verdict ticket.
+
 ## Local Claude Code events
 
 New local Claude members launched by Harbor use a per-launch inline

@@ -9,6 +9,7 @@ public struct BoardStatus:Codable {
 public struct BoardTaskContext:Codable {
     public internal(set) var channel:UUID?
     public internal(set) var peerIDs:[UUID]?
+    public internal(set) var judgeIDs:[UUID]?
     public struct Target:Codable,Equatable {
         public let workID:UUID,memberIDs:[UUID]
     }
