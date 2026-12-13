@@ -572,6 +572,23 @@ final class AgentVideoTests: XCTestCase {
         XCTAssertNil(report.fallback(reply.prefix(15)))
     }
 
+    @MainActor func testUnknownEnvironmentRequiresCurrentLiveAssessment() throws {
+        var options = hb_rd_opts()
+        let session = RdSession(opts:&options)
+        defer { session.free_() }
+        let panel = AgentPairPanel(session,host:"",rail:true)
+        defer { panel.close() }
+        func report(_ measured: UInt8) throws -> AgentCapability {
+            try XCTUnwrap(AgentCapability(Data([3,1,60,measured])+Data(repeating:0,count:12)))
+        }
+        panel.updateCapability(try report(1))
+        XCTAssertTrue(panel.qualified)
+        panel.updateCapability(try report(0))
+        XCTAssertFalse(panel.qualified)
+        panel.updateCapability(try report(1))
+        XCTAssertTrue(panel.qualified)
+    }
+
     @MainActor func testDelayedCacheHitCannotQualifyAReplacementTrial() throws {
         var options=hb_rd_opts()
         let session=RdSession(opts:&options)

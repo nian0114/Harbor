@@ -30,6 +30,13 @@ struct AgentCapability: Equatable, Codable {
     let environment: Data
     let sustained: Bool
 
+    private var identifiable: Bool { environment.contains { $0 != 0 } }
+
+    func canReuse(_ previous: AgentCapability?) -> Bool {
+        identifiable && previous?.environment == environment &&
+            previous?.encoder == encoder && previous?.tier == tier
+    }
+
     init?(_ reply: Data) {
         let b = Array(reply)
         guard b.count == 16, b[0] == 3, [1,2].contains(b[1]),
@@ -50,13 +57,11 @@ struct AgentCapability: Equatable, Codable {
         }
         func evaluate(_ current: AgentCapability) throws -> Bool {
             let previous = (try? Data(contentsOf:file)).flatMap { try? JSONDecoder().decode(AgentCapability.self,from:$0) }
-            let identifiable = current.environment.contains { $0 != 0 }
-            let matches = identifiable && previous?.environment == current.environment &&
-                previous?.encoder == current.encoder && previous?.tier == current.tier
+            let matches = current.canReuse(previous)
             if !matches, FileManager.default.fileExists(atPath:file.path) {
                 try FileManager.default.removeItem(at:file)
             }
-            guard identifiable else { return current.sustained }
+            guard current.identifiable else { return current.sustained }
             if current.sustained {
                 if previous != current {
                     try FileManager.default.createDirectory(at:file.deletingLastPathComponent(),
