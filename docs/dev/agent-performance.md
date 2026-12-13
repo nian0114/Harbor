@@ -146,6 +146,8 @@ Windows 会话内运行 `HarborProbe.exe --source 120 60 motion`，60 档改用 
 
 ## M10 配对窗口诊断
 
+一小时测试在采样覆盖充分时，为 Mac、Windows 探针和 Agent 各输出 `lastHalfHour`。第 30 至 59 分钟的内存中位数按每五分钟一组再取中位数，报告六组数值、首尾差、上升次数和每分钟增长速度中位数。五次变化中至少四次上升且净增至少 4096 字节时，分别标记 `macMemoryGrowth`、`probeMemoryGrowth`、`agentMemoryGrowth`。这是复核提示。验收仍需检查完整时间线，区分缓存、采样器保留的延迟记录和实际内存泄漏。缺少采样覆盖时不推断趋势。
+
 同一 Windows 会话和目标档位的每轮探针 JSON 与 Mac 标记日志成对输入，每个日志仅含一份标记报告。每增加一轮就追加一个 `--run`。
 
 ```sh
