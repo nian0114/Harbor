@@ -304,7 +304,7 @@ struct Measurement {
         return device->CreateTexture2D(&desc,&data,&panorama);
     }
 
-    HRESULT render(uint32_t serial,bool waiting=false) {
+    HRESULT render(uint32_t serial,bool waiting=false,int64_t* presentStart=nullptr) {
         ComPtr<ID3D11Texture2D> target;
         ComPtr<ID3D11RenderTargetView> view;
         PROBE_CHECK(swap->GetBuffer(0,IID_PPV_ARGS(&target)));
@@ -328,7 +328,11 @@ struct Measurement {
         hb_marker_write(marker,sizeof(marker),HB_MARKER_WIDTH*4,waiting ? UINT32_MAX : serial);
         D3D11_BOX box{markerX,markerY,0,markerX+HB_MARKER_WIDTH,markerY+HB_MARKER_HEIGHT,1};
         context->UpdateSubresource(target.Get(),0,&box,marker,HB_MARKER_WIDTH*4,0);
-        if (scrollStep) return swap->Present(0,0);
+        auto present = [&] {
+            if (presentStart) *presentStart=now();
+            return swap->Present(0,0);
+        };
+        if (scrollStep) return present();
         static const auto block = [] {
             std::array<uint32_t,128*128> pixels;
             pixels.fill(0xff38bda4);
@@ -337,7 +341,7 @@ struct Measurement {
         const UINT x = (serial*8) % (width-128);
         D3D11_BOX move{x,480,0,x+128,608,1};
         context->UpdateSubresource(target.Get(),0,&move,block.data(),128*4,0);
-        return swap->Present(0,0);
+        return present();
     }
 
     HRESULT sample(Cadence& stats) {
@@ -428,7 +432,7 @@ struct Measurement {
         int64_t nextSample = start;
         const bool idle=scene=="idle";
         uint32_t resumeMarker=0;
-        int64_t resumeTime=0;
+        int64_t resumeTime=0,resumeStart=0;
         while (now() < end+ticks/4) {
             MSG msg{};
             while (PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) {
@@ -440,10 +444,11 @@ struct Measurement {
             if (!baseline.time && t >= start && t < end) baseline.sample();
             if (!finalCPU.time && t >= end) finalCPU.sample();
             if (t < end && t >= next && !(idle && idleWindow(t-start))) {
-                HRESULT hr = render(++serial);
+                const bool resuming=idle && !resumeMarker && t>=start+50*ticks;
+                HRESULT hr = render(++serial,false,resuming ? &resumeStart : nullptr);
                 if (hr != S_OK) return FAILED(hr) ? hr : E_FAIL;
                 const auto submitted=now();
-                if (idle && !resumeMarker && t>=start+50*ticks) {
+                if (resuming) {
                     resumeMarker=serial;
                     resumeTime=submitted;
                 }
@@ -489,7 +494,8 @@ struct Measurement {
                     encoded.fps(),encoded.longRatio(),encoder.skipped,encoder.unmatched,encoder.bytes,
                     finalCPU.percent(baseline).c_str());
         if (sourceOnly) {
-            if (idle) std::printf(",\"resumeMarker\":%u,\"resumeQPC100ns\":%lld",resumeMarker,resumeTime);
+            if (idle) std::printf(",\"resumeMarker\":%u,\"resumeQPC100ns\":%lld,\"resumePresentStartQPC100ns\":%lld",
+                                  resumeMarker,resumeTime,resumeStart);
             std::fputs(",\"submittedPerSecond\":[",stdout);
             for (size_t i=0;i<submissions.size();++i)
                 std::printf("%s%u",i?",":"",submissions[i]);
