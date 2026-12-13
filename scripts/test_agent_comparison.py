@@ -118,6 +118,29 @@ class Comparison(unittest.TestCase):
             with self.assertRaises(ValueError):
                 compare([row, pair(2, tier=tier)])
 
+    def test_memory_growth_by_process(self):
+        row = pair(1, duration=3600)
+        def run():
+            return compare([row])["paths"]["hardware"]["runs"][0]
+        for samples in (row[2]["macResources"], row[0]["agentResources"], row[0]["probeResources"]):
+            for sample in samples:
+                sample["residentBytes"] = 4096 * (1 + sample["seconds"]//60)
+        result = run()
+        self.assertEqual(result["issues"], ["agentMemoryGrowth", "macMemoryGrowth", "probeMemoryGrowth"])
+        for key in ("macResources", "agentResources", "probeResources"):
+            trend = result[key]["lastHalfHour"]
+            self.assertEqual(trend["risingSteps"], 5)
+            self.assertEqual(trend["medianBytesPerMinute"], 4096)
+            self.assertEqual(trend["changeBytes"], 25*4096)
+        for sample in row[2]["macResources"]:
+            t = sample["seconds"]
+            sample["residentBytes"] = 4096 * (1 + (t >= 2700) + 100*(t == 3250))
+        self.assertFalse(run()["macResources"]["lastHalfHour"]["reviewGrowth"])
+        del row[2]["macResources"][420:435]
+        result = run()
+        self.assertIn("resourceCoverage", result["issues"])
+        self.assertNotIn("lastHalfHour", result["macResources"])
+
     def test_hourly_stalls_and_incomplete_coverage(self):
         row = pair(1, duration=3600)
         def issues():

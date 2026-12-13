@@ -53,6 +53,21 @@ def process_resources(samples):
                 minuteMedianBytes={str(k): statistics.median(v) for k, v in minutes.items()})
 
 
+def memory_trend(stats):
+    minutes = stats["minuteMedianBytes"]
+    if any(str(m) not in minutes for m in range(30, 60)):
+        return None
+    blocks = [statistics.median(minutes[str(m)] for m in range(start, start+5))
+              for start in range(30, 60, 5)]
+    steps = [b-a for a, b in zip(blocks, blocks[1:])]
+    # A single allocation or isolated spike should not flag sustained growth.
+    rises = sum(delta > 0 for delta in steps)
+    change = blocks[-1]-blocks[0]
+    return dict(fiveMinuteMedianBytes=blocks, risingSteps=rises, changeBytes=change,
+                medianBytesPerMinute=statistics.median(steps)/5,
+                reviewGrowth=rises >= 4 and change >= 4096)
+
+
 def gpu_usage(samples):
     if not samples:
         return None
@@ -126,12 +141,21 @@ def trial(probe, native, report):
     if native and "agentResources" in probe:
         issues.add("nativeWithAgent")
     if duration == 3600:
-        for stats, issue in ((resources, "resourceCoverage"), (source_resources, "probeCoverage"),
-                             (agent_resources, "agentCoverage")):
-            if native and issue == "agentCoverage":
+        for stats, issue, process in ((resources, "resourceCoverage", "mac"),
+                                      (source_resources, "probeCoverage", "probe"),
+                                      (agent_resources, "agentCoverage", "agent")):
+            if native and process == "agent":
                 continue
             if not stats or stats["seconds"] < duration-10 or stats["maxGapSeconds"] > 10:
                 issues.add(issue)
+                continue
+            trend = memory_trend(stats)
+            if trend is None:
+                issues.add(issue)
+            else:
+                stats["lastHalfHour"] = trend
+                if trend["reviewGrowth"]:
+                    issues.add(process+"MemoryGrowth")
         if not native and "agentRunning" not in probe:
             issues.add("agentStatusMissing")
         if longest is None or not math.isfinite(longest) or longest <= 0:
