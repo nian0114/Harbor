@@ -7,6 +7,10 @@ public struct BoardStatus:Codable {
     public let channel:UUID,memberID:UUID,contractVersion:Int,input:AgentAvailability.Input,works:[Work]
 }
 public struct BoardTaskContext:Codable {
+    public struct InputSummary:Codable,Equatable {
+        public let id:UUID,kind:BoardPost.Kind,summary:String,hasDetail:Bool
+    }
+    public internal(set) var inputSummaries:[InputSummary]?
     public let work:CollaborationGraph.Work,workspaceGoal:String,assignment:CollaborationGraph.Assignment,ticket:CollaborationEngine.Ticket?
     public internal(set) var upstreamMessageIDs:[UUID]?
     public internal(set) var repairMessageIDs:[UUID]?

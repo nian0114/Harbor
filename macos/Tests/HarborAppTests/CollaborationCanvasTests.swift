@@ -100,7 +100,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
             if let expected=try? Data(contentsOf:home.appendingPathComponent("repair.json")),
                let task=try? JSONDecoder().decode(BoardRPCReply.self,from:expected).task,
                let current=task.ticket?.id, let feedback=task.repairMessageIDs?.first {
-                answer=prompt.contains(current.uuidString) && prompt.contains(feedback.uuidString)
+                answer=prompt.contains(current.uuidString) && prompt.contains(feedback.uuidString) && prompt.contains("Review delivery")
                     ? "corrected-delivery" : "missing-repair-context"
             } else {
                 answer=prompt.contains(ticket.uuidString) ? "initial-delivery" : "missing-ticket"
@@ -441,6 +441,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         let remoteTask=try XCTUnwrap(JSONDecoder().decode(BoardRPCReply.self,from:Data(contentsOf:repairPath)).task)
         XCTAssertEqual(remoteTask.ticket?.id,repair.id)
         XCTAssertEqual(remoteTask.repairMessageIDs,[feedback])
+        XCTAssertEqual(remoteTask.inputSummaries?.first(where:{ $0.id == feedback })?.summary,"Review delivery")
         completion.id=UUID()
         completion.round=repair.round
         completion.ticketID=repair.id

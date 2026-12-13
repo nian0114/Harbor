@@ -100,14 +100,23 @@ final class CollaborationBoardTests:XCTestCase {
         delivery.ticketID=ticket.id
         delivery.audience = .members
         delivery.recipients=[graph.members[1].id]
+        delivery.detail="Separate full report"
         try board.post(delivery,credential:credentials[0],at:now)
         var chat=BoardPost(channel:graph.id,workID:ticket.workID,round:ticket.round,kind:.question,summary:"Other")
         chat.audience = .all
         try board.post(chat,credential:credentials[0],at:now)
         XCTAssertNil(try board.task(review.id,credential:credentials[1]).upstreamMessageIDs)
+        XCTAssertNil(try board.task(review.id,credential:credentials[1]).inputSummaries)
         XCTAssertEqual(try board.claim(at:now).count,2)
         XCTAssertEqual(try board.task(review.id,credential:credentials[1]).upstreamMessageIDs,[delivery.id])
         XCTAssertEqual(try board.task(review.id,credential:credentials[2]).upstreamMessageIDs,[])
+        let task=try board.task(review.id,credential:credentials[1])
+        XCTAssertEqual(task.inputSummaries?.map { $0.id },[delivery.id])
+        XCTAssertEqual(task.inputSummaries?.first?.summary,"Delivery")
+        XCTAssertEqual(task.inputSummaries?.first?.hasDetail,true)
+        XCTAssertFalse(String(decoding:try JSONEncoder().encode(task),as:UTF8.self).contains("Separate full report"))
+        XCTAssertEqual(try board.task(review.id,credential:credentials[2]).inputSummaries,[])
+        XCTAssertTrue(try board.acknowledge(delivery.id,credential:credentials[1]))
         XCTAssertThrowsError(try board.read(delivery.id,credential:credentials[2]))
     }
 

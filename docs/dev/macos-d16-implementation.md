@@ -136,6 +136,8 @@ Go 目录样本与内建屏联合首跑动态呈现失败一次，未复现。�
 
 2026-12-13 Task 21 已实现 [SSH Board 通道](../api/collaboration.md) 的 Core 传输、Python 3 远端助手与 Mac 成员身份绑定。隔离 sshd 同一连接上验证助手缺失、两次开关、hello、256 KiB 响应、原 PTY 输出和 SSH 主会话关闭。AppKit 工作区测试从成员详情显式开启通道，本地 Board 成员与真实 SSH 终端中的助手完成 hello、双向消息与回执、断开，原 PTY 身份不变。权限测试另覆盖重连及旧通道撤销。跨机联验、远端 CLI 进程与空闲状态验证待完成。
 
+2026-12-13 基于 `b8c66427` 验证 Task 22 的任务上下文。43 项 Board 和调度测试通过，覆盖上游交付摘要、接收人隔离与显式回执。隔离 sshd 下的 Claude Code 两轮测试通过，模拟 API 在第二轮请求中同时核对返工票据、反馈 ID 和检查意见摘要。
+
 2026-12-13 基于 `e807b5e5` 在本机隔离 sshd 运行 `HARBOR_TEST_SSH_CLAUDE=$(which claude) python3 scripts/test-macos-controllers.py --build-dir .cache/prd-macos-audit --filter CollaborationCanvasTests/testAdoptingRenamedSSH` 通过。手动指派后，测试驱动把两轮 Board 任务交给同一 Claude Code 进程，回环模拟 API 核对首轮票据、返工票据与检查反馈 ID。助手提交 CLI 输出，本地检查先退回再通过，原 Shell PID 和含空格工作目录保持。未设置环境变量时沿用脚本交付。此测试未验证跨机、真实模型、前台进程识别或自动派发。
 
 2026-12-13 Task 20 已增加 [Board 未确认消息分页](../api/collaboration.md) 与幂等回执。成员重连后可用 `board pending` 主动拉取，按 UUID 去重。Board 本机测试覆盖已确认游标、接收人范围、撤销和重复确认。Claude Code 2.1.197 在隔离目录使用本机 HTTP 429 服务，真实 CLI 已回传工作中与限流信号。工作区支持手动和自动投递。真实 PTY 加测试 CLI、合成状态事件验证了忙碌保护、空闲带入、真实 hello、任务票据及重复通知抑制。真实 Claude 交互空闲和完整任务闭环、SSH 远端通道待完成。
