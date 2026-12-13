@@ -183,7 +183,17 @@ class Comparison(unittest.TestCase):
                       beforeMaxInterval=resume-1, afterMaxInterval=resume)
         def run():
             return compare([row])["paths"]["hardware"]["runs"][0]
+        self.assertIn("resumeTimingMissing", run()["issues"])
+        report["gapPresentation"] = dict(marker=resume, present=151.035, offset=1, uncertainty=0.002)
         self.assertEqual(run()["issues"], [])
+        latency = run()["idle"]["resumeToPresentation"]
+        self.assertAlmostEqual(latency["estimateMS"], 35)
+        self.assertAlmostEqual(latency["lowerMS"], 33)
+        self.assertAlmostEqual(latency["upperMS"], 37)
+        report["gapPresentation"]["present"] = 150.99
+        self.assertIn("resumeClockAlignment", run()["issues"])
+        self.assertIsNone(run()["idle"]["resumeToPresentation"])
+        report["gapPresentation"]["present"] = 151.035
         self.assertEqual(run()["idle"]["missedAfterResume"], 0)
         self.assertEqual(run()["idle"]["presentedPerActiveSecond"], 120)
         pacing.update(measured=2388, lostFrames=12, lossRatio=12/2400, fps=2387/pacing["seconds"],
@@ -194,6 +204,9 @@ class Comparison(unittest.TestCase):
         self.assertEqual(run()["idle"]["resources"]["mac"]["seconds"], 30)
         pacing["afterMaxInterval"] += 1
         self.assertIn("resumeMarkerLost", run()["issues"])
+        self.assertIn("resumeTimingMissing", run()["issues"])
+        report["gapPresentation"]["marker"] = resume+1
+        self.assertEqual(run()["idle"]["resumeToPresentation"]["marker"], resume+1)
         pacing["afterMaxInterval"] -= 2
         self.assertIn("idleRecoveryMissing", run()["issues"])
         probe["submittedPerSecond"][0] -= 1

@@ -1,5 +1,11 @@
 # Agent 与 RemoteApp 帧统计
 
+## 2026-12-14 · 静止恢复呈现延迟
+
+Task 30 基于 `edb9a9f1`，Agent 路径在最长呈现间隔结束时保存对应帧号、Mac 呈现时间、当时的时钟偏移和半程往返误差。`idle.resumeToPresentation` 从 Windows 探针恢复提交时刻算到 Mac 首个实际呈现的恢复帧。若首帧丢失，记录实际帧号及遗漏数。无对时样本或帧号不符时标记 `resumeTimingMissing`，时序矛盾标记 `resumeClockAlignment`。原生 RAIL 缺少对时数据，不输出跨机估计值。
+
+64 项 Mac 视频与渲染测试、21 项报告测试通过。合成时间戳验证 35 ms 估计值及 33 至 37 ms 区间。尚无 Windows 实机恢复延迟数据。
+
 ## 2026-12-14 · 静止与恢复
 
 Task 30 基于 `74f5443a`。Windows 会话中执行 `HarborProbe.exe --source 120 60 idle`，60 档替换首个参数。前后各运动 10 秒，中间 40 秒停止提交，继续采集资源。仅支持 60 秒，独立于一小时连续运动测试。增强组追加 `--agent-pid PID`。
