@@ -1,5 +1,11 @@
 # Windows Agent 会话可行性
 
+## M10 · 与原生 RDP 对比
+
+`scripts/agent_comparison.py` 在同组存在原生基线时输出 `relativeToNative`，分别列出硬编、软编各指标的中位数减去原生中位数。每轮 `totalMbps` 取 Mac 的 RDP 接收速率加上 Agent 视频接收速率，原生轮只计 RDP。两个计数器不涵盖全部网络协议开销。先逐轮相加，再计算中位数。任一轮缺少所需采样时该项差值为 `null`。
+
+`missingRounds` 为两侧缺测轮数之和，`roundsWithIssues` 为有问题标记的轮数，包含软编未满足硬编条件的记录。保留有问题的轮次用于诊断，差值不作为达标判定。2026-12-14 在 Mac 用合成样本验证反向波动的双路带宽、缺测、单路径输入和软硬编分组。真实 Windows 对比结果待测。
+
 ## M9/M10 · 按原因核对原生画面恢复
 
 调试构建设置 `HARBOR_REMOTEAPP_MARKER_FPS=120` 后，`RemoteApp recovery` 的开始事件携带固定的 `cause`。分析脚本 `scripts/agent_comparison.py` 在每条编码路径的 `recoveryByCause` 下按原因统计尝试次数、缺失首帧次数、超过 2000 ms 的次数和最长恢复时间。普通结束共享归入 `ended`，旧日志归入 `unknown`，空分组表示没有对应证据。恢复时间从故障计时起点到首个原生画面呈现，包含检测等待时间。
