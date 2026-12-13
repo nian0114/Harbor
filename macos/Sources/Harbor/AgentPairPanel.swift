@@ -434,6 +434,27 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         }
     }
 
+    func updateCapability(_ result: AgentCapability?) {
+        guard capability != result else { return }
+        // A static window can stop producing enough frames for a new trial.
+        let sameTrial = result != nil && capability?.encoder == result?.encoder &&
+            capability?.tier == result?.tier && capability?.environment == result?.environment
+        capability = result
+        qualified = result?.sustained == true || (sameTrial && qualified)
+        if let result, let cache {
+            decodeQueue.async { [weak self] in
+                let passed = (try? cache.evaluate(result)) ?? result.sustained
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.capability == result, passed else { return }
+                    self.qualified = true
+                }
+            }
+        }
+        if bound && mode == .automatic && !qualified {
+            fallback(L("等待编码能力验证"))
+        }
+    }
+
     private func heartbeat() {
         guard authenticated, let control else { return }
         let now = CACurrentMediaTime()
@@ -465,19 +486,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                 }
                 #endif
                 self.encodingFallback.stringValue = result?.fallback(bytes.suffix(16))?.label ?? ""
-                if self.capability != result {
-                    self.capability = result
-                    self.qualified = result?.sustained == true
-                    if let result, let cache = self.cache {
-                        self.decodeQueue.async { [weak self] in
-                            let passed = (try? cache.evaluate(result)) ?? result.sustained
-                            DispatchQueue.main.async { [weak self] in
-                                guard let self, self.capability == result else { return }
-                                self.qualified = passed
-                            }
-                        }
-                    }
-                }
+                self.updateCapability(result)
             }
             let encoder = stats.encoder == 1 ? L("硬件编码") : stats.encoder == 2 ? L("软件编码") : "H.264"
             let latency = stats.p95.map { String(format:"%.1f ± %.1f ms",$0*1000,(stats.uncertainty ?? 0)*1000) } ?? "…"
@@ -505,6 +514,12 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     }
 
     #if DEBUG
+    func simulateAutomaticBinding(on canvas: RemoteAppCanvasView) {
+        mode = .automatic
+        target = canvas
+        targetValid = { true }
+    }
+
     func simulateStalledDecode(on canvas: RemoteAppCanvasView) {
         target = canvas
         targetValid = { true }
