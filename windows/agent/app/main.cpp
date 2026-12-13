@@ -159,7 +159,7 @@ void start(HWND parent,bool share=false) {
     };
     encoding=share || (mfReady && SendMessageW(encodeBox,BM_GETCHECK,0,0)==BST_CHECKED);
     nextUpdate=0;
-    if (FAILED(preview->start(item.Get(),output,encoding)) || !SetTimer(parent,1,16,nullptr)) {
+    if (FAILED(preview->start(item.Get(),output,encoding,token)) || !SetTimer(parent,1,16,nullptr)) {
         stop(parent,L"Unable to start Windows Graphics Capture.");
         return;
     }
@@ -220,8 +220,12 @@ LRESULT CALLBACK procedure(HWND parent,UINT message,WPARAM w,LPARAM l) {
         if (LOWORD(w)==Share) start(parent,true);
         if (LOWORD(w)==Stop) stop(parent,sharing?L"Sharing stopped":L"Preview stopped");
         return 0;
+    case harbor::frameReady:
+        if (!preview || w!=token) return 0;
+        preview->acknowledgeArrival();
+        [[fallthrough]];
     case WM_TIMER:
-        if (w==2) {
+        if (message==WM_TIMER && w==2) {
             updatePair(parent);
             EnableWindow(shareButton,mfReady && pairing && pairing->connected() && !preview &&
                          SendMessageW(list,LB_GETCURSEL,0,0)!=LB_ERR);
