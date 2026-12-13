@@ -185,6 +185,28 @@ final class MarkdownPreviewTests:AppControllerTestCase {
         XCTAssertTrue(ssh.session?.alive == true)
         XCTAssertNil(window.attachedSheet)
     }
+    func testMarkdownShortcutOverrideAndConflictRefreshVisiblePill() throws {
+        let kit = ShortcutKit.shared
+        let previous = WatchSettings.strv("shortcuts_macos")
+        defer {
+            WatchSettings.save("shortcuts_macos",strv:previous)
+            kit.reload()
+        }
+        kit.resetAll()
+        let preview = try XCTUnwrap(kit.rows.firstIndex { $0.id == "markdown-preview" })
+        let palette = try XCTUnwrap(kit.rows.firstIndex { $0.id == "palette" })
+        leaf.markdown.offer("# Read\n\n- example")
+        let pill = try XCTUnwrap(leaf.markdown.pill)
+        let button = try XCTUnwrap(descendants(pill).first { $0.accessibilityIdentifier() == "markdown-preview-pill" })
+        let original = try XCTUnwrap(button.toolTip)
+        kit.commit(preview,accel:"cmd+opt+m")
+        XCTAssertTrue(button.toolTip?.hasSuffix("⌥⌘M") == true)
+        kit.commit(palette,accel:"cmd+opt+m")
+        XCTAssertNil(button.toolTip)
+        kit.apply(preview,accel:nil)
+        XCTAssertEqual(button.toolTip,original)
+        XCTAssertTrue(leaf.markdown.pill === pill)
+    }
     func testMarkdownMenuShortcutAndPinnedRawEscapeRestoreTerminalFocus() throws {
         let previous = NSApp.delegate, menu = NSApp.mainMenu
         let app = App()

@@ -14,11 +14,12 @@ final class TerminalMarkdownPreview {
     private var loading = false
     private var reader: MarkdownRemoteReader?
     private(set) var pill: NSView?
+    private var shortcutObserver: NSObjectProtocol?
     private(set) var drawer: MarkdownDrawer?
     private var monitor: Any?
     private weak var host: MainWindow?
     init(leaf:TermTab) { self.leaf = leaf }
-    deinit { idleCheck?.cancel(); if let monitor { NSEvent.removeMonitor(monitor) }; reader?.cancel() }
+    deinit { hidePill(); idleCheck?.cancel(); if let monitor { NSEvent.removeMonitor(monitor) }; reader?.cancel() }
     struct Position {
         let pushed: Int64,row: Int32,col: Int32
         init?(_ value:String) {
@@ -102,7 +103,16 @@ final class TerminalMarkdownPreview {
     }
     private func showPill() {
         hidePill(); guard let leaf,let term = leaf.term,!term.isHiddenOrHasHiddenAncestor else { return }
-        let open = HBtn(L("预览 Markdown · ⌘⇧M"),style:.gray)
+        let open = HBtn(L("预览 Markdown"),style:.gray)
+        func updateHint(_ button:HBtn) {
+            let shortcut = ShortcutKit.shared.rows.first { $0.id == "markdown-preview" && !$0.key.isEmpty }
+            button.toolTip = shortcut.map { $0.label + " · " + ShortcutTable.label(key:$0.key,mods:$0.mods) }
+        }
+        updateHint(open)
+        shortcutObserver = NotificationCenter.default.addObserver(forName:ShortcutKit.bindingsChanged,
+            object:nil,queue:.main) { [weak open] _ in
+            if let open { updateHint(open) }
+        }
         open.setAccessibilityIdentifier("markdown-preview-pill"); open.onTap = { [weak self] in self?.open() }
         let dismiss = HBtn("×",style:.gray); dismiss.setAccessibilityLabel(L("关闭 Markdown 预览提示"))
         dismiss.setAccessibilityIdentifier("markdown-pill-dismiss"); dismiss.onTap = { [weak self] in self?.hidePill() }
@@ -113,7 +123,12 @@ final class TerminalMarkdownPreview {
         NSLayoutConstraint.activate([row.trailingAnchor.constraint(equalTo:leaf.view.trailingAnchor,constant:-12),row.bottomAnchor.constraint(equalTo:leaf.view.bottomAnchor,constant:(leaf as? SSHTab)?.fileDrop.progressPill == nil ? -12 : -90),row.widthAnchor.constraint(lessThanOrEqualTo:leaf.view.widthAnchor,constant:-20)])
         pill = row
     }
-    func hidePill() { pill?.removeFromSuperview(); pill = nil }
+    func hidePill() {
+        if let shortcutObserver { NotificationCenter.default.removeObserver(shortcutObserver) }
+        shortcutObserver = nil
+        pill?.removeFromSuperview()
+        pill = nil
+    }
     func open() {
         if let path = candidatePath,!path.contains("*") && !path.contains("?") { openPath(path); return }
         guard let document else { return }; show(document,title:L("Markdown 预览"))

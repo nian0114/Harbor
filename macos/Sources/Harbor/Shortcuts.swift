@@ -6,6 +6,7 @@ import HarborKit
 /// 每次按键现算）。
 final class ShortcutKit {
     static let shared = ShortcutKit()
+    static let bindingsChanged = Notification.Name("hb.shortcuts.changed")
     private(set) var rows: [ShortcutRow] = ShortcutTable.rows
     /// 设置页捕获回调（按下/取消/禁用后的提示文案）。
     var onToast: ((String) -> Void)?
@@ -14,6 +15,7 @@ final class ShortcutKit {
         rows = ShortcutTable.effective(
             WatchSettings.strv("shortcuts_macos"))
         applyToMenus()
+        NotificationCenter.default.post(name:Self.bindingsChanged,object:nil)
     }
 
     // ---- 覆盖读写 ----
