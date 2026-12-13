@@ -1,12 +1,11 @@
 #include "../preview.hpp"
-#include "../pairing.hpp"
+#include "pair_session.hpp"
 #include "../window_identity.hpp"
 #include <dwmapi.h>
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
-
-template class harbor::Pairing<harbor::WtsAgentChannel>;
 
 namespace {
 using harbor::WindowIdentity;
@@ -15,7 +14,51 @@ HWND list, output, startButton, stopButton, status;
 HWND encodeBox;
 bool mfReady=false,encoding=false;
 ULONGLONG nextUpdate=0;
-enum { Refresh=1, Start, Stop, List };
+enum { Refresh=1, Start, Stop, List, Pair=6, Confirm, Revoke };
+HWND pairButton,confirmButton,revokeButton,pairInfo;
+int shrink=0;
+std::unique_ptr<harbor::PairSession> pairing;
+hb_agent_pair shown{};
+
+std::wstring digest(const uint8_t *bytes) {
+    const wchar_t *hex=L"0123456789ABCDEF";
+    std::wstring result;
+    for (unsigned i=0;i<32;i++) {
+        if (i && i%4==0) result+=L' ';
+        result+=hex[bytes[i]>>4];
+        result+=hex[bytes[i]&15];
+    }
+    return result;
+}
+
+void updatePair(HWND parent) {
+    if (!pairing) return;
+    if (pairing->done()) {
+        KillTimer(parent,2);
+        pairing.reset();
+        shown={};
+        EnableWindow(pairButton,TRUE);
+        EnableWindow(confirmButton,FALSE);
+        EnableWindow(revokeButton,FALSE);
+        SetWindowTextW(pairInfo,L"Not paired. Start pairing in Harbor on the Mac first.");
+        return;
+    }
+    auto state=pairing->snapshot();
+    if (state.action==shown.action) return;
+    shown=state;
+    EnableWindow(confirmButton,state.action==HB_PAIR_OFFER);
+    if (!state.action) {
+        SetWindowTextW(pairInfo,L"Disconnecting...");
+        return;
+    }
+    std::wstring line=state.action==HB_PAIR_GRANTED ? L"Paired. No video shared." :
+        state.action==HB_PAIR_WAIT ? L"Waiting for Mac approval" : L"Verify both fingerprints";
+    line+=L"   "+std::to_wstring(state.ip[0])+L"."+std::to_wstring(state.ip[1])+L"."+
+          std::to_wstring(state.ip[2])+L"."+std::to_wstring(state.ip[3])+L":"+
+          std::to_wstring(state.port[0]*256+state.port[1]);
+    line+=L"\r\nMac    "+digest(state.mac)+L"\r\nAgent  "+digest(state.agent);
+    SetWindowTextW(pairInfo,line.c_str());
+}
 std::vector<WindowIdentity> choices;
 harbor::WindowConsent consent;
 std::unique_ptr<harbor::Preview> preview;
@@ -125,13 +168,30 @@ LRESULT CALLBACK procedure(HWND parent,UINT message,WPARAM w,LPARAM l) {
         startButton=child(L"BUTTON",L"&Preview",Start,WS_TABSTOP,110,155,90,30);
         stopButton=child(L"BUTTON",L"&Stop",Stop,WS_TABSTOP,208,155,90,30);
         encodeBox=child(L"BUTTON",L"Test H.264 encoding",5,BS_AUTOCHECKBOX|WS_TABSTOP,312,155,340,30);
-        status=child(L"STATIC",L"",0,SS_CENTERIMAGE,12,562,640,26);
-        output=child(L"STATIC",L"",0,SS_BLACKRECT,12,197,640,360);
+        status=child(L"STATIC",L"",0,SS_CENTERIMAGE,12,562-shrink,640,26);
+        output=child(L"STATIC",L"",0,SS_BLACKRECT,12,197,640,360-shrink);
+        pairButton=child(L"BUTTON",L"&Pair with Mac",Pair,WS_TABSTOP,12,592-shrink,132,30);
+        confirmButton=child(L"BUTTON",L"&Confirm fingerprints",Confirm,WS_TABSTOP|WS_DISABLED,152,592-shrink,160,30);
+        revokeButton=child(L"BUTTON",L"&Disconnect",Revoke,WS_TABSTOP|WS_DISABLED,320,592-shrink,120,30);
+        pairInfo=child(L"STATIC",L"Not paired",0,SS_LEFT,12,630-shrink,640,64);
+        if (!pairButton || !confirmButton || !revokeButton || !pairInfo) return -1;
+        SendMessageW(pairInfo,WM_SETFONT,reinterpret_cast<WPARAM>(GetStockObject(ANSI_FIXED_FONT)),TRUE);
         if (!list || !startButton || !stopButton || !output || !status || !encodeBox) return -1;
         refresh(parent);
         return 0;
     }
     case WM_COMMAND:
+        if (LOWORD(w)==Pair && !pairing && SetTimer(parent,2,100,nullptr)) {
+            pairing=std::make_unique<harbor::PairSession>();
+            EnableWindow(pairButton,FALSE);
+            EnableWindow(revokeButton,TRUE);
+            SetWindowTextW(pairInfo,L"Requesting pairing over RDP...");
+        }
+        if (LOWORD(w)==Confirm && pairing) {
+            pairing->confirm(shown);
+            EnableWindow(confirmButton,FALSE);
+        }
+        if (LOWORD(w)==Revoke && pairing) pairing->cancel();
         if (LOWORD(w)==List && HIWORD(w)==LBN_SELCHANGE)
             EnableWindow(startButton,!preview && SendMessageW(list,LB_GETCURSEL,0,0)!=LB_ERR);
         if (LOWORD(w)==Refresh) refresh(parent);
@@ -139,6 +199,7 @@ LRESULT CALLBACK procedure(HWND parent,UINT message,WPARAM w,LPARAM l) {
         if (LOWORD(w)==Stop) stop(parent,L"Preview stopped");
         return 0;
     case WM_TIMER:
+        if (w==2) { updatePair(parent); return 0; }
         if (preview && (!consent.valid(token,identify(target)) || FAILED(preview->draw())))
             stop(parent,L"Window unavailable. Preview stopped.");
         if (preview && encoding && GetTickCount64()>=nextUpdate) {
@@ -148,10 +209,13 @@ LRESULT CALLBACK procedure(HWND parent,UINT message,WPARAM w,LPARAM l) {
         }
         return 0;
     case WM_WTSSESSION_CHANGE:
-        if (w==WTS_SESSION_LOCK || w==WTS_REMOTE_DISCONNECT || w==WTS_SESSION_LOGOFF)
+        if (w==WTS_SESSION_LOCK || w==WTS_REMOTE_DISCONNECT || w==WTS_SESSION_LOGOFF) {
+            if (pairing) pairing->cancel();
             stop(parent,L"Session inactive. Preview stopped.");
+        }
         return 0;
     case WM_DESTROY:
+        pairing.reset();
         WTSUnRegisterSessionNotification(parent);
         preview.reset();
         PostQuitMessage(0);
@@ -175,8 +239,13 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show) {
     cls.hbrBackground=reinterpret_cast<HBRUSH>(COLOR_WINDOW+1);
     if (!RegisterClassW(&cls)) return 3;
     DWORD style=WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_MINIMIZEBOX|WS_CLIPCHILDREN;
-    RECT bounds{0,0,664,596};
+    RECT bounds{0,0,664,696};
     AdjustWindowRect(&bounds,style,FALSE);
+    RECT work{};
+    if (SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0)) {
+        shrink=std::clamp<int>(bounds.bottom-bounds.top-(work.bottom-work.top),0,260);
+        bounds.bottom-=shrink;
+    }
     mfReady=SUCCEEDED(MFStartup(MF_VERSION));
     HWND window=CreateWindowExW(0,cls.lpszClassName,L"Harbor Agent",style,CW_USEDEFAULT,CW_USEDEFAULT,
         bounds.right-bounds.left,bounds.bottom-bounds.top,nullptr,nullptr,instance,nullptr);
