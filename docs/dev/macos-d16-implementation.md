@@ -95,7 +95,7 @@ Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper �
 | 2bffc4b | 岗位与 Prompt | FR-23 | 成员配置和预览 | 岗位模板 | CollaborationGraphTests、ClaudeHookTests | Claude Code 2.1.197 打印模式回环请求含岗位模板与任务 ID，交互式成员自主读取待验 | 已实现待验证 |
 | 2bffc4b | CLI 输出契约 | FR-23 | board 回执和 Claude hooks | Q8 | CollaborationBoardTests、ClaudeHookTests | 真实 CLI 的 Stop 与 429 均通过回环验证，交互空闲待验 | 实现中 |
 | 24abaa7 | 服务条款与人工确认 | FR-23 | 未知输入状态保护、成员栏权限提醒 | Q9 | AgentCollaborationEntryTests、WorkspaceBoardRuntimeTests | 真实 PTY 注入权限事件，红锁、无障碍提示、迟到空闲不投递通过。真实交互 CLI 权限等待待验 | 实现中 |
-| 24abaa7 | 按需成员与调度 | FR-23 | 备用成员、冷却 | Q10 | CollaborationEngineTests | 待真实接替 | 实现中 |
+| 24abaa7 | 按需成员与调度 | FR-23 | 备用成员、冷却 | Q10 | CollaborationEngineTests、ClaudeHookTests | 两个真实 Claude Code 进程同一 board 人工指派接替通过，交互式自动接替待验 | 实现中 |
 | 3ec6c3d | 画布主题和停靠设置 | FR-23 | 协作画布抽屉 | 主题切换 | CollaborationCanvasTests | 6 套主题 × 900/1440 点窗口的 12 张 Retina 截图复核通过。画布与设置窗不重叠，滚动后关闭按钮位置保持 | 验证通过 |
 | 3ec6c3d | 缩放与成员拖移删除 | FR-23 | 画布交互 | 滚轮与拖动 | CollaborationCanvasTests、CollaborationViewportTests | Mac AppKit 窗口滚轮锚点、按需成员拖移与 Option 复制、同成员跨工作悬停删除及撤销通过 | 验证通过 |
 | aff152c | 隐藏运行中监控文字 | FR-23 | 终端底栏 | 状态栏降噪 | terminal-monitor-noise.log | AppKit 退出状态回归通过 | 验证通过 |
@@ -118,6 +118,8 @@ Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper �
 | d16a114 | RDP Helper 落盘和拖出 | FR-25 | [桌面和资源管理器接收](windows-helper.md) | L2 拖放 | Go 文件树及目录解析测试 | Windows 落盘待验，拖出使用文件剪贴板 | 实现中 |
 | d16a114 | VNC 文件抽屉 | FR-25 | 借道 SFTP | 文件抽屉 | DesktopFileTransferTests | 本机 VNC 直连、SSH 隧道首帧与六主题通过，跨机拖放待验 | 已实现待验证 |
 <!-- /d16-trace -->
+
+2026-12-13 Task 22，基于 `9846a2de`。arm64、Claude Code 2.1.197，`testTwoClaudeProcessesHandOffOneManualTaskAfterRateLimit` 在同一 board 上依次运行两个独立打印模式进程。首个进程收到本机 HTTP 429 后触发结构化冷却、释放票据。第二个进程使用同一工作 ID 和轮次，收到自己的岗位提示，未收到前一成员的提示。用模拟时间检查冷却到期后不能抢回已有票据。测试驱动人工指派、stdin 传递与结果提交，回环服务合成响应。共 46 项测试通过，尚未证明交互式 CLI 的自主接替。
 
 ## FR-25 Local 文件路径
 

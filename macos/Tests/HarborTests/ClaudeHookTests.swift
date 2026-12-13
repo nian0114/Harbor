@@ -100,7 +100,35 @@ final class ClaudeHookTests: XCTestCase {
         try runLocalClaude(rateLimited:false)
     }
 
-    private func runLocalClaude(rateLimited:Bool) throws {
+    func testTwoClaudeProcessesHandOffOneManualTaskAfterRateLimit() throws {
+        let directory=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:directory) }
+        var graph=CollaborationGraph()
+        graph.members=["First","Backup"].map { .init(name:$0,binding:.init(tabID:UUID(),paneID:UUID())) }
+        var work=CollaborationGraph.Work(name:"API contract")
+        work.concurrency=1
+        work.assignments=graph.members.map {
+            .init(memberID:$0.id,role:.backend,prompt:"Check API for \($0.name)",templateID:UUID(),templateName:$0.name)
+        }
+        graph.works=[work]
+        let board=try CollaborationBoard(directory:directory,initialGraph:graph)
+        defer { board.close() }
+        try runLocalClaude(rateLimited:true,shared:board)
+        let first=try XCTUnwrap(board.snapshot.engine.runs[work.id]?.dispatched?.first)
+        let state=try XCTUnwrap(board.snapshot.availability[first.memberID])
+        XCTAssertTrue(state.cooldown.active(at:Date()))
+        XCTAssertTrue(board.snapshot.engine.runs[work.id]?.tickets.isEmpty == true)
+        try runLocalClaude(rateLimited:false,shared:board)
+        let run=try XCTUnwrap(board.snapshot.engine.runs[work.id])
+        let tickets=try XCTUnwrap(run.dispatched)
+        XCTAssertEqual(tickets.map(\.memberID),graph.members.map(\.id))
+        XCTAssertEqual(tickets.map(\.round),[1,1])
+        XCTAssertNotEqual(first.processIdentity,tickets.last?.processIdentity)
+        XCTAssertEqual(run.results.map(\.memberID),[graph.members[1].id])
+        XCTAssertEqual(run.phase,.passed)
+    }
+
+    private func runLocalClaude(rateLimited:Bool,shared:CollaborationBoard? = nil) throws {
         let env = ProcessInfo.processInfo.environment
         guard let executable = env["HARBOR_TEST_CLAUDE"], let harbor = env["HARBOR_TEST_EXECUTABLE"] else {
             throw XCTSkip("Set HARBOR_TEST_CLAUDE and HARBOR_TEST_EXECUTABLE to test the installed CLI")
@@ -163,14 +191,19 @@ final class ClaudeHookTests: XCTestCase {
         let process = try XCTUnwrap(AgentProcessObservation(sessionID:UUID(),pid:Int64(child.processIdentifier),
             birth:UInt64(start.tv_sec)*1_000_000 + UInt64(start.tv_usec),name:"claude"))
         var workflow=CollaborationGraph()
-        let actor=CollaborationGraph.Member(name:"API reviewer",binding:.init(tabID:UUID(),paneID:UUID()))
+        var actor=CollaborationGraph.Member(name:"API reviewer",binding:.init(tabID:UUID(),paneID:UUID()))
         var job=CollaborationGraph.Work(name:"Check local API")
         job.assignments=[.init(memberID:actor.id,role:template.role,prompt:template.prompt,
                                templateVersion:template.version,templateID:template.id,templateName:template.name)]
         workflow.members=[actor]
         workflow.works=[job]
-        let inbox=try CollaborationBoard(directory:home.appendingPathComponent("inbox"),initialGraph:workflow)
-        defer { inbox.close() }
+        if let shared {
+            workflow=shared.snapshot.engine.graph
+            actor=workflow.members[rateLimited ? 0 : 1]
+            job=workflow.works[0]
+        }
+        let inbox=try shared ?? CollaborationBoard(directory:home.appendingPathComponent("inbox"),initialGraph:workflow)
+        defer { if shared == nil { inbox.close() } }
         let identity=try inbox.register(member:actor.id,process:process.identity)
         var observation=AgentAvailability()
         observation.connected=true
@@ -180,8 +213,16 @@ final class ClaudeHookTests: XCTestCase {
         let preview=try XCTUnwrap(inbox.manualOffer(member:actor.id,process:process.identity,at:Date()))
         let ticket=try inbox.confirmManual(preview,at:Date())
         let task=try inbox.task(job.id,credential:identity)
-        XCTAssertEqual(task.assignment.templateID,template.id)
+        let expected=try XCTUnwrap(job.assignments.first { $0.memberID == actor.id })
+        XCTAssertEqual(task.assignment,expected)
         XCTAssertEqual(task.ticket?.id,ticket.id)
+        if shared != nil, !rateLimited {
+            let first=workflow.members[0].id
+            let status=try XCTUnwrap(inbox.snapshot.availability[first])
+            let expired=try XCTUnwrap(status.cooldown.availableAt).addingTimeInterval(1)
+            XCTAssertNil(try inbox.manualOffer(member:first,process:try XCTUnwrap(status.processIdentity),at:expired))
+            XCTAssertEqual(inbox.snapshot.engine.runs[job.id]?.tickets,[ticket])
+        }
         // The test harness carries the manual task to the print-mode CLI.
         input.fileHandleForWriting.write(try JSONEncoder().encode(task))
         input.fileHandleForWriting.closeFile()
@@ -205,7 +246,10 @@ final class ClaudeHookTests: XCTestCase {
             let messages=try XCTUnwrap(body["messages"] as? [[String:Any]])
             let user=try XCTUnwrap(messages.last { $0["role"] as? String == "user" })
             let text=String(decoding:try JSONSerialization.data(withJSONObject:user),as:UTF8.self)
-            XCTAssertTrue(text.contains(template.prompt))
+            XCTAssertTrue(text.contains(expected.prompt))
+            for other in job.assignments where other.memberID != actor.id {
+                XCTAssertFalse(text.contains(other.prompt))
+            }
             XCTAssertTrue(text.contains(ticket.id.uuidString))
             XCTAssertFalse(text.contains(identity.token))
             let sample=try XCTUnwrap(hook.sample(process,inputGeneration:0))
@@ -220,6 +264,10 @@ final class ClaudeHookTests: XCTestCase {
         }
         let limit = try XCTUnwrap(hook.sample(process,inputGeneration:0)?.limit)
         XCTAssertEqual(limit.source,.structured)
+        if shared != nil {
+            try inbox.rateLimit(member:actor.id,event:limit)
+            return
+        }
         var graph = CollaborationGraph()
         let member = CollaborationGraph.Member(name:"Local Claude",binding:.init(tabID:UUID(),paneID:UUID()))
         let backup = CollaborationGraph.Member(name:"Fixture backup",binding:.init(tabID:UUID(),paneID:UUID()))
