@@ -218,6 +218,7 @@ final class RemoteAppWindows {
             window.onActivate = { [weak self] active in
                 guard let owner = current(self), !owner.applyingPeer, !owner.viewOnly else { return }
                 guard !active || owner.relations.focusable.contains(id) else { owner.focus(id,generation:generation); return }
+                if active { owner.pendingFocus = nil }
                 if !active, owner.localMove?.id == id { owner.localMove?.finish(cancel:true) }
                 _ = owner.onControl?(id,generation,.activate(active))
             }
@@ -424,6 +425,7 @@ final class RemoteAppWindows {
             return nil
         }
         guard let target = relations.focusTarget(for:id), let focused = entries[target] else { return nil }
+        pendingFocus = nil
         if present { focused.window.makeKeyAndOrderFront(nil); focused.window.makeFirstResponder(focused.canvas) }
         return target
     }
