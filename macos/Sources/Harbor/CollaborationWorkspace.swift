@@ -594,7 +594,7 @@ final class CollaborationWorkspace:NSObject {
                       state.processIdentity == observation.identity else { continue }
                 let signal = hook.sample(observation,inputGeneration:hb_session_input_generation(session.sess))
                 let input = signal?.input ?? .unknown
-                if let limit = signal?.limit, limit.at > (state.cooldown.last429At ?? .distantPast) {
+                if let limit = signal?.limit, limit.at >= (state.cooldown.last429At ?? .distantPast) {
                     try board.rateLimit(member:member.id,event:limit)
                 }
                 if state.input != input || state.agentVerified != (signal != nil) {

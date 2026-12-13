@@ -25,13 +25,22 @@ public struct AgentCooldown: Codable, Equatable {
         let times = event.resetTimes.filter { $0.timeIntervalSince1970.isFinite }
         var explicit = times
         if let seconds = event.retryAfter,seconds.isFinite,seconds >= 0 { explicit.append(event.at.addingTimeInterval(seconds)) }
-        if let reset = explicit.max() { availableAt = max(event.at,reset); estimated = false }
-        else {
+        let simultaneous = last429At == event.at
+        if let reset = explicit.max() {
+            let deadline = max(event.at,reset)
+            if !simultaneous || estimated || deadline > (availableAt ?? event.at) {
+                availableAt = deadline
+                estimated = false
+                source = event.source
+            }
+        } else if !simultaneous {
             let configured = estimate.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
             let duration = configured ?? min(3600,60*pow(2,Double(min(backoffLevel,6))))
             availableAt = event.at.addingTimeInterval(min(duration,31_536_000)); estimated = true
+            source = event.source
         }
-        backoffLevel = min(7,backoffLevel+1); last429At = event.at; source = event.source
+        if !simultaneous { backoffLevel = min(7,backoffLevel+1) }
+        last429At = event.at
         recentEventIDs.append(event.id); if recentEventIDs.count > 512 { recentEventIDs.removeFirst(recentEventIDs.count-512) }
         return true
     }

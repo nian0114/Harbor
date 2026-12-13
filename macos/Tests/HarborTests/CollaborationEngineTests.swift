@@ -57,6 +57,27 @@ final class CollaborationEngineTests:XCTestCase {
         XCTAssertTrue(cooldown.observe(.init(id:"custom-week",at:now.addingTimeInterval(30),source:.log),estimate:604800))
         XCTAssertEqual(cooldown.availableAt,now.addingTimeInterval(604830))
     }
+    func testSimultaneousRateLimitsMergeAcrossRestartInEitherOrder() throws {
+        let events = [
+            AgentRateLimitEvent(id:"estimated",at:now,source:.terminal),
+            AgentRateLimitEvent(id:"long",at:now,source:.structured,retryAfter:45),
+            AgentRateLimitEvent(id:"short",at:now,source:.log,resetTimes:[now.addingTimeInterval(10)])
+        ]
+        for order in [events,Array(events.reversed())] {
+            var cooldown = AgentCooldown()
+            for event in order {
+                XCTAssertTrue(cooldown.observe(event))
+                cooldown = try JSONDecoder().decode(AgentCooldown.self,from:JSONEncoder().encode(cooldown))
+                XCTAssertFalse(cooldown.observe(event))
+            }
+            XCTAssertEqual(cooldown.backoffLevel,1)
+            XCTAssertEqual(cooldown.source,.structured)
+            XCTAssertFalse(cooldown.estimated)
+            XCTAssertEqual(cooldown.availableAt,now.addingTimeInterval(45))
+            XCTAssertTrue(cooldown.observe(.init(id:"new",at:now.addingTimeInterval(1),source:.log,retryAfter:5)))
+            XCTAssertEqual(cooldown.availableAt,now.addingTimeInterval(6))
+        }
+    }
     func testReviewBatchesWaitForEveryReviewerAndEveryInvitedJudge() throws {
         let graph = try reviewGraph(count:5,judges:3),id = graph.works[0].id
         var engine = try CollaborationEngine(graph:graph); let states = availability(graph)
