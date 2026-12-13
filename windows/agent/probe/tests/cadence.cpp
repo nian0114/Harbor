@@ -250,9 +250,14 @@ int main() {
         assert(cadence.accept(90*ticks+ticks/tier,tier));
         Bitrate rate(tier);
         assert(rate.mbps==tier/2 && rate.target(0)==rate.mbps);
+        assert(rate.refreshTarget(false,0)==(tier==120 ? 100 : tier));
+        assert(rate.refreshTarget(false,0x10)==rate.refreshTarget(false,0));
+        assert(rate.refreshTarget(true,0)==rate.mbps);
         for (unsigned cause : {0x11,0x12,0x14}) {
+            assert(rate.refreshTarget(false,cause)==rate.mbps);
             auto before=rate.mbps;
             rate.mbps=rate.target(cause);
+            assert(rate.refreshTarget(false,0)==rate.mbps);
             assert(rate.mbps<before || rate.mbps==rate.minimum);
         }
         for (int i=0;i<20;i++) rate.mbps=rate.target(0x13);
