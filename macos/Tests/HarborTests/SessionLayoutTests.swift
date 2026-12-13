@@ -28,6 +28,21 @@ final class SessionLayoutTests: XCTestCase {
             panes:[local,ssh],split:split,focusedPaneID:ssh.id)
         return SessionLayout(cleanExit:true,restoreOnLaunch:true,windows:[.init(x:-1200,y:70,width:1100,height:780,selectedTabID:tab.id,tabs:[tab])])
     }
+    func testRecoveryRejectsInlinePasswordsBeforeReplacingSnapshot() throws {
+        let store = SessionLayoutStore(directory:try directory())
+        var layout = fixture()
+        layout.windows[0].tabs[0].panes[1].hostID = nil
+        layout.windows[0].tabs[0].panes[1].quickTarget = "demo@[fe80::1]:2222"
+        try store.write(layout)
+        let saved = try Data(contentsOf:store.file)
+        XCTAssertEqual(try store.read(),layout)
+        layout.windows[0].tabs[0].panes[1].quickTarget = "demo:example@host:22"
+        XCTAssertThrowsError(try store.write(layout))
+        XCTAssertEqual(try Data(contentsOf:store.file),saved)
+        try JSONEncoder().encode(layout).write(to:store.file)
+        XCTAssertThrowsError(try store.read())
+    }
+
     func testRestoredWindowAfterDisplayRemovalAndScaleChanges() {
         let screen = CGRect(x:0,y:60,width:1512,height:889)
         let other = CGRect(x:-1920,y:0,width:1920,height:1080)
