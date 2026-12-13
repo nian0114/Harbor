@@ -5,6 +5,18 @@
 
 int main() {
     using namespace probe;
+    Pending pending;
+    for (int i=0;i<32;++i) assert(pending.submit(i*100,i+1));
+    assert(!pending.submit(3200,33));
+    assert(pending.take(17)==0 && pending.take(300)==4 && pending.take(300)==0);
+    assert(pending.submit(3200,33) && pending.take(3200)==33 && pending.take(0)==1);
+    std::vector<uint8_t> padded(2048*height*3/2,0), packed(width*height*3/2);
+    padded[2048*height]=128;
+    padded[2048*(height*3/2-1)+width-1]=42;
+    assert(!packNV12(packed.data(),packed.size()-1,padded.data(),2048));
+    assert(!packNV12(packed.data(),packed.size(),padded.data(),width-1));
+    assert(packNV12(packed.data(),packed.size(),padded.data(),2048));
+    assert(packed[width*height]==128 && packed.back()==42);
     Cadence stats{120,ticks,2*ticks};
     stats.add(1,ticks-1);
     stats.add(2,ticks);
