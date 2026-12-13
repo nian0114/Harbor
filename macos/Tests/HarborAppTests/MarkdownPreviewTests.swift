@@ -188,6 +188,28 @@ final class MarkdownPreviewTests:AppControllerTestCase {
         defer { timer.invalidate() }; wait(for:[offered],timeout:5)
         XCTAssertEqual(leaf.markdown.document?.source.trimmingCharacters(in:.newlines),"# Heading\n- item!")
     }
+    func testPageSwitchDiscardsPendingReadAndAllowsNewFileImmediately() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:dir) }
+        let first = dir.appendingPathComponent("first.md"), second = dir.appendingPathComponent("second.md")
+        try "# First".write(to:first,atomically:true,encoding:.utf8)
+        try "# Second".write(to:second,atomically:true,encoding:.utf8)
+        leaf.markdown.openPath(first.path)
+        window.select(0)
+        window.select(window.tabs.count-1)
+        leaf.markdown.openPath(second.path)
+        let shown = expectation(description:"next preview opened")
+        let timer = Timer.scheduledTimer(withTimeInterval:0.02,repeats:true) { [weak self] timer in
+            if self?.leaf.markdown.drawer != nil {
+                timer.invalidate()
+                shown.fulfill()
+            }
+        }
+        defer { timer.invalidate() }
+        wait(for:[shown],timeout:3)
+        XCTAssertEqual(leaf.markdown.drawer?.document.source,"# Second")
+    }
     func testExplicitLocalPathLoadsExactFileAndOversizedOrBinaryFilesFail() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
@@ -255,7 +277,11 @@ final class MarkdownPreviewTests:AppControllerTestCase {
         }
         settle { !ssh.conn.verifiedEndpointIdentity.isEmpty && ssh.session?.alive == true && ssh.onboarding == nil }
         XCTAssertNil(window.attachedSheet)
+        let cancelled = root.appendingPathComponent("cancelled.md")
+        try "# Cancelled".write(to:cancelled,atomically:true,encoding:.utf8)
         let names = try FileManager.default.contentsOfDirectory(atPath:root.path)
+        ssh.markdown.openPath(cancelled.path)
+        ssh.markdown.close(restoreFocus:false)
         ssh.markdown.openPath(path.path)
         settle { ssh.markdown.drawer != nil }
         XCTAssertEqual(ssh.markdown.drawer?.document.source,source)
