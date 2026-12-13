@@ -28,6 +28,39 @@ final class SessionLayoutTests: XCTestCase {
             panes:[local,ssh],split:split,focusedPaneID:ssh.id)
         return SessionLayout(cleanExit:true,restoreOnLaunch:true,windows:[.init(x:-1200,y:70,width:1100,height:780,selectedTabID:tab.id,tabs:[tab])])
     }
+    func testRestoredWindowAfterDisplayRemovalAndScaleChanges() {
+        let screen = CGRect(x:0,y:60,width:1512,height:889)
+        let other = CGRect(x:-1920,y:0,width:1920,height:1080)
+        let minimum = CGSize(width:800,height:500)
+        var window = fixture().windows[0]
+        XCTAssertEqual(window.restoredFrame(minimum:minimum,visibleFrames:[screen,other]),
+                       CGRect(x:-1200,y:70,width:1100,height:780))
+        XCTAssertEqual(window.restoredFrame(minimum:minimum,visibleFrames:[screen]),
+                       CGRect(x:206,y:114.5,width:1100,height:780))
+        window.x = -150
+        window.y = 700
+        XCTAssertEqual(window.restoredFrame(minimum:minimum,visibleFrames:[other,screen]),
+                       CGRect(x:0,y:169,width:1100,height:780))
+        window.width = 2000
+        window.height = 1200
+        XCTAssertEqual(window.restoredFrame(minimum:minimum,visibleFrames:[screen]),screen)
+        let tiny = CGRect(x:0,y:0,width:600,height:400)
+        XCTAssertEqual(window.restoredFrame(minimum:minimum,visibleFrames:[tiny]),
+                       CGRect(x:0,y:-100,width:800,height:500))
+    }
+    func testSpanningWindowsRequireContinuousVisibleArea() {
+        let screen = CGRect(x:0,y:0,width:1200,height:900)
+        let window = SessionLayout.Window(x:500,y:300,width:1000,height:800,tabs:[])
+        let original = CGRect(x:500,y:300,width:1000,height:800)
+        let right = screen.offsetBy(dx:1200,dy:0)
+        let above = screen.offsetBy(dx:0,dy:900)
+        let corner = above.offsetBy(dx:1200,dy:0)
+        XCTAssertEqual(window.restoredFrame(minimum:.zero,visibleFrames:[screen,right,above,corner]),original)
+        for frames in [[screen,right,above],[screen,right,above,corner.offsetBy(dx:1,dy:0)]] {
+            XCTAssertEqual(window.restoredFrame(minimum:.zero,visibleFrames:frames),
+                           CGRect(x:200,y:100,width:1000,height:800))
+        }
+    }
     func testNativeFullScreenFlagIsOptionalForLegacyLayouts() throws {
         var layout = fixture()
         let legacy = try JSONEncoder().encode(layout)

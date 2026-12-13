@@ -121,10 +121,9 @@ final class SessionRecoveryCoordinator {
             used.insert(ObjectIdentifier(target))
             target.suspendsRestoredActivation = true
             target.sessionLayoutID = record.id; target.permitsRemoteImmersion = record.detached
-            let size = NSSize(width:max(target.minSize.width,record.width),height:max(target.minSize.height,record.height))
-            var frame = NSRect(origin:.init(x:record.x,y:record.y),size:size)
-            if !NSScreen.screens.contains(where:{ $0.visibleFrame.intersection(frame).width >= 100 && $0.visibleFrame.intersection(frame).height >= 100 }),
-               let screen = NSScreen.main { frame.origin = NSPoint(x:screen.visibleFrame.midX-size.width/2,y:screen.visibleFrame.midY-size.height/2) }
+            let fallback = NSScreen.main
+            let screens = [fallback].compactMap { $0 } + NSScreen.screens.filter { $0 !== fallback }
+            let frame = record.restoredFrame(minimum:target.minSize,visibleFrames:screens.map(\.visibleFrame))
             if !target.styleMask.contains(.fullScreen) { target.setFrame(frame,display:false) }
             var failed = record; failed.tabs = []
             for (index,tab) in record.tabs.enumerated() {

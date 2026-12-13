@@ -133,6 +133,39 @@ public struct SessionLayout: Codable, Equatable {
         public var selectedTabID: UUID?
         public var selectedPinnedPage: String?
         public var fullScreen: Bool?
+        /// All rectangles are in AppKit points. Put the fallback display first.
+        public func restoredFrame(minimum: CGSize, visibleFrames: [CGRect]) -> CGRect {
+            let saved = CGRect(x:x,y:y,width:max(width,minimum.width),height:max(height,minimum.height))
+            let screens = visibleFrames.filter { !$0.isEmpty && !$0.isInfinite }
+            guard var best = screens.first else { return saved }
+            var area: CGFloat = 0
+            for screen in screens {
+                if screen.contains(saved) { return saved }
+                let overlap = screen.intersection(saved)
+                if overlap.isEmpty { continue }
+                let covered = overlap.width * overlap.height
+                if covered > area { best = screen; area = covered }
+            }
+            // Preserve intentional spans only if every strip is still visible.
+            if screens.count > 1 {
+                let edges = Set(screens.flatMap { [$0.minX,$0.maxX] }
+                    .filter { $0 > saved.minX && $0 < saved.maxX } + [saved.minX,saved.maxX]).sorted()
+                if zip(edges,edges.dropFirst()).allSatisfy({ left,right in
+                    var top = saved.minY
+                    for screen in screens.sorted(by:{ $0.minY < $1.minY })
+                        where screen.minX <= left && screen.maxX >= right && screen.minY <= top {
+                        top = max(top,screen.maxY)
+                    }
+                    return top >= saved.maxY
+                }) { return saved }
+            }
+            let w = max(minimum.width,min(saved.width,best.width))
+            let h = max(minimum.height,min(saved.height,best.height))
+            let left = area == 0 ? best.midX - w/2 : saved.minX
+            let top = area == 0 ? best.midY + h/2 : saved.maxY
+            return CGRect(x:max(best.minX,min(left,best.maxX-w)),
+                          y:min(best.maxY,max(top,best.minY+h))-h,width:w,height:h)
+        }
         public var tabs: [Tab]
         public var detached: Bool
         public var sftpLeft: FileLocation?, sftpRight: FileLocation?

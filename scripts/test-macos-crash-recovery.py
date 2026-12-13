@@ -28,7 +28,7 @@ def wait_for(process, probe, description):
     raise TimeoutError(description)
 
 
-def run(executable, root, fullscreen):
+def run(executable, root, fullscreen, removed_display):
     env = dict(os.environ, HARBOR_DATA_DIR=str(root), HARBOR_DEK_FILE="1",
                HARBOR_DEV_ACTIONS="1", HARBOR_DEMO="1", HISTFILE="/dev/null")
     marker = uuid.uuid4().hex
@@ -111,6 +111,14 @@ def run(executable, root, fullscreen):
         first.kill()
         if first.wait(timeout=5) != -signal.SIGKILL:
             raise AssertionError("missing SIGKILL")
+    if removed_display:
+        # Replay an oversized window on a missing display and one with only
+        # its bottom edge left on the current screen.
+        saved = json.loads(state.read_bytes())
+        primary, secondary = [w for w in saved["windows"] if w["id"] in before]
+        primary.update(x=-12000, y=100, width=3840, height=2160)
+        secondary.update(y=600, height=2160)
+        state.write_text(json.dumps(saved))
     with launch() as second:
         pending = wait_for(second, lambda: checkpoint("pending_recovery_windows", 2), "pending recovery")
         active = layout("windows")
@@ -123,6 +131,10 @@ def run(executable, root, fullscreen):
         restored = wait_for(second, lambda: checkpoint("windows", 2), "recovered windows")
         if restored != before or layout("pending_recovery_windows"):
             raise AssertionError("restoration changed the split, IDs, focus or pending list")
+        if removed_display:
+            wait_for(second, lambda: command("recovery-visible").strip() == b"2",
+                     "two windows inside the available display area")
+            print("PASS: both windows visible after simulated display removal")
         if fullscreen:
             wait_for(second, lambda: geometry(True) == original and
                      command("recovery-fullscreen").strip() == b"FULL", "reopened full screen")
@@ -136,7 +148,9 @@ def run(executable, root, fullscreen):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--app", type=Path, required=True)
-    parser.add_argument("--fullscreen", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--fullscreen", action="store_true")
+    mode.add_argument("--removed-display", action="store_true")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="hb-recovery-", dir="/tmp") as directory:
-        run(args.app.resolve() / "Contents/MacOS/Harbor", Path(directory), args.fullscreen)
+        run(args.app.resolve() / "Contents/MacOS/Harbor", Path(directory), args.fullscreen, args.removed_display)
