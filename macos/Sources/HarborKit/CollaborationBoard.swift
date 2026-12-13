@@ -232,9 +232,10 @@ public final class CollaborationBoard {
         lock.lock(); defer { lock.unlock() }
         guard !closed, date.timeIntervalSince1970.isFinite,
               var status = state.availability[member], status.processIdentity == process,
-              status.connected, status.cooldown.backoffLevel > 0,
-              let last = status.cooldown.last429At, last < date else { return }
+              status.connected else { return }
+        let previous = status.cooldown
         status.cooldown.successfulRequest(at:date)
+        guard status.cooldown != previous else { return }
         try commit { $0.availability[member] = status }
     }
     public func claim(at now:Date) throws -> [CollaborationEngine.Ticket] {
