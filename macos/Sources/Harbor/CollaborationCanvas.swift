@@ -112,11 +112,48 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
         if let points=routedPoints[link] { return points }
         let points=route(link,in:graph);routedPoints[link]=points;return points
     }
+    private var passOffsets:[Graph.Edge:CGFloat]=[:]
+    private var staggeredInlets=Set<Graph.Edge>()
     private func prepareRoutes(_ graph:Graph) {
         let exclusion=movingPosition != nil ? dragWork : nil
         if routedGraph != graph || routedDragWork != exclusion {
             routedGraph=graph;routedDragWork=exclusion;routedPoints.removeAll(keepingCapacity:true);routedReturns=nil
+            passOffsets=dependencyOffsets(graph)
         }
+    }
+    // Split coincident vertical runs between columns. Disjoint spans can
+    // reuse a lane without making the diagram wider.
+    private func dependencyOffsets(_ graph:Graph) -> [Graph.Edge:CGFloat] {
+        staggeredInlets.removeAll(keepingCapacity:true)
+        let cards=Dictionary(uniqueKeysWithValues:graph.works.map { ($0.id,$0) })
+        typealias Span=(edge:Graph.Edge,top:CGFloat,bottom:CGFloat)
+        var columns:[CGFloat:[Span]]=[:], offsets:[Graph.Edge:CGFloat]=[:]
+        for edge in graph.edges {
+            guard let from=cards[edge.from], let to=cards[edge.to],
+                  Self.rect(from).maxX < Self.rect(to).minX else { continue }
+            let a=port(from,rework:false).y, b=incoming(to).y
+            guard a != b else { continue }
+            let mid=(Self.rect(from).maxX+Self.rect(to).minX)/2
+            columns[mid,default:[]].append((edge,min(a,b),max(a,b)))
+        }
+        for spans in columns.values where spans.count > 1 {
+            let departures=Set(spans.compactMap { span in cards[span.edge.from].map { port($0,rework:false).y } })
+            for span in spans {
+                if let target=cards[span.edge.to], departures.contains(incoming(target).y) {
+                    staggeredInlets.insert(span.edge)
+                }
+            }
+            var ends:[CGFloat]=[], lanes:[(Graph.Edge,Int)]=[]
+            for span in spans.sorted(by:{ $0.top < $1.top }) {
+                let index=ends.firstIndex(where:{ $0 < span.top }) ?? ends.count
+                if index == ends.count { ends.append(span.bottom) } else { ends[index]=span.bottom }
+                lanes.append((span.edge,index))
+            }
+            for (edge,index) in lanes {
+                offsets[edge]=(CGFloat(index)-CGFloat(ends.count-1)/2)/CGFloat(ends.count)
+            }
+        }
+        return offsets
     }
     func returnGroups()->[CollaborationReturns.Group] { returns(in:graph) }
     private func returns(in graph:Graph)->[CollaborationReturns.Group] {
@@ -143,8 +180,15 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
             // Keep the actual insertion candidate reachable under the dragged
             // work instead of continuously routing it away from the pointer.
             let obstacles=graph.works.filter { $0.id != routedDragWork || $0.id==source.id || $0.id==target.id }.map { Self.rect($0).insetBy(dx:-clearance,dy:-clearance) }
-            let mid=(start.x+end.x)/2
-            let preferred=start.x<=end.x ? [start,CGPoint(x:mid,y:start.y),CGPoint(x:mid,y:end.y),end] : []
+            let edge=Graph.Edge(from:source.id,to:target.id)
+            let offset=passOffsets[edge] ?? 0
+            let mid=(start.x+end.x)/2+offset*min(120,max(0,end.x-start.x))
+            var preferred=start.x<=end.x ? [start,CGPoint(x:mid,y:start.y),CGPoint(x:mid,y:end.y),end] : []
+            if staggeredInlets.contains(edge), end.x-mid > 36, abs(end.y-start.y) > 48 {
+                let y=end.y+(end.y>start.y ? -20 : 20)
+                preferred=[start,CGPoint(x:mid,y:start.y),CGPoint(x:mid,y:y),
+                           CGPoint(x:end.x-12,y:y),CGPoint(x:end.x-12,y:end.y),end]
+            }
             if let path=CollaborationRouter.route(from:start,to:end,obstacles:obstacles,preferred:preferred) { return CollaborationRouter.compact([a]+path+[b]) }
         }
         // Overlapping work surfaces can cover an endpoint entirely. Retain a

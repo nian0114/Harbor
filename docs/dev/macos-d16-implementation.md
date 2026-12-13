@@ -88,7 +88,7 @@ Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper �
 | ab87a43 | 日志六列与详情 | FR-10 | [日志浏览器](logs-no-saved.md) | 场景 45 日期升序、101 协议过滤，无 Saved | LogsBrowserTests | arm64 Retina 六主题双语宽窄布局 | 验证通过 |
 | 2882ba5 | Markdown 胶囊和阅读抽屉 | FR-22 | 预览、Raw、置顶 | Markdown 抽屉 | MarkdownPreviewTests | 真实 PTY 通过 | 验证通过 |
 | 2882ba5 | Markdown 路径读取 | FR-22 | 本地与 SFTP | 路径直达 | MarkdownDocumentTests | 真实 SSH 读取通过 | 验证通过 |
-| 2882ba5 | 多成员工作画布 | FR-23 | 依赖图和检查节点 | 四场景 | CollaborationCanvasTests | 两档缩放下交叉线选择、删除与撤销通过，密集图视觉待复核 | 已实现待验证 |
+| 2882ba5 | 多成员工作画布 | FR-23 | 依赖图和检查节点 | 四场景 | CollaborationCanvasTests | 两档缩放下交叉线选择、删除与撤销通过。8 节点反向依赖图 2× 截图复核通过，4 条纵线独立可选，同排水平段无重叠 | 验证通过 |
 | 2882ba5 | 多 PTY 任务运行 | FR-23 | 本地任务通知与 SSH Board 通道 | 模拟调度 | WorkspaceBoardRuntimeTests、CollaborationCanvasTests | 隔离 sshd 双向消息通过，远端 CLI 自动派发待验 | 实现中 |
 | 2bffc4b | 岗位与 Prompt | FR-23 | 成员配置和预览 | 岗位模板 | CollaborationGraphTests | 待真实 CLI 验收 | 已实现待验证 |
 | 2bffc4b | CLI 输出契约 | FR-23 | board 回执和 Claude hooks | Q8 | CollaborationBoardTests、ClaudeHookTests | 真实 CLI 429 已验证，交互空闲待验 | 实现中 |

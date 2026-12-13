@@ -625,6 +625,38 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         XCTAssertEqual(design.editor.graph.work(id)?.roundLimit,5)
         canvas.undo(nil); XCTAssertEqual(design.editor.graph,original)
     }
+    func testDenseOpposingDependenciesKeepSeparateVerticalLanes() throws {
+        var graph=CollaborationGraph()
+        for row in 0..<4 {
+            graph.works.append(.init(name:"Source \(row)",position:.init(x:0,y:Double(row*240))))
+            graph.works.append(.init(name:"Target \(row)",position:.init(x:840,y:Double(row*240))))
+        }
+        for row in 0..<4 {
+            graph.edges.append(.init(from:graph.works[2*row].id,to:graph.works[7-2*row].id))
+        }
+        let editor=try CollaborationEditor(graph),canvas=CollaborationCanvas(editor:editor)
+        let host=NSWindow(contentRect:.init(x:0,y:0,width:1100,height:750),styleMask:[.borderless],backing:.buffered,defer:false)
+        host.isReleasedWhenClosed=false; host.contentView=canvas; host.makeKeyAndOrderFront(nil)
+        defer { host.close() }
+        canvas.fit()
+        try ThemeCapture.snapshot(canvas,name:"dense-links")
+        var lanes=Set<CGFloat>()
+        var rows:[CGFloat:[ClosedRange<CGFloat>]]=[:]
+        for edge in graph.edges {
+            let path=canvas.connectionPoints(.pass(edge))
+            for (a,b) in zip(path,path.dropFirst()) where a.y == b.y {
+                let range=min(a.x,b.x)...max(a.x,b.x)
+                XCTAssertFalse(rows[a.y,default:[]].contains { $0.overlaps(range) })
+                rows[a.y,default:[]].append(range)
+            }
+            let vertical=try XCTUnwrap(zip(path,path.dropFirst()).first { $0.x == $1.x })
+            XCTAssertTrue(lanes.insert(vertical.0.x).inserted)
+            let center=canvas.viewport.screen(.init(x:vertical.0.x,y:(vertical.0.y+vertical.1.y)/2))
+            try mouse(canvas,.leftMouseDown,center); try mouse(canvas,.leftMouseUp,center)
+            XCTAssertEqual(canvas.selectedLink,.pass(edge))
+            canvas.select(nil)
+        }
+    }
     func testCrossingDependencySelectionFollowsNearestStrokeAtZoom() throws {
         var graph=CollaborationGraph()
         let a=CollaborationGraph.Work(name:"A",position:.init(x:0,y:300))
