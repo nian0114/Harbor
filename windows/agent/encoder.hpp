@@ -89,8 +89,28 @@ struct Encoder {
         MFT_REGISTER_TYPE_INFO out{MFMediaType_Video,MFVideoFormat_H264};
         IMFActivate** list = nullptr;
         UINT32 count = 0;
-        MF_CHECK(MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER,
-            hardware ? MFT_ENUM_FLAG_HARDWARE : MFT_ENUM_FLAG_SYNCMFT,&in,&out,&list,&count));
+        if (hardware && device) {
+            // llvm-mingw lacks the Windows SDK MFTEnum2 declaration and MFT_ENUM_ADAPTER_LUID.
+            using Enumerate=HRESULT (WINAPI *)(GUID,UINT32,const MFT_REGISTER_TYPE_INFO*,
+                const MFT_REGISTER_TYPE_INFO*,IMFAttributes*,IMFActivate***,UINT32*);
+            constexpr GUID adapterKey{0x1d39518c,0xe220,0x4da8,{0xa0,0x7f,0xba,0x17,0x25,0x52,0xd6,0xb1}};
+            auto mf=GetModuleHandleW(L"mfplat.dll");
+            auto enumerate=mf ? reinterpret_cast<Enumerate>(GetProcAddress(mf,"MFTEnum2")) : nullptr;
+            if (!enumerate) return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+            ComPtr<IDXGIDevice> dxgi;
+            ComPtr<IDXGIAdapter> adapter;
+            DXGI_ADAPTER_DESC desc{};
+            MF_CHECK(device->QueryInterface(IID_PPV_ARGS(&dxgi)));
+            MF_CHECK(dxgi->GetAdapter(&adapter));
+            MF_CHECK(adapter->GetDesc(&desc));
+            ComPtr<IMFAttributes> filter;
+            MF_CHECK(MFCreateAttributes(&filter,1));
+            MF_CHECK(filter->SetBlob(adapterKey,reinterpret_cast<const BYTE*>(&desc.AdapterLuid),sizeof(LUID)));
+            MF_CHECK(enumerate(MFT_CATEGORY_VIDEO_ENCODER,MFT_ENUM_FLAG_HARDWARE,&in,&out,filter.Get(),&list,&count));
+        } else {
+            MF_CHECK(MFTEnumEx(MFT_CATEGORY_VIDEO_ENCODER,
+                hardware ? MFT_ENUM_FLAG_HARDWARE : MFT_ENUM_FLAG_SYNCMFT,&in,&out,&list,&count));
+        }
         if (count) activation = list[0];
         for (UINT32 i=0;i<count;++i) list[i]->Release();
         CoTaskMemFree(list);

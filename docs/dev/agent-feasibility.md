@@ -1,5 +1,7 @@
 # Windows Agent 会话可行性
 
+2026-12-14 Task 26 基于 `5a20ff78`，正式 Agent 与 DXGI 探针采用 [MFTEnum2](https://learn.microsoft.com/en-us/windows/win32/api/mfapi/nf-mfapi-mftenum2) 按 D3D11 采集设备的适配器 LUID 枚举硬件编码器。接口缺失或同卡编码器不可用时，Agent 继续走已有初始化回退，探针记录失败。未绑定 D3D11 设备的探针仍使用原枚举方式。Windows x64 交叉构建通过，双 GPU 机器上的同卡硬编及无同卡编码器时的软件回退待实测。
+
 2026-12-14 Task 26 基于 `33f3d05c`，Windows Agent 新增可选 HDR 转 SDR。WGC 使用 RGBA16F 采集线性 scRGB，D3D11 将负值裁至零，峰值通道超过 0.75 后使用平滑曲线压缩亮度，按相同比例缩放三个通道，再经 sRGB 传递函数写入 BGRA8。现有预览与 BT.709 编码转换共用该纹理。转换本身仅使用 GPU，不改变后续软件编码的回读行为。默认 SDR 路径不加载着色器编译器。
 
 Mac 上的曲线单调性与边界测试、glslangValidator 两个 HLSL 入口编译和 Windows x64 交叉构建通过。仍需在 Windows 验证 D3DCompile、WGC 浮点采集和纹理尺寸切换。使用同一 HDR 色阶图核对普通亮度与高光的预览、Mac 解码颜色和显示效果，分别记录硬编及软编开销，跨 GPU 仍待实测。
