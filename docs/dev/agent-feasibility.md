@@ -1,5 +1,13 @@
 # Windows Agent 会话可行性
 
+## Task 26 · Windows 本地预览
+
+运行 `bash scripts/build-windows-agent.sh` 输出 `.cache/windows-agent/HarborAgent.exe`、探针、Helper 和 SHA-256 清单。签名脚本覆盖三个程序，正式证书仍待提供。
+
+Agent 当前版本仅在 RDP 会话中提供本地预览。选择可见的顶层窗口，点击 Preview，核对 PID、HWND 和标题后确认。确认前后核对会话、进程创建时间和窗口线程，WGC 绑定该捕获项，按代次检查选择。Stop、Refresh、锁屏、断开、捕获项关闭、目标隐藏或最小化会终止预览，恢复需要重新确认。尺寸变化时重建捕获池与交换链缓冲。当前界面为英文，预览固定 640×360，非 16:9 内容可能被拉伸。
+
+2026-12-13 在 arm64 Mac 通过授权身份与代次单测、Go 发送端回归、llvm-mingw 交叉编译及三项 SHA-256 校验。未部署到 Windows，预览行为及实际显卡兼容性待验证。Agent 本身尚未接入 MF 编码、配对或视频传输。
+
 ## Task 25 · QUIC 依赖构建
 
 2026-12-13，arm64 macOS。完成 macOS 引导并保留 OpenSSL 源码包后运行 `bash scripts/build-agent-quic.sh`。复用项目 OpenSSL 3.5.9，ngtcp2 1.26.0 使用发布包 SHA-256 固定。Windows 使用 llvm-mingw 和静态 OpenSSL，关闭汇编以减少交叉工具依赖，吞吐需要独立验证。

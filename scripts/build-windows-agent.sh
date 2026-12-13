@@ -13,6 +13,13 @@ resource() {
         "-DHB_FILE_VERSION=${version//./,},0" "-DHB_VERSION=$version" "-DHB_PRODUCT=$1" \
         "$root/windows/version.rc" -o "$2"
 }
+clang++ -std=c++20 -Wall -Wextra -Werror "$root/windows/agent/tests/window_identity.cpp" -o "$stage/identity"
+"$stage/identity"
+resource HarborAgent "$stage/agent.o"
+"$tools/bin/x86_64-w64-mingw32-clang++" -std=c++20 -O2 -Wall -Wextra -static \
+    -municode -mwindows "$stage/agent.o" -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -DNOMINMAX \
+    "$root/windows/agent/app/main.cpp" -o "$stage/HarborAgent.exe" \
+    -ld3d11 -ldxgi -lruntimeobject -lwtsapi32 -luser32 -ldwmapi -lgdi32 -lole32
 resource HarborProbe "$stage/version.o"
 "$tools/bin/x86_64-w64-mingw32-clang++" -std=c++20 -O2 -Wall -Wextra -static \
     "-DHB_VERSION=\"$version\"" "$stage/version.o" \
@@ -24,9 +31,9 @@ cp "$root/windows/helper/"*.go "$root/windows/helper/go.mod" "$root/windows/help
 resource HarborHelper "$stage/helper/version_windows_amd64.syso"
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go -C "$stage/helper" build -trimpath \
     -ldflags "-X main.version=$version" -o "$stage/HarborHelper.exe" .
-for name in HarborProbe HarborHelper; do
+for name in HarborAgent HarborProbe HarborHelper; do
     mv "$stage/$name.exe" "$out/$name.exe"
 done
 cd "$out"
-shasum -a 256 HarborProbe.exe HarborHelper.exe > SHA256SUMS
+shasum -a 256 HarborAgent.exe HarborProbe.exe HarborHelper.exe > SHA256SUMS
 shasum -a 256 -c SHA256SUMS

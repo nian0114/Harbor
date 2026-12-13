@@ -10,10 +10,10 @@ tool=${OSSLSIGNCODE:-osslsigncode}
 stage=$(mktemp -d "$(dirname "$dest")/.harbor-sign.XXXXXXXX")
 trap 'if [[ -d "$stage" ]]; then rm -r "$stage"; fi' EXIT
 (cd "$src" && shasum -a 256 -c SHA256SUMS)
-for app in HarborHelper HarborProbe; do
+for app in HarborAgent HarborHelper HarborProbe; do
     "$tool" sign -h sha256 -certs "$2" -key "$3" -n "$app" \
         -in "$src/$app.exe" -out "$stage/$app.exe"
     "$tool" verify -CAfile "$4" -in "$stage/$app.exe"
 done
-(cd "$stage" && shasum -a 256 HarborProbe.exe HarborHelper.exe > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
+(cd "$stage" && shasum -a 256 HarborAgent.exe HarborProbe.exe HarborHelper.exe > SHA256SUMS && shasum -a 256 -c SHA256SUMS)
 mv "$stage" "$dest"
