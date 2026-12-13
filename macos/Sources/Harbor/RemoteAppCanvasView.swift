@@ -154,6 +154,7 @@ final class RemoteAppCanvasView: RdCanvasView {
     private var pendingAgent: (planes:AgentPlanes,serial:UInt64)?
     private var agentGeneration: UInt64 = 0
     private var waitingForPresentation = false
+    private var nativeDrawableCount: Int?
     func displayAgent(_ image: CVPixelBuffer, serial: UInt64, first: Bool,
                       presented: @escaping (UInt64,Double) -> Void) -> Bool {
         guard serial > 0, surface != nil || source.texture != nil else { return false }
@@ -165,6 +166,10 @@ final class RemoteAppCanvasView: RdCanvasView {
         }
         enhanced = (planes,serial)
         if first {
+            if let layer = imageLayer as? CAMetalLayer, nativeDrawableCount == nil {
+                nativeDrawableCount = layer.maximumDrawableCount
+                layer.maximumDrawableCount = 2
+            }
             waitingForPresentation = true
             missedPresentations = 0
             renderer.onFramePresented = { [weak self, generation = agentGeneration] seq,time in
@@ -184,6 +189,10 @@ final class RemoteAppCanvasView: RdCanvasView {
     func restoreNative(onPresented: ((Double) -> Void)? = nil) {
         guard enhanced != nil else { return }
         agentGeneration &+= 1
+        if let nativeDrawableCount {
+            (imageLayer as? CAMetalLayer)?.maximumDrawableCount = nativeDrawableCount
+            self.nativeDrawableCount = nil
+        }
         pendingAgent = nil
         enhanced = nil
         waitingForPresentation = false
