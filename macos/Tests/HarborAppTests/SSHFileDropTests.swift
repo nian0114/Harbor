@@ -59,6 +59,42 @@ final class SSHFileDropTests:AppControllerTestCase {
         XCTAssertTrue(condition(),file:file,line:line)
     }
     private func descendants(_ v:NSView) -> [NSView] { [v]+v.subviews.flatMap(descendants) }
+    func testDropZoneBoundaryAcrossThemes() throws {
+        let file = root.appendingPathComponent("release notes.txt")
+        try Data("fixture".utf8).write(to:file)
+        let term = try XCTUnwrap(ssh.term)
+        try ThemeCapture.run(in:window,widths:[900,1440]) { name in
+            let boundary = term.bounds.width * FileDropConfiguration.uploadFraction
+            for (offset,option,action) in [(-1.0,false,"upload"),(1.0,false,"filename"),(1.0,true,"path")] {
+                XCTAssertTrue(ssh.fileDrop.hover([file],point:NSPoint(x:boundary+offset,y:100),option:option))
+                window.contentView?.layoutSubtreeIfNeeded()
+                let overlay = try XCTUnwrap(descendants(term).first { $0.accessibilityIdentifier()=="ssh-file-drop-overlay" })
+                let panels = overlay.subviews.sorted { $0.frame.minX < $1.frame.minX }
+                guard panels.count == 2 else { return XCTFail("Expected two drop zones") }
+                XCTAssertEqual((panels[0].frame.maxX+panels[1].frame.minX)/2,boundary,accuracy:0.5)
+                let right = try XCTUnwrap(descendants(panels[1]).compactMap { $0 as? NSTextField }.first)
+                XCTAssertEqual(right.stringValue,option ? L("插入本地完整路径") : L("仅插入文件名"))
+                XCTAssertNil(ssh.fileDrop.job)
+                try ThemeCapture.snapshot(overlay,name:"ssh-"+action+"-"+name)
+            }
+            ssh.fileDrop.exit()
+        }
+    }
+    func testOptionInRightZoneInsertsLocalPathWithoutUploadOrSubmit() throws {
+        let file = root.appendingPathComponent("a ' file.txt")
+        try Data("source".utf8).write(to:file)
+        let term = try XCTUnwrap(ssh.term)
+        let point = NSPoint(x:term.bounds.width * FileDropConfiguration.uploadFraction + 1,y:100)
+        XCTAssertTrue(ssh.fileDrop.drop([file],point:point,option:true))
+        let expected = try XCTUnwrap(TerminalFileDrop.text(paths:[file.path])).trimmingCharacters(in:.whitespaces)
+        settle {
+            guard let raw = hb_session_input_prefix(self.ssh.session?.sess) else { return false }
+            defer { free(raw) }
+            return String(cString:raw) == expected
+        }
+        XCTAssertNil(ssh.fileDrop.job)
+        XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath:destination.path).isEmpty)
+    }
     func testHoverIsNetworkFreeAndRightZoneOnlyInsertsEscapedFilename() throws {
         let file = root.appendingPathComponent("a ' file.txt"); try Data("source".utf8).write(to:file)
         let term = try XCTUnwrap(ssh.term),right = NSPoint(x:term.bounds.width*0.9,y:100)
