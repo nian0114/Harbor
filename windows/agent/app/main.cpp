@@ -255,8 +255,12 @@ LRESULT CALLBACK procedure(HWND parent,UINT message,WPARAM w,LPARAM l) {
             pairing->captureTick(preview->encodingInfo());
             preview->feedback(pairing->takeFeedback());
         }
-        if (preview && (!consent.valid(token,identify(target)) || FAILED(preview->draw())))
-            stop(parent,L"Window unavailable. Preview stopped.");
+        if (preview) {
+            const auto result=consent.valid(token,identify(target)) ? preview->draw() : E_ABORT;
+            if (FAILED(result))
+                stop(parent,result==HRESULT_FROM_WIN32(ERROR_TIMEOUT) ?
+                    L"Video output timed out. Sharing stopped." : L"Window unavailable. Preview stopped.");
+        }
         if (preview && encoding && GetTickCount64()>=nextUpdate) {
             if (sharing && pairing) pairing->setCapability(preview->capability());
             nextUpdate=GetTickCount64()+500;

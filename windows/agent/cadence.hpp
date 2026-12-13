@@ -37,6 +37,21 @@ constexpr int width = 1920, height = 1080;
 constexpr unsigned markerX = 64, markerY = 64;
 constexpr int64_t ticks = 10000000; // WinRT TimeSpan units, 100 ns
 
+struct OutputWatchdog {
+    int64_t newest=-1, delivered=-1, deadline=0;
+    void captured(int64_t stamp,int64_t when) {
+        if (stamp<=newest) return;
+        newest=stamp;
+        if (delivered>=0 && newest>delivered && !deadline) deadline=when+ticks;
+    }
+    void sent(int64_t stamp,int64_t when) {
+        if (stamp<=delivered) return;
+        delivered=stamp;
+        deadline=newest>delivered ? when+ticks : 0;
+    }
+    bool expired(int64_t when) const { return deadline && when>=deadline; }
+};
+
 inline bool packNV12(uint8_t* dest, size_t capacity, const uint8_t* source, size_t pitch,
                      unsigned w=width, unsigned h=height) {
     if (!dest || !source || !w || !h || ((w|h)&1) || w>width || h>height ||

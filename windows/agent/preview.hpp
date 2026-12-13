@@ -228,6 +228,7 @@ class Preview {
     FallbackReason reason=FallbackReason::none;
     probe::EncoderChoice requestedChoice;
     probe::SharedOutputCounts sharedOutputs;
+    probe::OutputWatchdog outputWatchdog;
     void resetEncoding(probe::EncoderChoice choice,FallbackReason cause=FallbackReason::none) {
         reason=cause;
         encoding.reset();
@@ -240,6 +241,7 @@ class Preview {
                 sink=[this,out,choice](auto sample,auto capture,auto encoded) {
                     if (closed->fired || !deliver(sample,out.width,out.height,capture,encoded)) return false;
                     sharedOutputs.record(choice.hardware,choice.tier,capture);
+                    outputWatchdog.sent(capture/100,now());
                     return true;
                 };
             }
@@ -359,6 +361,7 @@ public:
 
     HRESULT draw() {
         if (closed->fired) return E_ABORT;
+        if (deliver && outputWatchdog.expired(now())) return HRESULT_FROM_WIN32(ERROR_TIMEOUT);
         if (encoding) {
             if (FAILED(encoding->poll())) fallback(FallbackReason::failure);
             else if (encoding->retryLowerSourceTier()) fallback(FallbackReason::sourceRate);
@@ -399,6 +402,7 @@ public:
         }
         ABI::Windows::Foundation::TimeSpan capture{};
         HB_TRY(frame->get_SystemRelativeTime(&capture));
+        if (deliver) outputWatchdog.captured(capture.Duration,now());
         if (encoding) {
             auto hr=encoding->submit(context.Get(),source.Get(),capture.Duration,retry);
             if (FAILED(hr)) fallback(FallbackReason::failure);
