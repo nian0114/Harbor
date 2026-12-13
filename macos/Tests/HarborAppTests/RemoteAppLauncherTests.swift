@@ -14,6 +14,17 @@ final class RemoteAppLauncherTests: XCTestCase {
         XCTAssertEqual(entries.compactMap(\.alias),["paint"])
         XCTAssertEqual(entries.map { $0.icon?.pixels.width },[256,256])
         XCTAssertEqual(entries.first?.path,"C:\\Windows\\mspaint.exe")
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let favorites = RemoteAppFavorites(dataDir:root,hostID:"icons")
+        try favorites.update("||paint",add:true)
+        let apps = root.appendingPathComponent("Apps")
+        let app = try RemoteAppShortcut.install("||paint",favorites:favorites,icon:entries[0].icon,applications:apps)
+        let icns = app.appendingPathComponent("Contents/Resources/RemoteApp.icns")
+        let original = try Data(contentsOf:icns)
+        _ = try RemoteAppShortcut.install("||paint",favorites:favorites,replacing:true,applications:apps,
+                                          harbor:root.appendingPathComponent("Moved.app"))
+        XCTAssertEqual(try Data(contentsOf:icns),original)
     }
 
     func testRichCatalogSearchRefreshAndIconBounds() throws {
@@ -97,6 +108,40 @@ final class RemoteAppLauncherTests: XCTestCase {
             XCTAssertNil(RemoteAppCatalog.decode("HarborRemoteApps/1 " + payload))
         }
     }
+    func testUpdateAndTrashOnlyMatchingLauncher() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at:root) }
+        let favorites = RemoteAppFavorites(dataDir:root,hostID:"fixture")
+        let program = "||editor"
+        try favorites.update(program,add:true)
+        let apps = root.appendingPathComponent("Apps")
+        let app = try RemoteAppShortcut.install(program,favorites:favorites,applications:apps)
+        let next = root.appendingPathComponent("New Harbor.app")
+        func update() throws -> URL {
+            try RemoteAppShortcut.install(program,favorites:favorites,replacing:true,applications:apps,harbor:next)
+        }
+        let foreign = app.appendingPathComponent("unrelated")
+        try Data([1]).write(to:foreign)
+        XCTAssertThrowsError(try update())
+        XCTAssertThrowsError(try RemoteAppShortcut.trash(program,favorites:favorites,applications:apps) { _ in XCTFail() })
+        XCTAssertEqual(try Data(contentsOf:foreign),Data([1]))
+        try fm.removeItem(at:foreign)
+        XCTAssertEqual(try update().path,app.path)
+        let data = try Data(contentsOf:app.appendingPathComponent("Contents/Info.plist"))
+        let info = try XCTUnwrap(PropertyListSerialization.propertyList(from:data,format:nil) as? [String:String])
+        XCTAssertEqual(info["HarborApplication"],next.path)
+        let record = URL(fileURLWithPath:try XCTUnwrap(info["HarborShortcut"]))
+        XCTAssertEqual(try RemoteAppShortcut.resolve(record,dataDir:root).0,favorites.hostID)
+        try RemoteAppShortcut.trash(program,favorites:favorites,applications:apps) {
+            try fm.moveItem(at:$0,to:root.appendingPathComponent("Trash"))
+        }
+        XCTAssertFalse(fm.fileExists(atPath:app.path))
+        XCTAssertFalse(fm.fileExists(atPath:record.path))
+        XCTAssertEqual(try favorites.load(),[program])
+        XCTAssertThrowsError(try update())
+    }
+
     func testShortcutResolvesOnlyCurrentLocalFavoriteAndNeverOverwritesBundle() throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent("Harbor's \(UUID().uuidString)")

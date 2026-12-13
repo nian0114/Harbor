@@ -29,8 +29,57 @@ struct RemoteAppShortcut: Codable {
         return (record.hostID,request)
     }
 
+    static let applications = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications/Harbor RemoteApps")
+
+    private func bundle(_ program:String, in directory:URL) -> URL {
+        let base = program.replacingOccurrences(of:"\\",with:"/") as NSString
+        let stem = base.lastPathComponent as NSString
+        let label = stem.deletingPathExtension.filter { $0.isLetter || $0.isNumber || " -_".contains($0) }.prefix(36)
+        let name = (label.isEmpty ? "RemoteApp" : String(label)) + " " + key.prefix(8)
+        return directory.appendingPathComponent(name + ".app")
+    }
+
+    static func installed(_ program:String, favorites:RemoteAppFavorites, applications:URL = applications) -> Bool {
+        let record = Self(hostID:favorites.hostID,programHash:digest(program))
+        let app = record.bundle(program,in:applications)
+        let target = record.file(in:favorites.dataDir)
+        do {
+            guard try resolve(target,dataDir:favorites.dataDir).0 == favorites.hostID else { return false }
+            let fm = FileManager.default
+            func check(_ url:URL, children:Set<String>) throws -> Bool {
+                guard try url.resourceValues(forKeys:[.isSymbolicLinkKey]).isSymbolicLink == false else { return false }
+                let items = try fm.contentsOfDirectory(at:url,includingPropertiesForKeys:[.isSymbolicLinkKey])
+                return try Set(items.map(\.lastPathComponent)) == children && items.allSatisfy {
+                    try $0.resourceValues(forKeys:[.isSymbolicLinkKey]).isSymbolicLink == false
+                }
+            }
+            let contents = app.appendingPathComponent("Contents")
+            guard try check(app,children:["Contents"]),
+                  let info = try PropertyListSerialization.propertyList(from:Data(contentsOf:contents.appendingPathComponent("Info.plist")),format:nil) as? [String:String],
+                  info["CFBundleIdentifier"] == "app.harbor.remote." + record.key,
+                  info["HarborShortcut"] == target.path, info["CFBundleVersion"] == "2",
+                  info["CFBundleExecutable"] == "Launch" else { return false }
+            let icon = info["CFBundleIconFile"] != nil
+            guard try check(contents,children:icon ? ["Info.plist","MacOS","Resources"] : ["Info.plist","MacOS"]),
+                  try check(contents.appendingPathComponent("MacOS"),children:["Launch"]),
+                  try contents.appendingPathComponent("MacOS/Launch").resourceValues(forKeys:[.isRegularFileKey]).isRegularFile == true else { return false }
+            if !icon { return true }
+            return try check(contents.appendingPathComponent("Resources"),children:["RemoteApp.icns"]) &&
+                contents.appendingPathComponent("Resources/RemoteApp.icns").resourceValues(forKeys:[.isRegularFileKey]).isRegularFile == true
+        } catch { return false }
+    }
+
+    static func trash(_ program:String, favorites:RemoteAppFavorites, applications:URL = applications,
+                      recycle:(URL) throws -> Void = { try FileManager.default.trashItem(at:$0,resultingItemURL:nil) }) throws {
+        guard installed(program,favorites:favorites,applications:applications) else { throw CocoaError(.fileWriteNoPermission) }
+        let record = Self(hostID:favorites.hostID,programHash:digest(program))
+        try recycle(record.bundle(program,in:applications))
+        stopProxy(record.key)
+        try FileManager.default.removeItem(at:record.file(in:favorites.dataDir))
+    }
+
     static func install(_ program: String, favorites: RemoteAppFavorites, icon: RemoteAppIcon? = nil,
-                        applications: URL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications/Harbor RemoteApps"),
+                        replacing:Bool = false, applications: URL = applications,
                         harbor: URL = Bundle.main.bundleURL) throws -> URL {
         guard try favorites.load().contains(program), harbor.isFileURL, harbor.pathExtension == "app" else {
             throw CocoaError(.fileReadNoSuchFile)
@@ -38,12 +87,12 @@ struct RemoteAppShortcut: Codable {
         let record = Self(hostID:favorites.hostID,programHash:digest(program))
         let target = record.file(in:favorites.dataDir)
         let fm = FileManager.default
-        let base = program.replacingOccurrences(of:"\\",with:"/") as NSString
-        let stem = base.lastPathComponent as NSString
-        let label = stem.deletingPathExtension.filter { $0.isLetter || $0.isNumber || " -_".contains($0) }.prefix(36)
-        let name = (label.isEmpty ? "RemoteApp" : String(label)) + " " + record.key.prefix(8)
-        let app = applications.appendingPathComponent(name + ".app")
+        let app = record.bundle(program,in:applications)
+        let name = app.deletingPathExtension().lastPathComponent
         let staging = applications.appendingPathComponent("." + UUID().uuidString)
+        if replacing, !installed(program,favorites:favorites,applications:applications) {
+            throw CocoaError(.fileWriteNoPermission)
+        }
         let contents = staging.appendingPathComponent("Contents")
         let executable = contents.appendingPathComponent("MacOS/Launch")
         try fm.createDirectory(at:applications,withIntermediateDirectories:true)
@@ -53,10 +102,13 @@ struct RemoteAppShortcut: Codable {
         var info = ["CFBundleExecutable":"Launch","CFBundlePackageType":"APPL","CFBundleName":name,
                     "CFBundleIdentifier":"app.harbor.remote." + record.key,"CFBundleVersion":"2",
                     "HarborApplication":harbor.path,"HarborShortcut":target.path]
-        if let icon {
+        let oldIcon = app.appendingPathComponent("Contents/Resources/RemoteApp.icns")
+        if icon != nil || (replacing && fm.fileExists(atPath:oldIcon.path)) {
             let resources = contents.appendingPathComponent("Resources")
             try fm.createDirectory(at:resources,withIntermediateDirectories:true)
-            try icon.writeICNS(to:resources.appendingPathComponent("RemoteApp.icns"))
+            let destination = resources.appendingPathComponent("RemoteApp.icns")
+            if let icon { try icon.writeICNS(to:destination) }
+            else { try fm.copyItem(at:oldIcon,to:destination) }
             info["CFBundleIconFile"] = "RemoteApp.icns"
         }
         try PropertyListSerialization.data(fromPropertyList:info,format:.xml,options:0)
@@ -65,8 +117,14 @@ struct RemoteAppShortcut: Codable {
         try fm.copyItem(at:helper,to:executable)
         try fm.setAttributes([.posixPermissions:0o700],ofItemAtPath:executable.path)
         try fm.createDirectory(at:target.deletingLastPathComponent(),withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
-        try JSONEncoder().encode(record).write(to:target,options:.atomic)
-        try fm.moveItem(at:staging,to:app)
+        if replacing {
+            guard installed(program,favorites:favorites,applications:applications) else { throw CocoaError(.fileWriteNoPermission) }
+            _ = try fm.replaceItemAt(app,withItemAt:staging,options:.usingNewMetadataOnly)
+        } else {
+            guard !fm.fileExists(atPath:app.path) else { throw CocoaError(.fileWriteFileExists) }
+            try JSONEncoder().encode(record).write(to:target,options:.atomic)
+            try fm.moveItem(at:staging,to:app)
+        }
         return app
     }
     static func stopProxy(_ key: String) {
