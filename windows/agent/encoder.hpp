@@ -51,6 +51,7 @@ struct Encoder {
     ComPtr<IMFMediaEventGenerator> events;
     ComPtr<IMFDXGIDeviceManager> manager;
     Pending pending;
+    probe::SampleClock sampleClock;
     unsigned credits = 0, skipped = 0, unmatched = 0;
     uint64_t bytes = 0;
     int rate = 0;
@@ -152,17 +153,18 @@ struct Encoder {
         return transform->ProcessMessage(MFT_MESSAGE_NOTIFY_START_OF_STREAM,0);
     }
 
-    HRESULT push(IMFMediaBuffer* data, uint32_t serial,int64_t captured=0,bool refresh=false) {
+    HRESULT push(IMFMediaBuffer* data, uint32_t serial,int64_t captured=0,bool refresh=false,int periods=1) {
         if (events && !credits) { ++skipped; return S_OK; }
         ComPtr<IMFSample> input;
         MF_CHECK(MFCreateSample(&input));
         MF_CHECK(input->AddBuffer(data));
-        int64_t pts = (serial-1)*ticks/rate;
+        int64_t pts = sampleClock.at(serial,rate);
         MF_CHECK(input->SetSampleTime(pts));
-        MF_CHECK(input->SetSampleDuration(serial*ticks/rate-pts));
+        MF_CHECK(input->SetSampleDuration(sampleClock.at(serial,rate,periods)-pts));
         HRESULT hr = transform->ProcessInput(0,input.Get(),0);
         if (hr == MF_E_NOTACCEPTING) { ++skipped; return S_OK; }
         MF_CHECK(hr);
+        sampleClock.accepted(periods);
         if (events) --credits;
         // MF can return warm-up samples after the sharing sink has been enabled.
         return pending.submit(pts,serial,captured,refresh,bool(sink)) ? S_OK : MF_E_BUFFERTOOSMALL;

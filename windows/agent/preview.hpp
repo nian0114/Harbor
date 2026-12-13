@@ -109,6 +109,25 @@ public:
         return trial.retryLowerSourceTier(tier,!hardware && pendingSink);
     }
     bool sharingReady() const { return bool(encoder.sink); }
+    bool reduceSoftwareRate() {
+        if (hardware || !sharingReady()) return false;
+        const int lower=trial.measuredLowerTier(tier);
+        if (!lower) return false;
+        probe::Bitrate reduced(lower);
+        if (bitrate.mbps<reduced.mbps) reduced.mbps=bitrate.mbps;
+        if (boosted || reduced.mbps!=bitrate.mbps) {
+            if (fixed || FAILED(encoder.setBitrate(reduced.mbps))) {
+                fixed=true;
+                reduced.mbps=boosted?tier:bitrate.mbps;
+            }
+            boosted=false;
+        }
+        bitrate=reduced;
+        tier=completed.target=lower;
+        cadence.next=cadence.last+ticks/tier;
+        trial.result=probe::Trial::sustained;
+        return true;
+    }
     std::wstring status() const {
         probe::ProcessCPU cpu;
         cpu.sample();
@@ -151,7 +170,7 @@ public:
         }
         if (!boosted && !fixed) boosted=SUCCEEDED(encoder.setBitrate(tier));
         auto skipped=encoder.skipped;
-        HB_TRY(encoder.push(latest.Get(),++serial,idle.capture,true));
+        HB_TRY(encoder.push(latest.Get(),++serial,idle.capture,true,encoder.rate/tier));
         if (encoder.skipped==skipped) idle.sent();
         return poll();
     }
@@ -174,7 +193,7 @@ public:
         ComPtr<IMFMediaBuffer> buffer;
         HB_TRY(conversion.convert(context,frame,&buffer));
         auto skipped=encoder.skipped;
-        HB_TRY(encoder.push(buffer.Get(),++serial,capture));
+        HB_TRY(encoder.push(buffer.Get(),++serial,capture,false,encoder.rate/tier));
         if (encoder.skipped!=skipped) return S_FALSE;
         cadence=candidate;
         // The software trial may finish while WGC is already idle.
@@ -371,8 +390,10 @@ public:
         if (encoding) {
             if (FAILED(encoding->poll())) fallback(FallbackReason::failure);
             else if (encoding->retryLowerSourceTier()) fallback(FallbackReason::sourceRate);
-            else if (auto result=encoding->assessment(); result==probe::Trial::slower || result==probe::Trial::unavailable)
-                fallback(FallbackReason::throughput);
+            else if (auto result=encoding->assessment(); result==probe::Trial::slower || result==probe::Trial::unavailable) {
+                if (encoding->reduceSoftwareRate()) reason=FallbackReason::throughput;
+                else fallback(FallbackReason::throughput);
+            }
         }
         ComPtr<cap::IDirect3D11CaptureFrame> frame;
         HB_TRY(pool->TryGetNextFrame(&frame));

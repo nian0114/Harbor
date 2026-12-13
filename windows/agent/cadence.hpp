@@ -153,6 +153,13 @@ struct TrialWindow {
     Trial result=Trial::warming;
     double fps=0;
     double sourceFps=0;
+    int measuredLowerTier(int tier) const {
+        if (result!=Trial::slower) return 0;
+        for (int lower=tier/2;lower>=30;lower/=2) {
+            if (fps>=lower-0.5 && sourceFps>=lower-0.5) return lower;
+        }
+        return 0;
+    }
     bool retryLowerSourceTier(int tier,bool awaitingSoftware) const {
         return awaitingSoftware && tier>30 && result==Trial::insufficientSource && sourceFps>=29.5;
     }
@@ -173,6 +180,15 @@ struct TrialWindow {
         inputs=offered;
         outputs=encoded;
     }
+};
+
+// Keep the original MF time base across live cadence changes.
+struct SampleClock {
+    int64_t extraPeriods=0;
+    int64_t at(uint32_t serial,int rate,int offset=0) const {
+        return (int64_t(serial)-1+extraPeriods+offset)*ticks/rate;
+    }
+    void accepted(int periods) { extraPeriods+=periods-1; }
 };
 
 // Match an output timestamp only once, and only to a submitted picture.
