@@ -37,13 +37,13 @@ public final class BoardSocket {
             }
         }
     }
-    private static func receive(_ fd:Int32) throws -> Data {
+    static func receive(_ fd:Int32) throws -> Data {
         var header = Data(count:4); try transfer(fd,&header,write:false)
         let length = header.reduce(0) { ($0 << 8)|Int($1) }
         guard length > 0,length <= maximumBytes else { throw CollaborationError.invalidMessage }
         var body = Data(count:length); try transfer(fd,&body,write:false); return body
     }
-    private static func send(_ bytes:Data,to fd:Int32) throws {
+    static func send(_ bytes:Data,to fd:Int32) throws {
         guard !bytes.isEmpty,bytes.count <= maximumBytes else { throw CollaborationError.invalidMessage }
         let length = UInt32(bytes.count)
         var header = Data([UInt8(length>>24),UInt8((length>>16)&255),UInt8((length>>8)&255),UInt8(length&255)]),body = bytes

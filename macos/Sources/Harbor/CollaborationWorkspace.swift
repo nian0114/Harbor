@@ -48,6 +48,9 @@ final class CollaborationWorkspace:NSObject {
     private var runtimeTimer:Timer?,communicationStatus:NSTextField?
     private var runtimeFailure=false,closed=false
     private var sentNotices:[URL:Set<CollaborationBoard.Notice>] = [:]
+    private var remoteLinks:[UUID:SSHBoardLink] = [:]
+    private weak var remoteToggle:HBtn?
+    private weak var remoteCopy:HBtn?
     private let deliveryMode = NSSegmentedControl(labels:[L("手动投递"),L("自动投递")],trackingMode:.selectOne,target:nil,action:nil)
     private var processDeclarations:[UUID:AgentProcessDeclaration]=[:]
     private var processDeclarationButton:HBtn?
@@ -74,8 +77,8 @@ final class CollaborationWorkspace:NSObject {
         runtimeTimer=timer; RunLoop.main.add(timer,forMode:.common)
         refresh()
     }
-    deinit { runtimeTimer?.invalidate(); localRuntime.stop(); if let metadataObserver { NotificationCenter.default.removeObserver(metadataObserver) }; board.close() }
-    func close() { closed=true; runtimeTimer?.invalidate(); runtimeTimer=nil; processDeclarations=[:];localRuntime.stop(); board.close(); view.removeFromSuperview() }
+    deinit { runtimeTimer?.invalidate(); stopRemoteLinks(); localRuntime.stop(); if let metadataObserver { NotificationCenter.default.removeObserver(metadataObserver) }; board.close() }
+    func close() { closed=true; runtimeTimer?.invalidate(); runtimeTimer=nil; processDeclarations=[:];stopRemoteLinks();localRuntime.stop(); board.close(); view.removeFromSuperview() }
     func showDesign() { view.isHidden=false; view.layoutSubtreeIfNeeded(); canvas.fit(); canvas.updateReturnMotion(); view.window?.makeFirstResponder(canvas) }
     func showTerminal() { view.isHidden=true; canvas.updateReturnMotion(); if let owner { SessionRestoration.activateReopened(owner) }; view.window?.makeFirstResponder(owner?.ws.focusedLeaf?.term) }
     func adoptAgentCandidates(_ candidates:[UUID:Graph.Tool]) {
@@ -446,6 +449,19 @@ final class CollaborationWorkspace:NSObject {
         };append(pause)
         communicationStatus=vWrappedLabel("",font:.systemFont(ofSize:12),token:"text2")
         if let communicationStatus { communicationStatus.setAccessibilityIdentifier("collaboration-communication-status"); append(communicationStatus) }
+        if let binding=member.binding, binding.hostID != nil {
+            let toggle=button(L("连接远端对讲机"),id:"collaboration-ssh-board") { [weak self] in
+                self?.toggleRemote(id,binding)
+            }
+            let copy=button(L("复制远端 hello 命令"),id:"collaboration-ssh-copy") { [weak self] in
+                guard let self, self.selectedMember == id, self.currentRemote(id,binding) != nil,
+                      let command=self.remoteLinks[id]?.command else { return }
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(command+" hello",forType:.string)
+            }
+            append(toggle); append(copy)
+            remoteToggle=toggle; remoteCopy=copy
+        }
         updateCommunicationStatus()
         if member.binding?.hostID == nil,member.binding != nil {
             if member.tool != .custom {
@@ -476,6 +492,35 @@ final class CollaborationWorkspace:NSObject {
     private func boundLeaf(_ binding:Graph.Binding) -> TermTab? {
         boundTab(binding)?.ws.pages[binding.paneID]
     }
+    private func stopRemoteLinks() {
+        remoteLinks.values.forEach { $0.close() }
+        remoteLinks.removeAll()
+    }
+
+    private func currentRemote(_ id:UUID,_ binding:Graph.Binding) -> (Session,String)? {
+        guard !closed, editor.graph.members.first(where:{ $0.id == id })?.binding == binding,
+              let leaf=boundLeaf(binding) as? SSHTab, binding.hostID == leaf.conn.hostId,
+              let session=leaf.session, session.alive, !leaf.conn.verifiedEndpointIdentity.isEmpty else { return nil }
+        return (session,leaf.conn.verifiedEndpointIdentity)
+    }
+
+    private func toggleRemote(_ id:UUID,_ binding:Graph.Binding) {
+        guard selectedMember == id, !closed else { return }
+        defer { updateCommunicationStatus() }
+        if let old=remoteLinks.removeValue(forKey:id), old.state != .closed {
+            old.close()
+            return
+        }
+        guard let (session,endpoint)=currentRemote(id,binding) else { feedback(); return }
+        let fd=hb_ssh_board_open(session.sess)
+        guard fd >= 0 else {
+            terminalInputFeedback(L("当前 SSH 会话无法打开远端对讲机"),in:view)
+            return
+        }
+        remoteLinks[id]=SSHBoardLink(fd:fd,board:board,member:id,binding:binding,
+                                     sessionID:session.inputIdentity,endpoint:endpoint)
+    }
+
     @objc private func deliveryChanged() {
         guard !closed else { return }
         do { try board.setAutomatic(deliveryMode.selectedSegment == 1) }
@@ -515,6 +560,14 @@ final class CollaborationWorkspace:NSObject {
 
     func synchronizeLocalRuntime() {
         guard !closed else { return }
+        for (id,link) in remoteLinks {
+            guard let (session,endpoint)=currentRemote(id,link.binding), session.inputIdentity == link.sessionID,
+                  endpoint == link.endpoint else {
+                link.close()
+                remoteLinks[id]=nil
+                continue
+            }
+        }
         var observations:[UUID:AgentProcessObservation]=[:]
         processDeclarations=processDeclarations.filter { id,_ in editor.graph.members.contains { $0.id==id } }
         for member in editor.graph.members {
@@ -590,7 +643,17 @@ final class CollaborationWorkspace:NSObject {
         memberPauseButton?.title=state?.paused == true ? L("恢复成员") : L("暂停成员")
         memberAvailability?.stringValue=CollaborationMemberAvailability.text(state,at:Date())
         if runtimeFailure { label.stringValue=L("对讲机 · 本地通道不可用") }
-        else if editor.graph.members.first(where:{ $0.id == id })?.binding?.hostID != nil { label.stringValue=L("对讲机 · 远端通道待接入") }
+        else if editor.graph.members.first(where:{ $0.id == id })?.binding?.hostID != nil {
+            let connection=remoteLinks[id]?.state
+            remoteToggle?.title=connection == nil || connection == .closed ? L("连接远端对讲机") : L("断开远端对讲机")
+            remoteCopy?.isEnabled=remoteLinks[id]?.command != nil
+            switch connection {
+            case nil: label.stringValue=L("对讲机 · 远端通道待接入")
+            case .connecting: label.stringValue=L("对讲机 · 正在连接远端助手")
+            case .closed: label.stringValue=L("对讲机 · 通道已关闭，请检查远端助手")
+            case .ready: label.stringValue=state?.contractAcknowledged == true ? L("对讲机 · 契约已确认，输入状态待验证") : L("对讲机 · 契约待确认")
+            }
+        }
         else if localRuntime.attachments[id] == nil { label.stringValue=state?.input == .ended ? L("对讲机 · 连接中断") : L("对讲机 · 等待本地进程") }
         else if state?.contractAcknowledged == true && state?.agentVerified == true {
             label.stringValue = L("对讲机 · 契约已确认")

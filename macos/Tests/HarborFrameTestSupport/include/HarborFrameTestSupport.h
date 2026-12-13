@@ -7,6 +7,7 @@ typedef struct hb_session hb_session;
 typedef struct hb_sftp_result hb_sftp_result;
 #include "../../../../core/include/harbor/ssh.h"
 void *hb_test_sshd_start(int *status);
+void *hb_test_sshd_start_home(int *status,const char *home);
 void hb_test_sshd_options(void *fixture,hb_ssh_opts *options);
 void hb_test_sshd_stop(void *fixture);
 void hb_test_session_emit_sftp(hb_session *session,hb_sftp_result *result);

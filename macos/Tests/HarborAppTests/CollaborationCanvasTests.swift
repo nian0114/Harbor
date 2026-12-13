@@ -79,8 +79,15 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         XCTAssertNotEqual(restored.ws.focusedLeaf?.session?.inputIdentity,original)
     }
     func testAdoptingRenamedSSHReusesActualSessionAndNamesFollowTheOriginalTabBothWays() throws {
+        let home=URL(fileURLWithPath:"/tmp/hb-board-"+UUID().uuidString)
+        try FileManager.default.createDirectory(at:home,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+        defer { try? FileManager.default.removeItem(at:home) }
+        let helper=home.appendingPathComponent(".local/lib/harbor/harbor_board.py")
+        try FileManager.default.createDirectory(at:helper.deletingLastPathComponent(),withIntermediateDirectories:true)
+        let repo=URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        try FileManager.default.copyItem(at:repo.appendingPathComponent("remote/harbor_board.py"),to:helper)
         var status:Int32=0
-        guard let fixture=hb_test_sshd_start(&status) else { throw XCTSkip("Isolated sshd unavailable: \(status)") }
+        guard let fixture=hb_test_sshd_start_home(&status,home.path) else { throw XCTSkip("Isolated sshd unavailable: \(status)") }
         defer { hb_test_sshd_stop(fixture) }
         var options=hb_ssh_opts(); hb_test_sshd_options(fixture,&options)
         let key=try XCTUnwrap(hb_obj_new("key")),host=try XCTUnwrap(hb_obj_new("host")),known=try XCTUnwrap(hb_obj_new("known"))
@@ -113,6 +120,41 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         editor.insertText("Renamed from member details",replacementRange:NSRange(location:0,length:editor.string.utf16.count))
         window.makeFirstResponder(design.canvas); pump()
         XCTAssertEqual(source.title,"Renamed from member details"); XCTAssertEqual(ssh.session?.inputIdentity,identity)
+        let local=CollaborationGraph.Member(name:"Local peer",binding:.init(tabID:UUID(),paneID:UUID()))
+        var work=CollaborationGraph.Work(name:"Round trip")
+        work.assignments=[local.id,member.id].map { .init(memberID:$0) }
+        design.change { graph in graph.members.append(local); graph.works.append(work) }
+        let credential=try design.board.register(member:local.id,process:UUID())
+        try design.board.hello(credential)
+        try press("collaboration-ssh-board",design)
+        let ready=Date(timeIntervalSinceNow:6)
+        while design.board.snapshot.availability[member.id]?.connected != true, Date()<ready { pump() }
+        XCTAssertTrue(design.board.snapshot.availability[member.id]?.connected == true)
+        let command="python3 -I \"$HOME/.local/lib/harbor/harbor_board.py\" --socket \"$HOME\"/.hb-*/board hello\n"
+        hb_session_write(ssh.session?.sess,command,command.utf8.count)
+        let helloDeadline=Date(timeIntervalSinceNow:6)
+        while design.board.snapshot.availability[member.id]?.contractAcknowledged != true, Date()<helloDeadline { pump() }
+        XCTAssertTrue(design.board.snapshot.availability[member.id]?.contractAcknowledged == true)
+        XCTAssertFalse(design.board.snapshot.availability[member.id]?.agentVerified ?? true)
+        let question=BoardPost(channel:design.editor.graph.id,workID:work.id,round:1,kind:.question,summary:"Local question")
+        let localMessage=try design.board.post(question,credential:credential,at:Date())
+        var reply=BoardPost(channel:design.editor.graph.id,workID:work.id,round:1,kind:.reply,summary:"Remote reply")
+        reply.replyTo=localMessage.id
+        let data=try JSONEncoder().encode(reply)
+        let cli="python3 -I \"$HOME/.local/lib/harbor/harbor_board.py\" --socket \"$HOME\"/.hb-*/board"
+        let exchange="\(cli) ack \(localMessage.id)\nprintf '%s' '\(String(decoding:data,as:UTF8.self))' | \(cli) post\n"
+        hb_session_write(ssh.session?.sess,exchange,exchange.utf8.count)
+        let replyDeadline=Date(timeIntervalSinceNow:6)
+        while design.board.snapshot.messages.count < 2, Date()<replyDeadline { pump() }
+        let messages=try design.board.messages(credential)
+        XCTAssertEqual(messages.first?.deliveries[member.id],.acknowledged)
+        XCTAssertEqual(messages.last?.sender,member.id)
+        XCTAssertEqual(messages.last?.replyTo,localMessage.id)
+        try design.board.acknowledge(reply.id,credential:credential)
+        XCTAssertEqual(design.board.snapshot.messages.last?.deliveries[local.id],.acknowledged)
+        try press("collaboration-ssh-board",design)
+        XCTAssertFalse(design.board.snapshot.availability[member.id]?.connected ?? true)
+        XCTAssertEqual(ssh.session?.inputIdentity,identity)
         source.kill()
     }
     func testSceneEditsPersistAcrossSwitchAndDrawerClosesWithoutLosingConfiguration() throws {
