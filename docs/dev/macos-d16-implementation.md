@@ -1,5 +1,7 @@
 # macOS ab87a43 → d16a114 增量实施
 
+Task 22（2026-12-13）基于 `43c8872a`，`testInteractiveAutomaticHandoffAfterRateLimit` 在 Mac 隔离 PTY 运行两个交互式 Claude Code 进程，125.24 秒通过。并发上限为 1。主成员空闲后收到自动派发，本机模拟 API 返回 429，结构化事件触发冷却并释放任务。测试启动备用进程，等其空闲后，同一轮任务自动派发给备用成员。备用进程读取岗位模板并停在写文件权限确认，主进程仍在运行。测试驱动 hook 采样与通知写入，未覆盖完整界面或真实模型自主交付。
+
 Task 21（2026-12-13）基于 `b35bb692`，在 Mac 上通过本机回环中继中断隔离 sshd 的 TCP 连接。成员离线期间消息排队，重连获得新 SSH 会话，新通道需要重新 hello。通过界面复制的新命令读取断线期间的消息并回执成功。此处验证的是 SSH Shell 与远端 Python 助手，尚未验证远端 CLI 的输入状态。
 
 Task 19（2026-12-13）基于 `a725060a`，本机 VNC 经 SSH 隧道上传后取消主机的 SSH 关联，复现旧标签仍接受上传。拖入、打开抽屉及保存默认目录时现会核对当前主机地址、端口和 SSH 关联。拖入或打开时路由失效会释放原抽屉及传输。7 项 DesktopFileTransferTests 通过。
@@ -141,7 +143,7 @@ Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper �
 | 2bffc4b | 岗位与 Prompt | FR-23 | 成员配置和预览 | 岗位模板 | CollaborationGraphTests、ClaudeHookTests | Claude Code 2.1.197 打印模式及交互模式均收到岗位模板，交互式 task 返回当前票据和对应提示词，真实模型自主运行待验 | 已实现待验证 |
 | 2bffc4b | CLI 输出契约 | FR-23 | board 回执和 Claude hooks | Q8 | CollaborationBoardTests、ClaudeHookTests | 真实 CLI 的 Stop 与 429 通过回环验证，交互式空闲、输入失效、权限等待、双成员收发和离线补收通过，模型自主调度待验 | 已实现待验证 |
 | 24abaa7 | 服务条款与人工确认 | FR-23 | 未知输入状态保护、成员栏权限提醒 | Q9 | AgentCollaborationEntryTests、WorkspaceBoardRuntimeTests、ClaudeHookTests | 真实 PTY 注入权限事件，红锁、无障碍提示、迟到空闲不投递通过。真实交互 Claude Code 权限等待通过，完整界面联验待验 | 已实现待验证 |
-| 24abaa7 | 按需成员与调度 | FR-23 | 备用成员、冷却 | Q10 | CollaborationEngineTests、ClaudeHookTests | 两个真实 Claude Code 进程同一 board 人工指派接替通过，交互式自动接替待验 | 实现中 |
+| 24abaa7 | 按需成员与调度 | FR-23 | 备用成员、冷却 | Q10 | CollaborationEngineTests、ClaudeHookTests | 两个真实 Claude Code 进程同一 board 人工指派和交互式自动接替通过，完整界面与自主交付待验 | 已实现待验证 |
 | 3ec6c3d | 画布主题和停靠设置 | FR-23 | 协作画布抽屉 | 主题切换 | CollaborationCanvasTests | 6 套主题 × 900/1440 点窗口的 12 张 Retina 截图复核通过。画布与设置窗不重叠，滚动后关闭按钮位置保持 | 验证通过 |
 | 3ec6c3d | 缩放与成员拖移删除 | FR-23 | 画布交互 | 滚轮与拖动 | CollaborationCanvasTests、CollaborationViewportTests | Mac AppKit 窗口滚轮锚点、按需成员拖移与 Option 复制、同成员跨工作悬停删除及撤销通过 | 验证通过 |
 | aff152c | 隐藏运行中监控文字 | FR-23 | 终端底栏 | 状态栏降噪 | terminal-monitor-noise.log | AppKit 退出状态回归通过 | 验证通过 |
