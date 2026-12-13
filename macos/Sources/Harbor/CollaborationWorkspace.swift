@@ -199,6 +199,12 @@ final class CollaborationWorkspace:NSObject {
         for member in editor.graph.members {
             let chip=CollaborationMemberChip(name:member.name,channel:editor.graph.id,member:member.id,bound:member.binding != nil)
             chip.setAccessibilityIdentifier("collaboration-member-"+member.id.uuidString); chip.onTap={ [weak self] in self?.showMember(member.id) }
+            if let binding=member.binding {
+                chip.onPermissionRequest={ [weak self] in
+                    guard let self, self.board.snapshot.availability[member.id]?.input == .permission else { return }
+                    self.focusMemberTerminal(member.id,binding)
+                }
+            }
             members.addArrangedSubview(chip)
         }
         updateMemberChips()
@@ -438,9 +444,7 @@ final class CollaborationWorkspace:NSObject {
             })
         } else if let binding=member.binding {
             append(button(L("查看原终端"),id:"collaboration-member-terminal") { [weak self] in
-                guard let self,let tab=self.boundTab(binding),let window=(NSApp.delegate as? App)?.mainWindows.first(where:{ $0.tabs.contains { $0 === tab } }) else { return }
-                tab.collaboration?.showTerminal(); window.selectTab(tab)
-                if let node=tab.ws.model.leaf(binding.paneID) { tab.ws.focus(node,grab:true) }; window.makeKeyAndOrderFront(nil)
+                self?.focusMemberTerminal(id,binding)
             })
         }
         caption(member.binding == nil ? L("计划成员 · 尚未绑定终端") : L("复用原终端进程；配置修改下次启动生效"))
@@ -508,6 +512,15 @@ final class CollaborationWorkspace:NSObject {
             append(button(work.name,id:"collaboration-member-work-"+work.id.uuidString) { [weak self] in self?.canvas.select(work.id) })
         }
         append(button(L("移出成员池（保留终端）"),id:"collaboration-remove-member") { [weak self] in self?.change { try $0.removeMember(id) }; self?.canvas.select(nil) })
+    }
+    private func focusMemberTerminal(_ id:UUID,_ binding:Graph.Binding) {
+        guard !closed, editor.graph.members.first(where:{ $0.id == id })?.binding == binding,
+              let tab=boundTab(binding),let node=tab.ws.model.leaf(binding.paneID),
+              let window=(NSApp.delegate as? App)?.mainWindows.first(where:{ $0.tabs.contains { $0 === tab } }) else { return }
+        tab.collaboration?.showTerminal()
+        window.selectTab(tab)
+        tab.ws.focus(node,grab:true)
+        window.makeKeyAndOrderFront(nil)
     }
     private func boundLeaf(_ binding:Graph.Binding) -> TermTab? {
         boundTab(binding)?.ws.pages[binding.paneID]

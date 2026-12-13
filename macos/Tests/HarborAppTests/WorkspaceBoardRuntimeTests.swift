@@ -109,7 +109,14 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         XCTAssertEqual(chip.bounds.width,width)
         XCTAssertTrue(chip.toolTip?.contains(L("等待权限确认")) == true)
         XCTAssertTrue(chip.accessibilityHelp()?.contains(L("等待权限确认")) == true)
+        let lockX=(chip.bounds.width-chip.measuredTextSize.width-6)/2
+        chip.activate(at:.init(x:lockX,y:chip.bounds.midY))
+        pump()
+        XCTAssertTrue(app.win.tabs[app.win.selTab] === source)
+        XCTAssertTrue(source.ws.focusedLeaf === leaf)
+        XCTAssertEqual(leaf.session?.foregroundAgentProcess,process)
         XCTAssertTrue(lines().isEmpty)
+        app.win.selectTab(tab)
         send(.unknown);send(.idle)
         wait { lines().count == 1 }
         XCTAssertEqual(lines().first.map(String.init),attachment.introduction)
