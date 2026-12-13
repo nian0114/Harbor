@@ -196,6 +196,8 @@ def main():
                 raise RuntimeError(f"QUIC playback checks: {results}")
             return
         run("python3", ROOT/"scripts/test-agent-encoder.py", "--fps","120","--seconds","2","--output",fixture)
+        run("clang++","-std=c++20","-Wall","-Wextra","-Werror",ROOT/"windows/agent/tests/hav2.cpp","-o","hav2")
+        subprocess.run(["./hav2",fixture],cwd=folder,check=True)
         for _ in range(3):
             check(folder, "server.pem", "harbor-test", True, fixture=fixture)
             check(folder, "server.pem", "harbor-test", True, fixture=fixture, split=True)
