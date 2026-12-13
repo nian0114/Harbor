@@ -120,7 +120,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
             if error != nil { self?.close() }
         })
     }
-    private var queue = [UInt64:Data]()
+    private var queue = [UInt64:(data:Data, received:Double)]()
     private var next: UInt64 = 1
     private var credit = 8
     private var decodeWatchdog = AgentDecodeWatchdog()
@@ -326,6 +326,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
             self.fallback(L("视频流中断"),since:started)
         }
         connection.receive(minimumIncompleteLength:limit+1,maximumLength:limit+1) { [weak self,weak connection] data,_,end,error in
+            let received = CACurrentMediaTime()
             guard let self, let connection, self.pending.removeValue(forKey:id) != nil else { return }
             connection.cancel()
             guard self.grant != nil, end, error == nil, let data, data.count <= limit,
@@ -333,20 +334,20 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
             guard let identity = AgentWindowIdentity(data), self.source == nil || self.source == identity
             else { self.fallback(L("窗口身份变化")); return }
             self.source = identity
-            self.queue[serial] = data.dropFirst(AgentWindowIdentity.size)
+            self.queue[serial] = (data.dropFirst(AgentWindowIdentity.size),received)
             self.decodeNext()
         }
     }
 
     private func decodeNext() {
-        guard decodeWatchdog.started == nil, let data = queue.removeValue(forKey:next) else { return }
+        guard decodeWatchdog.started == nil, let (data,received) = queue.removeValue(forKey:next) else { return }
         decodeWatchdog.started = CACurrentMediaTime()
         let serial = next
         #if DEBUG
         let measure = sample != nil && bound
         #endif
         decodeQueue.async { [weak self,decoder] in
-            let frame = try? decoder.decode(data,serial:serial)
+            let frame = try? decoder.decode(data,serial:serial,received:received)
             #if DEBUG
             let marker = measure ? frame.flatMap { AgentH264.marker($0.0) } : nil
             #endif

@@ -2,6 +2,11 @@
 
 ## Paired window video
 
+For paired window metrics, the receiver timestamps each complete picture
+in the QUIC receive callback before reordering or waiting for decode.
+Those waits count toward receive-to-presentation time. Arrival timestamps
+can therefore be out of order when listed by frame serial.
+
 When tearing down an established link, the Agent sends a best-effort QUIC
 CONNECTION_CLOSE before closing UDP. The viewer can fall back on control
 stream termination. Network loss or abrupt process exit still requires
