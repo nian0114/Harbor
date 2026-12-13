@@ -27,6 +27,7 @@ int main(int argc,char** argv) {
     assert(X509_digest(server,EVP_sha256(),grant.mac,&n) && n==32);
     {
         harbor::AgentLink link;
+        link.setEncoding(0x100|60);
         grant.action=HB_PAIR_WAIT;
         assert(!link.open(grant,client,key));
         grant.action=HB_PAIR_GRANTED;

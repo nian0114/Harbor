@@ -10,6 +10,8 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                                   styleMask:[.titled,.closable], backing:.buffered, defer:false)
     private let addresses = NSPopUpButton()
     private let status = NSTextField(labelWithString:"")
+    private let measurements = NSTextField(labelWithString:"")
+    private var stats = AgentLinkStats()
     private let fingerprints = NSTextField(labelWithString:"")
     private let approve = NSButton(title:L("确认指纹"),target:nil,action:nil)
     private let start = NSButton(title:L("发起配对"),target:nil,action:nil)
@@ -100,11 +102,13 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         fingerprints.font = .monospacedSystemFont(ofSize:12,weight:.regular)
         fingerprints.maximumNumberOfLines = 2
         fingerprints.isSelectable = true
+        measurements.font = .monospacedDigitSystemFont(ofSize:12,weight:.regular)
         let layout: [(NSView,NSRect)] = [
             (addresses,NSRect(x:18,y:182,width:270,height:30)),
             (start,NSRect(x:292,y:182,width:150,height:30)),
             (status,NSRect(x:20,y:144,width:600,height:24)),
             (fingerprints,NSRect(x:20,y:80,width:600,height:54)),
+            (measurements,NSRect(x:20,y:54,width:600,height:22)),
             (approve,NSRect(x:292,y:18,width:165,height:32)),
             (stop,NSRect(x:460,y:18,width:162,height:32))]
         for (view,frame) in layout {
@@ -266,6 +270,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                     self.close()
                     return
                 }
+                self.stats.decoded(serial:serial,capture:frame.1.capture,size:data.count)
                 if let valid = self.targetValid {
                     guard valid(), let target = self.target else { self.close(); return }
                     let first = self.firstAgentSerial == nil
@@ -276,7 +281,8 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                             guard abs(ratio-1) <= 0.05 else { self.close(); return }
                         }
                         if first { self.firstAgentSerial = serial }
-                        guard target.displayAgent(frame.0,serial:serial,first:first,presented:{ [weak self] seq,_ in
+                        guard target.displayAgent(frame.0,serial:serial,first:first,presented:{ [weak self] seq,time in
+                            self?.stats.presented(seq,at:time)
                             guard let self, !self.switched, self.firstAgentSerial == seq,
                                   self.targetValid?() == true, self.grant != nil else { return }
                             self.switched = true
@@ -288,6 +294,9 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                 }
                 if !self.switched && self.viewer == nil {
                     self.viewer = AgentVideo.pairedWindow { [weak self] in self?.close() }
+                    self.viewer?.onPairedPresentation = { [weak self] seq,time in
+                        self?.stats.presented(seq,at:time)
+                    }
                     self.status.stringValue = L("正在接收共享窗口画面")
                 }
                 if !self.switched {
@@ -314,7 +323,30 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                 guard let self, self.grant != nil, error == nil else { self?.close(); return }
                 if self.viewer == nil { self.status.stringValue = L("视频通道已连接，尚未共享画面") }
             })
-            connection.receive(minimumIncompleteLength:1,maximumLength:1) { [weak self] _,_,_,_ in self?.close() }
+            self.heartbeat()
+        }
+    }
+
+    private func heartbeat() {
+        guard authenticated, let control else { return }
+        let now = CACurrentMediaTime()
+        stats.sample(at:now)
+        if stats.expired(at:now) { close(); return }
+        guard stats.beginProbe(at:now) else { return }
+        control.send(content:Data([2]),completion:.contentProcessed { [weak self] error in
+            if error != nil { self?.close() }
+        })
+        control.receive(minimumIncompleteLength:16,maximumLength:16) { [weak self,weak control] bytes,_,end,error in
+            guard let self, let control, self.control === control else { return }
+            guard let bytes, !end, error == nil, self.stats.accept(bytes,at:CACurrentMediaTime()) else {
+                self.close()
+                return
+            }
+            let stats = self.stats
+            let encoder = stats.encoder == 1 ? L("硬件编码") : stats.encoder == 2 ? L("软件编码") : "H.264"
+            let latency = stats.p95.map { String(format:"%.1f ± %.1f ms",$0*1000,(stats.uncertainty ?? 0)*1000) } ?? "…"
+            self.measurements.stringValue = String(format:"QUIC   %@   %.1f / %d FPS   %.2f Mbps   P95 %@",
+                                                    encoder,stats.fps,Int(stats.tier),stats.mbps,latency)
         }
     }
 
@@ -331,6 +363,8 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     }
 
     private func refresh() {
+        heartbeat()
+        guard active else { return }
         if let valid = targetValid, !valid() || (!switched && ContinuousClock.now >= bindingDeadline) {
             close()
             return

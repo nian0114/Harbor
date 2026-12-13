@@ -13,6 +13,7 @@ namespace harbor {
 class PairSession {
     std::atomic_bool cancelled{false}, accepted{false}, finished{false};
     std::atomic_bool linked{false};
+    std::atomic<uint16_t> encoding{0};
     std::atomic_bool keyRequested{false};
     std::mutex mutex;
     hb_agent_pair displayed{};
@@ -54,6 +55,7 @@ class PairSession {
                             frames.pop_front();
                         }
                     }
+                    link.setEncoding(encoding.load());
                     if (!link.pump()) { cancelled=true; break; }
                     linked=link.ready();
                     if (link.takeKeyRequest()) keyRequested=true;
@@ -74,6 +76,7 @@ public:
     }
     void cancel() { cancelled=true; }
     bool done() const { return finished; }
+    void setEncoding(uint16_t value) { encoding=value; }
     bool takeKeyRequest() { return keyRequested.exchange(false); }
     bool connected() const { return linked && !cancelled && !finished; }
     bool sendPicture(const std::array<uint8_t,40>& header,std::span<const uint8_t> bytes,uint16_t width,uint16_t height,

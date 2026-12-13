@@ -3,6 +3,8 @@
 #include <harbor/agent_pair.h>
 #include <map>
 #include <vector>
+#include <array>
+#include <algorithm>
 
 namespace harbor {
 class AgentLink : private QuicClient {
@@ -18,6 +20,32 @@ class AgentLink : private QuicClient {
     size_t sent=0,received=0;
     bool mismatch=false;
     bool requested=false;
+    uint16_t encoding=0;
+    size_t replies=0,acknowledged=0;
+    std::array<std::array<uint8_t,16>,16> heartbeats{};
+    static int ack(ngtcp2_conn*,int64_t id,uint64_t offset,uint64_t length,void* context,void*) {
+        auto& link=*static_cast<AgentLink*>(context);
+        if (id==link.stream) link.acknowledged=offset+length;
+        return 0;
+    }
+    bool heartbeat() {
+        if (16*(replies+1)-acknowledged>=sizeof heartbeats) return false;
+        auto& reply=heartbeats[replies++%heartbeats.size()];
+        reply[0]=2;
+        reply[1]=uint8_t(encoding>>8);
+        reply[2]=uint8_t(encoding);
+        auto time=stamp();
+#ifdef _WIN32
+        // Use the QPC epoch used by WGC SystemRelativeTime.
+        LARGE_INTEGER qpc,hz;
+        QueryPerformanceCounter(&qpc);
+        QueryPerformanceFrequency(&hz);
+        time=qpc.QuadPart/hz.QuadPart*1000000000ULL+
+             qpc.QuadPart%hz.QuadPart*1000000000ULL/hz.QuadPart;
+#endif
+        for (unsigned i=0;i<8;i++) reply[8+i]=uint8_t(time>>(8*i));
+        return true;
+    }
     ngtcp2_tstamp deadline=0;
     std::map<int64_t,std::vector<uint8_t>> pictures;
     int64_t writing=-1;
@@ -43,10 +71,13 @@ class AgentLink : private QuicClient {
             return NGTCP2_ERR_CALLBACK_FAILURE;
         }
         for (size_t i=prefix;i<n;i++) {
+            if (bytes[i]==2 && link.heartbeat()) continue;
             if (bytes[i]!=1) return NGTCP2_ERR_CALLBACK_FAILURE;
             link.requested=true;
         }
         link.received+=n;
+        ngtcp2_conn_extend_max_stream_offset(link.conn,id,n);
+        ngtcp2_conn_extend_max_offset(link.conn,n);
         return 0;
     }
 public:
@@ -58,6 +89,7 @@ public:
 #endif
     }
     bool ready() const { return received>=sizeof nonce; }
+    void setEncoding(uint16_t value) { encoding=value; }
     bool takeKeyRequest() {
         bool result=requested;
         requested=false;
@@ -98,7 +130,7 @@ public:
         socklen_t size=sizeof local;
         if (connect(fd,(sockaddr*)&peer,sizeof peer) || getsockname(fd,(sockaddr*)&local,&size)) return false;
         path={{(sockaddr*)&local,size},{(sockaddr*)&peer,sizeof peer},nullptr};
-        if (!initialize(path,cert,key,grant.mac,"harbor-agent-v1",receive,this,closed)) return false;
+        if (!initialize(path,cert,key,grant.mac,"harbor-agent-v1",receive,this,closed,ack)) return false;
         deadline=stamp()+5*NGTCP2_SECONDS;
         ngtcp2_conn_set_keep_alive_timeout(conn,NGTCP2_SECONDS);
         return true;
@@ -112,12 +144,13 @@ public:
         }
         uint8_t packet[65536];
         ngtcp2_ssize used=-1;
-        auto pending=stream>=0 && sent<sizeof nonce;
-        auto frame=writing>=0 ? &pictures.at(writing) : nullptr;
+        auto pending=stream>=0 && sent<16*(1+replies);
+        auto bytes=sent<16 ? nonce : heartbeats[(sent/16-1)%heartbeats.size()].data();
+        auto frame=!pending && writing>=0 ? &pictures.at(writing) : nullptr;
         auto count=ngtcp2_conn_write_stream(conn,nullptr,nullptr,packet,1350,&used,
             frame?NGTCP2_WRITE_STREAM_FLAG_FIN:NGTCP2_WRITE_STREAM_FLAG_NONE,
-            frame?writing:(pending?stream:-1),frame?frame->data()+offset:nonce+sent,
-            frame?frame->size()-offset:(pending?sizeof nonce-sent:0),stamp());
+            frame?writing:(pending?stream:-1),frame?frame->data()+offset:bytes+sent%16,
+            frame?frame->size()-offset:(pending?16-sent%16:0),stamp());
         if (count==NGTCP2_ERR_STREAM_DATA_BLOCKED)
             count=ngtcp2_conn_write_pkt(conn,nullptr,nullptr,packet,1350,stamp());
         if (count<0 || (count && send(fd,(const char*)packet,int(count),0)!=count)) return false;

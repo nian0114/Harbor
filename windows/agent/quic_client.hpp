@@ -50,7 +50,7 @@ struct QuicClient {
 
     bool initialize(ngtcp2_path& path, X509* cert, EVP_PKEY* key, const uint8_t expected[32],
                     const char* protocol, ngtcp2_recv_stream_data receive, void* owner,
-                    ngtcp2_stream_close closed=nullptr) {
+                    ngtcp2_stream_close closed=nullptr,ngtcp2_acked_stream_data_offset ack=nullptr) {
         memcpy(pin,expected,sizeof pin);
         ctx=SSL_CTX_new(TLS_client_method());
         if (!ctx || !SSL_CTX_use_certificate(ctx,cert) || !SSL_CTX_use_PrivateKey(ctx,key) ||
@@ -100,6 +100,7 @@ struct QuicClient {
         };
         cb.recv_stream_data=receive;
         cb.stream_close=closed;
+        cb.acked_stream_data_offset=ack;
         ngtcp2_cid src{},dst{};
         src.datalen = dst.datalen = 12;
         randomBytes(src.data,12,nullptr);
