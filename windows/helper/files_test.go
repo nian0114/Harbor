@@ -14,6 +14,47 @@ import (
 	"unicode/utf16"
 )
 
+func TestStableClipboard(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		versions []uintptr
+		want     uintptr
+		reads    int
+	}{
+		{"stable", []uintptr{4, 4}, 4, 1},
+		{"rendered", []uintptr{4, 5, 5, 5}, 5, 2},
+		{"changing", []uintptr{4, 5, 6, 7}, 0, 2},
+		{"unavailable", []uintptr{0}, 0, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			reads := 0
+			versions := tc.versions
+			items, version, err := stableClipboard(func() uintptr {
+				n := versions[0]
+				versions = versions[1:]
+				return n
+			}, func() ([]fileEntry, error) {
+				reads++
+				return []fileEntry{{index: reads}}, nil
+			})
+			if version != tc.want || reads != tc.reads || len(versions) != 0 {
+				t.Fatal(version, reads, versions)
+			}
+			if tc.want == 0 {
+				if err != clipboardChanged || items != nil {
+					t.Fatal(items, err)
+				}
+			} else if err != nil || len(items) != 1 || items[0].index != reads {
+				t.Fatal(items, err)
+			}
+		})
+	}
+	_, _, err := stableClipboard(func() uintptr { return 1 }, func() ([]fileEntry, error) { return nil, invalidFiles })
+	if err != invalidFiles {
+		t.Fatal(err)
+	}
+}
+
 func listFixture(names ...string) []byte {
 	b := make([]byte, 4+592*len(names))
 	le := binary.LittleEndian

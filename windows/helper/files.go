@@ -15,12 +15,28 @@ import (
 )
 
 var invalidFiles = errors.New("invalid clipboard file list")
+var clipboardChanged = errors.New("clipboard changed or is unavailable")
 
 type fileEntry struct {
 	index     int
 	parts     []string
 	directory bool
 	size      int64
+}
+
+// Delayed rendering can change the sequence during the first descriptor read.
+func stableClipboard(sequence func() uintptr, read func() ([]fileEntry, error)) ([]fileEntry, uintptr, error) {
+	for attempt := 0; attempt < 2; attempt++ {
+		before := sequence()
+		if before == 0 {
+			break
+		}
+		entries, err := read()
+		if sequence() == before {
+			return entries, before, err
+		}
+	}
+	return nil, 0, clipboardChanged
 }
 
 func validComponent(s string) bool {
