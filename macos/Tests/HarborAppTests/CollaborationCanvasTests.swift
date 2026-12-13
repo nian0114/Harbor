@@ -625,6 +625,37 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         XCTAssertEqual(design.editor.graph.work(id)?.roundLimit,5)
         canvas.undo(nil); XCTAssertEqual(design.editor.graph,original)
     }
+    func testCrossingDependencySelectionFollowsNearestStrokeAtZoom() throws {
+        var graph=CollaborationGraph()
+        let a=CollaborationGraph.Work(name:"A",position:.init(x:0,y:300))
+        let b=CollaborationGraph.Work(name:"B",position:.init(x:900,y:300))
+        let c=CollaborationGraph.Work(name:"C",position:.init(x:0,y:0))
+        let d=CollaborationGraph.Work(name:"D",position:.init(x:900,y:600))
+        let horizontal=CollaborationGraph.Edge(from:a.id,to:b.id)
+        let crossing=CollaborationGraph.Edge(from:c.id,to:d.id)
+        graph.works=[a,b,c,d]; graph.edges=[horizontal,crossing]
+        let editor=try CollaborationEditor(graph),canvas=CollaborationCanvas(editor:editor)
+        let host=NSWindow(contentRect:.init(x:0,y:0,width:1100,height:750),styleMask:[.borderless],backing:.buffered,defer:false)
+        host.isReleasedWhenClosed=false; host.contentView=canvas; host.makeKeyAndOrderFront(nil)
+        defer { host.close() }
+        let line=canvas.connectionPoints(.pass(horizontal))
+        let path=canvas.connectionPoints(.pass(crossing))
+        let vertical=try XCTUnwrap(zip(path,path.dropFirst()).first { $0.x == $1.x && $0.y < line[0].y && $1.y > line[0].y })
+        for scale:CGFloat in [0.55,1.3] {
+            canvas.fit(); canvas.zoom(scale)
+            let center=canvas.viewport.screen(.init(x:vertical.0.x,y:line[0].y))
+            let near=CGPoint(x:center.x+4,y:center.y)
+            try mouse(canvas,.leftMouseDown,near); try mouse(canvas,.leftMouseUp,near)
+            XCTAssertEqual(canvas.selectedLink,.pass(horizontal))
+            canvas.keyDown(with:try key(canvas,code:51,characters:"\u{7f}"))
+            XCTAssertEqual(editor.graph.edges,[crossing])
+            canvas.undo(nil)
+            XCTAssertEqual(editor.graph,graph)
+            try mouse(canvas,.leftMouseDown,center); try mouse(canvas,.leftMouseUp,center)
+            XCTAssertEqual(canvas.selectedLink,.pass(crossing))
+            canvas.select(nil)
+        }
+    }
     func testWheelZoomKeepsAnchorAndReviewDragPreservesDuty() throws {
         var graph=CollaborationGraph()
         let member=CollaborationGraph.Member(name:"Judge")

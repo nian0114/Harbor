@@ -382,12 +382,22 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
         return hypot(point.x-a.x-t*dx,point.y-a.y-t*dy)
     }
     private func hitLink(_ point:CGPoint,excluding:UUID? = nil) -> Link? {
-        links.reversed().first { link in
-            if case .pass(let edge) = link,edge.from == excluding || edge.to == excluding { return false }
-            if excluding != nil,case .rework = link { return false }
-            let p = points(link,in:graph)
-            return zip(p,p.dropFirst()).contains { distance(point,$0.0,$0.1) < 8/viewport.zoom }
+        let graph=self.graph
+        var nearest:Link?, limit=8/viewport.zoom
+        // At a crossing prefer the nearest stroke, then the topmost one.
+        for link in links.reversed() {
+            if case .pass(let edge) = link,edge.from == excluding || edge.to == excluding { continue }
+            if excluding != nil,case .rework = link { continue }
+            let path=points(link,in:graph)
+            for (a,b) in zip(path,path.dropFirst()) {
+                let gap=distance(point,a,b)
+                guard gap < limit else { continue }
+                if gap < 0.000001 { return link }
+                nearest=link
+                limit=gap
+            }
         }
+        return nearest
     }
     override func updateTrackingAreas() {
         super.updateTrackingAreas(); if let tracking { removeTrackingArea(tracking) }
