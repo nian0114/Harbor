@@ -1,42 +1,20 @@
 #pragma once
-
+#include "../video_processor.hpp"
 namespace probe {
 struct Conversion {
-    ComPtr<ID3D11VideoDevice> video;
-    ComPtr<ID3D11VideoContext> processorContext;
-    ComPtr<ID3D11VideoProcessorEnumerator> formats;
-    ComPtr<ID3D11VideoProcessor> processor;
+    harbor::VideoProcessor gpu;
     ComPtr<ID3D11VideoProcessorOutputView> view;
     ComPtr<ID3D11Texture2D> output, readback;
-
-    HRESULT open(ID3D11Device* device, ID3D11DeviceContext* context, UINT hz) {
-        PROBE_CHECK(device->QueryInterface(IID_PPV_ARGS(&video)));
-        PROBE_CHECK(context->QueryInterface(IID_PPV_ARGS(&processorContext)));
-        D3D11_VIDEO_PROCESSOR_CONTENT_DESC content{};
-        content.InputFrameFormat = D3D11_VIDEO_FRAME_FORMAT_PROGRESSIVE;
-        content.InputWidth = content.OutputWidth = width;
-        content.InputHeight = content.OutputHeight = height;
-        content.InputFrameRate = content.OutputFrameRate = {hz,1};
-        content.Usage = D3D11_VIDEO_USAGE_PLAYBACK_NORMAL;
-        PROBE_CHECK(video->CreateVideoProcessorEnumerator(&content,&formats));
-        PROBE_CHECK(video->CreateVideoProcessor(formats.Get(),0,&processor));
-        D3D11_VIDEO_PROCESSOR_COLOR_SPACE rgb{}, yuv{};
-        rgb.Nominal_Range = 2; // Full RGB
-        yuv.YCbCr_Matrix = 1; // BT.709
-        yuv.Nominal_Range = 1; // Studio range
-        processorContext->VideoProcessorSetStreamColorSpace(processor.Get(),0,&rgb);
-        processorContext->VideoProcessorSetOutputColorSpace(processor.Get(),&yuv);
-        processorContext->VideoProcessorSetStreamAutoProcessingMode(processor.Get(),0,FALSE);
+    ComPtr<ID3D11Device> device;
+    bool direct = false;
+    HRESULT open(ID3D11Device* source,ID3D11DeviceContext* context,UINT hz,bool dxgi) {
+        device=source;
+        direct=dxgi;
+        PROBE_CHECK(gpu.open(source,context,hz,width,height,width,height));
+        if (direct) return S_OK;
+        PROBE_CHECK(gpu.surface(source,&output,&view));
         D3D11_TEXTURE2D_DESC desc{};
-        desc.Width = width;
-        desc.Height = height;
-        desc.Format = DXGI_FORMAT_NV12;
-        desc.ArraySize = desc.MipLevels = desc.SampleDesc.Count = 1;
-        desc.BindFlags = D3D11_BIND_RENDER_TARGET;
-        PROBE_CHECK(device->CreateTexture2D(&desc,nullptr,&output));
-        D3D11_VIDEO_PROCESSOR_OUTPUT_VIEW_DESC out{};
-        out.ViewDimension = D3D11_VPOV_DIMENSION_TEXTURE2D;
-        PROBE_CHECK(video->CreateVideoProcessorOutputView(output.Get(),formats.Get(),&out,&view));
+        output->GetDesc(&desc);
         desc.BindFlags = 0;
         desc.Usage = D3D11_USAGE_STAGING;
         desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
@@ -44,14 +22,15 @@ struct Conversion {
     }
 
     HRESULT convert(ID3D11DeviceContext* context, ID3D11Texture2D* frame, IMFMediaBuffer** result) {
-        D3D11_VIDEO_PROCESSOR_INPUT_VIEW_DESC desc{};
-        desc.ViewDimension = D3D11_VPIV_DIMENSION_TEXTURE2D;
-        ComPtr<ID3D11VideoProcessorInputView> input;
-        PROBE_CHECK(video->CreateVideoProcessorInputView(frame,formats.Get(),&desc,&input));
-        D3D11_VIDEO_PROCESSOR_STREAM stream{};
-        stream.Enable = TRUE;
-        stream.pInputSurface = input.Get();
-        PROBE_CHECK(processorContext->VideoProcessorBlt(processor.Get(),view.Get(),0,1,&stream));
+        if (direct) {
+            ComPtr<ID3D11Texture2D> texture;
+            ComPtr<ID3D11VideoProcessorOutputView> target;
+            PROBE_CHECK(gpu.surface(device.Get(),&texture,&target));
+            PROBE_CHECK(gpu.blit(frame,target.Get()));
+            PROBE_CHECK(MFCreateDXGISurfaceBuffer(__uuidof(ID3D11Texture2D),texture.Get(),0,FALSE,result));
+            return (*result)->SetCurrentLength(width*height*3/2);
+        }
+        PROBE_CHECK(gpu.blit(frame,view.Get()));
         context->CopyResource(readback.Get(),output.Get());
         constexpr DWORD bytes = width*height*3/2;
         ComPtr<IMFMediaBuffer> buffer;

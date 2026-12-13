@@ -2,12 +2,14 @@
 #include <mferror.h>
 #include <codecapi.h>
 #include <icodecapi.h>
+#include <d3d10.h>
 
 namespace probe {
 struct Encoder {
     ComPtr<IMFActivate> activation;
     ComPtr<IMFTransform> transform;
     ComPtr<IMFMediaEventGenerator> events;
+    ComPtr<IMFDXGIDeviceManager> manager;
     Pending pending;
     unsigned credits = 0, skipped = 0, unmatched = 0;
     uint64_t bytes = 0;
@@ -39,7 +41,7 @@ struct Encoder {
         if (activation) activation->ShutdownObject();
     }
 
-    HRESULT open(bool hardware, int hz) {
+    HRESULT open(bool hardware, int hz, ID3D11Device* device=nullptr) {
         rate = hz;
         MFT_REGISTER_TYPE_INFO in{MFMediaType_Video,MFVideoFormat_NV12};
         MFT_REGISTER_TYPE_INFO out{MFMediaType_Video,MFVideoFormat_H264};
@@ -59,6 +61,19 @@ struct Encoder {
                 PROBE_CHECK(attributes->SetUINT32(MF_TRANSFORM_ASYNC_UNLOCK,TRUE));
                 PROBE_CHECK(transform.As(&events));
             }
+        }
+        if (device) {
+            UINT32 aware=0;
+            if (!attributes || FAILED(attributes->GetUINT32(MF_SA_D3D11_AWARE,&aware)) || !aware)
+                return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+            ComPtr<ID3D10Multithread> threading;
+            PROBE_CHECK(device->QueryInterface(IID_PPV_ARGS(&threading)));
+            threading->SetMultithreadProtected(TRUE);
+            UINT token=0;
+            PROBE_CHECK(MFCreateDXGIDeviceManager(&token,&manager));
+            PROBE_CHECK(manager->ResetDevice(device,token));
+            PROBE_CHECK(transform->ProcessMessage(MFT_MESSAGE_SET_D3D_MANAGER,
+                reinterpret_cast<ULONG_PTR>(manager.Get())));
         }
         ComPtr<ICodecAPI> codec;
         PROBE_CHECK(transform.As(&codec));

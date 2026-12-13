@@ -20,7 +20,7 @@ def summarize(rows):
                 raise ValueError(f"invalid {key}")
         if mode is None:
             mode, session = row.get("mode"), row["session"]
-        if (row.get("mode") != mode or mode not in ("hardware", "software")
+        if (row.get("mode") != mode or mode not in ("hardware", "software", "dxgi")
                 or row["session"] != session or row["targetFPS"] not in groups
                 or row.get("seconds") != 60 or row.get("width") != 1920 or row.get("height") != 1080
                 or row["recordedFrames"] or row["unmatched"] or row["invalidMarkers"]
