@@ -115,9 +115,11 @@ public enum LogFormat {
     public static func matches(query: String, user: String, host: String, proto: String,
                                result: String, reason: String, durationS: Int64) -> Bool {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return query.isEmpty || [user, host, proto, result, reason,
+        if query.isEmpty { return true }
+        let visible = [host, user, proto, displayResult(result, reason: reason, durationS: durationS).0]
+        if visible.joined(separator: " ").lowercased().contains(query) { return true }
+        return [user, host, proto, result, reason,
             self.result(result, durationS: durationS).0,
-            displayResult(result, reason: reason, durationS: durationS).0,
             self.reason(reason, result: result)].joined(separator: " ").lowercased().contains(query)
     }
     /// ms 时间戳 → "yyyy-MM-dd HH:mm"（本地时区，对齐 Linux strftime）。
