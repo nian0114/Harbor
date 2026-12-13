@@ -1,5 +1,7 @@
 # macOS ab87a43 → d16a114 增量实施
 
+Task 27（实现中，2026-12-13）已完成 [PAIR v1](../api/dvc.md) 的 Core 通道、Windows 客户端和 Mac 会话接口。双端界面、正式视频连接和跨机撤销测试仍待完成。详见[会话验证记录](agent-feasibility.md)。
+
 2026-12-13 Task 25 增加按积压时间与 H.264 依赖分类的过期策略，限速试验从五次重置减至一次。Task 26 的 [Windows Agent 本地预览](agent-feasibility.md) 已交叉编译，独立窗口确认、停止、代次检查和可选 GPU 编码计数已有实现，实机运行及硬件吞吐待验证。
 
 2026-12-13 Task 25 已验证[本机 QUIC 回环](agent-feasibility.md)。ngtcp2 与 OpenSSL 两平台构建，Mac 与 Network.framework 双向认证、单流与独立流完整性、周期性丢包与延迟恢复通过。本机 1080p 预编码拖动样本分帧播放三轮各 60 秒，预热后 119.57 至 119.66 FPS。实时编码另测流重置、IDR 请求及 Metal 恢复。短时限速下控制流回传压力并触发降码率，高运动 116.87 FPS，未达 120 档性能要求。仍欠实际过期策略、持续拥塞和跨机验证。

@@ -1,5 +1,11 @@
 # Windows Agent 会话可行性
 
+## Task 27 配对基础（2026-12-13）
+
+截至 `182c4d53`，arm64 Mac 通过四组 Core 回归（DVC、插件、RAIL 和绘制）。插件逐字节接收 PAIR，覆盖未授权、过期确认、篡改指纹、写失败、撤销和重连。C++ 客户端通过进程内 Core 对接测试。Mac 隔离宿主 `testAgentSessionIdentity` 验证两次生成的临时指纹不同，证书摘要匹配，导入后签名和验签成功。Windows x64 交叉编译与三项 SHA-256 校验通过。
+
+这些测试未运行 Windows WTS，也未在正式窗口发起配对或发送画面。待接入双端确认、授权期间的双向证书校验和实时撤销，跨机档位 T 未定。
+
 ## Task 26 · Windows 本地预览
 
 运行 `bash scripts/build-windows-agent.sh` 输出 `.cache/windows-agent/HarborAgent.exe`、探针、Helper 和 SHA-256 清单。签名脚本覆盖三个程序，正式证书仍待提供。
