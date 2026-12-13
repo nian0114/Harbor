@@ -100,8 +100,10 @@ public struct CollaborationBoardSnapshot: Codable, Equatable {
 /// All message/engine transitions are committed as one private atomic record.
 /// The caller dispatches hints only after these methods return successfully.
 public final class CollaborationBoard {
-    public struct Credential: Codable, Equatable {
+    public struct Credential: Codable, Equatable, CustomStringConvertible, CustomDebugStringConvertible {
         public let channel:UUID,memberID:UUID,processIdentity:UUID,token:String
+        public var description:String { "BoardCredential(member: \(memberID))" }
+        public var debugDescription:String { description }
     }
     private let lock = NSRecursiveLock(),storage:CollaborationBoardStorage
     private var state:CollaborationBoardSnapshot
@@ -245,7 +247,9 @@ public final class CollaborationBoard {
     }
 
     /// Ephemeral preview. A new hello after reconnect cannot reuse a prior offer.
-    public struct ManualOffer {
+    public struct ManualOffer:CustomStringConvertible,CustomDebugStringConvertible {
+        public var description:String { "ManualOffer(work: \(ticket.workID), round: \(ticket.round))" }
+        public var debugDescription:String { description }
         public let ticket:CollaborationEngine.Ticket
         fileprivate let revision:UUID
         fileprivate let credential:Credential

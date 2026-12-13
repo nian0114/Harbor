@@ -38,6 +38,9 @@ final class CollaborationBoardTests:XCTestCase {
             try board.manualOffer(member:member,process:credential.processIdentity,at:now)
         }
         let offer=try XCTUnwrap(preview())
+        for value in [String(describing:credential),String(reflecting:credential),String(reflecting:offer)] {
+            XCTAssertFalse(value.contains(credential.token))
+        }
         XCTAssertTrue(board.snapshot.engine.runs.values.allSatisfy { $0.tickets.isEmpty })
         for input in [AgentAvailability.Input.working,.permission,.ended] {
             state.input=input
