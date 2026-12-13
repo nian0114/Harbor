@@ -169,6 +169,26 @@ final class DesktopFileTransferTests:AppControllerTestCase {
         XCTAssertFalse(views.contains(L("Harbor Agent 配对")))
         let files = try XCTUnwrap(forwarding.first { $0.title == L("远端桌面文件…") })
         XCTAssertTrue(files.enabled && files.validate?() == true)
+        if !tunnel {
+            func descendants(_ view:NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
+            let controls = try ["rd-open-resolution","rd-open-clipboard","rd-open-view","rd-disconnect"].map { id in
+                try XCTUnwrap(descendants(tab.view).first { $0.accessibilityIdentifier() == id })
+            }
+            let bar = try XCTUnwrap(controls.first?.superview?.superview)
+            settle { !bar.isHiddenOrHasHiddenAncestor }
+            try ThemeCapture.run(in:app.win,widths:[900,1440]) { name in
+                var edge:CGFloat = 0
+                for control in controls {
+                    let rect = bar.convert(control.bounds,from:control)
+                    XCTAssertFalse(control.isHiddenOrHasHiddenAncestor)
+                    XCTAssertTrue(bar.bounds.contains(rect))
+                    XCTAssertGreaterThanOrEqual(rect.minX,edge + 6)
+                    XCTAssertGreaterThanOrEqual(rect.width,control.intrinsicContentSize.width - 1)
+                    edge = rect.maxX
+                }
+                try ThemeCapture.snapshot(bar,name:"vnc-toolbar-"+name)
+            }
+        }
         let file = root.appendingPathComponent("VNC upload.txt")
         let bytes = Data("test payload".utf8)
         try bytes.write(to:file)
