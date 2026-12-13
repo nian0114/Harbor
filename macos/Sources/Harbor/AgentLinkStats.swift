@@ -14,6 +14,9 @@ struct AgentLinkStats {
     private(set) var fps = 0.0, mbps = 0.0
     private(set) var p95: Double?
     var uncertainty: Double? { sync?.error }
+    #if DEBUG
+    var clockOffset: Double? { sync?.offset }
+    #endif
 
     mutating func beginProbe(at now: Double) -> Bool {
         guard probe == nil, now-lastProbe >= 0.39 else { return false }
@@ -72,3 +75,55 @@ struct AgentLinkStats {
         self.start = now
     }
 }
+
+#if DEBUG
+struct PairedFrameSample {
+    struct Report: Encodable {
+        let pacing: FramePacingStats.Report
+        let unreadable, wrongSize, latencyCount: Int
+        let p95MS, maxClockErrorMS: Double?
+    }
+    private var pacing: FramePacingStats
+    private var pending = [UInt64:(UInt32?,FramePacingStats.Times)]()
+    private var lastStream: UInt64 = 0
+    private var unreadable = 0, wrongSize = 0
+    private var delays = [Double]()
+    private var maxError: Double?
+    private var latencyOverflow = false
+
+    init?(target: Int?) {
+        guard let target, [60,120].contains(target) else { return nil }
+        pacing = FramePacingStats(targetFPS:target,sourceVerified:true)
+    }
+
+    mutating func submit(_ serial: UInt64, marker: UInt32?, hd: Bool, times: FramePacingStats.Times) {
+        if !hd { wrongSize += 1 }
+        pending[serial] = (marker,times)
+        if pending.count > 64 { pending = pending.filter { $0.key > serial &- 32 } }
+    }
+
+    mutating func presented(_ serial: UInt64, at time: Double, link: AgentLinkStats) {
+        guard time > 0, serial > lastStream,
+              let (marker,raw) = pending.removeValue(forKey:serial) else { return }
+        lastStream = serial
+        guard let marker else { unreadable += 1; return }
+        var times = raw
+        times.tier = nil // Keep the requested threshold even if the sender steps down.
+        guard pacing.record(serial:UInt64(marker),at:time,times:times),
+              let capture = times.capture, let offset = link.clockOffset,
+              let error = link.uncertainty else { return }
+        let delay = (time-capture-offset)*1000
+        guard delay >= 0 else { return }
+        guard delays.count < 500_000 else { latencyOverflow = true; return }
+        delays.append(delay)
+        maxError = max(maxError ?? 0,error*1000)
+    }
+
+    var report: Report {
+        Report(pacing:pacing.report,unreadable:unreadable,wrongSize:wrongSize,
+               latencyCount:delays.count,
+               p95MS:delays.isEmpty || latencyOverflow ? nil : delays.sorted()[Int(ceil(Double(delays.count)*0.95))-1],
+               maxClockErrorMS:maxError)
+    }
+}
+#endif

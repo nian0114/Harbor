@@ -1,5 +1,11 @@
 # Agent 与 RemoteApp 帧统计
 
+## M10 配对窗口诊断
+
+启动 Debug 版 Harbor 时设置 `HARBOR_REMOTEAPP_MARKER_FPS=120` 或 `60`。在 Windows 共享带 v1 标记的 1920×1080 探针窗口，确认与 RemoteApp 的对应关系。关闭配对面板后从标准输出取 `RemoteApp marker ` 后的 JSON。采样会在解码线程回读亮度标记区域。默认关闭，正式构建不启用。
+
+只统计 RemoteApp 画布的呈现回调，排除独立预览和静止刷新。首秒预热后按源标记统计间隔及首尾有效标记之间的缺口。目标档位固定。检查 `wrongSize`、`unreadable`、`pacing.rejected` 和实测时长。延迟由采集时间、心跳时钟偏移和呈现时间计算。核对 `latencyCount` 与 `pacing.measured` 是否相同，并报告 `maxClockErrorMS`。无有效延迟或超过 500000 个延迟样本时省略 `p95MS`。该诊断无法覆盖首尾标记之外的丢帧，仍须对照源端独立记录。
+
 ## 2026-12-13 · M9 编码降级原因
 
 基于 `d4d3156e` 的构建通过 Windows 三程序交叉编译、19 项 Mac 视频测试及翻译检查。重建 QUIC 客户端后在本机回环验证旧版能力字节 1 与扩展字节 7（持续达标，之前因吞吐不足降级）按序返回。旧 Agent 返回两份相同基础报告时不会显示推测原因。仍需 Windows 实机触发初始化失败、运行错误及持续吞吐不足，核对 Mac 面板。
