@@ -176,8 +176,28 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         XCTAssertEqual(snapshot.messages.first?.deliveries[reviewer],.acknowledged)
     }
 
+    func testInteractiveWorkspacePermissionWaitBlocksDispatchAndOpensOriginalTerminal() throws {
+        guard let cli=ProcessInfo.processInfo.environment["HARBOR_TEST_CLAUDE"] else {
+            throw XCTSkip("Set HARBOR_TEST_CLAUDE to the installed executable")
+        }
+        let (tab,design,id)=try design()
+        let job=UUID()
+        design.change { graph in
+            var work=CollaborationGraph.Work(id:job,name:"Waiting for confirmation")
+            work.assignments=[.init(memberID:id,role:.backend,prompt:"Pending work")]
+            graph.works=[work]
+            graph.edges=[]
+        }
+        let (leaf,identity)=try launchWorkspaceClaude(cli,design:design,id:id,workID:job,
+            messageID:UUID(),recipient:design.editor.graph.members[1].id,marker:"",upstream:nil,permissionTab:tab)
+        XCTAssertEqual(leaf.session?.foregroundAgentProcess?.identity,identity)
+        XCTAssertTrue(leaf.session?.alive == true)
+        XCTAssertEqual(design.board.snapshot.availability[id]?.input,.permission)
+    }
+
     private func launchWorkspaceClaude(_ cli:String,design:CollaborationWorkspace,id:UUID,workID:UUID,
-                                       messageID:UUID,recipient:UUID,marker:String,upstream:UUID?) throws -> (AgentTermTab,UUID) {
+                                       messageID:UUID,recipient:UUID,marker:String,upstream:UUID?,
+                                       permissionTab:WsTab? = nil) throws -> (AgentTermTab,UUID) {
         let home=URL(fileURLWithPath:"/private/tmp/hb-"+UUID().uuidString),project=home.appendingPathComponent("project")
         try FileManager.default.createDirectory(at:home,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
         addTeardownBlock { try? FileManager.default.removeItem(at:home) }
@@ -214,8 +234,18 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
                 events[5]])
         }
         let readRequest=try tool(read,0)
+        let permissionRequest=try stream([events[0],
+            #"{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_permission","name":"Write","input":{}}}"#,
+            #"{"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"file_path\":\"fixture.txt\",\"content\":\"fixture\"}"}}"#,
+            events[3],
+            #"{"type":"message_delta","delta":{"stop_reason":"tool_use","stop_sequence":null},"usage":{"output_tokens":4}}"#,
+            events[5]])
+        let requestPermission=permissionTab != nil
         let server=try LoopbackHTTPServer { request in
             guard request.path.hasPrefix("/v1/messages") else { return .init(status:404) }
+            if requestPermission {
+                return .init(headers:["Content-Type":"text/event-stream"],body:Data(permissionRequest.utf8))
+            }
             let body=String(decoding:request.body,as:UTF8.self)
             var answer=done
             if body.contains("Harbor assignment "),body.contains(workID.uuidString),
@@ -270,6 +300,9 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
             graph.members[index].launch.customArguments=["--setting-sources","","--tools","Bash","--allowedTools"] +
                 ([read]+receipts+[deliver+" * --round *"]).map { "Bash(\($0))" } + ["--","Say ready"]
             graph.members[index].launch.variables=[.init(key:"PATH",value:home.path)]
+            if requestPermission {
+                graph.members[index].launch.customArguments=["--setting-sources","","--tools","Write","--","Create fixture.txt"]
+            }
         }
         let source=try design.launchLocalMember(id)
         let leaf=try XCTUnwrap(source.ws.focusedLeaf as? AgentTermTab)
@@ -297,6 +330,29 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
                 }
             }
             let snapshot=design.board.snapshot
+            if let permissionTab, snapshot.availability[id]?.input == .permission {
+                app.win.selectTab(permissionTab)
+                let generation=hb_session_input_generation(leaf.session?.sess)
+                for _ in 0..<20 {
+                    design.synchronizeLocalRuntime()
+                    pump()
+                    XCTAssertEqual(design.board.snapshot.availability[id]?.input,.permission)
+                }
+                XCTAssertEqual(hb_session_input_generation(leaf.session?.sess),generation)
+                XCTAssertTrue(design.board.snapshot.engine.runs[workID]?.tickets.isEmpty == true)
+                XCTAssertFalse(FileManager.default.fileExists(atPath:project.appendingPathComponent("fixture.txt").path))
+                let chip=try XCTUnwrap(descendants(design.view).compactMap { $0 as? CollaborationMemberChip }.first { $0.memberID == id })
+                XCTAssertEqual(chip.icon,"lock")
+                XCTAssertEqual(chip.iconTintToken,"red")
+                XCTAssertTrue(chip.accessibilityHelp()?.contains(L("等待权限确认")) == true)
+                let menu=design.memberMenu()
+                let index=try XCTUnwrap(menu.items.firstIndex { $0.title.hasPrefix(L("等待权限确认")) })
+                menu.performActionForItem(at:index)
+                pump()
+                XCTAssertTrue(app.win.tabs[app.win.selTab] === source)
+                XCTAssertTrue(source.ws.focusedLeaf === leaf)
+                return (leaf,attachment.processIdentity)
+            }
             if let state=snapshot.availability[id] {
                 phases.insert("\(state.input) verified=\(state.agentVerified) hello=\(state.contractAcknowledged) tickets=\(snapshot.engine.runs.values.flatMap(\.tickets).count)")
                 if !state.agentVerified && deadline.timeIntervalSinceNow < 70 { break }
