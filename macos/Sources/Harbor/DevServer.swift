@@ -341,6 +341,10 @@ final class DevServer {
         case "ime-commit": return cmdIme(arg, commit: true)
         case "resize":  return cmdResize(arg)
         case "newtab":  win?.newLocalTab(); return "OK"
+        case "newtab-secondary":
+            guard let active=NSApp.keyWindow as? MainWindow, active !== win else { return "WAIT" }
+            active.newLocalTab()
+            return "OK"
         case "new-tab-page": win?.newTabPage(); return "OK"
         case "motion-reduce":
             guard ["on","off"].contains(arg) else { return "ERR expected on/off" }

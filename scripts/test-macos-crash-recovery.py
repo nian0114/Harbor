@@ -46,6 +46,9 @@ def run(executable, root):
 
     @contextlib.contextmanager
     def launch():
+        # A killed instance cannot unlink its socket. Its PTY children may
+        # still hold the listener while the new instance starts.
+        (root / "dev.sock").unlink(missing_ok=True)
         process = subprocess.Popen([executable], env=env, stdout=subprocess.DEVNULL)
         try:
             wait_for(process, lambda: command("state"), "debug socket")
@@ -66,31 +69,53 @@ def run(executable, root):
         snapshot = json.loads(raw)
         if snapshot["clean_exit"]:
             raise AssertionError("running app marked clean")
-        for window in snapshot.get(key, []):
-            for tab in window["tabs"]:
-                if len(tab["panes"]) == 2 and tab.get("split"):
-                    return (tab["id"], tab["split"], tab["focusedPaneID"],
-                            sorted(pane["id"] for pane in tab["panes"]))
+        return {window["id"]: (window.get("selectedTabID"), [
+            (tab["id"], tab.get("split"), tab.get("focusedPaneID"),
+             sorted(pane["id"] for pane in tab["panes"]))
+            for tab in window["tabs"]])
+            for window in snapshot.get(key, []) if window["tabs"]}
+
+    def checkpoint(key, count):
+        windows = layout(key)
+        if len(windows) != count:
+            return None
+        directions = []
+        for selected, tabs in windows.values():
+            for tab, split, focus, panes in tabs:
+                if selected == tab and split and len(panes) == 2 and focus in panes:
+                    directions.append(split["horizontal"])
+        if (sorted(directions) == ([True] if count == 1 else [False, True])
+                and any(len(tabs) >= 2 for _, tabs in windows.values())):
+            return windows
 
     with launch() as first:
+        command("newtab")
         command("newtab")
         script = f"printf '%s%s\\n' {marker[:16]} {marker[16:]}\n"
         command("type " + base64.b64encode(script.encode()).decode())
         wait_for(first, lambda: marker.encode() in command("state"), "terminal output")
         command("action split-right")
-        before = wait_for(first, lambda: layout("windows"), "split checkpoint")
+        wait_for(first, lambda: checkpoint("windows", 1), "horizontal split")
+        command("action new-window")
+        wait_for(first, lambda: command("newtab-secondary").strip() == b"OK", "secondary terminal")
+        command("action split-down")
+        before = wait_for(first, lambda: checkpoint("windows", 2), "two split windows")
         first.kill()
         if first.wait(timeout=5) != -signal.SIGKILL:
             raise AssertionError("missing SIGKILL")
     with launch() as second:
-        pending = wait_for(second, lambda: layout("pending_recovery_windows"), "pending recovery")
-        if pending != before or layout("windows"):
+        pending = wait_for(second, lambda: checkpoint("pending_recovery_windows", 2), "pending recovery")
+        active = layout("windows")
+        def tab_ids(windows):
+            return {tab[0] for _, tabs in windows.values() for tab in tabs}
+
+        if pending != before or set(before).intersection(active) or tab_ids(before).intersection(tab_ids(active)):
             raise AssertionError("original split changed or opened before confirmation")
         command("ui-click session-recover")
-        restored = wait_for(second, lambda: layout("windows"), "recovered split")
+        restored = wait_for(second, lambda: checkpoint("windows", 2), "recovered windows")
         if restored != before or layout("pending_recovery_windows"):
             raise AssertionError("restoration changed the split, IDs, focus or pending list")
-    print("PASS: SIGKILL, explicit recovery, split, pane IDs, focus, terminal content exclusion")
+    print("PASS: SIGKILL, explicit recovery, two windows, splits, tab and pane IDs, focus, terminal content exclusion")
 
 
 if __name__ == "__main__":
