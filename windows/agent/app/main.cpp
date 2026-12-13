@@ -252,7 +252,7 @@ LRESULT CALLBACK procedure(HWND parent,UINT message,WPARAM w,LPARAM l) {
             return 0;
         }
         if (sharing) {
-            pairing->captureTick(preview->capability());
+            pairing->captureTick(preview->capability(),preview->outputSize());
             preview->feedback(pairing->takeFeedback());
         }
         if (preview) {

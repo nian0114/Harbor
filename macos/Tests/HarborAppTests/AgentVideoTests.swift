@@ -615,6 +615,20 @@ final class AgentVideoTests: XCTestCase {
         AgentCapability.Cache.queue.sync {}
     }
 
+    func testCapabilityDimensionsMustMatchHeartbeatAndDecodedSize() {
+        let hd = AgentCapability.Size(width:1920,height:1080)
+        let reply = Data([4,1,120,1,128,7,56,4])+Data(repeating:0,count:8)
+        XCTAssertTrue(hd.accepts((Data([0])+reply).suffix(16),encoder:1,tier:120))
+        XCTAssertFalse(AgentCapability.Size(width:640,height:360).accepts(reply,encoder:1,tier:120))
+        XCTAssertFalse(hd.accepts(reply.dropLast(),encoder:1,tier:120))
+        for index in reply.indices {
+            var changed = reply
+            changed[index] ^= 1
+            XCTAssertFalse(hd.accepts(changed,encoder:1,tier:120))
+        }
+        XCTAssertTrue(hd.accepts(Data([3,1,120,7])+Data(repeating:1,count:12),encoder:1,tier:120))
+    }
+
     func testCapabilityCacheRequiresMatchingDecodedDimensions() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:root) }

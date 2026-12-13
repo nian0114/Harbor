@@ -1,5 +1,6 @@
 #pragma once
 #include "quic_client.hpp"
+#include "preview_bounds.hpp"
 #include <harbor/agent_pair.h>
 #include <map>
 #include <vector>
@@ -22,6 +23,7 @@ class AgentLink : private QuicClient {
     bool requested=false;
     unsigned feedback=0;
     std::array<uint8_t,16> capability{},heartbeatCapability{};
+    EncodedSize size{},heartbeatSize{};
     size_t replies=0,acknowledged=0;
     std::array<std::array<uint8_t,16>,16> heartbeats{};
     static int ack(ngtcp2_conn*,int64_t id,uint64_t offset,uint64_t length,void* context,void*) {
@@ -35,6 +37,13 @@ class AgentLink : private QuicClient {
         if (16*(replies+1)-acknowledged>=sizeof heartbeats) return false;
         auto& reply=heartbeats[replies++%heartbeats.size()];
         if (type==3) {
+            if (snapshotReplies==1) {
+                --snapshotReplies;
+                reply={4,heartbeatCapability[1],heartbeatCapability[2],1,
+                    uint8_t(heartbeatSize.width),uint8_t(heartbeatSize.width>>8),
+                    uint8_t(heartbeatSize.height),uint8_t(heartbeatSize.height>>8)};
+                return true;
+            }
             reply=snapshotReplies ? heartbeatCapability : capability;
             if (snapshotReplies) --snapshotReplies;
             reply[0]=3;
@@ -46,7 +55,8 @@ class AgentLink : private QuicClient {
         previousCapability=false;
         // The following capability queries may arrive in later QUIC reads.
         heartbeatCapability=capability;
-        snapshotReplies=2;
+        heartbeatSize=size;
+        snapshotReplies=3;
         reply.fill(0);
         reply[0]=2;
         reply[1]=heartbeatCapability[1];
@@ -126,7 +136,10 @@ public:
 #endif
     }
     bool ready() const { return received>=sizeof nonce; }
-    void setCapability(const std::array<uint8_t,16>& value) { capability=value; }
+    void setCapability(const std::array<uint8_t,16>& value, EncodedSize dimensions) {
+        capability=value;
+        size=dimensions;
+    }
     bool takeKeyRequest() {
         bool result=requested;
         requested=false;

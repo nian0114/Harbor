@@ -42,13 +42,19 @@ Mac discards the prior sustained result as soon as a valid assessment changes en
 
 Mac associates assessments with the decoded pixel width and height observed when sending the heartbeat. It discards the assessment if the decoded dimensions change before the reply, even if they later return to the same values. This local cache key does not change the wire format. Entries without dimensions cannot qualify a sized stream. On resize, automatic mode retains the binding and shows native content until qualification and a fresh keyframe.
 
-For downgrade diagnostics Mac sends 0x02 0x03 0x03 and reads three 16-byte replies.
-The sender snapshots the encoder, tier, trial result and environment at 0x02.
-The next two assessments use that snapshot even across separate QUIC reads.
-A new heartbeat replaces the snapshot. Standalone assessments outside this
-pair use the latest values.
+Mac sends `02 03 03 03` and reads four 16-byte replies. The sender snapshots
+the encoder, tier, trial result, environment and encoded dimensions at 0x02.
+The next three queries use that snapshot even across separate QUIC reads.
+A new heartbeat replaces the snapshot. Queries beyond these three use live values.
+The third query returns tag 0x04, encoder, tier, version 1, little-endian uint16
+width and height, then eight zero bytes. For hardware 1080p120 the reply is
+`04 01 78 01 80 07 38 04 00 00 00 00 00 00 00 00`. Mac skips the assessment
+when this record disagrees with the heartbeat or decoded size. Earlier senders
+return another 0x03 record instead. For these senders Mac checks encoder and
+tier and relies on local size changes alone. Earlier receivers may still request
+just the first two assessments.
 The first assessment after each heartbeat keeps the original boolean byte.
-On subsequent assessments before the next heartbeat, byte 3 bit 0 retains
+On subsequent 0x03 assessments before the next heartbeat, byte 3 bit 0 retains
 the sustained flag and bits 1 through 7 encode the most recent fallback cause.
 Values 1, 2 and 3 indicate initialization failure, runtime encoder failure
 and insufficient sustained throughput respectively. Value 4 indicates that
