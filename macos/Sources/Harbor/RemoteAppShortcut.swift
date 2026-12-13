@@ -44,7 +44,11 @@ struct RemoteAppShortcut: Codable {
         let app = record.bundle(program,in:applications)
         let target = record.file(in:favorites.dataDir)
         do {
-            guard try resolve(target,dataDir:favorites.dataDir).0 == favorites.hostID else { return false }
+            // An unfavorited launcher can still be removed. Launching requires resolve().
+            let metadata = try target.resourceValues(forKeys:[.isRegularFileKey,.isSymbolicLinkKey])
+            guard metadata.isRegularFile == true, metadata.isSymbolicLink == false else { return false }
+            let stored = try JSONDecoder().decode(Self.self,from:Data(contentsOf:target))
+            guard stored.hostID == record.hostID, stored.programHash == record.programHash else { return false }
             let fm = FileManager.default
             func check(_ url:URL, children:Set<String>) throws -> Bool {
                 guard try url.resourceValues(forKeys:[.isSymbolicLinkKey]).isSymbolicLink == false else { return false }

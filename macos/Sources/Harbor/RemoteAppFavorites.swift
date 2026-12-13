@@ -44,6 +44,7 @@ struct RemoteAppFavorites {
 
 final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
     private let favorites: RemoteAppFavorites
+    private let applications: URL
     private let program, arguments, directory, error: NSTextField
     private weak var sheet: HModal?
     private weak var windows: RemoteAppWindows?
@@ -53,7 +54,9 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
     private let search = NSSearchField()
 
     init(_ favorites: RemoteAppFavorites, sheet: HModal, program: NSTextField, arguments: NSTextField,
-         directory: NSTextField, error: NSTextField, windows: RemoteAppWindows? = nil, session: RdSession? = nil) {
+         directory: NSTextField, error: NSTextField, windows: RemoteAppWindows? = nil, session: RdSession? = nil,
+         applications: URL = RemoteAppShortcut.applications) {
+        self.applications = applications
         self.session = session
         self.windows = windows
         self.favorites = favorites
@@ -131,8 +134,8 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
                                    action:saved ? #selector(removeFavorite) : #selector(saveFavorite),keyEquivalent:"")
         command.target = self
         command.isEnabled = current != nil && (saved || programs.count < 64)
+        let installed = current.map { RemoteAppShortcut.installed($0,favorites:favorites,applications:applications) } ?? false
         if saved, let current {
-            let installed = RemoteAppShortcut.installed(current,favorites:favorites)
             let action = installed ? #selector(updateShortcut(_:)) : #selector(createShortcut(_:))
             let shortcut = menu.addItem(withTitle:installed ? L("更新 Mac 启动应用…") : L("创建 Mac 启动应用…"),action:action,keyEquivalent:"")
             shortcut.target = self
@@ -153,9 +156,9 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
                     menu.addItem(withTitle:installed ? L("使用窗口图标更新启动应用") : L("使用窗口图标创建启动应用"),action:nil,keyEquivalent:"").submenu = choices
                 }
             }
-            if installed {
-                menu.addItem(withTitle:L("将 Mac 启动应用移到废纸篓"),action:#selector(trashShortcut),keyEquivalent:"").target = self
-            }
+        }
+        if installed {
+            menu.addItem(withTitle:L("将 Mac 启动应用移到废纸篓"),action:#selector(trashShortcut),keyEquivalent:"").target = self
         }
         if programs.count == 64 {
             menu.addItem(withTitle:L("已达到 64 个收藏上限"),action:nil,keyEquivalent:"").isEnabled = false
@@ -285,7 +288,7 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
     @objc private func trashShortcut() {
         guard let request = RemoteAppLaunchRequest(program:program.stringValue) else { return }
         do {
-            try RemoteAppShortcut.trash(request.program,favorites:favorites)
+            try RemoteAppShortcut.trash(request.program,favorites:favorites,applications:applications)
             error.stringValue = ""
         } catch {
             self.error.stringValue = L("无法移除启动应用，请检查应用目录。")
@@ -295,7 +298,7 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
     private func installShortcut(_ sender:NSMenuItem,replacing:Bool) {
         guard let request = RemoteAppLaunchRequest(program:program.stringValue), validateSelection(request.program) else { return }
         do {
-            let app = try RemoteAppShortcut.install(request.program,favorites:favorites,icon:sender.representedObject as? RemoteAppIcon,replacing:replacing)
+            let app = try RemoteAppShortcut.install(request.program,favorites:favorites,icon:sender.representedObject as? RemoteAppIcon,replacing:replacing,applications:applications)
             NSWorkspace.shared.activateFileViewerSelecting([app])
             error.stringValue = ""
         } catch {
