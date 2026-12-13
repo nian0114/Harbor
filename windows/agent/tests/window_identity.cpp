@@ -1,6 +1,7 @@
 #include "../window_identity.hpp"
 #include "../preview_bounds.hpp"
 #include "../tone_map.hpp"
+#include "../probe/color_reference.hpp"
 #include <cassert>
 #include <cstdio>
 #include <string_view>
@@ -11,6 +12,21 @@ int main(int argc,char** argv) {
     }
     assert(harbor::sdrScale(0)==1 && harbor::sdrScale(0.75f)==1);
     assert(harbor::sdrScale(1)==0.875f);
+    using namespace probe;
+    assert((studio709({0,0,0})==Channels{16,128,128}));
+    assert((studio709({255,255,255})==Channels{235,128,128}));
+    assert((studio709({255,0,0})==Channels{63,102,240}));
+    assert((studio709({0,255,0})==Channels{173,42,26}));
+    assert((studio709({0,0,255})==Channels{32,240,118}));
+    assert(channelError({16,126,130},{16,128,128})==2);
+    assert(channelError({16,128,131},{16,128,128})==3);
+    for (const auto& p:patches) {
+        float scale=harbor::sdrScale(std::max(p.linear[0],std::max(p.linear[1],p.linear[2])));
+        for (int i=0;i<3;++i) {
+            const double x=p.linear[i]*scale;
+            assert(std::lround(255*(x<=.0031308 ? 12.92*x : 1.055*std::pow(x,1/2.4)-.055))==p.rgb[i]);
+        }
+    }
     float previous=0;
     for (int i=1;i<=1600;++i) {
         float peak=i/16.f;

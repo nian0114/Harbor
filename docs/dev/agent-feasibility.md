@@ -1,5 +1,9 @@
 # Windows Agent 会话可行性
 
+2026-12-14 Task 26 基于 `e2e0afaf`，运行 `HarborProbe.exe --color-test` 可在 Windows GPU 上离屏检查色彩。探针依次生成 9 组 1920×1080 RGBA16F 纯色，覆盖黑色、灰阶、曲线拐点、白色、高亮混色、三原色与峰值白。使用正式 Agent 的 HDRConverter 和 VideoProcessor，分别读取 BGRA 和 NV12 中心像素。仅探针执行回读。
+
+每个色块输出 RGB 和 YUV 实测值。`rgbError` 对照预先计算的 sRGB 参考值，`yuvError` 以实测 RGB 推算 BT.709 限幅值，分别取三通道最大绝对误差。本次选用 2 个 8 位码值作为各阶段容差，所有色块均满足才返回 0 和 `colorTest=true`。初始化或读回失败时返回 1 并报告阶段。Mac 已验证参考值、黑白范围和色度方向，HLSL 编译及 Windows x64 交叉构建通过。尚未在 Windows GPU 运行。此探针不含 WGC、编码压缩和 Mac 解码显示。
+
 2026-12-14 Task 26 基于 `5a20ff78`，正式 Agent 与 DXGI 探针采用 [MFTEnum2](https://learn.microsoft.com/en-us/windows/win32/api/mfapi/nf-mfapi-mftenum2) 按 D3D11 采集设备的适配器 LUID 枚举硬件编码器。接口缺失或同卡编码器不可用时，Agent 继续走已有初始化回退，探针记录失败。未绑定 D3D11 设备的探针仍使用原枚举方式。Windows x64 交叉构建通过，双 GPU 机器上的同卡硬编及无同卡编码器时的软件回退待实测。
 
 2026-12-14 Task 26 基于 `33f3d05c`，Windows Agent 新增可选 HDR 转 SDR。WGC 使用 RGBA16F 采集线性 scRGB，D3D11 将负值裁至零，峰值通道超过 0.75 后使用平滑曲线压缩亮度，按相同比例缩放三个通道，再经 sRGB 传递函数写入 BGRA8。现有预览与 BT.709 编码转换共用该纹理。转换本身仅使用 GPU，不改变后续软件编码的回读行为。默认 SDR 路径不加载着色器编译器。
