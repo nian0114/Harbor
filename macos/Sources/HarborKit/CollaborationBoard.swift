@@ -436,12 +436,27 @@ public final class CollaborationBoard {
         lock.lock(); defer { lock.unlock() }; let member = try authenticate(credential)
         guard var work = state.engine.graph.work(id),let assignment = work.assignments.first(where:{ $0.memberID == member }) else { throw CollaborationError.unauthorized }
         let ticket=state.engine.runs[id]?.tickets.first { $0.memberID == member }
-        if let frozen=ticket?.instructions {
-            return .init(work:frozen.work,workspaceGoal:frozen.workspaceGoal,assignment:frozen.assignment,ticket:ticket)
-        }
         // Other members' private role drafts are not part of this member's task.
         work.assignments = [assignment]
-        return .init(work:work,workspaceGoal:state.engine.graph.goal,assignment:assignment,ticket:ticket)
+        let frozen=ticket?.instructions
+        var context=BoardTaskContext(work:frozen?.work ?? work,workspaceGoal:frozen?.workspaceGoal ?? state.engine.graph.goal,
+                                     assignment:frozen?.assignment ?? assignment,ticket:ticket)
+        guard ticket != nil else { return context }
+        var upstream=Set<UUID>()
+        for dependency in state.engine.graph.upstream(id) {
+            guard let run=state.engine.runs[dependency], run.phase == .passed else { continue }
+            upstream.formUnion(run.results.map(\.messageID))
+            upstream.formUnion(run.verdicts.map(\.messageID))
+        }
+        let repairs=Set(state.engine.runs[id]?.repairMessageIDs ?? [])
+        var inputs=[UUID](), feedback=[UUID]()
+        for message in state.messages where !message.stale && message.visible(to:member) {
+            if upstream.contains(message.id) { inputs.append(message.id) }
+            if repairs.contains(message.id) { feedback.append(message.id) }
+        }
+        context.upstreamMessageIDs=inputs
+        context.repairMessageIDs=feedback
+        return context
     }
     public func read(_ id:UUID,credential:Credential) throws -> (BoardMessage,String?) {
         lock.lock(); defer { lock.unlock() }; let member = try authenticate(credential)

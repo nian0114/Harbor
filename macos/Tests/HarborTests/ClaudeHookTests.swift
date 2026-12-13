@@ -255,8 +255,10 @@ final class ClaudeHookTests: XCTestCase {
         // The test harness carries the manual task to the print-mode CLI.
         var prompt=try JSONEncoder().encode(task)
         var previous:BoardMessage?
-        if work != nil, let last=inbox.snapshot.messages.last {
-            let message=try inbox.read(last.id,credential:identity).0
+        if work != nil, job.kind == .review || ticket.round > 1 {
+            let ids=try XCTUnwrap(job.kind == .review ? task.upstreamMessageIDs : task.repairMessageIDs)
+            XCTAssertEqual(ids.count,1)
+            let message=try inbox.read(XCTUnwrap(ids.first),credential:identity).0
             XCTAssertEqual(message.kind,job.kind == .review ? .deliver : .check)
             XCTAssertEqual(message.round,job.kind == .review ? ticket.round : ticket.round-1)
             prompt.append(10)
