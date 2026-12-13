@@ -196,13 +196,7 @@ func pasteFiles(target string) error {
 		}
 		return streamFile(obj, index, size, dst, check, advance)
 	}
-	publish := func(src, dst string) error {
-		if err := check(); err != nil {
-			return err
-		}
-		return moveExclusive(src, dst)
-	}
-	err = folder.deliver(entries, read, publish)
+	err = folder.deliver(entries, read, moveExclusive, check)
 	if dialog != nil {
 		syscall.SyscallN((*dialog).stop, uintptr(unsafe.Pointer(dialog)))
 	}

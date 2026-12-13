@@ -167,8 +167,11 @@ func (folder receiveFolder) check() error {
 	return nil
 }
 
-func (folder receiveFolder) deliver(entries []fileEntry, read fileReader, publish func(string, string) error) (result error) {
+func (folder receiveFolder) deliver(entries []fileEntry, read fileReader, publish func(string, string) error, active func() error) (result error) {
 	target := folder.path
+	if err := active(); err != nil {
+		return err
+	}
 	if err := folder.check(); err != nil {
 		return err
 	}
@@ -209,6 +212,9 @@ func (folder receiveFolder) deliver(entries []fileEntry, read fileReader, publis
 		}
 	}()
 	for _, e := range entries {
+		if err := active(); err != nil {
+			return err
+		}
 		if err := check(); err != nil {
 			return err
 		}
@@ -241,7 +247,10 @@ func (folder receiveFolder) deliver(entries []fileEntry, read fileReader, publis
 		}
 	}
 	for completed, name := range roots {
-		err := check()
+		err := active()
+		if err == nil {
+			err = check()
+		}
 		if err == nil {
 			err = publish(filepath.Join(stage, name), filepath.Join(target, name))
 		}
