@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -45,6 +46,70 @@ func TestFileListDistinguishesLiteralReplacementFromInvalidUTF16(t *testing.T) {
 		if _, err := parseFiles(data); !errors.Is(err, invalidFiles) {
 			t.Fatalf("accepted unpaired surrogate %04x", unit)
 		}
+	}
+}
+
+func TestCoreClipboardOffer(t *testing.T) {
+	tool := os.Getenv("HARBOR_RD_FILE_LOOPBACK")
+	if tool == "" {
+		t.Skip("set HARBOR_RD_FILE_LOOPBACK to the built rd_file_loopback")
+	}
+	source := filepath.Join(t.TempDir(), "tree")
+	if err := os.MkdirAll(filepath.Join(source, "a", "empty"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	files := map[string][]byte{
+		"a/\u6587 \ufffd\U0001f4c4.bin": bytes.Repeat([]byte("abc"), 400000),
+		"zero.txt":                      {},
+		"z.txt":                         []byte("last"),
+	}
+	for name, data := range files {
+		if err := os.WriteFile(filepath.Join(source, name), data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := exec.Command(tool, source, "export").Output()
+	if err != nil || len(raw) < 4 {
+		t.Fatalf("Core export failed: %v", err)
+	}
+	count := int(binary.LittleEndian.Uint32(raw))
+	header := 4 + count*592
+	if count != 6 || len(raw) < header {
+		t.Fatalf("unexpected descriptor count %d", count)
+	}
+	entries, err := parseFiles(raw[:header])
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The Helper sorts by depth. FileContents still uses the original wire index.
+	payload := raw[header:]
+	contents := make([][]byte, count)
+	for i := range contents {
+		size := binary.LittleEndian.Uint32(raw[4+i*592+68:])
+		if uint64(size) > uint64(len(payload)) {
+			t.Fatal("short Core stream")
+		}
+		contents[i], payload = payload[:size], payload[size:]
+	}
+	if len(payload) != 0 {
+		t.Fatal("trailing Core bytes")
+	}
+	target := t.TempDir()
+	read := func(index int, size int64, dst io.Writer) error {
+		_, err := io.Copy(dst, bytes.NewReader(contents[index]))
+		return err
+	}
+	if err := deliverFiles(target, entries, read, os.Rename); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range files {
+		got, err := os.ReadFile(filepath.Join(target, "tree", name))
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("content mismatch %q: %v", name, err)
+		}
+	}
+	if items, err := os.ReadDir(filepath.Join(target, "tree", "a", "empty")); err != nil || len(items) != 0 {
+		t.Fatalf("empty directory mismatch: %v", err)
 	}
 }
 
