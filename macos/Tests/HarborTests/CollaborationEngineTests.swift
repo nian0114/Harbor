@@ -177,6 +177,23 @@ final class CollaborationEngineTests:XCTestCase {
         XCTAssertTrue(Set(current.map(\.id)).isDisjoint(with:old.map(\.id)))
         XCTAssertNotEqual(engine.runs[id]?.phase,.passed);XCTAssertEqual(engine.runs[id]?.results.count,2)
     }
+    func testAssignmentPhaseTracksLiveTicketsBetweenReviewBatches() throws {
+        let graph = try reviewGraph(count:3,judges:0), id = graph.works[0].id
+        var engine = try CollaborationEngine(graph:graph), states = availability(graph)
+        let first = try engine.claim(availability:states,at:now)
+        XCTAssertEqual(first.count,2)
+        states[first[0].memberID]?.connected = false
+        engine.reconcile(availability:states,at:now)
+        XCTAssertEqual(engine.runs[id]?.phase,.running)
+        try complete(first[1],.pass,engine:&engine)
+        XCTAssertEqual(engine.runs[id]?.phase,.waiting)
+        let next = try XCTUnwrap(try engine.claim(availability:states,at:now).first)
+        XCTAssertEqual(engine.runs[id]?.phase,.running)
+        engine.release(next)
+        XCTAssertEqual(engine.runs[id]?.phase,.waiting)
+        XCTAssertEqual(engine.runs[id]?.results.count,1)
+        XCTAssertEqual(engine.runs[id]?.dispatched?.count,3)
+    }
     func test429ReplacementDoesNotCountFailureOrStealBackAndStaleTicketCannotFinish() throws {
         var graph = CollaborationGraph()
         graph.members = [.init(name:"First"),.init(name:"Second")]
@@ -184,6 +201,8 @@ final class CollaborationEngineTests:XCTestCase {
         var engine = try CollaborationEngine(graph:graph),states = availability(graph)
         let original = try XCTUnwrap(try engine.claim(availability:states,at:now).first)
         states[original.memberID]?.cooldown.observe(.init(id:"actual-429",at:now,source:.structured,retryAfter:60))
+        engine.reconcile(availability:states,at:now)
+        XCTAssertEqual(engine.runs[work.id]?.phase,.waiting)
         let replacement = try XCTUnwrap(try engine.claim(availability:states,at:now).first)
         XCTAssertNotEqual(original.memberID,replacement.memberID)
         XCTAssertTrue(engine.runs[work.id]?.failures.isEmpty == true)

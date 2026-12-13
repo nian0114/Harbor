@@ -54,6 +54,10 @@ public struct CollaborationEngine: Codable, Equatable {
         public var repairMessageIDs:[UUID]?
         public var manualIntervention = false
         public init() {}
+        fileprivate mutating func removeTickets(where predicate:(Ticket) -> Bool) {
+            tickets.removeAll(where:predicate)
+            if tickets.isEmpty && phase == .running { phase = .waiting }
+        }
         fileprivate mutating func nextRound(discussing:Bool = false) {
             history.append(.init(round:round,results:results,verdicts:verdicts,phase:phase,dispatched:dispatched))
             round += 1; phase = .waiting; humanReason = nil
@@ -189,14 +193,14 @@ public struct CollaborationEngine: Codable, Equatable {
             }
             run.results.removeAll { $0.memberID == result.memberID }; run.results.append(result)
         }
-        run.tickets.removeAll { $0.id == ticket.id }
+        run.removeTickets { $0.id == ticket.id }
         runs[ticket.workID] = run; try evaluate(ticket.workID)
     }
     /// Claims reserve one work per member, and never assume that an idle PTY
     /// is a verified Agent. on-demand members do not replace primary reviewers.
     public mutating func reconcile(availability:[UUID:AgentAvailability],at now:Date) {
         for id in runs.keys {
-            runs[id]?.tickets.removeAll { ticket in
+            runs[id]?.removeTickets { ticket in
                 guard let state = availability[ticket.memberID] else { return true }
                 if ticket.ownerConfirmed == true {
                     return !state.connected || !state.contractAcknowledged || state.paused ||
@@ -258,7 +262,7 @@ public struct CollaborationEngine: Codable, Equatable {
         }
         return claimed
     }
-    public mutating func release(_ ticket:Ticket) { runs[ticket.workID]?.tickets.removeAll { $0 == ticket } }
+    public mutating func release(_ ticket:Ticket) { runs[ticket.workID]?.removeTickets { $0 == ticket } }
     public mutating func invite(_ workID:UUID) throws {
         guard graph.work(workID)?.kind == .review,runs[workID]?.phase != .passed else { throw CollaborationError.invalidGraph }
         runs[workID]?.manualIntervention = true
