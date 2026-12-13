@@ -24,6 +24,29 @@ type fileEntry struct {
 	size      int64
 }
 
+func receivePrompt(entries []fileEntry, total int64, target string) string {
+	var names strings.Builder
+	roots := 0
+	for _, e := range entries {
+		if len(e.parts) != 1 {
+			continue
+		}
+		roots++
+		if roots > 6 {
+			continue
+		}
+		kind := "File"
+		if e.directory {
+			kind = "Folder"
+		}
+		fmt.Fprintf(&names, "%s  %q\n", kind, e.parts[0])
+	}
+	if roots > 6 {
+		fmt.Fprintf(&names, "and %d more top-level items\n", roots-6)
+	}
+	return fmt.Sprintf("Receive %d clipboard entries (%d bytes) in this folder?\n\n%s\n\n%s\nExisting files will be preserved.", len(entries), total, target, names.String())
+}
+
 // Delayed rendering can change the sequence during the first descriptor read.
 func stableClipboard(sequence func() uintptr, read func() ([]fileEntry, error)) ([]fileEntry, uintptr, error) {
 	for attempt := 0; attempt < 2; attempt++ {
