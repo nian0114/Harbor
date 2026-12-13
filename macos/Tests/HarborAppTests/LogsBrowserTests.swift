@@ -65,6 +65,8 @@ final class LogsBrowserTests: XCTestCase {
             XCTAssertEqual(table.tableColumns.count,6)
             XCTAssertEqual(page.numberOfRows(in:table),2)
             XCTAssertTrue(table.tableColumns.allSatisfy { $0.width > 0 })
+            XCTAssertGreaterThanOrEqual(table.tableColumns[0].width,164)
+            XCTAssertEqual(page.tableView(table,viewFor:table.tableColumns[2],row:0)?.toolTip,prefix+"-new")
             try ThemeCapture.snapshot(page,name:"logs-"+name)
             XCTAssertTrue(header.accessibilityPerformPress())
             XCTAssertEqual(try hosts(), [prefix+"-old", prefix+"-new"])
