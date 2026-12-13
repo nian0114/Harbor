@@ -43,18 +43,26 @@ def main():
     common = ['--package-path', str(ROOT / 'macos'), '--scratch-path', str(build_dir / 'swift'),
               '--cache-path', str(build_dir / 'swift-cache'), '--config-path', str(build_dir / 'swift-config'),
               '--security-path', str(build_dir / 'swift-security'), '-c', 'debug']
-    linker = [item for flag in json.loads(link_file.read_text()) for item in ['-Xlinker', flag]]
+    flags = json.loads(link_file.read_text())
+    linker = [item for flag in flags for item in ['-Xlinker', flag]]
     with tempfile.TemporaryDirectory(prefix='harbor-controller-tests-') as data_dir:
         env = os.environ.copy()
         env.update(HARBOR_DATA_DIR=data_dir, HARBOR_DEK_FILE='1', HARBOR_DEMO='1')
+        products = Path(run([swift, 'build', '--show-bin-path', *common], env=env, capture=True).stdout.strip())
+        test_bundle = products / 'HarborAppTests.xctest'
+        # SwiftPM does not track archives supplied via -Xlinker as build inputs.
+        binary = test_bundle / 'Contents/MacOS/HarborAppTests'
+        if binary.is_file():
+            built = binary.stat().st_mtime_ns
+            if any(Path(flag).stat().st_mtime_ns > built for flag in flags
+                   if flag.endswith('.a') and Path(flag).is_absolute()):
+                binary.unlink()
         # Listing builds the test bundle without executing ordinary unhosted tests.
         listed = run([swift, 'test', 'list', *common, *linker], env=env, capture=True).stdout
         tests = [line.strip() for line in listed.splitlines()
                  if line.startswith('HarborAppTests.') and pattern.search(line)]
         if not tests:
             parser.error(f'No HarborAppTests cases matched {args.filter!r}')
-        products = Path(run([swift, 'build', '--show-bin-path', *common], env=env, capture=True).stdout.strip())
-        test_bundle = products / 'HarborAppTests.xctest'
         if not test_bundle.is_dir():
             parser.error(f'Test bundle missing: {test_bundle}')
         host = build_dir / 'controller-test-host/HarborControllerTests.app'
