@@ -1,0 +1,47 @@
+"""Run the loopback-only QUIC interoperability check after build-agent-quic.sh."""
+from pathlib import Path
+import subprocess
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+CLIENT = ROOT / ".cache/windows-agent/quic-mac-1.26.0/client"
+
+
+def check(folder, pin, protocol, expected, client="client.der"):
+    server = subprocess.Popen(["./listener",client], cwd=folder, stdout=subprocess.PIPE, text=True)
+    try:
+        port = int(server.stdout.readline())
+        result = subprocess.run([CLIENT, str(port), pin, protocol], cwd=folder, timeout=6)
+        print(pin, protocol, result.returncode, flush=True)
+        if expected:
+            result.check_returncode()
+            if server.wait(timeout=3):
+                raise RuntimeError(f"listener failed: {server.returncode}")
+        elif result.returncode != 9:
+            raise RuntimeError("unexpected result for rejected connection")
+    finally:
+        if server.poll() is None:
+            server.terminate()
+        server.wait(timeout=3)
+
+
+def main():
+    with tempfile.TemporaryDirectory() as folder:
+        def run(*args):
+            subprocess.run(args, cwd=folder, check=True, stderr=subprocess.PIPE)
+
+        run("swiftc", "-parse-as-library", ROOT / "macos/Tests/AgentQUIC/Listener.swift", "-o", "listener")
+        for role in ("server", "client"):
+            run("openssl", "req", "-new", "-x509", "-nodes", "-days", "1",
+                "-newkey", "rsa:2048", "-keyout", role+".key", "-out", role+".pem",
+                "-subj", "/CN=localhost")
+            run("openssl", "x509", "-in", role+".pem", "-outform", "der", "-out", role+".der")
+        run("openssl", "rsa", "-in", "server.key", "-outform", "der", "-out", "key.der")
+        check(folder, "server.pem", "harbor-test", True)
+        check(folder, "client.pem", "harbor-test", False)
+        check(folder, "server.pem", "harbor-test", False, "server.der")
+        check(folder, "server.pem", "invalid-test", False)
+
+
+if __name__ == "__main__":
+    main()

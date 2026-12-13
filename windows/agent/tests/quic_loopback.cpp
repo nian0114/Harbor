@@ -1,0 +1,166 @@
+#ifdef _WIN32
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#else
+#include <arpa/inet.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
+#include <ngtcp2/ngtcp2.h>
+#include <ngtcp2/ngtcp2_crypto.h>
+#include <ngtcp2/ngtcp2_crypto_ossl.h>
+#include <openssl/rand.h>
+#include <openssl/ssl.h>
+#include <openssl/err.h>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+static ngtcp2_tstamp stamp() {
+    using namespace std::chrono;
+    return duration_cast<nanoseconds>(steady_clock::now().time_since_epoch()).count();
+}
+
+static void randomBytes(uint8_t* bytes, size_t length, const ngtcp2_rand_ctx*) {
+    if (RAND_bytes(bytes,length)!=1) std::abort();
+}
+
+struct Client {
+    ngtcp2_conn* conn = nullptr;
+    ngtcp2_crypto_ossl_ctx* adapter = nullptr;
+    SSL_CTX* ctx = nullptr;
+    SSL* tls = nullptr;
+    ngtcp2_crypto_conn_ref ref{};
+    int64_t stream = -1;
+    size_t received = 0;
+    ~Client() {
+        if (tls) SSL_set_app_data(tls,nullptr);
+        if (conn) ngtcp2_conn_del(conn);
+        SSL_free(tls);
+        if (adapter) ngtcp2_crypto_ossl_ctx_del(adapter);
+        SSL_CTX_free(ctx);
+    }
+
+    bool setup(ngtcp2_path& path, const char* pin, const char* protocol) {
+        ctx = SSL_CTX_new(TLS_client_method());
+        if (!ctx || !SSL_CTX_load_verify_locations(ctx,pin,nullptr) ||
+            !SSL_CTX_use_certificate_file(ctx,"client.pem",SSL_FILETYPE_PEM) ||
+            !SSL_CTX_use_PrivateKey_file(ctx,"client.key",SSL_FILETYPE_PEM)) return false;
+        SSL_CTX_set_verify(ctx,SSL_VERIFY_PEER,nullptr);
+        tls = SSL_new(ctx);
+        auto length = strlen(protocol);
+        if (!tls || length > 255 || !SSL_set1_host(tls,"localhost") ||
+            !SSL_set_tlsext_host_name(tls,"localhost")) return false;
+        uint8_t alpn[256]{};
+        alpn[0] = uint8_t(length);
+        memcpy(alpn+1,protocol,length);
+        if (SSL_set_alpn_protos(tls,alpn,length+1) ||
+            ngtcp2_crypto_ossl_configure_client_session(tls) ||
+            ngtcp2_crypto_ossl_ctx_new(&adapter,tls)) return false;
+        ref.user_data = this;
+        ref.get_conn = [](ngtcp2_crypto_conn_ref* r){ return static_cast<Client*>(r->user_data)->conn; };
+        SSL_set_app_data(tls,&ref);
+        SSL_set_connect_state(tls);
+        ngtcp2_callbacks cb{};
+        cb.client_initial = ngtcp2_crypto_client_initial_cb;
+        cb.recv_crypto_data = ngtcp2_crypto_recv_crypto_data_cb;
+        cb.encrypt = ngtcp2_crypto_encrypt_cb;
+        cb.decrypt = ngtcp2_crypto_decrypt_cb;
+        cb.hp_mask = ngtcp2_crypto_hp_mask_cb;
+        cb.recv_retry = ngtcp2_crypto_recv_retry_cb;
+        cb.rand = randomBytes;
+        cb.update_key = ngtcp2_crypto_update_key_cb;
+        cb.delete_crypto_aead_ctx = ngtcp2_crypto_delete_crypto_aead_ctx_cb;
+        cb.delete_crypto_cipher_ctx = ngtcp2_crypto_delete_crypto_cipher_ctx_cb;
+        cb.version_negotiation = ngtcp2_crypto_version_negotiation_cb;
+        cb.get_path_challenge_data2 = ngtcp2_crypto_get_path_challenge_data2_cb;
+        cb.get_new_connection_id2 = [](ngtcp2_conn*,ngtcp2_cid* cid,ngtcp2_stateless_reset_token* token,
+                                        size_t size,void*) {
+            cid->datalen = size;
+            randomBytes(cid->data,size,nullptr);
+            randomBytes(token->data,sizeof(token->data),nullptr);
+            return 0;
+        };
+        cb.recv_stream_data = [](ngtcp2_conn*,uint32_t,int64_t id,uint64_t offset,const uint8_t* bytes,
+                                 size_t size,void* context,void*) -> int {
+            auto& client = *static_cast<Client*>(context);
+            if (id != client.stream || offset != client.received || size > 4-offset ||
+                (size && memcmp(bytes,"pong"+offset,size))) return NGTCP2_ERR_CALLBACK_FAILURE;
+            client.received += size;
+            return 0;
+        };
+        ngtcp2_cid src{},dst{};
+        src.datalen = dst.datalen = 12;
+        randomBytes(src.data,12,nullptr);
+        randomBytes(dst.data,12,nullptr);
+        ngtcp2_settings settings;
+        ngtcp2_settings_default(&settings);
+        settings.initial_ts = stamp();
+        ngtcp2_transport_params params;
+        ngtcp2_transport_params_default(&params);
+        params.initial_max_data = params.initial_max_stream_data_bidi_local = 65536;
+        if (ngtcp2_conn_client_new(&conn,&dst,&src,&path,NGTCP2_PROTO_VER_V1,
+                                   &cb,&settings,&params,nullptr,this)) return false;
+        ngtcp2_conn_set_tls_native_handle(conn,adapter);
+        return true;
+    }
+
+    int run(int port, const char* pin, const char* protocol) {
+        auto fd = socket(AF_INET,SOCK_DGRAM,0);
+        sockaddr_in peer{},local{};
+        peer.sin_family = AF_INET;
+        peer.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        peer.sin_port = htons(port);
+        socklen_t size = sizeof(local);
+        if (connect(fd,(sockaddr*)&peer,sizeof(peer)) || getsockname(fd,(sockaddr*)&local,&size)) return 1;
+        ngtcp2_path path{{(sockaddr*)&local,size},{(sockaddr*)&peer,sizeof(peer)},nullptr};
+        if (!setup(path,pin,protocol)) return 2;
+        auto deadline = stamp()+4*NGTCP2_SECONDS;
+        size_t sent = 0;
+        uint8_t packet[65536];
+        while (stamp()<deadline) {
+            if (stream < 0 && ngtcp2_conn_get_handshake_completed(conn)) {
+                if (SSL_get_verify_result(tls)!=X509_V_OK || !SSL_get0_peer_certificate(tls)) return 3;
+                if (ngtcp2_conn_open_bidi_stream(conn,&stream,nullptr)) return 4;
+            }
+            ngtcp2_ssize used = 0;
+            auto n = ngtcp2_conn_write_stream(conn,nullptr,nullptr,packet,1350,&used,0,
+                sent<4 ? stream : -1,(const uint8_t*)"ping"+sent,stream<0 ? 0 : 4-sent,stamp());
+            if (n<0) return 5;
+            if (used>0) sent+=used;
+            if (n && send(fd,(const char*)packet,n,0)!=n) return 6;
+            fd_set readable;
+            FD_ZERO(&readable);
+            FD_SET(fd,&readable);
+            timeval timeout{0,2000};
+            int ready = select(int(fd)+1,&readable,nullptr,nullptr,&timeout);
+            if (ready<0) return 7;
+            if (ready) {
+                auto count = recv(fd,(char*)packet,sizeof(packet),0);
+                if (count<=0) return 8;
+                int result = ngtcp2_conn_read_pkt(conn,&path,nullptr,packet,count,stamp());
+                if (result) {
+                    fprintf(stderr,"QUIC %s TLS verify %ld\n",ngtcp2_strerror(result),SSL_get_verify_result(tls));
+                    return 9;
+                }
+                if (received==4) return 0;
+            }
+            if (ngtcp2_conn_handle_expiry(conn,stamp())) return 10;
+        }
+        return 11;
+    }
+};
+
+int main(int argc,char** argv) {
+    if (argc!=4) return 12;
+#ifdef _WIN32
+    WSADATA wsa{};
+    if (WSAStartup(MAKEWORD(2,2),&wsa)) return 13;
+#endif
+    if (ngtcp2_crypto_ossl_init()) return 14;
+    int result = Client{}.run(atoi(argv[1]),argv[2],argv[3]);
+    if (result) ERR_print_errors_fp(stderr);
+    ngtcp2_crypto_ossl_free();
+    return result;
+}

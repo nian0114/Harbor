@@ -53,12 +53,17 @@ for platform in mac windows; do
         -DOPENSSL_SSL_LIBRARY="$ssl/lib/libssl.a" -DOPENSSL_CRYPTO_LIBRARY="$ssl/lib/libcrypto.a" \
         "${flags[@]}"
     "$cmake" --build "$dest/build" --target install
-    link=(-DNGTCP2_STATICLIB -I"$dest/include" -I"$ssl/include" "$root/windows/agent/tests/quic_tls.c"
+    link=(-DNGTCP2_STATICLIB -I"$dest/include" -I"$ssl/include"
           "$dest/lib/libngtcp2_crypto_ossl.a" "$dest/lib/libngtcp2.a" "$ssl/lib/libssl.a" "$ssl/lib/libcrypto.a")
+    check="$root/windows/agent/tests/quic_tls.c"
+    client="$root/windows/agent/tests/quic_loopback.cpp"
     if [[ $platform == mac ]]; then
-        /usr/bin/clang -mmacosx-version-min=13.0 "${link[@]}" -o "$dest/check"
+        /usr/bin/clang -mmacosx-version-min=13.0 "$check" "${link[@]}" -o "$dest/check"
         "$dest/check"
+        /usr/bin/clang++ -std=c++20 -mmacosx-version-min=13.0 "$client" "${link[@]}" -o "$dest/client"
     else
-        "${cross}clang" -static "${link[@]}" -lws2_32 -lcrypt32 -lbcrypt -ladvapi32 -o "$dest/check.exe"
+        link+=(-lws2_32 -lcrypt32 -lbcrypt -ladvapi32)
+        "${cross}clang" -static "$check" "${link[@]}" -o "$dest/check.exe"
+        "${cross}clang++" -std=c++20 -static "$client" "${link[@]}" -o "$dest/client.exe"
     fi
 done
