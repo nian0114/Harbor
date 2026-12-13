@@ -73,6 +73,30 @@ inline Trial assess(int target,int64_t elapsed,unsigned inputs,unsigned outputs,
     return target>30 ? Trial::slower : Trial::unavailable;
 }
 
+// Compare completed measurement windows so idle time cannot mask later motion.
+struct TrialWindow {
+    int64_t start=0, busy=0;
+    unsigned inputs=0, outputs=0;
+    Trial result=Trial::warming;
+    double fps=0;
+    void update(int tier,int64_t elapsed,unsigned offered,unsigned encoded,int64_t work) {
+        if (elapsed<2*ticks) return;
+        if (!start) {
+            start=2*ticks;
+            result=Trial::measuring;
+        }
+        auto duration=elapsed-start;
+        if (duration<2*ticks) return;
+        result=assess(tier,duration+2*ticks,offered-inputs,encoded-outputs,
+                      (work-busy)*10>duration*9);
+        fps=(encoded-outputs)*double(ticks)/duration;
+        start=elapsed;
+        busy=work;
+        inputs=offered;
+        outputs=encoded;
+    }
+};
+
 // Match an output timestamp only once, and only to a submitted picture.
 struct Pending {
     struct Picture { int64_t pts; uint32_t serial; int64_t capture; bool refresh; };

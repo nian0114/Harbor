@@ -76,6 +76,7 @@ class LocalEncoding {
     probe::ProcessCPU baseline;
     unsigned inputs=0;
     probe::Cadence completed{};
+    probe::TrialWindow trial;
 public:
     bool hardware;
     int tier;
@@ -102,9 +103,7 @@ public:
         return S_OK;
     }
     probe::Trial assessment() const {
-        auto elapsed=now()-startTime;
-        return probe::assess(tier,elapsed,inputs,completed.samples,
-            elapsed>2*ticks && busy*10>(elapsed-2*ticks)*9);
+        return trial.result;
     }
     std::wstring status() const {
         probe::ProcessCPU cpu;
@@ -118,8 +117,7 @@ public:
         case probe::Trial::sustained: state=L"Steady"; break;
         default: state=L"Below target"; break;
         }
-        auto duration=now()-completed.start;
-        const auto rate=duration>0 ? int(completed.samples*double(ticks)/duration+0.5) : 0;
+        const auto rate=int(trial.fps+0.5);
         return std::wstring(hardware?L"Hardware":L"Software")+L" H.264   "+
             std::to_wstring(tier)+L" FPS target   "+state+L"   "+
             std::to_wstring(rate)+L" FPS   CPU "+
@@ -128,7 +126,9 @@ public:
     }
     HRESULT poll() {
         if (!baseline.time && now()>=completed.start) baseline.sample();
-        return encoder.poll(completed);
+        HB_TRY(encoder.poll(completed));
+        trial.update(tier,now()-startTime,inputs,completed.samples,busy);
+        return S_OK;
     }
     bool requestKey() {
         idle.requested=true;
