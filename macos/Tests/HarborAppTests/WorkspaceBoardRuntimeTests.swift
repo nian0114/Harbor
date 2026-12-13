@@ -27,6 +27,29 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         design.change { graph in graph.members[0].tool = .custom; graph.members[0].launch.customArguments=["/bin/cat"]; graph.members[0].launch.directory=self.directory.path }
         return (tab,design,id)
     }
+    func testMemberChipSeparatesPlannedDisconnectedAndCoolingStates() throws {
+        let chip=CollaborationMemberChip(name:"Bound",channel:UUID(),member:UUID(),bound:true)
+        let planned=CollaborationMemberChip(name:"Planned",channel:UUID(),member:UUID(),bound:false)
+        let now=Date()
+        chip.updateStatus(nil,at:now)
+        XCTAssertEqual(chip.icon,"plug")
+        XCTAssertTrue(chip.toolTip?.contains(L("未连接")) == true)
+        var state=AgentAvailability()
+        state.connected=true
+        state.agentVerified=true
+        state.input = .idle
+        planned.updateStatus(state,at:now)
+        XCTAssertEqual(planned.icon,"user")
+        XCTAssertTrue(planned.toolTip?.contains(L("计划成员 · 尚未绑定终端")) == true)
+        state.cooldown.observe(.init(id:"limit",at:now,source:.structured,retryAfter:60))
+        chip.updateStatus(state,at:now)
+        XCTAssertEqual(chip.icon,"clock")
+        let initial=chip.toolTip
+        chip.updateStatus(state,at:now.addingTimeInterval(2))
+        XCTAssertNotEqual(chip.toolTip,initial)
+        chip.updateStatus(state,at:now.addingTimeInterval(61))
+        XCTAssertEqual(chip.icon,"check")
+    }
     func testLocalNoticesWaitForIdleAndOnlySendOnceToTheOriginalPTY() throws {
         let (tab,design,id)=try design()
         let compiler = Process()
@@ -66,16 +89,26 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         app.win.selectTab(tab)
         let mode=try XCTUnwrap(descendants(design.view).first { $0.accessibilityIdentifier()=="collaboration-delivery-mode" } as? NSSegmentedControl)
         XCTAssertEqual(mode.selectedSegment,0)
+        let chip=try XCTUnwrap(descendants(design.view).compactMap { $0 as? CollaborationMemberChip }.first { $0.memberID == id })
         send(.start);send(.idle);pump()
+        XCTAssertEqual(chip.icon,"check")
+        let width=chip.bounds.width
         XCTAssertTrue(lines().isEmpty)
         send(.working)
+        XCTAssertEqual(chip.icon,"refresh")
         mode.selectedSegment=1
         XCTAssertTrue(mode.sendAction(mode.action,to:mode.target))
         design.synchronizeLocalRuntime();pump()
         XCTAssertTrue(lines().isEmpty)
         send(.unknown);pump()
+        XCTAssertEqual(chip.icon,"terminal")
         XCTAssertTrue(lines().isEmpty)
         send(.permission);send(.idle);pump()
+        XCTAssertEqual(chip.icon,"lock")
+        XCTAssertEqual(chip.iconTintToken,"red")
+        XCTAssertEqual(chip.bounds.width,width)
+        XCTAssertTrue(chip.toolTip?.contains(L("等待权限确认")) == true)
+        XCTAssertTrue(chip.accessibilityHelp()?.contains(L("等待权限确认")) == true)
         XCTAssertTrue(lines().isEmpty)
         send(.unknown);send(.idle)
         wait { lines().count == 1 }

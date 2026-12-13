@@ -197,10 +197,11 @@ final class CollaborationWorkspace:NSObject {
         goal.stringValue=editor.graph.goal; scenes.selectedSegment=Graph.Scenario.allCases.firstIndex(of:editor.graph.scenario) ?? 0
         for child in members.arrangedSubviews { members.removeArrangedSubview(child); child.removeFromSuperview() }
         for member in editor.graph.members {
-            let chip=CollaborationMemberChip(name:member.name,channel:editor.graph.id,member:member.id)
+            let chip=CollaborationMemberChip(name:member.name,channel:editor.graph.id,member:member.id,bound:member.binding != nil)
             chip.setAccessibilityIdentifier("collaboration-member-"+member.id.uuidString); chip.onTap={ [weak self] in self?.showMember(member.id) }
-            chip.toolTip=member.binding == nil ? L("计划成员 · 尚未绑定终端") : member.name; members.addArrangedSubview(chip)
+            members.addArrangedSubview(chip)
         }
+        updateMemberChips()
         rebuildInspector(); canvas.needsDisplay=true; canvas.updateReturnMotion()
     }
     private func fitAfterLayout() { DispatchQueue.main.async { [weak self] in self?.view.layoutSubtreeIfNeeded(); self?.canvas.fit() } }
@@ -718,7 +719,14 @@ final class CollaborationWorkspace:NSObject {
         }
     }
 
+    private func updateMemberChips() {
+        let states=board.snapshot.availability, now=Date()
+        for case let chip as CollaborationMemberChip in members.arrangedSubviews {
+            chip.updateStatus(states[chip.memberID],at:now)
+        }
+    }
     private func updateCommunicationStatus() {
+        updateMemberChips()
         runControls?.update()
         guard !closed,let id=selectedMember,let label=communicationStatus else { return }
         processDeclarationButton?.title=processDeclarations[id] == nil ? L("手动指定当前工具") : L("撤销手动工具确认")
