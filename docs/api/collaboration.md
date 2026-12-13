@@ -255,7 +255,17 @@ turn can signal idle, for at most three seconds and invalidated by new local inp
 The hook never supplies an approval decision. `StopFailure.error=rate_limit` records
 a structured cooldown with an estimated reset. No transcript or prompt parsing
 is used. Contract acknowledgment, pause, connection and cooldown checks remain
-independent. These observations alone do not send keystrokes.
+independent.
+
+The owner defaults to manual delivery. The toolbar mode is persisted on the
+board. Manual delivery selects one member, automatic delivery polls eligible
+local Claude members. Both require a fresh idle signal, the same foreground
+process and unchanged input generation. An unacknowledged contract gets a
+setup hint first. A task hint includes a persisted work ID and ticket ID.
+Message hints refer to original UUIDs. The PTY receives short notices only.
+The workspace suppresses duplicate hints per attachment. A fresh attachment
+can replay unacknowledged messages. A delivered receipt means the workspace
+submitted a hint to the PTY queue. Only an explicit recipient ack confirms it.
 
 ## Native editor and session integration
 

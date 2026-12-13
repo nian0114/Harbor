@@ -9938,6 +9938,18 @@ msgstr "Board · Disconnected"
 msgid "对讲机 · 等待本地进程"
 msgstr "Board · Waiting for a local process"
 
+msgid "手动投递"
+msgstr "Manual"
+
+msgid "自动投递"
+msgstr "Automatic"
+
+msgid "投递下一条"
+msgstr "Deliver next"
+
+msgid "暂无待投递内容或成员尚未确认空闲"
+msgstr "Nothing pending or the member is not confirmed idle"
+
 msgid "对讲机 · 契约已确认"
 msgstr "Board · Contract acknowledged"
 
