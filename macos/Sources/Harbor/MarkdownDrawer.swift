@@ -6,7 +6,7 @@ import HarborKit
 final class MarkdownDrawer: NSView {
     let document: MarkdownDocument
     let scroll = NSScrollView()
-    private let body = NSStackView()
+    private let body = VFlippedStack()
     private let raw = NSSegmentedControl(labels:[L("渲染视图"),L("Raw 原文")],trackingMode:.selectOne,target:nil,action:nil)
     private let pin = HBtn(L("置顶"),style:.gray)
     private(set) var pinned = false
