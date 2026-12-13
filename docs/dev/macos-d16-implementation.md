@@ -97,7 +97,7 @@ Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper �
 | d830d5e | 紧凑工具栏布局 | FR-07 | 分组控件 | 紧凑规格 | RemoteDesktopLayoutTests | 待窄屏复核 | 已实现待验证 |
 | 869bce8 | 显示转发视图菜单 | FR-07 | 分组下拉菜单 | 工具栏 | RemoteDesktopControlsTests | 待主题复核 | 已实现待验证 |
 | 8cef388 | 协议能力边界 | FR-07 | RDP 与 VNC 设置 | 协议规格 | RemoteDesktopSettingsTests | 待实机矩阵 | 已实现待验证 |
-| 0503f04 | VNC 菜单与表单 | FR-07 | RFB 能力过滤 | 菜单显隐 | RemoteDesktopControlsTests | 待直连验证 | 已实现待验证 |
+| 0503f04 | VNC 菜单与表单 | FR-07 | RFB 能力过滤 | 菜单显隐 | RemoteDesktopControlsTests、DesktopFileTransferTests | 本机直连与隧道首帧后核对实际尺寸、色深、剪贴板方向及 RDP 专属入口过滤，19 项通过 | 验证通过 |
 | 7a0cec6 | 最近关闭和退出策略 | FR-24 | 20 项栈及快照 | 恢复规格 | SessionRecoveryTests | 跨屏待验 | 已实现待验证 |
 | 7a0cec6 | 崩溃恢复和忽略 | FR-24 | 崩溃横幅 | 恢复规格 | SessionRecoveryTests | 隔离进程 SIGKILL 通过 | 验证通过 |
 | ab18778 | 快捷键重开与多窗布局 | FR-24 | 工作区恢复 | 重开标签 | SessionRecoveryTests | 全屏待验 | 已实现待验证 |
