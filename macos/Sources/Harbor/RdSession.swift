@@ -66,6 +66,7 @@ final class RdSession {
     var exited = false
     private(set) var catalog = RemoteAppCatalogInbox()
     var pairPanel: AgentPairPanel?
+    var agentFallback: AgentFallback?
     private(set) var timing = DesktopConnectionTiming()
 
     func allowCatalog(_ allow: Bool) {

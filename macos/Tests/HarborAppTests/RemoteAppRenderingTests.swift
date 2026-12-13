@@ -54,7 +54,15 @@ final class RemoteAppRenderingTests: XCTestCase {
         if !seen { XCTFail("visibility=\(window.occlusionState.rawValue) bounds=\(canvas.bounds) layer=\(String(describing:canvas.imageLayer?.frame)) \(canvas.presentationDiagnostics)") }
         pixels = [UInt8](repeating:255,count:48)
         pixels.withUnsafeBytes { canvas.receiveSurface($0.baseAddress!,width:4,height:3) }
-        canvas.restoreNative()
+        let fallback = AgentFallback("fixture",canvas:canvas)
+        let limit = Date().addingTimeInterval(2)
+        while fallback.milliseconds == nil && Date() < limit {
+            CATransaction.flush()
+            try await Task.sleep(nanoseconds:10_000_000)
+        }
+        let elapsed = try XCTUnwrap(fallback.milliseconds)
+        XCTAssertLessThan(elapsed,2000)
+        print("Agent native presentation recovery ms=\(elapsed)")
         XCTAssertTrue(window.contentView === canvas)
         XCTAssertTrue(window.firstResponder === responder)
         XCTAssertTrue(source.session === s)

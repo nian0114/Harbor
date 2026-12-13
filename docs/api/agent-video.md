@@ -10,7 +10,7 @@ After [PAIR and the stream 0 nonce exchange](dvc.md), the user separately select
 
 The header starts with ASCII HAW1 followed by little-endian session ID (32 bits), HWND (64), process ID (32), thread ID (32), process creation FILETIME (64), and consent generation (64). All fields must be nonzero and identical throughout one grant. Never infer a RAIL mapping from a title or numeric HWND alone. The 8 MiB picture limit excludes these 40 bytes.
 
-Each record is at most 8 MiB including the header. A first picture or resize requires SPS, PPS and IDR. The sender queues up to three pictures and retains at most eight in-flight buffers until acknowledged. The Mac returns stream credit after decoding in order. A missing picture with later complete pictures waiting for two seconds terminates sharing. Idle windows do not trigger this check. Closing the viewer revokes pairing.
+Each record is at most 8 MiB including the header. A first picture or resize requires SPS, PPS and IDR. The sender queues up to three pictures and retains at most eight in-flight buffers until acknowledged. The Mac returns stream credit after decoding in order. An incomplete stream or a missing picture with later complete pictures waiting for one second terminates sharing. Idle windows do not trigger this check. Closing the viewer revokes pairing.
 
 ## Local benchmark
 
