@@ -2540,7 +2540,9 @@ extension DesktopTab {
         switch event.code {
         case Int32(HB_RD_RAIL_NEGOTIATED.rawValue): remoteAppStatus = L("已收到 RAIL 协商；等待桌面就绪")
         case Int32(HB_RD_RAIL_READY.rawValue): remoteAppStatus = L("RAIL 已就绪；等待启动回执")
-        case Int32(HB_RD_RAIL_APP_STARTED.rawValue): remoteAppStatus = L("服务端已接受启动；等待窗口信息")
+        case Int32(HB_RD_RAIL_APP_STARTED.rawValue):
+            remoteAppWindows?.launchAccepted()
+            remoteAppStatus = L("服务端已接受启动；等待窗口信息")
         case Int32(HB_RD_RAIL_WINDOW.rawValue):
             if remoteAppFailure == nil { remoteAppStatus = L("已收到远端窗口信息") }
         case Int32(HB_RD_RAIL_EXEC_FAILED.rawValue), Int32(HB_RD_RAIL_UNAVAILABLE.rawValue):
