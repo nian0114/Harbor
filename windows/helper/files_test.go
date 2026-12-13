@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"unicode/utf16"
 )
@@ -71,6 +72,54 @@ func TestCancelDuringClipboardReadCleansStage(t *testing.T) {
 	}
 	if files, err := os.ReadDir(base); err != nil || len(files) != 0 {
 		t.Fatal(files, err)
+	}
+}
+
+func TestInterruptedPublicationReportsCompletedRoots(t *testing.T) {
+	entries, err := parseFiles(listFixture("/first", "first\\child", "second", "/third"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, stop := range []error{errors.New("cancelled"), os.ErrExist, io.ErrClosedPipe} {
+		t.Run(stop.Error(), func(t *testing.T) {
+			base := t.TempDir()
+			read := func(index int, size int64, dst io.Writer) error {
+				_, err := io.WriteString(dst, "abc")
+				return err
+			}
+			err := deliverFiles(base, entries, read, func(src, dst string) error {
+				switch filepath.Base(dst) {
+				case "first":
+					return os.Rename(src, dst)
+				case "second":
+					if stop == os.ErrExist {
+						if err := os.WriteFile(dst, []byte("existing"), 0600); err != nil {
+							t.Fatal(err)
+						}
+					}
+					return stop
+				default:
+					t.Fatal("published after interruption")
+					return nil
+				}
+			})
+			if !errors.Is(err, stop) || err == stop || !strings.Contains(err.Error(), "Kept 1 of 3") {
+				t.Fatal(err)
+			}
+			if data, err := os.ReadFile(filepath.Join(base, "first", "child")); err != nil || string(data) != "abc" {
+				t.Fatal(data, err)
+			}
+			want := 1
+			if stop == os.ErrExist {
+				want++
+				if data, err := os.ReadFile(filepath.Join(base, "second")); err != nil || string(data) != "existing" {
+					t.Fatal(data, err)
+				}
+			}
+			if files, err := os.ReadDir(base); err != nil || len(files) != want {
+				t.Fatal(files, err)
+			}
+		})
 	}
 }
 
