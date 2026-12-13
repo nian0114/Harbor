@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
 	"io"
@@ -45,6 +46,45 @@ func TestFileListLimits(t *testing.T) {
 	}
 	if _, err := parseFiles(b[:len(b)-1]); err == nil {
 		t.Fatal("short input")
+	}
+}
+
+func TestCancelDuringClipboardReadCleansStage(t *testing.T) {
+	base := t.TempDir()
+	entries := []fileEntry{{parts: []string{"large.bin"}, size: 1<<20 + 7}}
+	stop := errors.New("cancelled")
+	reads, written := 0, 0
+	read := func(index int, size int64, dst io.Writer) error {
+		return copyClipboardStream(dst, size, func(buf []byte) (int, error) {
+			reads++
+			return len(buf), nil
+		}, func() error {
+			if reads == 2 {
+				return stop
+			}
+			return nil
+		}, func(n int) { written += n })
+	}
+	err := deliverFiles(base, entries, read, os.Rename)
+	if err != stop || reads != 2 || written != 1<<20 {
+		t.Fatal(err, reads, written)
+	}
+	if files, err := os.ReadDir(base); err != nil || len(files) != 0 {
+		t.Fatal(files, err)
+	}
+}
+
+func TestClipboardStreamPartialReads(t *testing.T) {
+	for _, content := range []string{"abc", "ab"} {
+		var out bytes.Buffer
+		src := bytes.NewBufferString(content)
+		progress := 0
+		err := copyClipboardStream(&out, 3, func(buf []byte) (int, error) {
+			return src.Read(buf[:1])
+		}, func() error { return nil }, func(n int) { progress += n })
+		if (err == nil) != (len(content) == 3) || progress != len(content) || out.String() != content {
+			t.Fatal(content, err, progress, out.String())
+		}
 	}
 }
 
