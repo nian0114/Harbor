@@ -216,6 +216,28 @@ final class RdpRemoteFilesTests:AppControllerTestCase {
         XCTAssertEqual(try Data(contentsOf:root.appendingPathComponent("payload file.bin")),Data("good".utf8))
         XCTAssertEqual(try Data(contentsOf:root.appendingPathComponent("empty.txt")),Data())
     }
+    func testSecondDestinationConflictKeepsBothFilesAndRejectsLateSuccess() throws {
+        let existing = root.appendingPathComponent("empty.txt")
+        try Data("original".utf8).write(to:existing)
+        offer()
+        controller.receiveAll(to:root)
+        let first = try XCTUnwrap(submitted.first)
+        try receipt(first)
+        let second = try XCTUnwrap(submitted.last)
+        XCTAssertNotEqual(first.id,second.id)
+        XCTAssertEqual(second.url,existing)
+        var event=hb_rd_event()
+        event.type=HB_RD_EV_FILE_RECEIVE
+        event.id=second.id
+        event.code=Int32(HB_RD_RECEIVE_FAILED.rawValue)
+        controller.receive(event,from:session,publish:true)
+        event.code=Int32(HB_RD_RECEIVE_COMPLETE.rawValue)
+        controller.receive(event,from:session,publish:true)
+        XCTAssertEqual(progress.state,.failed)
+        XCTAssertEqual(notices,[String(format:L("%d 个远端文件未能接收"),1)])
+        XCTAssertEqual(try Data(contentsOf:first.url),Data("good".utf8))
+        XCTAssertEqual(try Data(contentsOf:existing),Data("original".utf8))
+    }
     func testCancelOfPreviousSelectionPreservesNewlyQueuedFiles() throws {
         offer(42)
         controller.receiveAll(to:root)
