@@ -83,7 +83,11 @@ public:
     }
     void cancel() { cancelled=true; }
     bool done() const { return finished; }
-    void setEncoding(uint16_t value) { encoding=value; }
+    void captureTick(uint16_t value) {
+        std::lock_guard lock(mutex);
+        frames.captureTick(GetTickCount64());
+        encoding=value;
+    }
     void setCapability(const std::array<uint8_t,16>& value) {
         std::lock_guard lock(mutex);
         capability=value;

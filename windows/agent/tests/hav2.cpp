@@ -67,6 +67,18 @@ int main(int argc,char** argv) {
     assert(!draining.expired(11499) && draining.expired(11500));
     draining.pop();
     assert(!draining.expired(60000));
+    // Pairing may sit idle before sharing. Once started, an empty queue
+    // cannot distinguish a static window from a stalled capture thread.
+    harbor::PictureQueue stationary;
+    assert(!stationary.expired(120000));
+    for (uint64_t now=120000;now<=180000;now+=16) {
+        assert(!stationary.expired(now));
+        stationary.captureTick(now);
+    }
+    assert(!stationary.expired(180999));
+    assert(stationary.expired(181000));
+    stationary.captureTick(181001);
+    assert(stationary.expired(181001));
     if (argc==1) return 0;
     std::ifstream file(argv[1],std::ios::binary);
     std::vector<uint8_t> data(std::istreambuf_iterator<char>(file),{});
