@@ -2,7 +2,7 @@
 import argparse
 import json
 from pathlib import Path
-from agent_comparison import session_policy
+from agent_comparison import gpu_usage, process_resources, session_policy
 
 LOADS = (30, 60, 120, 144)
 
@@ -23,6 +23,19 @@ def validate_markers(row):
     if not (0 < captured_first <= captured_last <= 0xffffffff
             and 2 <= row["captured"] <= captured_last-captured_first+1):
         raise ValueError("inconsistent captured marker range")
+
+
+def trial_metrics(row):
+    for field in ("longIntervalRatio", "encodeLongRatio"):
+        value = row.get(field)
+        if value is not None and (type(value) not in (float, int) or not 0 <= value <= 1):
+            raise ValueError(f"invalid {field}")
+    return dict(startQPC100ns=row["startQPC100ns"],
+                captureLongIntervalRatio=row.get("longIntervalRatio"),
+                encodeLongIntervalRatio=row.get("encodeLongRatio"),
+                encodedMbps=row["encodedBytes"]*8/row["seconds"]/1e6,
+                probeResources=process_resources(row.get("probeResources")),
+                gpu=gpu_usage(row.get("gpuSamples")))
 
 
 def summarize(rows):
@@ -61,7 +74,7 @@ def summarize(rows):
             raise ValueError(f"{hz} FPS requires three runs")
         rates = {key: min(run[key] for run in runs)/60
                  for key in ("submitted", "captured", "converted", "encoded")}
-        report.append(dict(targetFPS=hz, minimumHz=rates))
+        report.append(dict(targetFPS=hz, minimumHz=rates, runs=[trial_metrics(row) for row in runs]))
     candidate = None
     tiers = []
     for tier in (60, 120):

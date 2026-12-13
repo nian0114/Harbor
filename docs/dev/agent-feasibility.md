@@ -14,6 +14,8 @@
 
 ## 实施记录
 
+2026-12-14 Task 4 基于 `0bdb10f7`，采集、转换和编码测量模式也按约 5 秒间隔采集探针进程资源和 GPU 引擎占用。阶段 F 的 `loads[].runs[]` 列出每轮 CPU、内存、系统与探针 GPU 占用、采集与编码长间隔比例、排除预热的平均编码 Mbps。探针进程包含源窗口绘制开销。旧日志或计数器缺失时相应指标为空。Windows x64 交叉构建和 35 项 Python 回归通过，GPU 占用与性能数据仍需实测。
+
 2026-12-14 Task 26 基于 `e2e0afaf`，运行 `HarborProbe.exe --color-test` 可在 Windows GPU 上离屏检查色彩。探针依次生成 9 组 1920×1080 RGBA16F 纯色，覆盖黑色、灰阶、曲线拐点、白色、高亮混色、三原色与峰值白。使用正式 Agent 的 HDRConverter 和 VideoProcessor，分别读取 BGRA 和 NV12 中心像素。仅探针执行回读。
 
 每个色块输出 RGB 和 YUV 实测值。`rgbError` 对照预先计算的 sRGB 参考值，`yuvError` 以实测 RGB 推算 BT.709 限幅值，分别取三通道最大绝对误差。本次选用 2 个 8 位码值作为各阶段容差，所有色块均满足才返回 0 和 `colorTest=true`。初始化或读回失败时返回 1 并报告阶段。Mac 已验证参考值、黑白范围和色度方向，HLSL 编译及 Windows x64 交叉构建通过。尚未在 Windows GPU 运行。此探针不含 WGC、编码压缩和 Mac 解码显示。
