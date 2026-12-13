@@ -41,6 +41,7 @@ struct AgentCapability: Equatable, Codable {
     }
 
     struct Cache {
+        static let queue = DispatchQueue(label:"harbor.agent.capability",qos:.utility)
         let file: URL
         init(root: URL,host: String,rail: Bool) {
             let key = SHA256.hash(data:Data(host.utf8)).map { String(format:"%02x",$0) }.joined()

@@ -99,6 +99,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     }
     private let cache: AgentCapability.Cache?
     private var capability: AgentCapability?
+    private var capabilityRevision: UInt64 = 0
     private(set) var qualified = false
     private var failure: (String,Double)?
     private func fallback(_ reason: String, since: Double = CACurrentMediaTime()) {
@@ -224,6 +225,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     func show() { window.makeKeyAndOrderFront(nil) }
     @objc func close() { window.close() }
     func windowWillClose(_ notification: Notification) {
+        capabilityRevision &+= 1
         #if DEBUG
         if bound, let report = sample?.report, let json = try? JSONEncoder().encode(report) {
             print("RemoteApp marker " + String(decoding:json,as:UTF8.self))
@@ -496,16 +498,19 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         let reason = result?.fallback(extensionReply)?.label
         encodingFallback.stringValue = reason ?? ""
         guard capability != result else { return }
+        // A tier can change and return to the same value before cache I/O finishes.
+        capabilityRevision &+= 1
+        let revision = capabilityRevision
         // A static window can stop producing enough frames for a new trial.
         let sameTrial = result != nil && capability?.encoder == result?.encoder &&
             capability?.tier == result?.tier && capability?.environment == result?.environment
         capability = result
         qualified = result?.sustained == true || (sameTrial && qualified)
         if let result, let cache {
-            decodeQueue.async { [weak self] in
+            AgentCapability.Cache.queue.async { [weak self] in
                 let passed = (try? cache.evaluate(result)) ?? result.sustained
                 DispatchQueue.main.async { [weak self] in
-                    guard let self, self.capability == result, passed else { return }
+                    guard let self, self.capabilityRevision == revision, passed else { return }
                     self.qualified = true
                 }
             }
