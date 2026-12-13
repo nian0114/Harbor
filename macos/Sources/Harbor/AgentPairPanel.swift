@@ -50,7 +50,16 @@ struct AgentPresentationWatchdog {
 }
 
 struct AgentDecodeWatchdog {
-    var started: Double?
+    private var starts = [Double]()
+    var started: Double? { starts.first }
+
+    mutating func begin(at time: Double) -> Bool {
+        guard starts.count < 2 else { return false }
+        starts.append(time)
+        return true
+    }
+
+    mutating func finish() { starts.removeFirst() }
 
     func expiredStart(at now: Double) -> Double? {
         guard let started, now - started >= 1 else { return nil }
@@ -156,6 +165,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     private var presentationWatchdog = AgentPresentationWatchdog()
     private var stalledSince: Double?
     private let decoder = AgentPictureDecoder()
+    private let latestDecoded = AgentDecodedSequence()
     private let decodeQueue = DispatchQueue(label:"harbor.agent.decode",qos:.userInteractive)
     private var pending: [ObjectIdentifier:(connection:NWConnection,pictureStart:Double?)] = [:]
     private var timer: Timer?
@@ -390,14 +400,16 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     }
 
     private func decodeNext() {
-        guard decodeWatchdog.started == nil, let (data,received) = queue.removeValue(forKey:next) else { return }
-        decodeWatchdog.started = CACurrentMediaTime()
+        guard let (data,received) = queue[next], decodeWatchdog.begin(at:CACurrentMediaTime()) else { return }
         let serial = next
+        queue[serial] = nil
+        next += 1
         #if DEBUG
         let measure = sample != nil && bound
         #endif
-        decodeQueue.async { [weak self,decoder] in
+        decodeQueue.async { [weak self,decoder,latestDecoded] in
             let frame = try? decoder.decode(data,serial:serial,received:received)
+            if frame != nil { latestDecoded.publish(serial) }
             #if DEBUG
             let marker = measure ? frame.flatMap { AgentH264.marker($0.0) } : nil
             #endif
@@ -411,6 +423,16 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                 }
                 let refresh = data[data.startIndex+6] & 4 != 0
                 self.stats.decoded(serial:serial,capture:refresh ? nil : frame.1.capture,size:data.count)
+                defer {
+                    if self.authenticated {
+                        self.stalledSince = nil
+                        self.credit += 1
+                        meta.localMaxStreamsUnidirectional = self.credit
+                        self.decodeWatchdog.finish()
+                        self.decodeNext()
+                    }
+                }
+                guard latestDecoded.shouldPresentPaired(serial,flags:data[data.startIndex+6]) else { return }
                 if !refresh { self.timings[serial] = frame.1 }
                 if self.timings.count > 32 { self.timings = self.timings.filter { serial-$0.key < 16 } }
                 if let valid = self.targetValid {
@@ -470,14 +492,10 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                     guard let viewer = self.viewer else { self.close(); return }
                     viewer.display(frame.0,serial:serial,timing:frame.1)
                 }
-                self.next += 1
-                self.stalledSince = nil
-                self.credit += 1
-                meta.localMaxStreamsUnidirectional = self.credit
-                self.decodeWatchdog.started = nil
-                self.decodeNext()
             }
         }
+        // One serial decoder, at most one extra picture ahead of the main queue.
+        decodeNext()
     }
 
     private func receiveNonce(_ connection: NWConnection) {
@@ -611,7 +629,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         targetValid = { true }
         switched = true
         if presentation { presentationWatchdog.submit(1,at:CACurrentMediaTime()) }
-        else { decodeWatchdog.started = CACurrentMediaTime() }
+        else { _ = decodeWatchdog.begin(at:CACurrentMediaTime()) }
         startMonitoring()
     }
     #endif

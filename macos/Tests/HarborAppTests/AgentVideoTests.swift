@@ -453,6 +453,9 @@ final class AgentVideoTests: XCTestCase {
         defer { try? file.close() }
         try file.seek(toOffset:16)
         let decoder = AgentPictureDecoder()
+        let sequence = AgentDecodedSequence()
+        var previousFlags: UInt8 = 0
+        var coalesced = 0
         for serial in UInt64(1)...30 {
             let header = try XCTUnwrap(file.read(upToCount:48))
             guard header.count == 48 else { return XCTFail("short header") }
@@ -488,10 +491,20 @@ final class AgentVideoTests: XCTestCase {
             // Adjacent streams may finish in the opposite order from decode.
             let received = Double(serial ^ 1) / 120
             let (image,times) = try decoder.decode(record,serial:serial,received:received)
+            sequence.publish(serial)
+            if serial > 1 {
+                let keep = sequence.shouldPresentPaired(serial-1,flags:previousFlags)
+                if serial == 2 { XCTAssertTrue(keep) }
+                if !keep { coalesced += 1 }
+            }
+            previousFlags = header[6]
             XCTAssertEqual(times.receive,received)
             XCTAssertGreaterThan(try XCTUnwrap(times.decode),received)
             XCTAssertTrue(AgentH264.verify(image,serial:serial))
         }
+        XCTAssertGreaterThan(coalesced,0)
+        XCTAssertTrue(sequence.shouldPresentPaired(30,flags:previousFlags))
+        XCTAssertTrue(sequence.shouldPresentPaired(29,flags:5))
     }
     func testAgentHeartbeatAndPresentationMetrics() throws {
         var stats = AgentLinkStats()
