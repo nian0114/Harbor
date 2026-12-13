@@ -93,7 +93,11 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         let scriptURL=home.appendingPathComponent("deliver.sh")
         let initial=try XCTUnwrap(template.ticketID)
         let deliveryCommand="sh "+scriptURL.path
-        let submit = #""$HARBOR_SSH_BOARD_PYTHON" -I "$HARBOR_SSH_BOARD_CLIENT" --socket "$HARBOR_SSH_BOARD_SOCKET" post"#
+        let client = #""$HARBOR_SSH_BOARD_PYTHON" -I "$HARBOR_SSH_BOARD_CLIENT" --socket "$HARBOR_SSH_BOARD_SOCKET""#
+        let submit = client+" post"
+        let readCommand="sh "+home.appendingPathComponent("read.sh").path
+        let ackCommand="sh "+home.appendingPathComponent("ack.sh").path
+        let readID=UUID(), ackID=UUID()
         try "\(submit) < \"$HOME/delivery.json\"\n".write(to:scriptURL,atomically:true,encoding:.utf8)
         let server=try LoopbackHTTPServer { request in
             guard request.path.hasPrefix("/v1/messages"),
@@ -157,8 +161,9 @@ final class CollaborationCanvasTests:AppControllerTestCase {
                     if let reviewID { post.id=reviewID }
                     else {
                         struct Assignment:Decodable {
-                            struct Delivery:Decodable { let command:String,stdin:BoardPost }
+                            struct Delivery:Decodable { let command:String,read:String,ack:String,stdin:BoardPost }
                             let delivery:Delivery
+                            let pendingInputIDs:[UUID]?
                         }
                         let marker="Current Harbor assignment (JSON): "
                         func assignment(_ value:Any) -> Assignment? {
@@ -177,10 +182,34 @@ final class CollaborationCanvasTests:AppControllerTestCase {
                             }
                             return nil
                         }
-                        guard let draft=assignment(messages)?.delivery,draft.command==submit else { return .init(status:400) }
+                        guard let task=assignment(messages),task.delivery.command==submit else { return .init(status:400) }
+                        let draft=task.delivery
                         post=draft.stdin
                         post.summary=answer
-                        guard (try? JSONEncoder().encode(post).write(to:file,options:.atomic)) != nil
+                        if answer=="corrected-delivery" {
+                            guard let ids=task.pendingInputIDs,ids.count==1,let id=ids.first,
+                                  draft.read==client+" read <message UUID>",draft.ack==client+" ack <message UUID>"
+                            else { return .init(status:400) }
+                            let decoder=JSONDecoder()
+                            decoder.dateDecodingStrategy = .secondsSince1970
+                            for (operation,tool,key) in [("read",readCommand,readID),("ack",ackCommand,ackID)] {
+                                if let result=blocks.last(where:{ $0["tool_use_id"] as? String=="toolu_"+key.uuidString }) {
+                                    guard let text=result["content"] as? String,
+                                          let reply=try? decoder.decode(BoardRPCReply.self,from:Data(text.utf8)),reply.ok,
+                                          operation=="ack" || (reply.message?.id==id && reply.message?.summary=="Review delivery")
+                                    else { return .init(status:400) }
+                                    continue
+                                }
+                                let script=home.appendingPathComponent(operation+".sh")
+                                let snapshot=operation=="ack" ? " && \(client) task \(post.workID) > \"$HOME/receipt.json\"" : ""
+                                guard (try? "\(client) \(operation) \(id)\(snapshot)\n".write(to:script,atomically:true,encoding:.utf8)) != nil
+                                else { return .init(status:500) }
+                                command=tool
+                                post.id=key
+                                break
+                            }
+                        }
+                        guard command != deliveryCommand || (try? JSONEncoder().encode(post).write(to:file,options:.atomic)) != nil
                         else { return .init(status:500) }
                     }
                     events[1] = #"{"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_\#(post.id.uuidString)","name":"Bash","input":{}}}"#
@@ -203,13 +232,13 @@ final class CollaborationCanvasTests:AppControllerTestCase {
                  CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", ANTHROPIC_API_KEY="local-fixture",
                  ANTHROPIC_BASE_URL="\#(server.baseURL)")
         args=[exe,"-p",*sys.argv[1:],"--model","claude-sonnet-4-6","--tools","Bash",
-              "--allowedTools","Bash(\#(deliveryCommand))","--verbose",
+              "--allowedTools","Bash(\#(deliveryCommand))","Bash(\#(readCommand))","Bash(\#(ackCommand))","--verbose",
               "--input-format","stream-json","--output-format","stream-json"]
         with subprocess.Popen(args,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True) as child:
             try:
                 signal.signal(signal.SIGALRM,lambda *_: sys.exit(1))
                 signal.alarm(50)
-                for name, trigger in (("first",None),("second","receipt.json"),("third","owner.json")):
+                for name, trigger in (("first",None),("second","repair.json"),("third","owner.json")):
                     while trigger and not (root/trigger).exists():
                         time.sleep(.05)
                     msg=dict(type="user",message=dict(role="user",content="Harbor task"))
@@ -601,13 +630,18 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         completion.id=UUID()
         completion.round=repair.round
         completion.ticketID=repair.id
-        let receipt="""
-        \(client) read \(feedback) &&
-        \(client) ack \(feedback) &&
-        \(currentCommand) > "$HOME/task.tmp" && mv "$HOME/task.tmp" "$HOME/receipt.json"
+        if server != nil {
+            try verifyDelivery("second","corrected-delivery")
+            XCTAssertEqual(try shellState("after-cli"),initialShell)
+        } else {
+            let receipt="""
+            \(client) read \(feedback) &&
+            \(client) ack \(feedback) &&
+            \(currentCommand) > "$HOME/task.tmp" && mv "$HOME/task.tmp" "$HOME/receipt.json"
 
-        """
-        hb_session_write(ssh.session?.sess,receipt,receipt.utf8.count)
+            """
+            hb_session_write(ssh.session?.sess,receipt,receipt.utf8.count)
+        }
         let receiptPath=home.appendingPathComponent("receipt.json")
         let receiptDeadline=Date(timeIntervalSinceNow:6)
         while !FileManager.default.fileExists(atPath:receiptPath.path), Date()<receiptDeadline { pump() }
@@ -616,10 +650,6 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         XCTAssertEqual(afterReceipt.pendingInputIDs,[])
         XCTAssertEqual(afterReceipt.repairMessageIDs,[feedback])
         XCTAssertEqual(design.board.snapshot.messages.first { $0.id == feedback }?.deliveries[member.id],.acknowledged)
-        if server != nil {
-            try verifyDelivery("second","corrected-delivery")
-            XCTAssertEqual(try shellState("after-cli"),initialShell)
-        }
         XCTAssertEqual(try deliver(completion).message?.id,completion.id)
         try design.board.acknowledge(completion.id,credential:credential)
         let beforeReturn=design.board.snapshot.engine
