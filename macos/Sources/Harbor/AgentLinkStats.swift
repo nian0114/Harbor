@@ -134,6 +134,8 @@ struct PairedFrameSample {
         case display, hardware, tier, resolution, marker, duration, fps, loss, longIntervals, latency
     }
     struct Report: Encodable {
+        let firstMarker, lastMarker: UInt32?
+        let firstCaptureSeconds, lastCaptureSeconds: Double?
         let receiverIssues: [ReceiverIssue]
         let display: Display
         let encoding: Encoding
@@ -145,6 +147,8 @@ struct PairedFrameSample {
         let latencyVerdict: LatencyVerdict
     }
     private var pacing: FramePacingStats
+    private var firstMarker, lastMarker: UInt32?
+    private var firstCaptureSeconds, lastCaptureSeconds: Double?
     private var pending = [UInt64:(UInt32?,FramePacingStats.Times)]()
     private var lastStream: UInt64 = 0
     private var unreadable = 0, wrongSize = 0
@@ -170,8 +174,14 @@ struct PairedFrameSample {
         guard let marker else { unreadable += 1; return }
         var times = raw
         times.tier = nil // Keep the requested threshold even if the sender steps down.
-        guard pacing.record(serial:UInt64(marker),at:time,times:times),
-              link.hasRecentSync(at:time), let capture = times.capture, let offset = link.clockOffset,
+        guard pacing.record(serial:UInt64(marker),at:time,times:times) else { return }
+        if firstMarker == nil {
+            firstMarker = marker
+            firstCaptureSeconds = times.capture
+        }
+        lastMarker = marker
+        lastCaptureSeconds = times.capture
+        guard link.hasRecentSync(at:time), let capture = times.capture, let offset = link.clockOffset,
               let error = link.uncertainty else { return }
         let delay = (time-capture-offset)*1000
         guard delay >= 0 else { return }
@@ -209,7 +219,9 @@ struct PairedFrameSample {
         if (summary.lossRatio ?? 1) >= 0.01 { issues.append(.loss) }
         if summary.longIntervalRatio >= 0.01 { issues.append(.longIntervals) }
         if verdict != .withinLimit { issues.append(.latency) }
-        return Report(receiverIssues:issues,display:display,encoding:encoding,displayEligible:display.eligible,
+        return Report(firstMarker:firstMarker,lastMarker:lastMarker,
+                      firstCaptureSeconds:firstCaptureSeconds,lastCaptureSeconds:lastCaptureSeconds,
+                      receiverIssues:issues,display:display,encoding:encoding,displayEligible:display.eligible,
                       pacing:summary,unreadable:unreadable,wrongSize:wrongSize,
                       latencyCount:delays.count,p95MS:percentile { ms,_ in ms },maxClockErrorMS:maxError,
                       p95LowerMS:lower,p95UpperMS:upper,latencyVerdict:verdict)
