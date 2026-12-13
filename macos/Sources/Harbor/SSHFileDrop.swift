@@ -91,7 +91,8 @@ final class SSHFileDropController {
         let job = SessionUploadJob(target:.init(hostID:leaf.conn.hostId,quickTarget:leaf.conn.quickTarget,endpoint:endpoint),urls:urls,
             directory:leaf.session?.currentDirectory,window:leaf.view.window)
         self.job = job; inputIdentity = leaf.session?.inputIdentity; handledCompletion = false
-        inputGeneration = hb_session_input_empty(leaf.session?.sess) ? hb_session_input_generation(leaf.session?.sess) : nil
+        inputGeneration = config.automaticPaths && hb_session_input_empty(leaf.session?.sess)
+            ? hb_session_input_generation(leaf.session?.sess) : nil
         installProgress(in:leaf.view)
         job.onChange = { [weak self] in self?.refresh() }; job.start(); return true
     }
@@ -123,7 +124,7 @@ final class SSHFileDropController {
             cancelButton?.titleText = L("关闭"); insertButton?.isHidden = job.paths.isEmpty
             if !handledCompletion {
                 handledCompletion = true
-                if job.state == .done,config.automaticPaths { insertPaths(automatic:true) }
+                if job.state == .done { insertPaths(automatic:true) }
             }
         } else {
             let bytes = ByteCountFormatter.string(fromByteCount:Int64(clamping:job.done),countStyle:.file)
@@ -137,7 +138,8 @@ final class SSHFileDropController {
             if !automatic,let leaf { terminalInputFeedback(L("终端正忙或连接已变化，请稍后插入路径"),in:leaf.view) }; return
         }
         if automatic {
-            guard let inputGeneration, hb_session_input_generation(session.sess) == inputGeneration,
+            guard let inputGeneration, FileDropConfiguration(setting:Vault.shared.setting).automaticPaths,
+                  hb_session_input_generation(session.sess) == inputGeneration,
                   hb_session_input_empty(session.sess) else { return }
         } else {
             guard let prefix = hb_session_input_prefix(session.sess) else {
