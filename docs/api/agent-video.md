@@ -2,6 +2,14 @@
 
 This experimental local video path runs only when explicitly invoked. Normal RDP sessions keep their existing behavior. The sender never starts desktop capture. It accepts either a generated moving pattern or a caller-supplied opaque BGRA stream. The viewer opens a separate read-only window. There is no remote input, device pairing, authentication or encryption in this format. Keep it on local pipes or loopback.
 
+## QUIC loopback fixture
+
+The standalone interoperability tests use TLS 1.3 and ALPN `harbor-test` on IPv4 loopback. The client validates localhost using the per-run server certificate. The server compares the SHA-256 digest of the client leaf DER with the expected test certificate. These identities expire with the fixture. No device is paired.
+
+Both peers know the selected mode and reference file before the test starts. The client opens a bidirectional stream. For the connectivity check it sends `ping`. In ordered mode it writes the complete HAV2 file to that stream. In split mode it writes the 16-byte preamble to that stream and sends each frame header and payload on a fresh unidirectional stream terminated by FIN. The receiver verifies each record against the expected digest indexed by its sequence number, returning one stream credit after verification. The initial window is 32 streams. Paced playback buffers at most 32 out-of-order records before failing the run.
+
+The receiver replies with `pong` only after verifying the entire expected input. This receipt covers byte integrity. The viewer reports decode and presentation independently. Production pairing, flow control and recovery messages remain unspecified for this test ALPN.
+
 ## HAV1 stream
 
 Use an ordered binary byte stream. Each record has a 20-byte header followed by one tightly packed update rectangle. All integers are unsigned little-endian. The canvas is fixed at 1280 × 720, top-left origin, BGRA8 with alpha 255.
