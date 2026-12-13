@@ -171,7 +171,7 @@ final class RemoteAppWindows {
         default: break
         }
     }
-    private func scheduleClose() {
+    private func scheduleClose(after delay:TimeInterval = 1) {
         guard onLastWindowClosed != nil else { return }
         pendingClose?.cancel()
         // A peer may replace a splash window with its main window.
@@ -180,12 +180,17 @@ final class RemoteAppWindows {
             if self.onLastWindowClosed?() != false { self.pendingClose = nil }
         }
         pendingClose = close
-        DispatchQueue.main.asyncAfter(deadline:.now()+1,execute:close)
+        DispatchQueue.main.asyncAfter(deadline:.now()+delay,execute:close)
+    }
+    func launchAccepted() {
+        // RAIL accepts some launches that exit before creating a window.
+        if entries.isEmpty { scheduleClose(after:30) }
     }
     func additionalLaunchFinished(accepted:Bool) {
+        if accepted { launchAccepted(); return }
         guard pendingClose != nil else { return }
         pendingClose?.cancel(); pendingClose = nil
-        if !accepted && entries.isEmpty { scheduleClose() }
+        if entries.isEmpty { scheduleClose() }
     }
     private func update(_ state: RemoteAppWindowState, generation: UInt64) {
         guard generation > 0 else { return }

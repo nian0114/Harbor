@@ -814,6 +814,23 @@ final class RemoteAppWindowTests: XCTestCase {
     }
     private func pump() { RunLoop.current.run(until:Date().addingTimeInterval(0.08)) }
     private func descendants(_ v: NSView) -> [NSView] { [v]+v.subviews.flatMap(descendants) }
+    @MainActor func testAcceptedLaunchWithoutWindowEventuallyReleasesProxy() async throws {
+        let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
+        let (other,additional) = try fixture(); defer { additional.invalidate(); other.free_() }
+        var closes = 0
+        windows.onLastWindowClosed = { closes += 1; return true }
+        additional.onLastWindowClosed = { closes += 1; return true }
+        windows.launchAccepted()
+        try window(additional)
+        try send(additional,stage:HB_RD_RAIL_WINDOW_DELETED)
+        additional.additionalLaunchFinished(accepted:true)
+        try await Task.sleep(nanoseconds:1_200_000_000)
+        XCTAssertEqual(closes,0)
+        try await Task.sleep(nanoseconds:30_000_000_000)
+        XCTAssertEqual(closes,2)
+        XCTAssertFalse(windows.invalidated || additional.invalidated)
+    }
+
     @MainActor func testLastWindowCloseIgnoresReplacementResetAndStaleDeletion() async throws {
         let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
         var closes = 0
