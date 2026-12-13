@@ -213,11 +213,17 @@ final class RemoteAppWindows {
                 guard window.frame != entry.expectedNativeFrame else { return }
                 guard owner.relations.enabled.contains(id) else { owner.setRemoteFrame(entry.state.frame,for:id); return }
                 let frame = owner.remoteFrame(window.frame)
-                guard frame != entry.localPreview else { return }
-                guard frame != entry.state.frame else { return }
+                guard frame != (entry.expectedRemoteFrame ?? entry.state.frame) else { return }
                 if entry.state.minmax?.permitsResize(from:entry.state.frame.size,to:frame.size) == false || owner.onControl?(id,generation,.move(frame)) != true {
                     owner.setRemoteFrame(entry.state.frame,for:id)
-                } else { owner.restoreOwnedGeometry(of:id) }
+                } else {
+                    // AppKit can report the same move through both delegate callbacks.
+                    // Track the submitted frame separately from the peer snapshot.
+                    guard current(self) != nil else { return }
+                    owner.entries[id]?.expectedNativeFrame = window.frame
+                    owner.entries[id]?.expectedRemoteFrame = frame
+                    owner.restoreOwnedGeometry(of:id)
+                }
             }
             canvas.onInput = { [weak self] input in
                 guard let owner = current(self), !owner.viewOnly else { return }

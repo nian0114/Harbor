@@ -138,6 +138,26 @@ final class RemoteAppWindowTests: XCTestCase {
         windows.invalidate(); closed?(); XCTAssertEqual(calls.count,1); XCTAssertTrue(windows.entries.isEmpty)
         try window(windows,generation:3); XCTAssertTrue(windows.entries.isEmpty)
     }
+    func testNativeMoveBackBeforePeerReceiptSubmitsBothPositionsOnce() throws {
+        let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
+        try window(windows)
+        let entry = try XCTUnwrap(windows.entries[10])
+        let original = entry.state.frame
+        let moved = original.offsetBy(dx:80,dy:60)
+        var moves: [CGRect] = []
+        windows.onControl = { _,_,control in
+            if case .move(let rect) = control { moves.append(rect) }
+            return true
+        }
+        for rect in [moved,original] {
+            entry.window.setFrame(windows.nativeFrame(rect),display:false)
+            entry.window.onGeometry?()
+            entry.window.onGeometry?()
+            XCTAssertEqual(windows.entries[10]?.state.frame,original)
+        }
+        XCTAssertEqual(moves,[moved,original])
+    }
+
     func testGeometryReadOnlyAndDesktopOrderAreIndependentFromPeerReceipts() throws {
         let (session,windows) = try fixture(); defer { windows.invalidate(); session.free_() }
         var controls: [RemoteAppWindows.Control] = []
