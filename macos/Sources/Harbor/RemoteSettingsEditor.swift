@@ -6,6 +6,7 @@ import HarborKit
 final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
     let resolution = NSPopUpButton(), depth = NSPopUpButton(), audio = NSPopUpButton(), clipboard = NSPopUpButton()
     let widthField = NSTextField(), heightField = NSTextField()
+    let videoMode = NSPopUpButton()
     private let error = NSTextField(wrappingLabelWithString:"")
     private var labels: [NSTextField] = [], boxes: [NSView] = []
     var onChange: ((RemoteDesktopSettings?) -> Void)?
@@ -30,13 +31,14 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
         depth.addItems(withTitles:[L("真彩色 (32-bit)"),L("增强色 (24-bit)"),L("高彩色 (16-bit)"),L("低带宽 (8-bit)")])
         audio.addItems(withTitles:[L("转发声音"),L("不转发")])
         clipboard.addItems(withTitles:RemoteDesktopSettings.Clipboard.allCases.map(\.label))
-        let titles = [L("默认分辨率"),L("颜色质量"),L("自定义宽度 (px)"),L("自定义高度 (px)"),L("剪贴板转发方向"),L("声音转发")]
-        for (index,control) in ([resolution,depth,widthField,heightField,clipboard,audio] as [NSControl]).enumerated() {
+        videoMode.addItems(withTitles:RemoteDesktopSettings.VideoMode.allCases.map(\.label))
+        let titles = [L("默认分辨率"),L("颜色质量"),L("自定义宽度 (px)"),L("自定义高度 (px)"),L("剪贴板转发方向"),L("声音转发"),L("画面模式")]
+        for (index,control) in ([resolution,depth,widthField,heightField,clipboard,audio,videoMode] as [NSControl]).enumerated() {
             let label = makeFormLabel(titles[index])
             labels.append(label); addSubview(label)
             let box = formField(control)
             boxes.append(box); addSubview(box)
-            control.setAccessibilityIdentifier(["rd-resolution","rd-color","rd-custom-width","rd-custom-height","rd-clipboard","rd-audio"][index])
+            control.setAccessibilityIdentifier(["rd-resolution","rd-color","rd-custom-width","rd-custom-height","rd-clipboard","rd-audio","rd-video-mode"][index])
             control.target = self; control.action = #selector(changed)
         }
         widthField.delegate = self; heightField.delegate = self
@@ -76,6 +78,7 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
         s.clipboard = RemoteDesktopSettings.Clipboard.allCases[max(0,clipboard.indexOfSelectedItem)]
         s.audio = vnc ? audioRequested : audio.indexOfSelectedItem == 0
         s.toolbarPinned = toolbarPinned
+        s.videoMode = RemoteDesktopSettings.VideoMode.allCases[max(0,videoMode.indexOfSelectedItem)]
         if custom {
             guard let w = Int(widthField.stringValue), let h = Int(heightField.stringValue), (640...5120).contains(w), (480...2880).contains(h) else { return nil }
             s.customWidth = w; s.customHeight = h
@@ -88,6 +91,7 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
     }
     func fill(_ s:RemoteDesktopSettings,vnc:Bool) {
         self.vnc = vnc; toolbarPinned = s.toolbarPinned
+        videoMode.selectItem(at:RemoteDesktopSettings.VideoMode.allCases.firstIndex(of:s.videoMode) ?? 0)
         resolution.selectItem(at:RemoteDesktopSettings.resolutions.firstIndex(of:s.resolution) ?? 0)
         rdpDepth = s.colorDepth
         configureDepths(preferred: s.colorDepth)
@@ -145,12 +149,12 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
     override func setFrameSize(_ newSize: NSSize) {
         let widthChanged = abs(newSize.width - frame.width) > 0.01
         super.setFrameSize(newSize)
-        if widthChanged, !preparingLayout, labels.count == 6 { refreshHeight() }
+        if widthChanged, !preparingLayout, labels.count == 7 { refreshHeight() }
     }
 
     private struct Geometry {
-        var labels = Array(repeating: NSRect.zero, count: 6)
-        var boxes = Array(repeating: NSRect.zero, count: 6)
+        var labels = Array(repeating: NSRect.zero, count: 7)
+        var boxes = Array(repeating: NSRect.zero, count: 7)
         var clips: [NSRect] = []
         var audio = NSRect.zero, error = NSRect.zero, quality = NSRect.zero
         var height: CGFloat = 0
@@ -200,6 +204,7 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
             if custom { bottom = pair(2, 3, y: bottom+11) }
             bottom = pair(4, 1, y: bottom+11)
         }
+        if !vnc { bottom = field(6,x:0,y:bottom+(sessionStyle ? ModalLayout.bodySpacing : 11),width:width) }
         if !error.stringValue.isEmpty {
             error.preferredMaxLayoutWidth = width
             result.error = NSRect(x: 0, y: bottom+6, width: width, height: max(32, ceil(error.intrinsicContentSize.height)))
@@ -211,10 +216,10 @@ final class RemoteSettingsEditor: NSView, NSTextFieldDelegate {
     override func layout() {
         super.layout()
         let geometry = geometry(width: bounds.width)
-        for i in 0..<6 {
-            let hide = ((i == 2 || i == 3) && !custom) || ((sessionStyle || vnc) && i == 5)
+        for i in labels.indices {
+            let hide = ((i == 2 || i == 3) && !custom) || ((sessionStyle || vnc) && i == 5) || (vnc && i == 6)
             labels[i].isHidden = hide
-            boxes[i].isHidden = hide || (sessionStyle && i >= 4)
+            boxes[i].isHidden = hide || (sessionStyle && i == 4)
             if !hide {
                 labels[i].frame = labels[i].frame(forAlignmentRect: geometry.labels[i])
                 if !boxes[i].isHidden { boxes[i].frame = geometry.boxes[i] }

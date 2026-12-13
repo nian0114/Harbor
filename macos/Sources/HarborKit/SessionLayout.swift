@@ -55,6 +55,7 @@ public struct SessionLayout: Codable, Equatable {
         public var width: Int, height: Int, depth: Int
         public var audio: Bool, clipboard: String, toolbarPinned: Bool, passthrough: Bool
         public var mode: DesktopMode
+        public var videoModeV1: String?
         public var viewOnly:Bool?,originalSize:Bool?
         public init(settings: RemoteDesktopSettings, mode: DesktopMode = .embedded, passthrough: Bool = false,
                     viewOnly:Bool = false,originalSize:Bool = false) {
@@ -62,9 +63,11 @@ public struct SessionLayout: Codable, Equatable {
             depth = settings.colorDepth; audio = settings.audio; clipboard = settings.clipboard.rawValue
             toolbarPinned = settings.toolbarPinned; self.mode = mode; self.passthrough = passthrough
             self.viewOnly = viewOnly; self.originalSize = originalSize
+            videoModeV1 = settings.videoMode == .native ? nil : settings.videoMode.rawValue
         }
         public var settings: RemoteDesktopSettings {
             var result = RemoteDesktopSettings()
+            result.videoMode = RemoteDesktopSettings.VideoMode(rawValue:videoModeV1 ?? "") ?? .native
             result.resolution = resolution; result.customWidth = width; result.customHeight = height
             result.colorDepth = depth; result.audio = audio; result.toolbarPinned = toolbarPinned
             result.clipboard = RemoteDesktopSettings.Clipboard(rawValue:clipboard) ?? .both

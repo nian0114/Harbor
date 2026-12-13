@@ -10682,3 +10682,15 @@ msgstr "Video channel connected. No video shared."
 
 msgid "正在接收共享窗口画面"
 msgstr "Receiving shared window video"
+
+msgid "画面模式"
+msgstr "Video mode"
+
+msgid "原生 RDP"
+msgstr "Native RDP"
+
+msgid "自动增强"
+msgstr "Automatic enhancement"
+
+msgid "优先 Agent"
+msgstr "Prefer Agent"
