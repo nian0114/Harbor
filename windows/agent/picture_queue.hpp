@@ -46,8 +46,22 @@ public:
         const bool supersede=(data[6]&1) && !frames.empty() && now-frames.front().queuedAt>=50;
         if (frames.size()>=3 || supersede) {
             if (!waitingSince) waitingSince=frames.front().queuedAt;
-            dropped+=frames.size();
-            frames.clear();
+            size_t discard=frames.size();
+            if (!(data[6]&1)) {
+                for (size_t i=1;i<frames.size();++i) {
+                    if (frames[i].bytes[header.size()+6]&1) discard=i;
+                }
+            }
+            dropped+=discard;
+            for (size_t i=0;i<discard;++i) frames.pop_front();
+            if (!frames.empty()) {
+                auto previous=submitted;
+                for (auto& entry:frames) {
+                    entry.after.rebase(previous,std::span(entry.bytes).subspan(header.size()));
+                    previous=entry.after;
+                }
+                next.rebase(previous,data);
+            }
         }
         if (waitingSince && frames.empty()) {
             // Only a self-contained IDR can replace the discarded dependency chain.

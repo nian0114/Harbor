@@ -62,6 +62,29 @@ int main(int argc,char** argv) {
     assert(burst.empty() && burst.requestKey(998));
     assert(burst.push(header,key,640,480,999,1000,999));
     assert(!burst.expired(999) && burst.expired(1000));
+    harbor::PictureQueue suffix;
+    assert(suffix.push(header,key,640,480,1,2,1));
+    suffix.pop();
+    assert(suffix.push(header,delta,640,480,2,3,2));
+    assert(suffix.push(header,key,320,240,3,4,3));
+    assert(suffix.push(header,delta,320,240,4,5,4));
+    assert(suffix.push(header,delta,320,240,5,6,5));
+    assert(suffix.discarded()==1 && !suffix.requestKey(6));
+    for (unsigned seq=2;seq<=4;++seq) {
+        auto frame=suffix.pop();
+        assert(frame.at(46)==(seq==2?3:0) && frame.at(56)==seq && frame.at(64)==seq+1);
+    }
+    assert(suffix.empty());
+    assert(suffix.push(header,delta,320,240,6,7,6));
+    assert(suffix.pop().at(56)==5);
+    assert(suffix.push(header,key,640,480,7,8,7));
+    assert(suffix.push(header,key,640,480,8,9,8));
+    assert(suffix.push(header,key,320,240,9,10,9));
+    assert(suffix.push(header,delta,320,240,10,11,10));
+    assert(suffix.discarded()==3 && !suffix.expired(1006) && suffix.expired(1007));
+    auto retained=suffix.pop();
+    assert(retained.at(46)==1 && retained.at(56)==6 && retained.at(64)==9);
+    assert(suffix.pop().at(56)==7 && suffix.empty());
     harbor::PictureQueue sparse;
     assert(!sparse.expired(10000));
     assert(sparse.push(header,key,640,480,10,11,10000));
@@ -117,6 +140,8 @@ int main(int argc,char** argv) {
     assert(data.size()>64);
     harbor::HAV2 stream;
     harbor::PictureQueue congested;
+    harbor::PictureQueue buffered;
+    std::vector<uint8_t> recovered;
     std::ofstream output;
     if (argc==3) output.open(argv[2],std::ios::binary);
     unsigned source=0;
@@ -132,14 +157,27 @@ int main(int argc,char** argv) {
                                     field(24,8),field(32,8));
         assert(picture.size()==48+length && std::equal(picture.begin(),picture.end(),data.begin()+i));
         ++source;
-        if (argc==3 && source<=62) {
+        if (source==1 || (source>=59 && source<=62)) {
+            assert(buffered.push(header,std::span(data).subspan(i+48,length),field(10,2),field(12,2),
+                                 field(24,8),field(32,8),source*8));
+            if (source==1) buffered.pop();
+        }
+        if (source<=62) {
             assert(congested.push(header,std::span(data).subspan(i+48,length),field(10,2),field(12,2),
                                   field(24,8),field(32,8),source*8));
             if (source==1 || source>=61) {
                 assert(!congested.empty());
                 auto record=congested.pop();
-                output.write(reinterpret_cast<const char*>(record.data()+40),record.size()-40);
-                assert(output.good());
+                if (source==61) recovered=record;
+                if (source==62) {
+                    assert(buffered.discarded()==2 && !buffered.empty());
+                    assert(buffered.pop()==recovered);
+                    assert(!buffered.empty() && buffered.pop()==record && buffered.empty());
+                }
+                if (argc==3) {
+                    output.write(reinterpret_cast<const char*>(record.data()+40),record.size()-40);
+                    assert(output.good());
+                }
             }
         }
         i+=48+length;
