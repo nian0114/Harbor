@@ -37,7 +37,8 @@ final class CollaborationRunControls {
         if run.manualIntervention { text += "\n"+L("已请求按需介入；等待可用成员参与") }
         if status.stringValue != text { status.stringValue=text }
         decide.isEnabled=run.phase != .passed;invite.isHidden=work.kind != .review
-        invite.isEnabled=run.phase != .passed && !run.manualIntervention && work.assignments.contains { $0.duty == .onDemand }
+        invite.isEnabled=run.phase != .passed && run.humanReason != .blocker &&
+            !run.manualIntervention && work.assignments.contains { $0.duty == .onDemand }
         history.isEnabled=snapshot.ownerActions?.contains { $0.workID==workID } ?? false
     }
     private func presentDecision(inviting:Bool) {

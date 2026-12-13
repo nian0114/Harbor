@@ -82,7 +82,10 @@ public struct CollaborationEngine: Codable, Equatable {
         let judges = work.assignments.filter { $0.duty == .onDemand }.map(\.memberID)
         guard !participants.isEmpty else { return .human(.missingMembers) }
         let relevant = run.results.filter { participants.contains($0.memberID) }
-        if relevant.contains(where:{ $0.blocker }) { return .human(.blocker) }
+        if relevant.contains(where:{ $0.blocker }) ||
+            run.verdicts.contains(where:{ $0.blocker && judges.contains($0.memberID) }) {
+            return .human(.blocker)
+        }
         if relevant.contains(where:{ $0.verdict == .blocked }) {
             let invited = work.intervention == nil || work.intervention == .disagreementOrBlocked || run.manualIntervention
             let missing = judges.contains { id in !run.verdicts.contains { $0.memberID == id } }
@@ -279,7 +282,8 @@ public struct CollaborationEngine: Codable, Equatable {
     }
     public mutating func release(_ ticket:Ticket) { runs[ticket.workID]?.removeTickets { $0 == ticket } }
     public mutating func invite(_ workID:UUID) throws {
-        guard graph.work(workID)?.kind == .review,runs[workID]?.phase != .passed else { throw CollaborationError.invalidGraph }
+        guard graph.work(workID)?.kind == .review,runs[workID]?.phase != .passed,
+              runs[workID]?.humanReason != .blocker else { throw CollaborationError.invalidGraph }
         runs[workID]?.manualIntervention = true
         if runs[workID]?.phase == .human { runs[workID]?.phase = .adjudication; runs[workID]?.humanReason = nil }
     }

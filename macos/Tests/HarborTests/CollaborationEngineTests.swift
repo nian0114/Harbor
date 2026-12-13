@@ -132,6 +132,46 @@ final class CollaborationEngineTests:XCTestCase {
         run.results[0] = .init(memberID:participants[0].memberID,verdict:.fail,evidence:["spec#blocker"],blocker:true)
         XCTAssertEqual(CollaborationEngine.decision(work:work,run:run),.human(.blocker))
     }
+    func testEarlyJudgeBlockerRevokesOtherVotesUntilHumanDecision() throws {
+        let graph = try reviewGraph(count:2,judges:2), id = graph.works[0].id
+        var engine = try CollaborationEngine(graph:graph)
+        let states = availability(graph)
+        let primary = try engine.claim(availability:states,at:now).filter { $0.workID == id }
+        try complete(primary[0],.pass,engine:&engine)
+        try complete(primary[1],.fail,engine:&engine)
+        let judges = try engine.claim(availability:states,at:now).filter { $0.workID == id }
+        let first = try XCTUnwrap(judges.first)
+        let other = try XCTUnwrap(judges.dropFirst().first)
+        try engine.submit(.init(memberID:first.memberID,verdict:.fail,evidence:["review.md"],blocker:true),
+                          ticket:first,adjudication:true)
+        XCTAssertEqual(engine.runs[id]?.humanReason,.blocker)
+        XCTAssertTrue(engine.runs[id]?.tickets.isEmpty == true)
+        XCTAssertThrowsError(try complete(other,.pass,engine:&engine,judge:true))
+        XCTAssertThrowsError(try engine.invite(id))
+        XCTAssertEqual(engine.runs[id]?.phase,.human)
+        try engine.humanDecision(id,pass:true,reason:"Reviewed evidence")
+        XCTAssertEqual(engine.runs[id]?.phase,.passed)
+    }
+
+    func testJudgeBlockerRequiresHumanDecisionDespitePassingMajority() throws {
+        let graph = try reviewGraph(count:2,judges:3), id = graph.works[0].id
+        var engine = try CollaborationEngine(graph:graph)
+        let states = availability(graph)
+        let primary = try engine.claim(availability:states,at:now).filter { $0.workID == id }
+        try complete(primary[0],.pass,engine:&engine)
+        try complete(primary[1],.fail,engine:&engine)
+        let judges = try engine.claim(availability:states,at:now).filter { $0.workID == id }
+        XCTAssertEqual(judges.count,3)
+        for judge in judges.prefix(2) { try complete(judge,.pass,engine:&engine,judge:true) }
+        let last = try XCTUnwrap(judges.last)
+        try engine.submit(.init(memberID:last.memberID,verdict:.fail,evidence:["review.md"],blocker:true),
+                          ticket:last,adjudication:true)
+        XCTAssertEqual(engine.runs[id]?.phase,.human)
+        XCTAssertEqual(engine.runs[id]?.humanReason,.blocker)
+        XCTAssertTrue(try engine.claim(availability:states,at:now).isEmpty)
+        XCTAssertEqual(engine.runs[id]?.verdicts.count,3)
+    }
+
     func testAssistanceCannotPassABlockedReviewUntilPrimarySubmitsAgain() throws {
         let graph = try reviewGraph(count:1,judges:2),id = graph.works[0].id
         var engine = try CollaborationEngine(graph:graph); let states = availability(graph)
