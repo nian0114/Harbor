@@ -10566,8 +10566,8 @@ msgstr "%d remote windows"
 msgid "RAIL 白名单引导"
 msgstr "RAIL allowlist guide"
 
-msgid "仅在服务器返回应用不在白名单时使用。下方操作只复制命令；请由 Windows 管理员在远端提权 PowerShell 中执行。该命令允许 RAIL 启动未列入白名单的应用，会放宽整台主机的 RemoteApp 策略。"
-msgstr "Use this only when the server reports that an application is not on the allowlist. This action only copies a command. A Windows administrator must run it in an elevated PowerShell session on the remote host. It permits RAIL to launch applications outside the allowlist and relaxes the RemoteApp policy for the entire host."
+msgid "仅适用于已部署 RDS 集合的服务器。管理员在连接代理的 PowerShell 中核对集合、别名和程序路径，确认后发布单个应用。未部署集合时可使用 Harbor Helper 逐项发布，或返回完整桌面。"
+msgstr "For servers with an RDS collection only. An administrator confirms the collection, alias and executable path in PowerShell on the connection broker to publish one app. Without a collection, use Harbor Helper to publish individual apps or return to the full desktop."
 
 msgid "复制命令"
 msgstr "Copy command"
