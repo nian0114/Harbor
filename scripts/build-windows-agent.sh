@@ -42,7 +42,7 @@ resource HarborProbe "$stage/version.o"
     "-DHB_VERSION=\"$version\"" "$stage/version.o" \
     -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -DNOMINMAX \
     "$root/windows/agent/probe/main.cpp" -o "$stage/HarborProbe.exe" \
-    -ld3d11 -ldxgi -lmfplat -lmfuuid -lruntimeobject -lwtsapi32 -luser32 -ladvapi32 -lole32 -lwinmm -lpdh
+    -ld3d11 -ldxgi -lmfplat -lmfuuid -lruntimeobject -lwtsapi32 -luser32 -lgdi32 -ladvapi32 -lole32 -lwinmm -lpdh
 mkdir "$stage/helper"
 cp "$root/windows/helper/"*.go "$root/windows/helper/go.mod" "$root/windows/helper/go.sum" "$stage/helper/"
 resource HarborHelper "$stage/helper/version_windows_amd64.syso"

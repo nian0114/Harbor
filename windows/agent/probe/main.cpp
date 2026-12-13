@@ -87,17 +87,18 @@ int main(int argc, char **argv) {
     }
     int hz = 0, seconds = 0;
     const bool source = argc >= 4 && std::strcmp(argv[1],"--source")==0;
-    const bool motion = source && argc >= 5 && std::strcmp(argv[4],"motion")==0;
+    const std::string scene = source && argc >= 5 && std::strcmp(argv[4],"--agent-pid") ? argv[4] : "block";
     int agentPID = 0;
     const std::string mode = source ? "source" : argc >= 5 ? argv[4] : "capture";
     bool record = !source && argc == 6;
     if (source) {
         hz=parse(argv[2]);
         seconds=parse(argv[3]);
-        const int option = motion ? 5 : 4;
+        const int option = argc >= 5 && std::strcmp(argv[4],"--agent-pid") ? 5 : 4;
         if (argc == option+2 && std::strcmp(argv[option],"--agent-pid")==0) agentPID=parse(argv[option+1]);
-        if ((argc != option && agentPID <= 0) || (hz!=60 && hz!=120) || (seconds!=60 && seconds!=3600)) {
-            std::fputs("Usage: HarborProbe.exe --source 60|120 60|3600 [motion] [--agent-pid PID]\n",stderr);
+        if ((scene!="block" && scene!="motion" && scene!="scroll") ||
+            (argc != option && agentPID <= 0) || (hz!=60 && hz!=120) || (seconds!=60 && seconds!=3600)) {
+            std::fputs("Usage: HarborProbe.exe --source 60|120 60|3600 [block|motion|scroll] [--agent-pid PID]\n",stderr);
             return 2;
         }
     } else if (argc != 1) {
@@ -131,7 +132,7 @@ int main(int argc, char **argv) {
         const bool usesMF = !source && mode != "capture";
         if (usesMF) hr = MFStartup(MF_VERSION);
         if (SUCCEEDED(hr)) {
-            hr = probe::Measurement{}.run(hz,seconds,mode,record,motion,agentPID);
+            hr = probe::Measurement{}.run(hz,seconds,mode,record,scene,agentPID);
             if (usesMF) MFShutdown();
         }
         if (fine) timeEndPeriod(1);

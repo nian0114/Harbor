@@ -1,5 +1,11 @@
 # Agent 与 RemoteApp 帧统计
 
+## 2026-12-14 · 代码滚动探针
+
+Task 30 基于 `1045f69d`，使用 `HarborProbe.exe --source 120 60 scroll` 生成带帧号的双栏代码滚动样本。60 档将首个参数换成 60。GDI 初始化时预绘行号和多色文本，D3D11 每帧垂直移动 4 或 8 像素，两档目标速度均为 480 像素/秒。支持 `--agent-pid` 和 3600 秒模式。报告按 `scroll` 单独分组，不与默认色块或高运动纹理混算。
+
+Windows x64 交叉构建和 20 项报告测试通过。尚未在 Windows 执行图形测试，实际编辑器滚动、文字清晰度和跨机性能待验。
+
 ## 2026-12-14 · 回退时间记录
 
 基于 `7cc63677`，Debug 开启 `HARBOR_REMOTEAPP_MARKER_FPS` 时，独立输出 `RemoteApp recovery` 开始与原生呈现事件。`agent_comparison.py` 按 ID 关联，逐轮列出 `recoveries`。缺少呈现记录标为 `nativePresentationMissing`，超过两秒标为 `nativeRecoverySlow`。旧日志空数组表示没有回退证据。

@@ -223,6 +223,61 @@ struct Measurement {
     }
 
     ComPtr<ID3D11Texture2D> panorama;
+    UINT scrollStep = 0;
+    HRESULT prepareScroll(int hz) {
+        BITMAPINFO info{};
+        info.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);
+        info.bmiHeader.biWidth=width;
+        info.bmiHeader.biHeight=-static_cast<LONG>(height);
+        info.bmiHeader.biPlanes=1;
+        info.bmiHeader.biBitCount=32;
+        HDC dc=CreateCompatibleDC(nullptr);
+        if (!dc) return E_FAIL;
+        void *bits=nullptr;
+        HBITMAP bitmap=CreateDIBSection(dc,&info,DIB_RGB_COLORS,&bits,nullptr,0);
+        HFONT font=CreateFontW(-19,0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,
+            OUT_DEFAULT_PRECIS,CLIP_DEFAULT_PRECIS,ANTIALIASED_QUALITY,FIXED_PITCH,L"Consolas");
+        bool ok=bitmap && font && SelectObject(dc,bitmap) && SelectObject(dc,font);
+        if (ok) {
+            RECT bounds{0,0,width,height};
+            SetDCBrushColor(dc,RGB(28,31,36));
+            ok=FillRect(dc,&bounds,static_cast<HBRUSH>(GetStockObject(DC_BRUSH))) && SetBkMode(dc,TRANSPARENT);
+        }
+        constexpr const wchar_t *lines[] = {
+            L"function sample(frame, time) {", L"    const delta = time - frame.start;",
+            L"    if (delta > 0) {", L"        rates.push(frame.count / delta);",
+            L"    }", L"    return rates.slice(-120);", L"}", L"// Collect the latest presentation times",
+            L"const windowSize = 120;"
+        };
+        constexpr COLORREF colors[]={RGB(209,156,255),RGB(104,213,236),RGB(255,183,111),
+            RGB(205,220,233),RGB(255,183,111),RGB(126,216,167),RGB(209,156,255),RGB(143,154,166),RGB(104,213,236)};
+        for (int column=0;ok && column<2;++column) {
+            for (int row=0;ok && row<45;++row) {
+                const int x=column*960+20,y=row*24,line=(row+column*4)%9;
+                wchar_t number[12];
+                int length=std::swprintf(number,12,L"%04d",column*45+row+1);
+                SetTextColor(dc,RGB(145,158,176));
+                ok=length>0 && TextOutW(dc,x,y,number,length);
+                SetTextColor(dc,colors[line]);
+                ok=ok && TextOutW(dc,x+70,y,lines[line],static_cast<int>(std::wcslen(lines[line])));
+            }
+        }
+        ok=ok && GdiFlush();
+        DeleteDC(dc);
+        if (font) DeleteObject(font);
+        if (!ok) {
+            if (bitmap) DeleteObject(bitmap);
+            return E_FAIL;
+        }
+        // GDI leaves alpha undefined. Repeat vertically for a single wrapping GPU copy.
+        std::vector<uint32_t> pixels(2*width*height);
+        for (UINT i=0;i<width*height;++i)
+            pixels[i]=pixels[i+width*height]=static_cast<uint32_t*>(bits)[i] | 0xff000000u;
+        DeleteObject(bitmap);
+        scrollStep=480/hz;
+        return uploadPanorama(pixels,width,height*2);
+    }
+
     HRESULT prepareMotion() {
         // Duplicate each row so every panning strip is a single GPU copy.
         std::vector<uint32_t> pixels(2*width*height);
@@ -234,14 +289,18 @@ struct Measurement {
                 pixels[y*2*width+x] = pixels[y*2*width+x+width] = color;
             }
         }
+        return uploadPanorama(pixels,width*2,height);
+    }
+
+    HRESULT uploadPanorama(const std::vector<uint32_t>& pixels,UINT w,UINT h) {
         D3D11_TEXTURE2D_DESC desc{};
-        desc.Width=width*2;
-        desc.Height=height;
+        desc.Width=w;
+        desc.Height=h;
         desc.MipLevels=desc.ArraySize=desc.SampleDesc.Count=1;
         desc.Format=DXGI_FORMAT_B8G8R8A8_UNORM;
         desc.Usage=D3D11_USAGE_IMMUTABLE;
         desc.BindFlags=D3D11_BIND_SHADER_RESOURCE;
-        D3D11_SUBRESOURCE_DATA data{pixels.data(),width*8,0};
+        D3D11_SUBRESOURCE_DATA data{pixels.data(),w*4,0};
         return device->CreateTexture2D(&desc,&data,&panorama);
     }
 
@@ -249,7 +308,11 @@ struct Measurement {
         ComPtr<ID3D11Texture2D> target;
         ComPtr<ID3D11RenderTargetView> view;
         PROBE_CHECK(swap->GetBuffer(0,IID_PPV_ARGS(&target)));
-        if (panorama) {
+        if (scrollStep) {
+            const UINT top=serial*scrollStep%height;
+            D3D11_BOX region{0,top,0,width,top+height,1};
+            context->CopySubresourceRegion(target.Get(),0,0,0,0,panorama.Get(),0,&region);
+        } else if (panorama) {
             for (UINT i=0;i<12;++i) {
                 const UINT shift = (serial*(5+2*i))%width;
                 const UINT left = i%2 ? width-shift : shift;
@@ -265,6 +328,7 @@ struct Measurement {
         hb_marker_write(marker,sizeof(marker),HB_MARKER_WIDTH*4,waiting ? UINT32_MAX : serial);
         D3D11_BOX box{markerX,markerY,0,markerX+HB_MARKER_WIDTH,markerY+HB_MARKER_HEIGHT,1};
         context->UpdateSubresource(target.Get(),0,&box,marker,HB_MARKER_WIDTH*4,0);
+        if (scrollStep) return swap->Present(0,0);
         static const auto block = [] {
             std::array<uint32_t,128*128> pixels;
             pixels.fill(0xff38bda4);
@@ -312,7 +376,7 @@ struct Measurement {
         return S_OK;
     }
 
-    HRESULT run(int hz, int seconds, const std::string& mode, bool record, bool motion, DWORD agentPID) {
+    HRESULT run(int hz, int seconds, const std::string& mode, bool record, const std::string& scene, DWORD agentPID) {
         DWORD sessionId = 0;
         PROBE_CHECK(remoteSession(sessionId));
         AgentProcess agent;
@@ -320,7 +384,8 @@ struct Measurement {
         ResourceTrace probeTrace, agentTrace;
         const bool sourceOnly=mode=="source";
         PROBE_CHECK(setup(sourceOnly));
-        if (motion) PROBE_CHECK(prepareMotion());
+        if (scene=="motion") PROBE_CHECK(prepareMotion());
+        if (scene=="scroll") PROBE_CHECK(prepareScroll(hz));
         if (!sourceOnly && mode != "capture") PROBE_CHECK(converter.open(device.Get(),context.Get(),hz,mode=="dxgi"));
         if (mode == "hardware" || mode == "software" || mode == "dxgi")
             PROBE_CHECK(encoder.open(mode != "software",hz,mode=="dxgi" ? device.Get() : nullptr));
@@ -411,7 +476,7 @@ struct Measurement {
                     captured.first,captured.last,
                     generated.samples,generated.sustained(),
                     captured.samples,captured.sustained(),captured.fps(),captured.longRatio(),
-                    captured.duplicates,captured.stale,invalid,mode.c_str(),motion ? "motion" : "block",
+                    captured.duplicates,captured.stale,invalid,mode.c_str(),scene.c_str(),
                     converted.samples,converted.sustained(),encoded.samples,encoded.sustained(),
                     encoded.fps(),encoded.longRatio(),encoder.skipped,encoder.unmatched,encoder.bytes,
                     finalCPU.percent(baseline).c_str());

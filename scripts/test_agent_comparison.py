@@ -172,6 +172,11 @@ class Comparison(unittest.TestCase):
         motion = pair(2)
         motion[0]["scene"] = "motion"
         self.assertEqual(compare([motion])["scene"], "motion")
+        scroll = pair(3)
+        scroll[0]["scene"] = "scroll"
+        self.assertEqual(compare([scroll])["scene"], "scroll")
+        with self.assertRaises(ValueError):
+            compare([scroll, motion])
         self.assertEqual(compare([pair(1)])["scene"], "block")
         with self.assertRaises(ValueError):
             compare([pair(1), motion])
