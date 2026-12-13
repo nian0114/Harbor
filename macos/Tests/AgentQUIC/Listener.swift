@@ -52,6 +52,8 @@ enum Listener {
         if let link {
             var verified = Set<UInt64>()
             var heartbeat = false
+            var stalled: NWConnection?
+            var secondHeartbeat = false
             listener.newConnectionHandler = { connection in
                 connection.stateUpdateHandler = { state in
                     guard case .ready = state else { return }
@@ -59,6 +61,11 @@ enum Listener {
                     guard let meta = connection.metadata(definition:NWProtocolQUIC.definition) as? NWProtocolQUIC.Metadata else { exit(22) }
                     if meta.streamIdentifier != 0 {
                         let id = meta.streamIdentifier
+                        if link == "stall" {
+                            guard id == 2, stalled == nil else { exit(31) }
+                            stalled = connection
+                            return
+                        }
                         guard id % 4 == 2, id < 32, link == "accept" else { connection.cancel(); return }
                         let index = Int(id / 4 + 1)
                         connection.receive(minimumIncompleteLength:65545,maximumLength:65545) { bytes,_,end,error in
@@ -83,12 +90,21 @@ enum Listener {
                                       reply.suffix(16) == Data([3,1,60,7,4,5,6,7,8,9,10,11,12,13,14,15])
                                 else { exit(25) }
                                 heartbeat = true
+                                if link == "stall" {
+                                    DispatchQueue.main.asyncAfter(deadline:.now()+0.5) {
+                                        connection.send(content:Data([2]),completion:.contentProcessed { if $0 != nil { exit(32) } })
+                                        connection.receive(minimumIncompleteLength:16,maximumLength:16) { data,_,_,error in
+                                            secondHeartbeat = error == nil && data?.count == 16 && data?.first == 2
+                                        }
+                                    }
+                                }
                             }
                         }
                         connection.send(content:bytes,completion:.contentProcessed { error in
                             guard error == nil else { exit(21) }
                             DispatchQueue.main.asyncAfter(deadline:.now()+2) {
-                            if link == "accept", verified.count != 8 || !heartbeat { exit(24) }
+                                if link == "accept", verified.count != 8 || !heartbeat { exit(24) }
+                                if link == "stall", stalled == nil || !secondHeartbeat { exit(33) }
                                 connection.cancel()
                                 exit(0)
                             }

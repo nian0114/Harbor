@@ -13,6 +13,8 @@ Byte 0x03 requests the current encoder assessment. Replies on stream 0 follow re
 When no recovery is pending, the oldest unsent picture may wait for QUIC
 capacity for less than one second. At the deadline the Agent ends sharing
 even if the control stream is healthy. An empty queue has no picture deadline.
+Each submitted QUIC picture stream has a separate one-second lifetime from
+submission through acknowledgement. Control traffic cannot extend it.
 
 For downgrade diagnostics Mac sends 0x02 0x03 0x03 and reads three 16-byte replies.
 The first assessment after each heartbeat keeps the original boolean byte.

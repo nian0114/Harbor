@@ -60,7 +60,11 @@ class AgentLink : private QuicClient {
         return true;
     }
     ngtcp2_tstamp deadline=0;
-    std::map<int64_t,std::vector<uint8_t>> pictures;
+    struct InFlight {
+        std::vector<uint8_t> bytes;
+        ngtcp2_tstamp expires;
+    };
+    std::map<int64_t,InFlight> pictures;
     int64_t writing=-1;
     size_t offset=0,retained=0;
 
@@ -68,7 +72,7 @@ class AgentLink : private QuicClient {
         auto& link=*static_cast<AgentLink*>(context);
         auto it=link.pictures.find(id);
         if (it==link.pictures.end() || id==link.writing) return NGTCP2_ERR_CALLBACK_FAILURE;
-        link.retained-=it->second.size();
+        link.retained-=it->second.bytes.size();
         link.pictures.erase(it);
         return 0;
     }
@@ -117,6 +121,13 @@ public:
         return value;
     }
     size_t retainedBytes() const { return retained; }
+#ifdef HARBOR_TEST_AGENT_LINK
+    bool stallPicture=false;
+#endif
+    bool pictureExpired(ngtcp2_tstamp now) const {
+        // Unidirectional stream IDs increase in submission order.
+        return !pictures.empty() && now>=pictures.begin()->second.expires;
+    }
     bool writable() const {
         return ready() && writing<0 && pictures.size()<8 && retained<=8*1024*1024 &&
             ngtcp2_conn_get_streams_uni_left(conn)>0;
@@ -126,7 +137,7 @@ public:
         int64_t id=-1;
         if (ngtcp2_conn_open_uni_stream(conn,&id,nullptr)) return false;
         retained+=frame.size();
-        pictures.emplace(id,std::move(frame));
+        pictures.emplace(id,InFlight{std::move(frame),stamp()+NGTCP2_SECONDS});
         writing=id;
         offset=0;
         return true;
@@ -157,7 +168,8 @@ public:
     }
 
     bool pump() {
-        if (!ready() && stamp()>=deadline) return false;
+        auto now=stamp();
+        if ((!ready() && now>=deadline) || pictureExpired(now)) return false;
         if (stream<0 && ngtcp2_conn_get_handshake_completed(conn)) {
             if (SSL_get_verify_result(tls)!=X509_V_OK || !SSL_get0_peer_certificate(tls) ||
                 ngtcp2_conn_open_bidi_stream(conn,&stream,nullptr)) return false;
@@ -166,7 +178,10 @@ public:
         ngtcp2_ssize used=-1;
         auto pending=stream>=0 && sent<16*(1+replies);
         auto bytes=sent<16 ? nonce : heartbeats[(sent/16-1)%heartbeats.size()].data();
-        auto frame=!pending && writing>=0 ? &pictures.at(writing) : nullptr;
+        auto frame=!pending && writing>=0 ? &pictures.at(writing).bytes : nullptr;
+#ifdef HARBOR_TEST_AGENT_LINK
+        if (stallPicture && offset>0) frame=nullptr;
+#endif
         auto count=ngtcp2_conn_write_stream(conn,nullptr,nullptr,packet,1350,&used,
             frame?NGTCP2_WRITE_STREAM_FLAG_FIN:NGTCP2_WRITE_STREAM_FLAG_NONE,
             frame?writing:(pending?stream:-1),frame?frame->data()+offset:bytes+sent%16,
