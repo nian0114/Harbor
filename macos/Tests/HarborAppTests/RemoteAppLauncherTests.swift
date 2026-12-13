@@ -284,6 +284,43 @@ final class RemoteAppLauncherTests: XCTestCase {
         XCTAssertNil(menu.item(withTitle:L("本次连接的 Helper 应用")))
     }
 
+    func testFavoriteTracksCurrentAliasTargetAcrossRefresh() throws {
+        var options = hb_rd_opts()
+        options.proto = HB_RD_RDP
+        options.port = 3389
+        let session = "127.0.0.1".withCString { options.host = $0; return RdSession(opts:&options) }
+        defer { session.free_() }
+        let favorites = RemoteAppFavorites(dataDir:FileManager.default.temporaryDirectory,hostID:UUID().uuidString)
+        try favorites.update("||edit",add:true)
+        defer { try? FileManager.default.removeItem(at:favorites.file) }
+        let program = NSTextField(string:"draft"), error = NSTextField()
+        let popup = RemoteAppFavoritesMenu(favorites,sheet:HModal(title:"Test"),program:program,
+            arguments:NSTextField(),directory:NSTextField(),error:error,session:session)
+        func refresh(_ path:String) throws {
+            let record = ["id":String(repeating:"a",count:64),"name":"Editor","alias":"Edit","path":path]
+            let data = try JSONEncoder().encode([record])
+            session.allowCatalog(true)
+            session.receiveCatalog("HarborRemoteApps/2 "+data.base64EncodedString(),grant:session.catalogGrant)
+        }
+        let menu = try XCTUnwrap(popup.menu)
+        try refresh("old.exe")
+        popup.menuNeedsUpdate(menu)
+        let index = menu.indexOfItem(withTitle:"||edit")
+        XCTAssertEqual(try XCTUnwrap(menu.item(at:index)).toolTip,"old.exe")
+        try refresh("new.exe")
+        menu.performActionForItem(at:index)
+        XCTAssertEqual(program.stringValue,"draft")
+        XCTAssertFalse(error.stringValue.isEmpty)
+        popup.menuNeedsUpdate(menu)
+        menu.performActionForItem(at:menu.indexOfItem(withTitle:"||edit"))
+        XCTAssertEqual(program.stringValue,"||edit")
+        popup.menuNeedsUpdate(menu)
+        XCTAssertNotNil(menu.item(withTitle:L("取消收藏当前应用")))
+        XCTAssertTrue(popup.validateSelection("||edit"))
+        try refresh("replacement.exe")
+        XCTAssertFalse(popup.validateSelection("||edit"))
+    }
+
     func testOneShotHelperInbox() {
         let text = "HarborRemoteApps/1 WyJDYWxjIiwiRWRpdG9yIl0="
         var inbox = RemoteAppCatalogInbox()

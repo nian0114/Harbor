@@ -50,6 +50,10 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
     private weak var windows: RemoteAppWindows?
     private weak var session: RdSession?
     private var selection: RemoteAppListing?
+    private struct CatalogChoice {
+        let value: String
+        let entry: RemoteAppListing
+    }
     var catalogAllowed: () -> Bool = { false }
     private let search = NSSearchField()
 
@@ -168,8 +172,16 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
         for path in programs {
             let item = menu.addItem(withTitle:path,action:#selector(choose(_:)),keyEquivalent:"")
             item.target = self
-            item.representedObject = path
-            item.toolTip = path
+            if let entry = session?.catalog.entries.first(where: {
+                $0.alias.map { path.caseInsensitiveCompare("||" + $0) == .orderedSame } ?? false
+            }) {
+                item.representedObject = CatalogChoice(value:path,entry:entry)
+                item.toolTip = entry.path.isEmpty ? path : entry.path
+                item.image = entry.icon?.image
+            } else {
+                item.representedObject = path
+                item.toolTip = path
+            }
         }
     }
 
@@ -206,7 +218,8 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
             item.image = entry.icon?.image
             item.toolTip = entry.path
             if let alias = entry.alias {
-                item.representedObject = session == nil ? ("||" + alias) as Any : entry as Any
+                let path = "||" + alias
+                item.representedObject = session == nil ? path as Any : CatalogChoice(value:path,entry:entry) as Any
             } else {
                 item.action = nil
                 let publication = NSMenu()
@@ -264,12 +277,13 @@ final class RemoteAppFavoritesMenu: NSPopUpButton, NSMenuDelegate {
     }
     @objc private func choose(_ sender: NSMenuItem) {
         let path: String
-        if let entry = sender.representedObject as? RemoteAppListing {
-            guard let alias = entry.alias, current(entry) else { return }
-            path = "||" + alias
+        let choice = sender.representedObject as? CatalogChoice
+        if let choice {
+            guard current(choice.entry) else { return }
+            path = choice.value
         } else if let value = sender.representedObject as? String { path = value }
         else { return }
-        selection = sender.representedObject as? RemoteAppListing
+        selection = choice?.entry
         window?.makeFirstResponder(nil)
         program.stringValue = path
         arguments.stringValue = ""
