@@ -237,9 +237,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         capabilityRevision &+= 1
         #if DEBUG
-        if bound, let report = sample?.report, let json = try? JSONEncoder().encode(report) {
-            print("RemoteApp marker " + String(decoding:json,as:UTF8.self))
-        }
+        if bound { sample?.enqueueReport() }
         sample = nil
         #endif
         if bound {

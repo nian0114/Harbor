@@ -370,6 +370,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         SSHAgentService.shared.stop()
         ForwardMgr.shared.stopAll()   /* 摘掉转发会话；enabled 不动 */
         mainWindows.forEach { $0.tabs.forEach { $0.kill() } }
+        #if DEBUG
+        PairedFrameSample.flushReports()
+        #endif
     }
 
     private func item(_ t: String, _ a: Selector?, _ k: String,
