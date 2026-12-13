@@ -201,8 +201,10 @@ final class SessionRecoveryCoordinator {
         }
         let text = vWrappedLabel(String(format:L("Harbor 上次异常退出 · 是否恢复之前的 %d 个标签页与分屏布局？"),pendingTabCount),font:.systemFont(ofSize:12),token:"text")
         let recover = HBtn(L("恢复上次会话"),style:.primary)
+        recover.constrainToContent()
         recover.setAccessibilityIdentifier("session-recover"); recover.onTap = { [weak self] in self?.recover() }
         let ignore = HBtn(L("忽略"),style:.gray)
+        ignore.constrainToContent()
         ignore.setAccessibilityIdentifier("session-recovery-ignore"); ignore.onTap = { [weak self] in self?.ignore() }
         let row = NSStackView(views:[text,recover,ignore]); row.spacing = 10; row.alignment = .centerY
         let banner = NSView(); banner.wantsLayer = true; banner.layer?.hbBg = "content"

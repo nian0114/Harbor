@@ -49,6 +49,34 @@ final class SessionRecoveryTests: AppControllerTestCase {
         let rejected = try XCTUnwrap(FileManager.default.contentsOfDirectory(at:directory,includingPropertiesForKeys:nil).first { $0.lastPathComponent.hasPrefix("session-state-rejected-") })
         XCTAssertEqual(try Data(contentsOf:rejected),bytes)
     }
+    func testEnglishRecoveryBanner() throws { try checkBanner("en",recover:false) }
+    func testChineseRecoveryBanner() throws { try checkBanner("zh_CN",recover:true) }
+    private func checkBanner(_ locale:String,recover:Bool) throws {
+        let saved=(Lang.appliedChoice,Lang.activeCode,Lang.table)
+        defer { Lang.apply(saved.0.rawValue,preferredLanguages:[saved.1],enTable:saved.2) }
+        let root=Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+        Lang.apply(locale,bundle:try XCTUnwrap(Bundle(url:root.appendingPathComponent("Harbor.app"))))
+        let state=layout(),recovery=try start(state)
+        let banner=try XCTUnwrap(descendants(app.win.contentView!).first { $0.accessibilityIdentifier()=="session-recovery-banner" })
+        let buttons=descendants(banner).compactMap { $0 as? HBtn }
+        XCTAssertEqual(buttons.count,2)
+        try ThemeCapture.run(in:app.win,widths:[900]) { name in
+            for button in buttons {
+                let rect=button.convert(button.bounds,to:banner)
+                XCTAssertTrue(banner.bounds.contains(rect),name)
+                XCTAssertGreaterThanOrEqual(rect.width,button.intrinsicContentSize.width,name)
+                XCTAssertGreaterThanOrEqual(rect.height,28,name)
+                let center=button.convert(NSPoint(x:button.bounds.midX,y:button.bounds.midY),to:banner.superview)
+                XCTAssertTrue(banner.hitTest(center)?.isDescendant(of:button) == true,name)
+            }
+            try ThemeCapture.snapshot(banner,name:"recovery-"+locale+"-"+name)
+        }
+        let action=recover ? "session-recover" : "session-recovery-ignore"
+        try XCTUnwrap(buttons.first { $0.accessibilityIdentifier()==action }).performClick(nil)
+        XCTAssertNil(banner.superview)
+        XCTAssertEqual(recovery.pendingTabCount,0)
+        XCTAssertEqual(app.mainWindows.flatMap(\.tabs).filter { $0.id==state.windows[0].tabs[0].id }.count,recover ? 1 : 0)
+    }
     func testDirtyLaunchShowsBannerWithoutStartingSessionsAndKeepsNewWorkOnRecovery() throws {
         let saved = layout(),recovery = try start(saved)
         XCTAssertEqual(app.win.tabs.count,2); XCTAssertEqual(recovery.pendingTabCount,1)
