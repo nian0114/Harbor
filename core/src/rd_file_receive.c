@@ -155,17 +155,28 @@ bool hb__rd_file_sink_write(hb_rd_file_sink *sink,const uint8_t *bytes,size_t le
     }
     sink->done+=length;return true;
 }
+static bool owns_partial(const hb_rd_file_sink *sink,struct stat *held)
+{
+    struct stat named;
+    return sink->fd>=0&&sink->temporary[0]&&!fstat(sink->fd,held)&&
+        !fstatat(sink->parent,sink->temporary,&named,AT_SYMLINK_NOFOLLOW)&&
+        S_ISREG(named.st_mode)&&held->st_dev==named.st_dev&&held->st_ino==named.st_ino;
+}
+static void remove_partial(hb_rd_file_sink *sink)
+{
+    struct stat held;
+    if(owns_partial(sink,&held)&&!unlinkat(sink->parent,sink->temporary,0))sink->temporary[0]=0;
+}
 bool hb__rd_file_sink_finish(hb_rd_file_sink *sink)
 {
     if(!sink||sink->failed||sink->published||sink->done!=sink->expected)return false;
-    struct stat held,named;
-    if(fsync(sink->fd)||fstat(sink->fd,&held)||fstatat(sink->parent,sink->temporary,&named,AT_SYMLINK_NOFOLLOW)||
-       !S_ISREG(named.st_mode)||held.st_dev!=named.st_dev||held.st_ino!=named.st_ino||held.st_size!=(off_t)sink->expected||
+    struct stat held;
+    if(fsync(sink->fd)||!owns_partial(sink,&held)||held.st_size!=(off_t)sink->expected||
        linkat(sink->parent,sink->temporary,sink->parent,sink->name,0)){
         sink->failed=true;return false;
     }
     sink->published=true;
-    unlinkat(sink->parent,sink->temporary,0);sink->temporary[0]=0;
+    remove_partial(sink);
     /* Atomic publication and file fsync are required. Directory fsync is best
      * effort: unsupported directory sync cannot undo an already published file. */
     (void)fsync(sink->parent);return true;
@@ -174,8 +185,9 @@ uint64_t hb__rd_file_sink_done(const hb_rd_file_sink *sink){return sink?sink->do
 void hb__rd_file_sink_free(hb_rd_file_sink *sink)
 {
     if(!sink)return;
+    remove_partial(sink);
     if(sink->fd>=0)close(sink->fd);
-    if(sink->parent>=0){if(sink->temporary[0])unlinkat(sink->parent,sink->temporary,0);close(sink->parent);}
+    if(sink->parent>=0)close(sink->parent);
     free(sink->name);free(sink);
 }
 

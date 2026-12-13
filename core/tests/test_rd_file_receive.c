@@ -160,6 +160,25 @@ int main(void)
     CHECK_EQ_INT(read(fd,got,chunk),chunk);CHECK(!memcmp(data,got,chunk));CHECK_EQ_INT(read(fd,got,chunk),17);CHECK(!memcmp(data,got,17));close(fd);free(got);
     CHECK(hb__rd_file_sink_new(target,0)==NULL);
     sink=hb__rd_file_sink_new(empty,0);CHECK(sink!=NULL);CHECK(hb__rd_file_sink_finish(sink));hb__rd_file_sink_free(sink);CHECK_EQ_INT(lstat(empty,&stat),0);CHECK_EQ_INT(stat.st_size,0);unlink(empty);
+    /* A moved partial can be replaced before cancellation or publication. */
+    for(int finish=0;finish<2;finish++){
+        sink=hb__rd_file_sink_new(empty,4);CHECK(sink!=NULL);
+        CHECK(hb__rd_file_sink_write(sink,(const BYTE *)"data",4));
+        DIR *dir=opendir(root);CHECK(dir!=NULL);
+        char partial[PATH_MAX]={0};struct dirent *entry;
+        while(dir&&(entry=readdir(dir)))if(strstr(entry->d_name,".partial"))
+            snprintf(partial,sizeof partial,"%s/%s",root,entry->d_name);
+        if(dir)closedir(dir);
+        snprintf(moved,sizeof moved,"%s/moved",root);
+        CHECK_EQ_INT(rename(partial,moved),0);
+        fd=open(partial,O_CREAT|O_EXCL|O_WRONLY,0600);CHECK(fd>=0);
+        CHECK_EQ_INT(write(fd,"keep",4),4);close(fd);
+        if(finish)CHECK(!hb__rd_file_sink_finish(sink));
+        hb__rd_file_sink_free(sink);
+        fd=open(partial,O_RDONLY);CHECK(fd>=0);
+        if(fd>=0){CHECK_EQ_INT(read(fd,data,4),4);CHECK(!memcmp(data,"keep",4));close(fd);}
+        CHECK(access(empty,F_OK)!=0);unlink(partial);unlink(moved);
+    }
     /* Short/oversized/cancelled transfers never publish or leave partials. */
     sink=hb__rd_file_sink_new(empty,10);CHECK(sink!=NULL);CHECK(hb__rd_file_sink_write(sink,data,4));CHECK(!hb__rd_file_sink_finish(sink));hb__rd_file_sink_free(sink);CHECK(access(empty,F_OK)!=0);
     sink=hb__rd_file_sink_new(empty,10);CHECK(sink!=NULL);CHECK(!hb__rd_file_sink_write(sink,data,11));CHECK(!hb__rd_file_sink_write(sink,data,10));CHECK(!hb__rd_file_sink_finish(sink));hb__rd_file_sink_free(sink);
