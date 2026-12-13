@@ -117,6 +117,23 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         while (ssh.onboarding != nil || ssh.conn.verifiedEndpointIdentity.isEmpty),Date()<deadline { pump() }
         XCTAssertNil(ssh.onboarding); XCTAssertFalse(ssh.conn.verifiedEndpointIdentity.isEmpty)
         let identity=try XCTUnwrap(ssh.session?.inputIdentity); _=source.rename("Already renamed SSH tab")
+        let workdir = home.appendingPathComponent("working tree")
+        try FileManager.default.createDirectory(at:workdir,withIntermediateDirectories:false)
+        func shellState(_ name:String) throws -> String {
+            let path = home.appendingPathComponent(name)
+            let command = "printf '%s\\n%s\\n' \"$$\" \"$PWD\" > \"$HOME/\(name)\"\n"
+            hb_session_write(ssh.session?.sess,command,command.utf8.count)
+            let until = Date(timeIntervalSinceNow:4)
+            while Date()<until {
+                if let state = try? String(contentsOf:path),state.hasSuffix("\n") { return state }
+                pump()
+            }
+            return try String(contentsOf:path)
+        }
+        let cd = "cd \"$HOME/working tree\"\n"
+        hb_session_write(ssh.session?.sess,cd,cd.utf8.count)
+        let initialShell = try shellState("before")
+        XCTAssertTrue(initialShell.hasSuffix("/working tree\n"))
         let (_,design)=try design(); try press("collaboration-new-member",design)
         let popup:NSPopUpButton=try find("collaboration-member-binding",in:design.view)
         let index=try XCTUnwrap(popup.itemTitles.firstIndex { $0.hasPrefix(source.title+" · ") })
@@ -173,6 +190,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         let reconnect = Date(timeIntervalSinceNow:6)
         while design.board.snapshot.availability[member.id]?.connected != true, Date()<reconnect { pump() }
         XCTAssertTrue(design.board.snapshot.availability[member.id]?.connected == true)
+        XCTAssertFalse(design.board.snapshot.availability[member.id]?.contractAcknowledged ?? true)
         let replay = """
         \(cli) hello &&
         \(cli) pending | python3 -Ic 'import json,sys; assert [m["id"] for m in json.load(sys.stdin)["messages"]] == ["\(queued.id)"]' &&
@@ -203,6 +221,8 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         let restart = Date(timeIntervalSinceNow:6)
         while design.board.snapshot.availability[member.id]?.connected != true, Date()<restart { pump() }
         XCTAssertTrue(design.board.snapshot.availability[member.id]?.connected == true)
+        XCTAssertFalse(design.board.snapshot.availability[member.id]?.contractAcknowledged ?? true)
+        XCTAssertEqual(try shellState("after"),initialShell)
         XCTAssertEqual(design.board.snapshot.messages.last?.deliveries[member.id],.acknowledged)
         XCTAssertEqual(ssh.session?.inputIdentity,identity)
         source.kill()
