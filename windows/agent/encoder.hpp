@@ -28,7 +28,7 @@ static int64_t now() {
 
 #define MF_CHECK(call) do { const HRESULT hr_=(call); if (FAILED(hr_)) return hr_; } while (0)
 struct Encoder {
-    using Sink=std::function<bool(std::span<const uint8_t>,uint64_t,uint64_t)>;
+    using Sink=std::function<bool(std::span<const uint8_t>,uint64_t,uint64_t,int)>;
     HRESULT setBitrate(unsigned mbps) {
         ComPtr<ICodecAPI> codec;
         MF_CHECK(transform.As(&codec));
@@ -187,7 +187,7 @@ struct Encoder {
         sampleClock.accepted(periods);
         if (events) --credits;
         // MF can return warm-up samples after the sharing sink has been enabled.
-        return pending.submit(pts,serial,captured,refresh,bool(sink)) ? S_OK : MF_E_BUFFERTOOSMALL;
+        return pending.submit(pts,serial,captured,refresh,bool(sink),rate/periods) ? S_OK : MF_E_BUFFERTOOSMALL;
     }
 
     HRESULT pull(Cadence& stats) {
@@ -214,7 +214,8 @@ struct Encoder {
         MF_CHECK(sample->GetTotalLength(&length));
         int64_t captured=0;
         bool refresh=false,share=false;
-        auto serial = pending.take(pts,&captured,&refresh,&share);
+        int tier=0;
+        auto serial = pending.take(pts,&captured,&refresh,&share,&tier);
         if (!serial || !length) { ++unmatched; return S_OK; }
         if (recording != INVALID_HANDLE_VALUE) MF_CHECK(record(sample.Get()));
         if (share && sink) {
@@ -224,7 +225,7 @@ struct Encoder {
             BYTE* data=nullptr;
             DWORD size=0;
             MF_CHECK(buffer->Lock(&data,nullptr,&size));
-            bool ok=captured>=0 && encoded>=captured && sink({data,size},captured*100,encoded*100);
+            bool ok=captured>=0 && encoded>=captured && sink({data,size},captured*100,encoded*100,tier);
             MF_CHECK(buffer->Unlock());
             if (!ok) return E_ABORT;
         }
