@@ -208,7 +208,7 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         XCTAssertEqual(library.icon,"user")
         menu.performActionForItem(at:index)
         XCTAssertTrue(app.win.tabs[app.win.selTab] === tab)
-        XCTAssertEqual(lines().first.map(String.init),attachment.introduction)
+        XCTAssertEqual(lines().first.map(String.init),"\u{1b}[200~" + attachment.introduction + "\u{1b}[201~")
         send(.unknown);send(.idle);pump()
         XCTAssertEqual(lines().count,1)
         let hello=Process()

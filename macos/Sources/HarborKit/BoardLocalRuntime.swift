@@ -9,6 +9,23 @@ public final class BoardLocalRuntime {
         public let memberID:UUID,processIdentity:UUID,binding:CollaborationGraph.Binding
         public let directory:URL,contract:URL,helper:URL,contractText:String
         public var command:String { BoardLocalRuntime.quote(helper.path) }
+        public func noticeText(_ notice: CollaborationBoard.Notice) -> String {
+            let hint: String
+            switch notice {
+            case .introduction: hint = introduction
+            case .task(let work, let ticket):
+                hint = "Harbor assignment \(ticket.uuidString). Read \(helper.path) task \(work.uuidString) and verify the ticket before working."
+            case .message(let message):
+                hint = "Harbor message \(message.uuidString). Use \(helper.path) read \(message.uuidString) then acknowledge after reading."
+            }
+            return hint
+        }
+        public func claudeNoticeLine(_ notice: CollaborationBoard.Notice) -> String? {
+            let hint = noticeText(notice)
+            guard hint.rangeOfCharacter(from:.controlCharacters) == nil else { return nil }
+            // Delimit long pastes so Claude treats the trailing Return as submit.
+            return "\u{1b}[200~" + hint + "\u{1b}[201~\r"
+        }
         public var introduction:String { "Read the Harbor collaboration contract at " + contract.path + ". Run its hello command before using this channel. This is communication setup, not permission to start a task." }
     }
     private let board:CollaborationBoard,executable:URL,base:URL,socket=BoardSocket()

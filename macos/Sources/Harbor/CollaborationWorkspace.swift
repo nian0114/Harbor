@@ -574,19 +574,10 @@ final class CollaborationWorkspace:NSObject {
         guard hook.sample(observation,inputGeneration:generation)?.input == .idle,
               let notice=try board.notice(member:id,process:observation.identity,manual:manual,
                                           alreadySent:sentNotices[attachment.directory] ?? [],at:Date()) else { return false }
-        let hint:String
-        switch notice {
-        case .introduction: hint=attachment.introduction
-        case .task(let work, let ticket):
-            hint="Harbor assignment \(ticket.uuidString). Read \(attachment.helper.path) task \(work.uuidString) and verify the ticket before working."
-        case .message(let message):
-            hint="Harbor message \(message.uuidString). Use \(attachment.helper.path) read \(message.uuidString) then acknowledge after reading."
-        }
-        guard !hint.contains("\n"), !hint.contains("\r"), session === leaf.session, session.alive,
+        guard let line = attachment.claudeNoticeLine(notice), session === leaf.session, session.alive,
               session.foregroundAgentProcess == observation,
               hb_session_input_generation(session.sess) == generation,
               hook.sample(observation,inputGeneration:generation)?.input == .idle else { return false }
-        let line=hint+"\r"
         guard line.withCString({ hb_session_queue_notice(session.sess,generation,$0,line.utf8.count) }) else { return false }
         sentNotices[attachment.directory,default:[]].insert(notice)
         if case .message(let message)=notice { try board.delivered(message,to:id) }

@@ -166,7 +166,7 @@ final class ClaudeHookTests: XCTestCase {
         ])
         let server = try LoopbackHTTPServer { request in
             guard request.path.hasPrefix("/v1/messages") else { return .init(status:404) }
-            let answer = awaitIdle && !String(decoding:request.body,as:UTF8.self).contains("harbor-write-request") ? reply : stream
+            let answer = awaitIdle && !String(decoding:request.body,as:UTF8.self).contains("Harbor assignment ") ? reply : stream
             return .init(headers:["Content-Type":"text/event-stream"],body:Data(answer.utf8))
         }
         defer { server.stop() }
@@ -209,6 +209,30 @@ final class ClaudeHookTests: XCTestCase {
         var buffer = [UInt8](repeating:0,count:8192)
         let deadline = ContinuousClock.now + .seconds(awaitIdle ? 80 : 12)
         var generation: UInt64 = 0
+        var graph = CollaborationGraph()
+        var member = CollaborationGraph.Member(name:"Interactive",binding:.init(tabID:UUID(),paneID:UUID()))
+        member.tool = .claude
+        var work = CollaborationGraph.Work(name:"Review fixture")
+        work.assignments = [.init(memberID:member.id)]
+        graph.members = [member]
+        graph.works = [work]
+        let board = try CollaborationBoard(directory:home.appendingPathComponent("board"),initialGraph:graph)
+        defer { board.close() }
+        let runtime = BoardLocalRuntime(board:board,executable:URL(fileURLWithPath:harbor))
+        defer { runtime.stop() }
+        var expectedLine: String?
+        if awaitIdle {
+            try runtime.synchronize([member.id:process])
+            let hello = Process()
+            hello.executableURL = try XCTUnwrap(runtime.attachments[member.id]?.helper)
+            hello.arguments = ["hello"]
+            hello.standardOutput = FileHandle.nullDevice
+            try hello.run()
+            hello.waitUntilExit()
+            XCTAssertEqual(hello.terminationStatus,0)
+            try board.setAutomatic(true)
+            XCTAssertNil(try board.notice(member:member.id,process:process.identity,manual:false,alreadySent:[],at:Date()))
+        }
         var transcript = Data()
         var confirmed = false
         var permissionSince: ContinuousClock.Instant?
@@ -235,23 +259,39 @@ final class ClaudeHookTests: XCTestCase {
             let state = observation?.input
             if awaitIdle && generation == 0 && state == .idle {
                 XCTAssertNotNil(observation?.completedAt)
-                let prompt = Data("harbor-write-request".utf8)
+                var state = try XCTUnwrap(board.snapshot.availability[member.id])
+                state.input = .idle
+                state.agentVerified = true
+                try board.updateAvailability(member:member.id,state,at:Date())
+                let notice = try XCTUnwrap(board.notice(member:member.id,process:process.identity,manual:false,alreadySent:[],at:Date()))
+                let ticket = try XCTUnwrap(board.snapshot.engine.runs[work.id]?.tickets.first)
+                XCTAssertEqual(notice,.task(work:work.id,ticket:ticket.id))
+                let attachment = try XCTUnwrap(runtime.attachments[member.id])
+                expectedLine = attachment.noticeText(notice)
+                let prompt = Data(try XCTUnwrap(attachment.claudeNoticeLine(notice)).utf8)
                 XCTAssertEqual(prompt.withUnsafeBytes { write(master,$0.baseAddress,prompt.count) },prompt.count)
+                XCTAssertNil(try board.notice(member:member.id,process:process.identity,manual:false,alreadySent:[notice],at:Date()))
                 generation += 1
                 XCTAssertNotEqual(hook.sample(process,inputGeneration:generation)?.input,.idle)
-                Thread.sleep(forTimeInterval:0.2)
-                XCTAssertEqual(write(master,"\r",1),1)
             }
             if let permissionSince {
                 guard state == .permission else { return XCTFail("Permission wait cleared without a decision") }
                 guard ContinuousClock.now - permissionSince >= .seconds(1) else { continue }
                 XCTAssertEqual(generation,awaitIdle ? 1 : 0)
+                if let expectedLine {
+                    let messages = try server.requests.filter { $0.path.hasPrefix("/v1/messages") }.map {
+                        let json = try XCTUnwrap(JSONSerialization.jsonObject(with:$0.body) as? [String:Any])
+                        return String(describing:json["messages"] ?? "")
+                    }
+                    XCTAssertTrue(messages.contains { $0.contains(expectedLine) })
+                    XCTAssertEqual(board.snapshot.engine.runs[work.id]?.tickets.count,1)
+                }
                 XCTAssertFalse(FileManager.default.fileExists(atPath:project.appendingPathComponent("fixture.txt").path))
                 return
             }
             if state == .permission { permissionSince = .now }
         }
-        XCTFail("No sustained permission wait. Workspace confirmed: \(confirmed), CLI running: \(child.isRunning), generation: \(generation), state: \(String(describing:hook.sample(process,inputGeneration:generation)?.input))")
+        XCTFail("No sustained permission wait. Messages: \(server.requests.filter { $0.path.hasPrefix("/v1/messages") }.count), workspace confirmed: \(confirmed), CLI running: \(child.isRunning), generation: \(generation), state: \(String(describing:hook.sample(process,inputGeneration:generation)?.input))")
     }
 
     func testLocalClaudeStartup() throws {
