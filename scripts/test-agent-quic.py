@@ -167,9 +167,13 @@ def main():
                       help="reset one live picture stream with 5%% packet loss and jitter")
     mode.add_argument("--adaptive",action="store_true")
     mode.add_argument("--motion",action="store_true")
+    mode.add_argument("--motion-expiry",action="store_true",
+                      help="combine high motion with deadline-based picture recovery")
     mode.add_argument("--expiry",action="store_true")
     parser.add_argument("--seconds",type=int,choices=(6,60),default=6)
     args = parser.parse_args()
+    args.motion = args.motion or args.motion_expiry
+    args.expiry = args.expiry or args.motion_expiry
     args.reset = args.reset or args.loss_reset
     args.adaptive = args.adaptive or args.motion or args.expiry
     if (args.reset or args.adaptive) and not args.app:
