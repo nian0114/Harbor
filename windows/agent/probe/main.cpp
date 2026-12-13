@@ -41,6 +41,7 @@ static int encoderCount(UINT32 flags) {
 #include "../capture.hpp"
 
 #include "measurement.hpp"
+#include "color_test.hpp"
 
 static int capabilities() {
     ComPtr<ID3D11Device> device;
@@ -81,6 +82,7 @@ static int parse(const char *text) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 2 && std::strcmp(argv[1], "--color-test") == 0) return probe::colorTest();
     if (argc == 2 && std::strcmp(argv[1], "--version") == 0) {
         std::puts("HarborProbe " HB_VERSION);
         return 0;
