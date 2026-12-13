@@ -5,6 +5,15 @@
 
 int main() {
     using namespace probe;
+    Cadence bounds{60,ticks,2*ticks};
+    bounds.add(60,ticks-1);
+    bounds.add(61,ticks);
+    bounds.add(61,ticks+1);
+    bounds.add(60,ticks+2);
+    bounds.add(120,2*ticks-1);
+    bounds.add(121,2*ticks);
+    assert(bounds.first==61 && bounds.last==120 && bounds.samples==2);
+    assert(bounds.firstTime==ticks && bounds.lastTime==2*ticks-1);
     SharedOutputCounts counts;
     counts.record(true,120,100);
     counts.record(true,120,100);

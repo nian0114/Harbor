@@ -126,11 +126,16 @@ final class AgentVideoTests: XCTestCase {
                 if frame == tier*5 { XCTAssertEqual(sample.report.receiverIssues,[.duration]) }
             }
             XCTAssertEqual(sample.report.receiverIssues,[])
+            XCTAssertEqual(sample.report.firstMarker,UInt32(tier+1))
+            XCTAssertEqual(sample.report.lastMarker,UInt32(60*tier))
+            XCTAssertEqual(try XCTUnwrap(sample.report.firstCaptureSeconds),12-1.032,accuracy:0.000001)
+            XCTAssertEqual(try XCTUnwrap(sample.report.lastCaptureSeconds),71-1/Double(tier)-1.032,accuracy:0.000001)
             var stale = sample
             let next = UInt64(60*tier+1)
             stale.submit(next,marker:UInt32(next),hd:true,times:.init(capture:78.968))
             stale.presented(next,at:80,link:link)
             XCTAssertEqual(stale.report.latencyVerdict,.inconclusive)
+            XCTAssertEqual(stale.report.lastMarker,UInt32(next))
             XCTAssertEqual(stale.report.latencyCount,sample.report.latencyCount)
             sample.display.observe(id:2,builtin:false,maxHz:60,contained:true,visible:true,powerSaving:false)
             sample.encoding.observe(encoder:2,tier:30,capability:nil)

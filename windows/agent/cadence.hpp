@@ -191,6 +191,7 @@ struct Cadence {
     int64_t start, end;
     uint32_t last = 0, samples = 0, duplicates = 0, stale = 0, longIntervals = 0;
     int64_t firstTime = 0, lastTime = 0;
+    uint32_t first = 0;
 
     void add(uint32_t id, int64_t time) {
         if (time < start || time >= end || !id) return;
@@ -202,7 +203,7 @@ struct Cadence {
             ++stale;
             return;
         }
-        if (!samples) firstTime = time;
+        if (!samples) { firstTime = time; first = id; }
         else if ((time-lastTime)*2*target > 3*ticks) ++longIntervals;
         ++samples;
         lastTime = time;

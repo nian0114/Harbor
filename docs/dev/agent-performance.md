@@ -58,6 +58,10 @@
 
 ## M10 配对窗口诊断
 
+对照同一轮探针时，Windows 的 `firstSubmittedMarker`、`lastSubmittedMarker` 是测量期内提交的首尾帧号，`firstSubmitQPC100ns`、`lastSubmitQPC100ns` 是对应的提交返回时间，除以 10,000,000 得到秒。`firstCapturedMarker` 和 `lastCapturedMarker` 来自探针自身 WGC，空样本为零。Mac 的 `firstMarker` 和 `lastMarker` 取自预热后实际呈现的有效画面，`firstCaptureSeconds` 和 `lastCaptureSeconds` 为对应帧的 Windows 采集时间，单位为秒。没有样本时省略这些字段。
+
+先核对采集和提交的时间范围，再比较帧号。两端预热和窗口绑定时刻不同，首尾差值可能包括尚未绑定或已结束采样的时间。首尾帧号不能单独证明丢帧发生在哪一环节。
+
 单轮标记报告的 `receiverIssues` 列出 Mac 端未达到的条件。屏幕、硬件编码和目标档位分别对应 `display`、`hardware`、`tier`。尺寸不符为 `resolution`，标记不可读或样本被拒绝为 `marker`。按 60 秒包含 1 秒预热计算，测量跨度加一个目标帧周期不足 59 秒记为 `duration`。实际帧率低于 T − 0.5 记为 `fps`，丢帧率缺失或达到 1% 记为 `loss`，长间隔比例达到 1% 记为 `longIntervals`。时钟偏移样本与呈现时间相隔超过 6 秒时不计入延迟。延迟样本不全或 P95 上界超过 50 ms 记为 `latency`。
 
 空数组仅表示本轮接收端检查没有发现问题。跨机验收还要核对 Windows 源帧与编码记录、会话环境、每场景三轮结果、稳定性与故障恢复。
