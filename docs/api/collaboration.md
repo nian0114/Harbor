@@ -369,6 +369,18 @@ The configuration is scoped to that socket and work. Reconnection requires
 a new configuration. Existing sessions can keep using the manual task command.
 This hook never reports PTY readiness or submits a prompt.
 
+With an active ticket, task replies include the board UUID in `channel`
+and other participants of the same work in `peerIDs`. Their role prompts
+remain private. The SSH hook adds a `delivery` draft for confirmed execution
+and audit tickets on boards providing these fields. Its `command` references
+the interpreter, client and socket through launch-scoped environment variables.
+Its `stdin` is a BoardPost with a blank summary. Check the recipients before
+submitting. The draft combines peers and direct downstream participants in
+order, removing duplicates. An empty list uses work scope. Fill the summary
+only after completing the work. The message ID is UUIDv5 with the ticket UUID
+as namespace and `harbor-delivery` as name. Retry only the identical post.
+Reassignment or rework issues a new ticket and therefore a different ID.
+
 ## Local Claude Code events
 
 New local Claude members launched by Harbor use a per-launch inline

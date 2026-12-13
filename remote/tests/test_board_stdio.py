@@ -95,6 +95,26 @@ class BoardStdioTests(unittest.TestCase):
         self.assertEqual(self.bridge.wait(timeout=3), 0)
         self.assertEqual(json.loads(run("Harbor task"))["decision"], "block")
 
+    def test_delivery_draft_uses_current_ticket_and_unique_recipients(self):
+        peer, reviewer = (str(uuid.uuid4()).upper() for _ in range(2))
+        task = dict(channel=str(uuid.uuid4()), peerIDs=[peer],
+                    deliveryTargets=[dict(memberIDs=[peer.lower(), reviewer])])
+        ticket = dict(id=str(uuid.uuid4()), workID=str(uuid.uuid4()), round=1)
+        draft = board.delivery_context(task, ticket)
+        self.assertEqual(board.delivery_context(task, ticket), draft)
+        self.assertNotIn(str(self.path), json.dumps(draft))
+        self.assertIn('"$HARBOR_SSH_BOARD_SOCKET"', draft["command"])
+        self.assertEqual(draft["stdin"]["recipients"], [peer, reviewer])
+        self.assertEqual(draft["stdin"]["summary"], "")
+        ticket.update(id=str(uuid.uuid4()), round=2)
+        repair = board.delivery_context(task, ticket)["stdin"]
+        self.assertNotEqual(repair["id"], draft["stdin"]["id"])
+        self.assertEqual(repair["ticketID"], ticket["id"])
+        self.assertEqual(repair["round"], 2)
+        ticket["round"] = True
+        with self.assertRaises(ValueError):
+            board.delivery_context(task, ticket)
+
     def test_disconnect_during_partial_request(self):
         with socket.socket(socket.AF_UNIX) as client:
             client.connect(str(self.path))

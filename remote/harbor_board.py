@@ -112,8 +112,31 @@ def claude_settings(args):
         sys.executable, "-I", os.path.abspath(__file__), "--socket", args.socket,
         "claude-prompt", str(args.id)))
     hook = {"type": "command", "command": command, "timeout": 15}
-    print(json.dumps({"hooks": {"UserPromptSubmit": [{"hooks": [hook]}]}}))
+    env = {"HARBOR_SSH_BOARD_PYTHON": sys.executable, "HARBOR_SSH_BOARD_CLIENT": os.path.abspath(__file__),
+           "HARBOR_SSH_BOARD_SOCKET": args.socket}
+    print(json.dumps({"env": env, "hooks": {"UserPromptSubmit": [{"hooks": [hook]}]}}))
     return 0
+
+
+def delivery_context(task, ticket):
+    ticket_id = uuid.UUID(ticket["id"])
+    if type(ticket["round"]) is not int or not 1 <= ticket["round"] <= 1000000:
+        raise ValueError("invalid round")
+    channel = uuid.UUID(task["channel"])
+    recipients = list(task["peerIDs"])
+    for target in task["deliveryTargets"]:
+        recipients.extend(target["memberIDs"])
+    recipients = list(dict.fromkeys(str(uuid.UUID(item)).upper() for item in recipients))
+    if len(recipients) > 256:
+        raise ValueError("select recipients manually")
+    draft = dict(id=str(uuid.uuid5(ticket_id, "harbor-delivery")).upper(), channel=str(channel).upper(),
+                 workID=ticket["workID"], round=ticket["round"], ticketID=ticket["id"], kind="deliver",
+                 audience="members" if recipients else "work", recipients=recipients,
+                 summary="", evidence=[], blocker=False)
+    return {"command": '"$HARBOR_SSH_BOARD_PYTHON" -I "$HARBOR_SSH_BOARD_CLIENT" --socket "$HARBOR_SSH_BOARD_SOCKET" post',
+            "stdin": draft,
+            "instructions": "Only after completing the assignment, verify recipients and fill summary. "
+                            "Send the JSON on stdin. Retry the identical message only if the receipt is missing."}
 
 
 def claude_prompt(args):
@@ -132,10 +155,12 @@ def claude_prompt(args):
         if (reply.get("ok") is not True or ticket.get("ownerConfirmed") is not True
                 or uuid.UUID(ticket.get("workID", "")) != args.id):
             raise ValueError("no current ticket")
+        if task.get("channel") and task.get("work", {}).get("kind") in ("execution", "audit"):
+            task["delivery"] = delivery_context(task, ticket)
         context = json.dumps(task, ensure_ascii=False, separators=(",", ":"))
         if len(context.encode()) > 64000:
             raise ValueError("use the task command for large assignments")
-    except (OSError, ValueError, EOFError, AttributeError, TypeError, RecursionError):
+    except (OSError, ValueError, EOFError, AttributeError, TypeError, KeyError, RecursionError):
         print(json.dumps({"decision": "block", "reason": "Harbor task unavailable. Check the assignment and SSH connection."}))
         return 0
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "UserPromptSubmit",

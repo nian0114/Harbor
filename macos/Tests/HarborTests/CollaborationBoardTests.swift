@@ -102,6 +102,8 @@ final class CollaborationBoardTests:XCTestCase {
         graph.edges=[.init(from:source,to:audit.id),.init(from:source,to:review.id),.init(from:review.id,to:end.id)]
         try board.updateGraph(graph)
         XCTAssertNil(try board.task(source,credential:credentials[0]).deliveryTargets)
+        XCTAssertNil(try board.task(source,credential:credentials[0]).channel)
+        XCTAssertNil(try board.task(source,credential:credentials[0]).peerIDs)
         _=try board.claim(at:now)
         let task=try board.task(source,credential:credentials[0])
         XCTAssertEqual(task.deliveryTargets,[.init(workID:review.id,memberIDs:[ids[1]]),.init(workID:audit.id,memberIDs:[ids[2]])])
@@ -120,6 +122,8 @@ final class CollaborationBoardTests:XCTestCase {
         try board.updateGraph(graph)
         let ticket=try XCTUnwrap(try board.claim(at:now).first)
         let active=try board.task(ticket.workID,credential:credentials[0])
+        XCTAssertEqual(active.channel,graph.id)
+        XCTAssertEqual(active.peerIDs,[])
         XCTAssertEqual(active.deliveryTargets,[.init(workID:review.id,memberIDs:graph.members.dropFirst().map(\.id))])
         XCTAssertNil(active.repairTarget)
         var delivery=BoardPost(channel:graph.id,workID:ticket.workID,round:ticket.round,kind:.deliver,summary:"Delivery")
