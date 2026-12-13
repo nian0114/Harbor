@@ -5,8 +5,19 @@
 typedef struct { hb_sshd ssh;const char *known[1]; } sftp_fixture;
 void *hb_test_sshd_start(int *status)
 {
+    return hb_test_sshd_start_home(status,NULL);
+}
+void *hb_test_sshd_start_home(int *status,const char *home)
+{
     sftp_fixture *fixture=calloc(1,sizeof *fixture);
     if(!fixture){*status=-1;return NULL;}
+    if(home){
+        if(strncmp(home,"/tmp/hb-board-",14) || strlen(home)>64 ||
+           strspn(home+14,"0123456789ABCDEF-")!=strlen(home+14)){
+            *status=-1;free(fixture);return NULL;
+        }
+        snprintf(fixture->ssh.extra_cfg,sizeof fixture->ssh.extra_cfg,"SetEnv HOME=%s\n",home);
+    }
     *status=hb_sshd_start(&fixture->ssh);
     if(*status){hb_sshd_stop(&fixture->ssh);free(fixture);return NULL;}
     fixture->known[0]=fixture->ssh.khline;

@@ -9929,6 +9929,24 @@ msgstr "Other sessions need individual authentication or startup"
 msgid "对讲机 · 本地通道不可用"
 msgstr "Board · Local channel unavailable"
 
+msgid "连接远端对讲机"
+msgstr "Connect remote board"
+
+msgid "断开远端对讲机"
+msgstr "Disconnect remote board"
+
+msgid "复制远端 hello 命令"
+msgstr "Copy remote hello command"
+
+msgid "当前 SSH 会话无法打开远端对讲机"
+msgstr "This SSH session cannot open a remote board"
+
+msgid "对讲机 · 正在连接远端助手"
+msgstr "Board · Connecting to remote helper"
+
+msgid "对讲机 · 通道已关闭，请检查远端助手"
+msgstr "Board · Channel closed. Check the remote helper."
+
 msgid "对讲机 · 远端通道待接入"
 msgstr "Board · Remote channel not connected"
 
