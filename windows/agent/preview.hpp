@@ -10,6 +10,7 @@
 #include <openssl/sha.h>
 #include <memory>
 #include "conversion.hpp"
+#include "hdr.hpp"
 
 namespace harbor {
 namespace cap = ABI::Windows::Graphics::Capture;
@@ -287,7 +288,8 @@ class Preview {
         auto rect=previewBounds(size.Width,size.Height);
         return MoveWindow(canvas,rect.x,rect.y,rect.width,rect.height,TRUE);
     }
-    static constexpr auto format = dx::DirectXPixelFormat_B8G8R8A8UIntNormalized;
+    dx::DirectXPixelFormat format = dx::DirectXPixelFormat_B8G8R8A8UIntNormalized;
+    std::unique_ptr<HDRConverter> toneMap;
 
     template<class T> static void close(ComPtr<T>& object) {
         ComPtr<ABI::Windows::Foundation::IClosable> closer;
@@ -334,7 +336,7 @@ public:
         return encoding ? encoding->status() : L"Encoding unavailable. Native RDP active.";
     }
     void acknowledgeArrival() { arrived->queued=false; }
-    HRESULT start(IGraphicsCaptureItem* item, HWND output,bool encode,uint64_t generation,bool test120) {
+    HRESULT start(IGraphicsCaptureItem* item, HWND output,bool encode,uint64_t generation,bool test120,bool hdr) {
         closed.Attach(new Closed);
         HB_TRY(item->add_Closed(closed.Get(),&cookie));
         watched=item;
@@ -344,6 +346,11 @@ public:
         if (!fit()) return E_FAIL;
         HB_TRY(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,
             D3D11_CREATE_DEVICE_BGRA_SUPPORT,nullptr,0,D3D11_SDK_VERSION,&device,nullptr,&context));
+        if (hdr) {
+            format=dx::DirectXPixelFormat_R16G16B16A16Float;
+            toneMap=std::make_unique<HDRConverter>();
+            if (!toneMap->open(device.Get(),size.Width,size.Height)) return E_FAIL;
+        }
         ComPtr<IDXGIDevice> gpu;
         ComPtr<IDXGIAdapter> adapter;
         ComPtr<IDXGIFactory2> factory;
@@ -424,6 +431,11 @@ public:
         HB_TRY(frame->get_Surface(&surface));
         HB_TRY(surface.As(&access));
         HB_TRY(access->GetInterface(IID_PPV_ARGS(&source)));
+        if (toneMap) {
+            auto mapped=toneMap->convert(device.Get(),context.Get(),source.Get());
+            if (!mapped) return E_FAIL;
+            source=mapped;
+        }
         if (!retry) {
             HB_TRY(swap->GetBuffer(0,IID_PPV_ARGS(&back)));
             context->CopyResource(back.Get(),source.Get());
