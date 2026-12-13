@@ -74,7 +74,7 @@ class LocalEncoding {
     probe::IdleRefresh idle;
     ComPtr<IMFMediaBuffer> latest;
     int boostedMbps=0;
-    probe::ProcessCPU baseline;
+    probe::TrialCPU cpu;
     probe::CaptureOffers offers;
     probe::Cadence completed{};
     probe::TrialWindow trial;
@@ -132,9 +132,6 @@ public:
         return true;
     }
     std::wstring status() const {
-        probe::ProcessCPU cpu;
-        cpu.sample();
-        auto percent=cpu.percent(baseline);
         std::wstring state;
         switch (assessment()) {
         case probe::Trial::warming: state=L"Warm-up"; break;
@@ -147,13 +144,18 @@ public:
         return std::wstring(hardware?L"Hardware":L"Software")+L" H.264   "+
             std::to_wstring(tier)+L" FPS target   "+state+L"   "+
             std::to_wstring(rate)+L" FPS   CPU "+
-            (percent=="null"?L"--":std::to_wstring(int(std::stod(percent)))+L"%")+
+            (cpu.percent<0?L"--":std::to_wstring(int(cpu.percent))+L"%")+
             L"   "+std::to_wstring(bitrate.mbps)+(fixed?L" Mbps fixed":L" Mbps target");
     }
     HRESULT poll() {
-        if (!baseline.time && now()>=completed.start) baseline.sample();
         HB_TRY(encoder.poll(completed));
+        const auto previous=trial.start;
         trial.update(tier,now()-startTime,offers.count,completed.samples,busy);
+        if (trial.start!=previous) {
+            probe::ProcessCPU current;
+            current.sample();
+            cpu.sample(current.time,current.used);
+        }
         if (!hardware && pendingSink && latest && idle.activateSoftware(assessment(),cadence.last,now())) {
             encoder.sink=std::move(pendingSink);
             pendingSink=nullptr;
