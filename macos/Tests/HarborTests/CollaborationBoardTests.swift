@@ -109,6 +109,72 @@ final class CollaborationBoardTests:XCTestCase {
         XCTAssertEqual(task.deliveryTargets,[.init(workID:review.id,memberIDs:[ids[1]]),.init(workID:audit.id,memberIDs:[ids[2]])])
         XCTAssertFalse(String(decoding:try JSONEncoder().encode(task),as:UTF8.self).contains("Private reviewer draft"))
     }
+    func testRemoteReviewDraftReturnsEvidenceToExecution() throws {
+        var (graph,_,board,credentials)=try fixture()
+        defer { board.close() }
+        let author=credentials[0], reviewer=credentials[1]
+        graph.works[0].assignments=[.init(memberID:author.memberID)]
+        var review=CollaborationGraph.Work(name:"Check",kind:.review)
+        review.assignments=[.init(memberID:reviewer.memberID)]
+        review.reworkTarget=graph.works[0].id
+        graph.works.append(review)
+        graph.edges=[.init(from:graph.works[0].id,to:review.id)]
+        try board.updateGraph(graph)
+        let ticket=try XCTUnwrap(try board.claim(at:now).first)
+        var delivery=BoardPost(channel:graph.id,workID:ticket.workID,round:ticket.round,kind:.deliver,summary:"Ready")
+        delivery.ticketID=ticket.id
+        delivery.audience = .members
+        delivery.recipients=[reviewer.memberID]
+        try board.post(delivery,credential:author,at:now)
+        var state=try XCTUnwrap(board.snapshot.availability[reviewer.memberID])
+        state.input = .unknown
+        try board.updateAvailability(member:reviewer.memberID,state,at:now)
+        let offer=try XCTUnwrap(board.manualOffer(member:reviewer.memberID,process:reviewer.processIdentity,at:now))
+        let current=try board.confirmManual(offer,at:now)
+        let root=URL(fileURLWithPath:"/tmp/hb-review-"+UUID().uuidString)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+        let socket=BoardSocket(), rpc=BoardRPC(board:board), path=root.appendingPathComponent("board").path
+        defer { socket.stop(); try? FileManager.default.removeItem(at:root) }
+        try socket.start(path:path) { _,data in rpc.handle(data,bound:reviewer) }
+        let repo=URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let hook=Process(), input=Pipe(), output=Pipe()
+        hook.executableURL=URL(fileURLWithPath:"/usr/bin/python3")
+        hook.arguments=["-I",repo.appendingPathComponent("remote/harbor_board.py").path,
+                        "--socket",path,"claude-prompt",review.id.uuidString]
+        hook.standardInput=input
+        hook.standardOutput=output
+        try hook.run()
+        try input.fileHandleForWriting.write(contentsOf:Data(#"{"hook_event_name":"UserPromptSubmit","prompt":"Harbor task"}"#.utf8))
+        try input.fileHandleForWriting.close()
+        let response=output.fileHandleForReading.readDataToEndOfFile()
+        hook.waitUntilExit()
+        XCTAssertEqual(hook.terminationStatus,0)
+        let event=try JSONDecoder().decode([String:[String:String]].self,from:response)
+        let context=try XCTUnwrap(event["hookSpecificOutput"]?["additionalContext"])
+        struct Task:Decodable {
+            struct Draft:Decodable { let stdin:BoardPost }
+            let upstreamMessageIDs:[UUID],delivery:Draft
+        }
+        let task=try JSONDecoder().decode(Task.self,from:Data(context.dropFirst("Current Harbor assignment (JSON): ".count).utf8))
+        XCTAssertEqual(task.upstreamMessageIDs,[delivery.id])
+        var check=task.delivery.stdin
+        XCTAssertEqual(check.ticketID,current.id)
+        XCTAssertEqual(check.recipients,[author.memberID])
+        check.summary="Missing regression test"
+        XCTAssertThrowsError(try board.post(check,credential:reviewer,at:now))
+        check.result = .fail
+        XCTAssertThrowsError(try board.post(check,credential:reviewer,at:now))
+        check.evidence=[.init(kind:.message,location:delivery.id.uuidString)]
+        for _ in 0..<2 { XCTAssertEqual(try board.post(check,credential:reviewer,at:now).id,check.id) }
+        XCTAssertEqual(board.snapshot.messages.count,2)
+        let repair=try XCTUnwrap(try board.claim(at:now).first)
+        XCTAssertEqual(repair.workID,ticket.workID)
+        let next=try board.task(repair.workID,credential:author)
+        XCTAssertEqual(next.repairMessageIDs,[check.id])
+        XCTAssertEqual(next.inputSummaries?.first?.summary,check.summary)
+    }
+
     func testTicketInputsRespectRecipientAndIgnoreUnrelatedChat() throws {
         var (graph,_,board,credentials)=try fixture()
         defer { board.close() }

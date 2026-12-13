@@ -119,6 +119,7 @@ def claude_settings(args):
 
 
 def delivery_context(task, ticket):
+    review = task.get("work", {}).get("kind") == "review"
     ticket_id = uuid.UUID(ticket["id"])
     if type(ticket["round"]) is not int or not 1 <= ticket["round"] <= 1000000:
         raise ValueError("invalid round")
@@ -126,17 +127,26 @@ def delivery_context(task, ticket):
     recipients = list(task["peerIDs"])
     for target in task["deliveryTargets"]:
         recipients.extend(target["memberIDs"])
+    if review and task.get("repairTarget"):
+        recipients.extend(task["repairTarget"]["memberIDs"])
     recipients = list(dict.fromkeys(str(uuid.UUID(item)).upper() for item in recipients))
     if len(recipients) > 256:
         raise ValueError("select recipients manually")
-    draft = dict(id=str(uuid.uuid5(ticket_id, "harbor-delivery")).upper(), channel=str(channel).upper(),
-                 workID=ticket["workID"], round=ticket["round"], ticketID=ticket["id"], kind="deliver",
+    name = "harbor-check" if review else "harbor-delivery"
+    draft = dict(id=str(uuid.uuid5(ticket_id, name)).upper(), channel=str(channel).upper(),
+                 workID=ticket["workID"], round=ticket["round"], ticketID=ticket["id"],
+                 kind="check" if review else "deliver",
                  audience="members" if recipients else "work", recipients=recipients,
                  summary="", evidence=[], blocker=False)
-    return {"command": '"$HARBOR_SSH_BOARD_PYTHON" -I "$HARBOR_SSH_BOARD_CLIENT" --socket "$HARBOR_SSH_BOARD_SOCKET" post',
-            "stdin": draft,
-            "instructions": "Only after completing the assignment, verify recipients and fill summary. "
-                            "Send the JSON on stdin. Retry the identical message only if the receipt is missing."}
+    client = '"$HARBOR_SSH_BOARD_PYTHON" -I "$HARBOR_SSH_BOARD_CLIENT" --socket "$HARBOR_SSH_BOARD_SOCKET"'
+    instructions = "Only after completing the assignment, verify recipients and fill summary. "
+    if review:
+        instructions += ("Read relevant upstreamMessageIDs before setting result to pass, fail or blocked. "
+                         "For fail or blocked, include supporting evidence, for example "
+                         '[{"kind":"message","location":"<reviewed message UUID>"}]. '
+                         "Include the repair team when returning work. ")
+    return {"command": client + " post", "read": client + " read <message UUID>", "stdin": draft,
+            "instructions": instructions + "Send the JSON on stdin. Retry the identical message only if the receipt is missing."}
 
 
 def claude_prompt(args):
@@ -155,7 +165,7 @@ def claude_prompt(args):
         if (reply.get("ok") is not True or ticket.get("ownerConfirmed") is not True
                 or uuid.UUID(ticket.get("workID", "")) != args.id):
             raise ValueError("no current ticket")
-        if task.get("channel") and task.get("work", {}).get("kind") in ("execution", "audit"):
+        if task.get("channel") and task.get("work", {}).get("kind") in ("execution", "audit", "review"):
             task["delivery"] = delivery_context(task, ticket)
         context = json.dumps(task, ensure_ascii=False, separators=(",", ":"))
         if len(context.encode()) > 64000:
