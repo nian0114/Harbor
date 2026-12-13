@@ -426,6 +426,9 @@ struct Measurement {
         uint32_t serial = 0;
         int64_t next = origin;
         int64_t nextSample = start;
+        const bool idle=scene=="idle";
+        uint32_t resumeMarker=0;
+        int64_t resumeTime=0;
         while (now() < end+ticks/4) {
             MSG msg{};
             while (PeekMessageW(&msg,nullptr,0,0,PM_REMOVE)) {
@@ -436,10 +439,15 @@ struct Measurement {
             auto t = now();
             if (!baseline.time && t >= start && t < end) baseline.sample();
             if (!finalCPU.time && t >= end) finalCPU.sample();
-            if (t < end && t >= next) {
+            if (t < end && t >= next && !(idle && idleWindow(t-start))) {
                 HRESULT hr = render(++serial);
                 if (hr != S_OK) return FAILED(hr) ? hr : E_FAIL;
-                generated.add(serial,now(),&submissions);
+                const auto submitted=now();
+                if (idle && !resumeMarker && t>=start+50*ticks) {
+                    resumeMarker=serial;
+                    resumeTime=submitted;
+                }
+                generated.add(serial,submitted,&submissions);
                 next = origin+nextFrameDeadline(t-origin,hz);
             }
             if (sourceOnly) {
@@ -481,6 +489,7 @@ struct Measurement {
                     encoded.fps(),encoded.longRatio(),encoder.skipped,encoder.unmatched,encoder.bytes,
                     finalCPU.percent(baseline).c_str());
         if (sourceOnly) {
+            if (idle) std::printf(",\"resumeMarker\":%u,\"resumeQPC100ns\":%lld",resumeMarker,resumeTime);
             std::fputs(",\"submittedPerSecond\":[",stdout);
             for (size_t i=0;i<submissions.size();++i)
                 std::printf("%s%u",i?",":"",submissions[i]);

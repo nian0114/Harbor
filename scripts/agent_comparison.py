@@ -144,6 +144,45 @@ def uncovered_seconds(counts, missing_frames):
     return uncovered
 
 
+def idle_metrics(probe, native, report, counts, issues):
+    pacing = report["pacing"]
+    resume = probe["resumeMarker"]
+    offset = (probe["resumeQPC100ns"]-probe["startQPC100ns"])/1e7
+    if (counts is None or not 50 <= offset < 60 or
+            resume != probe["firstSubmittedMarker"]+sum(counts[:50])):
+        issues.add("resumeSource")
+    if counts and any(counts[10:50]):
+        issues.add("idleSourceActivity")
+    before, after = pacing.get("beforeMaxInterval"), pacing.get("afterMaxInterval")
+    missed = None
+    if not (before and after and report["firstMarker"] <= before < resume <= after <= report["lastMarker"]
+            and pacing["maxIntervalMS"] >= 39000):
+        issues.add("idleRecoveryMissing")
+    else:
+        missed = after-resume
+        if missed:
+            issues.add("resumeMarkerLost")
+    def middle(samples):
+        return [s for s in samples or [] if 15 <= s["seconds"] <= 45]
+    mac = middle(report.get("macResources"))
+    activity = {}
+    for name, samples in (("mac", mac), ("probe", middle(probe.get("probeResources"))),
+                          ("agent", middle(probe.get("agentResources")))):
+        if native and name == "agent":
+            continue
+        stats = process_resources(samples)
+        if not stats or stats["seconds"] < 19 or stats["maxGapSeconds"] > 10:
+            issues.add(name+"IdleCoverage")
+        activity[name] = stats
+    active_hz = pacing["measured"]/20
+    if active_hz < probe["targetFPS"]-0.5:
+        issues.add("activeRate")
+    return dict(resumeMarker=resume, resumeSourceSeconds=offset, missedAfterResume=missed,
+                presentedPerActiveSecond=active_hz,
+                rdpMbps=bandwidth(mac, "rdpBytes"), agentMbps=bandwidth(mac, "agentBytes"),
+                resources=activity)
+
+
 def trial(probe, native, report):
     pacing = report["pacing"]
     tier = probe["targetFPS"]
@@ -158,6 +197,11 @@ def trial(probe, native, report):
             start <= probe["firstSubmitQPC100ns"] < probe["lastSubmitQPC100ns"] < start+duration*10_000_000):
         raise ValueError("invalid source bounds")
     issues = set() if native else set(report["receiverIssues"])
+    idle = probe.get("scene") == "idle"
+    if idle:
+        if duration != 60:
+            raise ValueError("idle requires a 60-second trial")
+        issues.discard("fps")
     counts = probe.get("submittedPerSecond")
     slow_seconds = None
     if counts is None:
@@ -167,8 +211,9 @@ def trial(probe, native, report):
                 or any(type(n) is not int or n < 0 for n in counts)
                 or sum(counts) != probe["submitted"]):
             raise ValueError("inconsistent per-second source counts")
-        slow_seconds = [i for i, n in enumerate(counts, start=1) if n < tier]
-    if probe["submitted"] < tier*duration or slow_seconds:
+        slow_seconds = [i for i, n in enumerate(counts, start=1)
+                        if n < tier and not (idle and 11 <= i <= 50)]
+    if probe["submitted"] < tier*(20 if idle else duration) or slow_seconds:
         issues.add("sourceRate")
     if report["unreadable"] or pacing["rejected"]:
         issues.add("marker")
@@ -242,7 +287,7 @@ def trial(probe, native, report):
                 trailing_seconds = uncovered_seconds(reversed(counts), trailing)
                 if leading_seconds or trailing_seconds:
                     issues.add("boundaryCoverage")
-        if pacing["fps"] < tier-0.5:
+        if not idle and pacing["fps"] < tier-0.5:
             issues.add("fps")
         if pacing["lossRatio"] >= 0.01 or (loss is not None and loss >= 0.01):
             issues.add("loss")
@@ -260,6 +305,7 @@ def trial(probe, native, report):
         if (report["latencyCount"] != measured or report["latencyVerdict"] != "withinLimit"
                 or not 0 <= report.get("p95MS", -1) <= report.get("p95UpperMS", -1) <= 50):
             issues.add("latency")
+    idle_report = idle_metrics(probe, native, report, counts, issues) if idle else None
     recoveries = report.get("recoveries", [])
     for recovery in recoveries:
         if recovery["elapsedMS"] is None:
@@ -267,7 +313,7 @@ def trial(probe, native, report):
         elif recovery["elapsedMS"] > 2000:
             issues.add("nativeRecoverySlow")
     return dict(startQPC100ns=start, lastPresentationSeconds=pacing["lastTimes"].get("present"),
-                recoveries=recoveries,
+                recoveries=recoveries, idle=idle_report,
                 sourceHz=probe["submitted"]/duration, fps=pacing["fps"], loss=loss,
                 minimumSourceHz=min(counts) if counts else None, belowTargetSeconds=slow_seconds,
                 intervalLoss=pacing.get("lossRatio"), leadingFramesMissing=leading,
@@ -291,7 +337,7 @@ def compare(pairs):
         starts.add(start)
         presentations.add(end)
         scene = probe.get("scene", "block")
-        if scene not in ("block", "motion", "scroll"):
+        if scene not in ("block", "motion", "scroll", "idle"):
             raise ValueError("invalid probe scene")
         configurations.add((probe["session"], probe["targetFPS"], scene, probe["seconds"]))
         groups.setdefault(path_name(native, report), []).append(trial(probe, native, report))

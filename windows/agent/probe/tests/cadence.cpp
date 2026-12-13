@@ -5,6 +5,8 @@
 
 int main() {
     using namespace probe;
+    assert(!idleWindow(10*ticks-1) && idleWindow(10*ticks));
+    assert(idleWindow(50*ticks-1) && !idleWindow(50*ticks));
     Cadence source{120,ticks,4*ticks};
     std::vector<uint32_t> bins(3);
     source.add(1,ticks-1,&bins);
