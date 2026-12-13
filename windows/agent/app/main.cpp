@@ -252,7 +252,7 @@ LRESULT CALLBACK procedure(HWND parent,UINT message,WPARAM w,LPARAM l) {
             return 0;
         }
         if (sharing) {
-            pairing->setEncoding(preview->encodingInfo());
+            pairing->captureTick(preview->encodingInfo());
             preview->feedback(pairing->takeFeedback());
         }
         if (preview && (!consent.valid(token,identify(target)) || FAILED(preview->draw())))

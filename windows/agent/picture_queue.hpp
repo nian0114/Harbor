@@ -13,12 +13,18 @@ class PictureQueue {
     std::deque<Entry> frames;
     HAV2 submitted,encoded;
     uint64_t waitingSince=0,lastRequest=0;
+    uint64_t captureDeadline=0;
     uint64_t dropped=0;
 
 public:
     bool empty() const { return frames.empty(); }
     uint64_t discarded() const { return dropped; }
+    // The capture timer runs even when WGC has no new frame for a static window.
+    void captureTick(uint64_t now) {
+        if (!captureDeadline || now<captureDeadline) captureDeadline=now+1000;
+    }
     bool expired(uint64_t now) const {
+        if (captureDeadline && now>=captureDeadline) return true;
         if (waitingSince) return now-waitingSince>=1000;
         return !frames.empty() && now-frames.front().queuedAt>=1000;
     }
