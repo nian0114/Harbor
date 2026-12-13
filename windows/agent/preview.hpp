@@ -7,8 +7,7 @@
 #include <windows.foundation.h>
 #include <atomic>
 #include <memory>
-#include "video_processor.hpp"
-#include "encoder.hpp"
+#include "conversion.hpp"
 
 namespace harbor {
 namespace cap = ABI::Windows::Graphics::Capture;
@@ -42,29 +41,67 @@ struct Closed final : CloseHandler {
 };
 
 class LocalEncoding {
-    VideoProcessor gpu;
+    probe::Conversion conversion;
     Encoder encoder;
     unsigned serial=0;
+    int64_t startTime=0, busy=0, nextFrame=0;
+    probe::ProcessCPU baseline;
+    unsigned inputs=0;
+    probe::Cadence completed{};
 public:
-    probe::Cadence completed{60,0,INT64_MAX};
+    bool hardware;
+    int tier;
+    LocalEncoding(bool hw,int hz):hardware(hw),tier(hz) {}
 
     HRESULT start(ID3D11Device* device,ID3D11DeviceContext* context,SizeInt32 size) {
         auto out=encodedSize(size.Width,size.Height);
-        HB_TRY(gpu.open(device,context,60,size.Width,size.Height,out.width,out.height));
-        return encoder.open(true,60,device,out.width,out.height);
+        HB_TRY(conversion.open(device,context,tier,hardware,size.Width,size.Height,out.width,out.height));
+        HB_TRY(encoder.open(hardware,tier,hardware?device:nullptr,out.width,out.height));
+        startTime=now();
+        completed={tier,startTime+2*ticks,INT64_MAX};
+        return S_OK;
     }
-    HRESULT poll() { return encoder.poll(completed); }
-    HRESULT submit(ID3D11Device* device,ID3D11Texture2D* frame) {
+    probe::Trial assessment() const {
+        auto elapsed=now()-startTime;
+        return probe::assess(tier,elapsed,inputs,completed.samples,
+            elapsed>2*ticks && busy*10>(elapsed-2*ticks)*9);
+    }
+    std::wstring status() const {
+        probe::ProcessCPU cpu;
+        cpu.sample();
+        auto percent=cpu.percent(baseline);
+        std::wstring state;
+        switch (assessment()) {
+        case probe::Trial::warming: state=L"Warm-up"; break;
+        case probe::Trial::measuring: state=L"Measuring"; break;
+        case probe::Trial::insufficientSource: state=L"Waiting for motion"; break;
+        case probe::Trial::sustained: state=L"Steady"; break;
+        default: state=L"Below target"; break;
+        }
+        auto duration=now()-completed.start;
+        const auto rate=duration>0 ? int(completed.samples*double(ticks)/duration+0.5) : 0;
+        return std::wstring(hardware?L"Hardware":L"Software")+L" H.264   "+
+            std::to_wstring(tier)+L" FPS target   "+state+L"   "+
+            std::to_wstring(rate)+L" FPS   CPU "+
+            (percent=="null"?L"--":std::to_wstring(int(std::stod(percent)))+L"%");
+    }
+    HRESULT poll() {
+        if (!baseline.time && now()>=completed.start) baseline.sample();
+        return encoder.poll(completed);
+    }
+    HRESULT submit(ID3D11DeviceContext* context,ID3D11Texture2D* frame) {
+        auto begin=now();
+        if (begin<nextFrame) return S_FALSE;
+        auto period=ticks/tier;
+        nextFrame=(begin-nextFrame>=period ? begin : nextFrame)+period;
+        if (begin>=completed.start) ++inputs;
         if (encoder.events && !encoder.credits) return S_FALSE;
-        ComPtr<ID3D11Texture2D> texture;
-        ComPtr<ID3D11VideoProcessorOutputView> view;
-        HB_TRY(gpu.surface(device,&texture,&view));
-        HB_TRY(gpu.blit(frame,view.Get()));
         ComPtr<IMFMediaBuffer> buffer;
-        HB_TRY(MFCreateDXGISurfaceBuffer(__uuidof(ID3D11Texture2D),texture.Get(),0,FALSE,&buffer));
-        HB_TRY(buffer->SetCurrentLength(gpu.width*gpu.height*3/2));
+        HB_TRY(conversion.convert(context,frame,&buffer));
         HB_TRY(encoder.push(buffer.Get(),++serial));
-        return poll();
+        HB_TRY(poll());
+        if (begin>=completed.start) busy+=now()-begin;
+        return S_OK;
     }
 };
 
@@ -81,12 +118,21 @@ class Preview {
     SizeInt32 size{};
     bool requested=false;
     std::unique_ptr<LocalEncoding> encoding;
-    void resetEncoding() {
+    void resetEncoding(bool hardware=true,int tier=60) {
         encoding.reset();
         if (!requested) return;
-        auto candidate=std::make_unique<LocalEncoding>();
-        if (SUCCEEDED(candidate->start(device.Get(),context.Get(),size)))
-            encoding=std::move(candidate);
+        while (tier>=30) {
+            auto candidate=std::make_unique<LocalEncoding>(hardware,tier);
+            if (SUCCEEDED(candidate->start(device.Get(),context.Get(),size))) {
+                encoding=std::move(candidate);
+                return;
+            }
+            if (hardware) hardware=false;
+            else tier/=2;
+        }
+    }
+    void fallback() {
+        resetEncoding(false,encoding->hardware ? encoding->tier : encoding->tier/2);
     }
     HWND canvas = nullptr;
     bool fit() {
@@ -112,7 +158,9 @@ public:
         close(pool);
     }
 
-    int64_t encoded() const { return encoding ? int64_t(encoding->completed.samples) : -1; }
+    std::wstring status() const {
+        return encoding ? encoding->status() : L"Encoding unavailable. Native RDP active.";
+    }
     HRESULT start(IGraphicsCaptureItem* item, HWND output,bool encode) {
         closed.Attach(new Closed);
         HB_TRY(item->add_Closed(closed.Get(),&cookie));
@@ -157,7 +205,11 @@ public:
 
     HRESULT draw() {
         if (closed->fired) return E_ABORT;
-        if (encoding && FAILED(encoding->poll())) encoding.reset();
+        if (encoding) {
+            auto result=encoding->assessment();
+            if (FAILED(encoding->poll()) || result==probe::Trial::slower ||
+                result==probe::Trial::unavailable) fallback();
+        }
         ComPtr<cap::IDirect3D11CaptureFrame> frame;
         HB_TRY(pool->TryGetNextFrame(&frame));
         if (!frame) return S_FALSE;
@@ -180,7 +232,7 @@ public:
         HB_TRY(access->GetInterface(IID_PPV_ARGS(&source)));
         HB_TRY(swap->GetBuffer(0,IID_PPV_ARGS(&back)));
         context->CopyResource(back.Get(),source.Get());
-        if (encoding && FAILED(encoding->submit(device.Get(),source.Get()))) encoding.reset();
+        if (encoding && FAILED(encoding->submit(context.Get(),source.Get()))) fallback();
         close(frame);
         return swap->Present(0,0);
     }

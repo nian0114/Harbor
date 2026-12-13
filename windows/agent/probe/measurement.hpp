@@ -24,26 +24,9 @@ static void closeObject(ComPtr<T>& object) {
 }
 
 }
-#include "conversion.hpp"
+#include "../conversion.hpp"
 
 namespace probe {
-struct ProcessCPU {
-    int64_t time = 0;
-    uint64_t used = 0;
-
-    void sample() {
-        FILETIME created{}, ended{}, kernel{}, user{};
-        if (GetProcessTimes(GetCurrentProcess(),&created,&ended,&kernel,&user)) {
-            auto value = [](FILETIME t) { return (uint64_t(t.dwHighDateTime)<<32) | t.dwLowDateTime; };
-            used = value(kernel)+value(user);
-            time = now();
-        }
-    }
-    std::string percent(const ProcessCPU& base) const {
-        if (!base.time || time <= base.time || used < base.used) return "null";
-        return std::to_string(100.0*(used-base.used)/(time-base.time));
-    }
-};
 
 struct Measurement {
     Conversion converter;
