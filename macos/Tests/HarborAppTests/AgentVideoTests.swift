@@ -6,6 +6,66 @@ import HarborKit
 @testable import Harbor
 
 final class AgentVideoTests: XCTestCase {
+    func testVideoToolboxSwitchesRangeOnKeyframe() throws {
+        guard let path = ProcessInfo.processInfo.environment["HARBOR_H264_FIXTURE"] else {
+            throw XCTSkip("Requires the encoder fixture")
+        }
+        let file = try FileHandle(forReadingFrom:URL(fileURLWithPath:path))
+        defer { try? file.close() }
+        let header = try XCTUnwrap(file.read(upToCount:64))
+        XCTAssertEqual(header.count,64)
+        let length = header[56..<60].reversed().reduce(0) { ($0 << 8) | Int($1) }
+        let limited = try XCTUnwrap(file.read(upToCount:length))
+        // The fixture SPS ends in BT.709 VUI fields. The low bit before
+        // colour_description_present_flag is video_full_range_flag.
+        let tail = try XCTUnwrap(limited.range(of:Data([0x9a,0x80,0x80,0x80,0x81,0,0,0,1])))
+        var full = limited
+        full[tail.lowerBound] |= 1
+        let decoder = AgentH264()
+        for (payload,expected) in [(limited,kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange),
+                                   (full,kCVPixelFormatType_420YpCbCr8BiPlanarFullRange),
+                                   (limited,kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)] {
+            let image = try decoder.decode(payload,key:true,width:1920,height:1080)
+            XCTAssertEqual(CVPixelBufferGetPixelFormatType(image),expected)
+            XCTAssertTrue(AgentH264.verify(image,serial:1))
+        }
+    }
+
+    func testMetalBT709FullAndVideoRange() throws {
+        let renderer = try XCTUnwrap(TerminalMetalRenderer())
+        let rect = CGRect(x:0,y:0,width:16,height:16)
+        for full in [false,true] {
+            let format = full ? kCVPixelFormatType_420YpCbCr8BiPlanarFullRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+            for rgb in [[0,0,0],[255,255,255],[137,137,137],[253,136,70],[255,0,0],[0,255,0],[0,0,255]] {
+                var result: CVPixelBuffer?
+                let options: [CFString:Any] = [kCVPixelBufferMetalCompatibilityKey:true,kCVPixelBufferIOSurfacePropertiesKey:[:]]
+                XCTAssertEqual(CVPixelBufferCreate(nil,16,16,format,options as CFDictionary,&result),0)
+                let pixel = try XCTUnwrap(result)
+                let y = 0.2126*Double(rgb[0])+0.7152*Double(rgb[1])+0.0722*Double(rgb[2])
+                let luma = UInt8(clamping:Int((full ? y : 16+219*y/255).rounded()))
+                let scale = full ? 0.5 : 112.0/255
+                func chroma(_ value: Double) -> UInt8 { UInt8(clamping:Int((128+scale*value).rounded())) }
+                let u = chroma((Double(rgb[2])-y)/0.9278)
+                let v = chroma((Double(rgb[0])-y)/0.7874)
+                XCTAssertEqual(CVPixelBufferLockBaseAddress(pixel,[]),0)
+                memset(CVPixelBufferGetBaseAddressOfPlane(pixel,0)!,Int32(luma),16*CVPixelBufferGetBytesPerRowOfPlane(pixel,0))
+                let uv = CVPixelBufferGetBaseAddressOfPlane(pixel,1)!.assumingMemoryBound(to:UInt8.self)
+                for i in stride(from:0,to:8*CVPixelBufferGetBytesPerRowOfPlane(pixel,1),by:2) {
+                    uv[i]=u
+                    uv[i+1]=v
+                }
+                CVPixelBufferUnlockBaseAddress(pixel,[])
+                let planes = try XCTUnwrap(renderer.planes(pixel))
+                let image = try XCTUnwrap(renderer.image([.nv12(planes,rect)],background:.init(0),size:rect.size))
+                let data = try XCTUnwrap(image.dataProvider?.data)
+                let bytes = try XCTUnwrap(CFDataGetBytePtr(data))
+                for i in 0..<3 {
+                    XCTAssertEqual(Int(bytes[2-i]),rgb[i],accuracy:2,"full=\(full) rgb=\(rgb)")
+                }
+            }
+        }
+    }
+
     @MainActor func testPairingPanelAcrossThemes() throws {
         var options=hb_rd_opts()
         let session=RdSession(opts:&options)
