@@ -16,6 +16,10 @@ With `--reset --app PATH`, a live encoder sends a 16-byte HAV2 preamble on strea
 
 The decoder skips broken dependencies and sends a single byte 0x01 on the reverse direction of stream 0 to request IDR. The client forwards that request to the test encoder. The final pong marks delivery through sequence 720 including the intentional gap. Viewer JSON reports the final sequence as received, successful H.264 decodes as decodedPictures, and recovery presentation times in local monotonic seconds as recoveryPresentations.
 
+### Live pressure trial
+
+Live runs end with the sender writing an eight-byte little-endian final frame number on stream 0 after the encoder closes its output. This permits variable-length runs when the encoder changes tier. In `--adaptive` and `--motion` trials the reverse control stream also carries pressure bytes 0x10 through 0x13 as specified below. The client forwards these to the local VideoToolbox encoder. The test imposes a one-second payload rate limit starting two seconds after the first frame and counts HAV2 bytes by capture second. It does not shape system network traffic.
+
 ## HAV1 stream
 
 Use an ordered binary byte stream. Each record has a 20-byte header followed by one tightly packed update rectangle. All integers are unsigned little-endian. The canvas is fixed at 1280 × 720, top-left origin, BGRA8 with alpha 255.
