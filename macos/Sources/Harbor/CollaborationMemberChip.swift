@@ -33,6 +33,17 @@ final class CollaborationMemberChip:HBtn,NSDraggingSource {
     private var lastState:AgentAvailability?
     private var lastRemaining:TimeInterval?
     var memberID:UUID { payload.member }
+    var onPermissionRequest:(()->Void)?
+    private var statusRect:NSRect {
+        let x=(bounds.width-measuredTextSize.width-contentIconSize-6)/2
+        return .init(x:x-3,y:0,width:contentIconSize+6,height:bounds.height)
+    }
+    func activate(at point:NSPoint) {
+        guard bounds.contains(point) else { return }
+        if icon == "lock",statusRect.contains(point),let onPermissionRequest {
+            onPermissionRequest()
+        } else { performClick(nil) }
+    }
     func updateStatus(_ observation:AgentAvailability?,at now:Date) {
         let state=bound ? (observation ?? AgentAvailability()) : nil
         let remaining=state?.cooldown.availableAt.map { max(0,ceil($0.timeIntervalSince(now))) }
@@ -51,7 +62,7 @@ final class CollaborationMemberChip:HBtn,NSDraggingSource {
         if icon != marker.0 { icon=marker.0 }
         if iconTintToken != marker.1 { iconTintToken=marker.1 }
         let status=state.map { CollaborationMemberAvailability.text($0,at:now) } ?? L("计划成员 · 尚未绑定终端")
-        let text=titleText+"\n"+status
+        let text=titleText+"\n"+status+(marker.0 == "lock" ? "\n"+L("点击锁图标查看原终端") : "")
         if toolTip != text {
             toolTip=text
             setAccessibilityHelp(status)
@@ -69,7 +80,7 @@ final class CollaborationMemberChip:HBtn,NSDraggingSource {
         let origin=convert(event.locationInWindow,from:nil)
         while let next=window.nextEvent(matching:[.leftMouseDragged,.leftMouseUp],until:.distantFuture,inMode:.eventTracking,dequeue:true) {
             let point=convert(next.locationInWindow,from:nil)
-            if next.type == .leftMouseUp { if bounds.contains(point) { performClick(nil) }; return }
+            if next.type == .leftMouseUp { activate(at:point); return }
             guard hypot(point.x-origin.x,point.y-origin.y)>=4 else { continue }
             guard let data=try? JSONEncoder().encode(payload) else { return }
             let pasteboard=NSPasteboardItem(); pasteboard.setData(data,forType:CollaborationMemberDrag.type)

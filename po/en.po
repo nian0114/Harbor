@@ -9968,6 +9968,9 @@ msgstr "Assign and Copy Command"
 msgid "任务或成员状态已变化，请重新确认"
 msgstr "The task or member changed. Confirm again."
 
+msgid "点击锁图标查看原终端"
+msgstr "Click the lock to show the original terminal"
+
 msgid "复制待收消息命令"
 msgstr "Copy pending messages command"
 
