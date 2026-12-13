@@ -266,6 +266,35 @@ final class CollaborationBoardTests:XCTestCase {
         let new = try restarted.register(member:graph.members[0].id,process:UUID()); try restarted.hello(new)
         XCTAssertFalse(restarted.snapshot.availability[graph.members[0].id]?.canReceive(at:now.addingTimeInterval(200)) ?? true)
     }
+    func testRateLimitHandoffRejectsLateDeliveryAfterRecovery() throws {
+        var (graph,_,board,credentials) = try fixture()
+        graph.works[0].concurrency = 1
+        try board.updateGraph(graph)
+        let first = try XCTUnwrap(try board.claim(at:now).first)
+        let primary = try XCTUnwrap(credentials.first { $0.memberID == first.memberID })
+        try board.rateLimit(member:first.memberID,event:.init(id:"quota",at:now,source:.structured,retryAfter:10))
+        let replacement = try XCTUnwrap(try board.claim(at:now).first)
+        let backup = try XCTUnwrap(credentials.first { $0.memberID == replacement.memberID })
+        XCTAssertNotEqual(first.memberID,replacement.memberID)
+        XCTAssertEqual(first.workID,replacement.workID)
+        XCTAssertEqual(first.round,replacement.round)
+        let recovered = now.addingTimeInterval(11)
+        XCTAssertTrue(try board.claim(at:recovered).isEmpty)
+        var delivery = proposal(graph)
+        delivery.kind = .deliver
+        delivery.ticketID = first.id
+        XCTAssertThrowsError(try board.post(delivery,credential:primary,at:recovered)) {
+            XCTAssertEqual($0 as? CollaborationError,.staleRound)
+        }
+        let run = try XCTUnwrap(board.snapshot.engine.runs[first.workID])
+        XCTAssertEqual(run.tickets,[replacement])
+        XCTAssertTrue(run.failures.isEmpty)
+        XCTAssertEqual(run.dispatched,[first,replacement])
+        delivery.id = UUID()
+        delivery.ticketID = replacement.id
+        _ = try board.post(delivery,credential:backup,at:recovered)
+        XCTAssertEqual(board.snapshot.engine.runs[first.workID]?.phase,.passed)
+    }
     func testCompletedTurnResetsOnlyBackoffForCurrentProcess() throws {
         let (graph,_,board,_) = try fixture()
         let id = graph.members[0].id
