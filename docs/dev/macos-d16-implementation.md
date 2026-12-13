@@ -47,17 +47,17 @@ Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper �
 | 2882ba5 | Markdown 胶囊和阅读抽屉 | FR-22 | 预览、Raw、置顶 | Markdown 抽屉 | MarkdownPreviewTests | 真实 PTY 通过 | 验证通过 |
 | 2882ba5 | Markdown 路径读取 | FR-22 | 本地与 SFTP | 路径直达 | MarkdownDocumentTests | 真实 SSH 读取通过 | 验证通过 |
 | 2882ba5 | 多成员工作画布 | FR-23 | 依赖图和检查节点 | 四场景 | CollaborationCanvasTests | 待密集图复核 | 已实现待验证 |
-| 2882ba5 | 多 PTY 任务运行 | FR-23 | 本地 board 与运行引擎 | 模拟调度 | CollaborationEngineTests | 缺远端派发 | 实现中 |
+| 2882ba5 | 多 PTY 任务运行 | FR-23 | 本地任务通知与 SSH Board 通道 | 模拟调度 | WorkspaceBoardRuntimeTests、CollaborationCanvasTests | 隔离 sshd 双向消息通过，远端 CLI 自动派发待验 | 实现中 |
 | 2bffc4b | 岗位与 Prompt | FR-23 | 成员配置和预览 | 岗位模板 | CollaborationGraphTests | 待真实 CLI 验收 | 已实现待验证 |
-| 2bffc4b | CLI 输出契约 | FR-23 | board 回执 | Q8 | CollaborationBoardTests | 缺可靠空闲信号 | 实现中 |
+| 2bffc4b | CLI 输出契约 | FR-23 | board 回执和 Claude hooks | Q8 | CollaborationBoardTests、ClaudeHookTests | 真实 CLI 429 已验证，交互空闲待验 | 实现中 |
 | 24abaa7 | 服务条款与人工确认 | FR-23 | 未知输入状态保护 | Q9 | AgentCollaborationEntryTests | 待实测 | 实现中 |
 | 24abaa7 | 按需成员与调度 | FR-23 | 备用成员、冷却 | Q10 | CollaborationEngineTests | 待真实接替 | 实现中 |
-| 3ec6c3d | 画布主题和停靠设置 | FR-23 | 协作画布抽屉 | 主题切换 | CollaborationCanvasTests | 待全部主题 | 已实现待验证 |
+| 3ec6c3d | 画布主题和停靠设置 | FR-23 | 协作画布抽屉 | 主题切换 | CollaborationCanvasTests | 六主题已渲染，待逐项视觉对照 | 已实现待验证 |
 | 3ec6c3d | 缩放与成员拖移删除 | FR-23 | 画布交互 | 滚轮与拖动 | CollaborationViewportTests | 待最终验收 | 已实现待验证 |
 | aff152c | 隐藏运行中监控文字 | FR-23 | 终端底栏 | 状态栏降噪 | terminal-monitor-noise.log | AppKit 退出状态回归通过 | 验证通过 |
 | aff152c | 活跃 CLI 协作入口 | FR-23 | 本机前台进程判断 | 条件入口 | AgentCollaborationEntryTests | SSH 身份待接入 | 实现中 |
 | 7510300 | 独立桌面与 RAIL | FR-07 | RemoteAppWindows | 规格 | RemoteAppLiveTests | 三应用、600 秒通过 | 验证通过 |
-| 7510300 | L1 至 L3 降级 | FR-07 | 发布引导与桌面回退 | 规格 | RemoteAppFallbackTests | Helper 目录待实现 | 实现中 |
+| 7510300 | L1 至 L3 降级 | FR-07 | 发布引导与桌面回退 | 规格 | RemoteAppFallbackTests | Helper 目录待 Windows 联验 | 实现中 |
 | 2353640 | 键鼠透传与激活 | FR-07 | RemoteAppCanvasView | 键盘透传 | RemoteAppLiveTests | 计算器键鼠通过 | 验证通过 |
 | 2353640 | 无缝窗口管理 | FR-07 | 窗口关系与移动 | 多窗口 | RemoteAppWindowTests | 跨屏及 Dock 待验 | 实现中 |
 | d830d5e | 紧凑工具栏布局 | FR-07 | 分组控件 | 紧凑规格 | RemoteDesktopLayoutTests | 待窄屏复核 | 已实现待验证 |
@@ -71,7 +71,7 @@ Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper �
 | 21b0622 | Local 路径插入 | FR-25 | 终端文件拖放 | 路径规格 | TerminalFileDropTests | 真实 PTY 通过 | 验证通过 |
 | 21b0622 | RDP 文件剪贴板 | FR-25 | Core 双向文件通道 | L1 规格 | rd-rdp-files、rd-rdp-receive | 单文件通过，目录待验 | 已实现待验证 |
 | d16a114 | SSH 双区与路径 | FR-25 | SFTP 上传与插入 | 双区拖放 | SSHFileDropTests | 待多主题实测 | 已实现待验证 |
-| d16a114 | RDP Helper 落盘和拖出 | FR-25 | Helper 文件接口待建 | L2 拖放 | 待补 | 待 Windows 联验 | 待实现 |
+| d16a114 | RDP Helper 落盘和拖出 | FR-25 | [桌面和资源管理器接收](windows-helper.md) | L2 拖放 | Go 文件树及目录解析测试 | Windows 落盘待验，拖出使用文件剪贴板 | 实现中 |
 | d16a114 | VNC 文件抽屉 | FR-25 | 借道 SFTP | 文件抽屉 | RemoteDesktopControlsTests | 待实机矩阵 | 已实现待验证 |
 <!-- /d16-trace -->
 
@@ -104,10 +104,12 @@ Tab及全屏工具栏收敛为“画面 / 转发 / 视图 / 结束动作”。�
 | 范围 | 本轮证据 | 仍需核对 |
 |---|---|---|
 | FR-10 | ConnectionLogTests、LogsBrowserTests 覆盖六列、旧记录和筛选 | 六主题下的排序、搜索、详情与原型截图逐项对照 |
-| FR-22 | MarkdownDocumentTests、MarkdownPreviewTests 覆盖真实 PTY、Raw、置顶、退出及经校验的 SFTP 文件读取 | 六主题及快捷键矩阵 |
+| FR-22 | MarkdownDocumentTests、MarkdownPreviewTests 覆盖真实 PTY、Raw、置顶、退出及经校验的 SFTP 文件读取 | 快捷键矩阵及原型对照 |
 | FR-24 状态 | SessionLayoutTests 覆盖栈上限、原子替换、非法字段、符号链接和分屏比例 | 全屏重开、多窗口、多屏拔插与不同 DPI |
 | FR-24 异常退出 | 独立进程实测 SIGKILL 后先待确认，点击恢复后原分屏、标签 ID、窗格 ID 和焦点保持一致。终端已输出的随机标记未写入快照 | 覆盖范围为单窗口的两个本地窗格 |
 | FR-24 延迟连接 | SafeSSHRestorationTests、SafeDesktopRestorationTests 的本机用例通过 | Windows 远程连接的三项恢复用例 |
+
+2026-12-13，版本 `e16f489b`。六主题各在 1200 和 600 点宽度检查日志六列，在 1200 和 800 点宽度检查 Markdown 预览与 Raw，生成 36 张 2× 图片。另有六张协作画布与一张详情截图。抽查暗色主题时发现短文档贴底，已修复并验证两种模式首行顶部间距为 18 点。导出目录由 `HARBOR_THEME_CAPTURE_DIR` 与 `HARBOR_COLLAB_CAPTURE_DIR` 指定。完整原型视觉对照仍待完成。
 
 进程测试只对脚本启动的独立实例发信号。使用带开发接口的 Debug 应用复现。
 
