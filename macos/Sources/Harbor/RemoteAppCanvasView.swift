@@ -2,6 +2,59 @@ import AppKit
 import Metal
 import HarborKit
 import QuartzCore
+#if DEBUG
+import CHarbor
+
+final class NativeRailSample {
+    struct Report: Encodable {
+        let pacing: FramePacingStats.Report
+        let firstMarker, lastMarker: UInt32?
+        let unreadable, duplicates: Int
+    }
+    private var pacing: FramePacingStats
+    private var firstMarker, lastMarker, previous: UInt32?
+    private var unreadable = 0, duplicates = 0
+    private var armed = false
+    init?(target: Int?) {
+        guard let target, [60,120].contains(target) else { return nil }
+        pacing = FramePacingStats(targetFPS:target,sourceVerified:true)
+    }
+    static func marker(_ bytes: UnsafeRawPointer) -> UInt32? {
+        var value: UInt32 = 0
+        let offset = (64*1920+64)*4
+        return hb_marker_read(bytes.advanced(by:offset).assumingMemoryBound(to:UInt8.self),
+                              1920*1080*4-offset,1920*4,&value) ? value : nil
+    }
+    func presented(_ marker: UInt32?, at time: Double) {
+        guard time > 0 else { return }
+        if !armed {
+            armed = marker == UInt32.max
+            return
+        }
+        if previous == nil && marker == UInt32.max { return }
+        guard let marker else { unreadable += 1; return }
+        if marker == previous { duplicates += 1; return }
+        if let previous, marker < previous {
+            pacing.record(serial:UInt64(marker),at:time)
+            return
+        }
+        previous = marker
+        if pacing.record(serial:UInt64(marker),at:time) {
+            if firstMarker == nil { firstMarker = marker }
+            lastMarker = marker
+        }
+    }
+    var report: Report {
+        Report(pacing:pacing.report,firstMarker:firstMarker,lastMarker:lastMarker,
+               unreadable:unreadable,duplicates:duplicates)
+    }
+    deinit {
+        if armed, let data = try? JSONEncoder().encode(report) {
+            print("Native RAIL marker " + String(decoding:data,as:UTF8.self))
+        }
+    }
+}
+#endif
 
 /// Reuses the desktop input adapter, but owns no desktop-sized CPU bitmap.
 /// The server draws its own non-client area into the borderless native window.
@@ -15,6 +68,10 @@ final class RemoteAppCanvasView: RdCanvasView {
     private var routingPending = true
     var needsMouseTracking: Bool { partialShape || routingPending }
     private(set) var surface: MTLTexture?
+    #if DEBUG
+    var nativeSample = NativeRailSample(target:ProcessInfo.processInfo.environment["HARBOR_RAIL_MARKER_FPS"].flatMap(Int.init))
+    private var nativeMarker: UInt32?
+    #endif
     private var pending: (bytes:Data,width:Int,height:Int)?
     private var awaitingDraw = false
     private var coalescedUpdates = 0
@@ -51,6 +108,11 @@ final class RemoteAppCanvasView: RdCanvasView {
         guard let texture = reuse ? surface : renderer.makeFramebufferTexture(width:width,height:height),
               renderer.uploadFramebuffer(bytes,stride:width*4,to:texture,region:region) else { return false }
         lastUploadRegion = region
+        #if DEBUG
+        if nativeSample != nil {
+            nativeMarker = width == 1920 && height == 1080 ? NativeRailSample.marker(bytes) : nil
+        }
+        #endif
         surface = texture
         if !reuse {
             regionSize = nil
@@ -227,7 +289,19 @@ final class RemoteAppCanvasView: RdCanvasView {
             return .imageRegion(texture,CGRect(x:r.minX*sx,y:r.minY*sy,width:r.width*sx,height:r.height*sy),source:crop)
         }
         // Failed drawable acquisition or upload backpressure retains damage.
+        #if DEBUG
+        let original = renderer.onFramePresented
+        if enhanced == nil, surface != nil, let nativeSample {
+            renderer.onFramePresented = { [nativeMarker] serial,time in
+                original?(serial,time)
+                nativeSample.presented(nativeMarker,at:time)
+            }
+        }
+        #endif
         let submitted = renderer.draw(paints,background:Theme.RGBA(0,0),size:bounds.size,scale:window?.backingScaleFactor ?? 1,layer:gpu,serial:enhanced?.serial ?? 0)
+        #if DEBUG
+        renderer.onFramePresented = original
+        #endif
         if submitted && surface != nil {
             lastSubmission = CACurrentMediaTime()
             if !awaitingDraw { repeatedDraws += 1 }

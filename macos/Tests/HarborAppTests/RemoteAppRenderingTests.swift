@@ -7,6 +7,59 @@ import XCTest
 @testable import Harbor
 
 final class RemoteAppRenderingTests: XCTestCase {
+    @MainActor func testNativeRailMarkersFollowPresentedSurfaces() async throws {
+        let s = session()
+        defer { s.free_() }
+        let source = try XCTUnwrap(RemoteAppFramebuffer(session:s))
+        let canvas = try XCTUnwrap(RemoteAppCanvasView(source:source,state:try state()))
+        let sample = try XCTUnwrap(NativeRailSample(target:120))
+        canvas.nativeSample = sample
+        let window = NSWindow(contentRect:NSRect(x:100,y:100,width:480,height:270),
+                              styleMask:.borderless,backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false
+        window.contentView = canvas
+        window.level = .floating
+        window.center()
+        window.orderFrontRegardless()
+        defer { window.close() }
+        window.displayIfNeeded()
+        CATransaction.flush()
+        let visibleDeadline = Date().addingTimeInterval(2)
+        while !window.occlusionState.contains(.visible), Date()<visibleDeadline {
+            if let event = NSApp.nextEvent(matching:.any,until:Date().addingTimeInterval(0.01),
+                                           inMode:.default,dequeue:true) { NSApp.sendEvent(event) }
+        }
+        XCTAssertTrue(window.occlusionState.contains(.visible))
+        try await Task.sleep(nanoseconds:150_000_000)
+        var pixels = [UInt8](repeating:0,count:1920*1080*4)
+        func show(_ marker: UInt32) async throws {
+            let before = canvas.presentedFrames
+            pixels.withUnsafeMutableBufferPointer { data in
+                let offset = (64*1920+64)*4
+                XCTAssertTrue(hb_marker_write(data.baseAddress!+offset,data.count-offset,1920*4,marker))
+                canvas.receiveSurface(data.baseAddress!,width:1920,height:1080)
+            }
+            canvas.updateLayer()
+            CATransaction.flush()
+            let limit = Date().addingTimeInterval(1)
+            while canvas.presentedFrames == before && Date()<limit { try await Task.sleep(nanoseconds:10_000_000) }
+            XCTAssertGreaterThan(canvas.presentedFrames,before)
+            try await Task.sleep(nanoseconds:30_000_000)
+        }
+        try await show(.max)
+        try await show(1)
+        try await Task.sleep(nanoseconds:1_050_000_000)
+        try await show(121)
+        try await show(121)
+        try await show(123)
+        let report = sample.report
+        XCTAssertEqual(report.firstMarker,121)
+        XCTAssertEqual(report.lastMarker,123)
+        XCTAssertEqual(report.pacing.lostFrames,1)
+        XCTAssertEqual(report.pacing.measured,2)
+        XCTAssertGreaterThanOrEqual(report.duplicates,1)
+        XCTAssertEqual(report.unreadable,0)
+    }
     private enum FixtureError: Error { case invalidState }
     func testDecodeDeadlineOnlyAppliesToInFlightPictures() {
         var watchdog = AgentDecodeWatchdog()
