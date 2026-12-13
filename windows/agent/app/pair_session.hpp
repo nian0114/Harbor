@@ -92,12 +92,12 @@ public:
                      uint64_t capture,uint64_t encoded) {
         if (!connected()) return false;
         std::lock_guard lock(mutex);
-        const auto dropped=frames.discarded();
+        const auto dropped=frames.congestionDrops();
         if (!frames.push(header,bytes,width,height,capture,encoded,GetTickCount64())) {
             cancel();
             return false;
         }
-        if (dropped!=frames.discarded()) pressure.fetch_or(0x14);
+        if (dropped!=frames.congestionDrops()) pressure.fetch_or(0x14);
         return true;
     }
     hb_agent_pair snapshot() {
