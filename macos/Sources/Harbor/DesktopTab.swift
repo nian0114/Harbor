@@ -2506,7 +2506,7 @@ extension DesktopTab {
         let items = windows.windowMenuEntries()
         VMenu.show(anchor:sender,entries:items.isEmpty ? [VMenuEntry(L("等待远端应用窗口…"),header:true)] : items,style:.remote)
     }
-    private func receiveRemoteAppStatus(_ event: hb_rd_event) {
+    func receiveRemoteAppStatus(_ event: hb_rd_event) {
         guard remoteAppActive else { return }
         if event.id != 0, event.code == Int32(HB_RD_RAIL_APP_STARTED.rawValue) || event.code == Int32(HB_RD_RAIL_EXEC_FAILED.rawValue) {
             remoteAppLauncher?.receive(event); return
@@ -2518,6 +2518,7 @@ extension DesktopTab {
         case Int32(HB_RD_RAIL_WINDOW.rawValue):
             if remoteAppFailure == nil { remoteAppStatus = L("已收到远端窗口信息") }
         case Int32(HB_RD_RAIL_EXEC_FAILED.rawValue), Int32(HB_RD_RAIL_UNAVAILABLE.rawValue):
+            stopShortcut()
             remoteAppFailure = event.text.str
             switch remoteAppFailure {
             case "not_in_allowlist":
