@@ -205,6 +205,10 @@ func pasteFiles(target string) error {
 	if err == cancelled {
 		return nil
 	}
+	if errors.Is(err, cancelled) {
+		message(err.Error(), 0x30)
+		return nil
+	}
 	if err != nil {
 		return err
 	}

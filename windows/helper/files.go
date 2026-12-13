@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -132,7 +133,7 @@ func copyClipboardStream(dst io.Writer, size int64, read func([]byte) (int, erro
 	return nil
 }
 
-func deliverFiles(target string, entries []fileEntry, read fileReader, publish func(string, string) error) error {
+func deliverFiles(target string, entries []fileEntry, read fileReader, publish func(string, string) error) (result error) {
 	info, err := os.Lstat(target)
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
 		return errors.New("invalid target folder")
@@ -151,7 +152,11 @@ func deliverFiles(target string, entries []fileEntry, read fileReader, publish f
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(stage)
+	defer func() {
+		if cleanup := os.RemoveAll(stage); cleanup != nil {
+			result = errors.Join(result, fmt.Errorf("Could not remove temporary files in %s: %w", stage, cleanup))
+		}
+	}()
 	for _, e := range entries {
 		path := filepath.Join(stage, filepath.Join(e.parts...))
 		if e.directory {
@@ -181,8 +186,11 @@ func deliverFiles(target string, entries []fileEntry, read fileReader, publish f
 			return err
 		}
 	}
-	for _, name := range roots {
+	for completed, name := range roots {
 		if err := publish(filepath.Join(stage, name), filepath.Join(target, name)); err != nil {
+			if completed > 0 {
+				return fmt.Errorf("Kept %d of %d top-level items in %s. Stopped at %s: %w", completed, len(roots), target, name, err)
+			}
 			return err
 		}
 	}
