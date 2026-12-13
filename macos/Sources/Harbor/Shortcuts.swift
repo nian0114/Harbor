@@ -24,9 +24,18 @@ final class ShortcutKit {
     }
     /// accel==nil → 恢复默认；"" → 禁用。冲突行自动解绑（同 linux）。
     func apply(_ idx: Int, accel: String?) {
+        guard rows.indices.contains(idx) else { return }
         var ov = WatchSettings.strv("shortcuts_macos")
         ShortcutTable.setOverride(&ov, idx: idx, accel: accel)
+        let target = ShortcutTable.effective(ov)[idx]
+        let conflict = ShortcutTable.conflict(rows,skip:idx,key:target.key,mods:target.mods)
+        if let conflict {
+            ShortcutTable.setOverride(&ov,idx:conflict,accel:"")
+        }
         store(ov)
+        if let conflict {
+            onToast?(String(format: L("与「%@」冲突，已解绑对方"), rows[conflict].label))
+        }
     }
     func resetAll() {
         WatchSettings.save("shortcuts_macos", strv: [])
@@ -36,12 +45,6 @@ final class ShortcutKit {
     func commit(_ idx: Int, accel: String) {
         guard let p = ShortcutTable.parse(accel) else {
             onToast?(L("无效的快捷键")); return
-        }
-        if let conf = ShortcutTable.conflict(rows, skip: idx,
-                                             key: p.key, mods: p.mods) {
-            apply(conf, accel: "")
-            onToast?(String(format: L("与「%@」冲突，已解绑对方"),
-                            rows[conf].label))
         }
         if !p.key.isEmpty,
            ShortcutTable.terminalRisk(key: p.key, mods: p.mods) {
