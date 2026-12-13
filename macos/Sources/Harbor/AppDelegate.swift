@@ -160,6 +160,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             do { try coordinator.start() }
             catch { terminalInputFeedback(L("会话布局读取失败，已打开干净工作台"),in:win.content) }
         }
+        enableRemoteShortcuts()
+    }
+    func enableRemoteShortcuts() {
         shortcutReady = true
         let requests = pendingShortcuts
         pendingShortcuts.removeAll()
@@ -168,7 +171,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var shortcutReady = false
     private var pendingShortcuts: [URL] = []
     func application(_ application: NSApplication, open urls: [URL]) {
+        var seen = Set<URL>()
         for url in urls where url.isFileURL && url.pathExtension == "harborremoteapp" {
+            guard seen.insert(url).inserted else { continue }
             if shortcutReady { openRemoteShortcut(url) }
             else if !pendingShortcuts.contains(url) { pendingShortcuts.append(url) }
         }

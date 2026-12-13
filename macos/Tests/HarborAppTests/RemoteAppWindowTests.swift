@@ -746,6 +746,47 @@ final class RemoteAppWindowTests: XCTestCase {
         XCTAssertEqual(closes,1)
     }
 
+    func testShortcutBatchDoesNotDuplicateFailedColdStart() throws {
+        let host = try XCTUnwrap(hb_obj_new("host"))
+        defer { hb_obj_free(host) }
+        hb_obj_set_str(host,"proto","rdp")
+        hb_obj_set_str(host,"address","fixture.invalid")
+        hb_obj_set_str(host,"tunnel","ssh")
+        hb_obj_set_str(host,"via",UUID().uuidString)
+        XCTAssertEqual(hb_vault_put(Vault.shared.vault,host),HB_OK)
+        let id = hb_obj_id(host).str
+        defer { Vault.shared.delete(id) }
+        let favorites = RemoteAppFavorites(dataDir:Vault.shared.dataDir,hostID:id)
+        let program = "||original"
+        try favorites.update(program,add:true)
+        defer { try? favorites.update(program,add:false) }
+        let apps = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:apps) }
+        let bundle = try RemoteAppShortcut.install(program,favorites:favorites,applications:apps,harbor:Bundle.main.bundleURL)
+        let path = try XCTUnwrap(Bundle(url:bundle)?.infoDictionary?["HarborShortcut"] as? String)
+        let url = URL(fileURLWithPath:path)
+        defer { try? FileManager.default.removeItem(at:url) }
+        let app = App()
+        app.win = MainWindow(startServices:false)
+        defer { app.mainWindows.forEach { window in window.tabs.forEach { $0.kill() }; window.close() } }
+        func desktops() -> [DesktopTab] { app.mainWindows.flatMap(\.tabs).compactMap { $0 as? DesktopTab } }
+        app.application(NSApp,open:[url,url])
+        XCTAssertTrue(desktops().isEmpty)
+        app.enableRemoteShortcuts()
+        XCTAssertEqual(desktops().count,1)
+        app.application(NSApp,open:[url,url])
+        XCTAssertEqual(desktops().count,2)
+        // Simulate an active association and move the tab before reopening.
+        let tab = try XCTUnwrap(desktops().last)
+        tab.shortcutKey = url.deletingPathExtension().lastPathComponent
+        let other = app.newSessionWindow()
+        XCTAssertTrue(app.win.moveTab(tab,to:other,at:other.tabs.count))
+        other.select(0)
+        app.application(NSApp,open:[url])
+        XCTAssertEqual(desktops().count,2)
+        XCTAssertTrue(other.tabs[other.selTab] === tab)
+    }
+
     func testShortcutColdStartReleasesProxyWhenTunnelHostIsMissing() throws {
         let host = try XCTUnwrap(hb_obj_new("host"))
         defer { hb_obj_free(host) }
