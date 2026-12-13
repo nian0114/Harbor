@@ -21,6 +21,7 @@ class AgentLink : private QuicClient {
     bool mismatch=false;
     bool requested=false;
     uint16_t encoding=0;
+    std::array<uint8_t,16> capability{};
     size_t replies=0,acknowledged=0;
     std::array<std::array<uint8_t,16>,16> heartbeats{};
     static int ack(ngtcp2_conn*,int64_t id,uint64_t offset,uint64_t length,void* context,void*) {
@@ -28,9 +29,15 @@ class AgentLink : private QuicClient {
         if (id==link.stream) link.acknowledged=offset+length;
         return 0;
     }
-    bool heartbeat() {
+    bool heartbeat(uint8_t type) {
         if (16*(replies+1)-acknowledged>=sizeof heartbeats) return false;
         auto& reply=heartbeats[replies++%heartbeats.size()];
+        if (type==3) {
+            reply=capability;
+            reply[0]=3;
+            return true;
+        }
+        reply.fill(0);
         reply[0]=2;
         reply[1]=uint8_t(encoding>>8);
         reply[2]=uint8_t(encoding);
@@ -71,7 +78,7 @@ class AgentLink : private QuicClient {
             return NGTCP2_ERR_CALLBACK_FAILURE;
         }
         for (size_t i=prefix;i<n;i++) {
-            if (bytes[i]==2 && link.heartbeat()) continue;
+            if ((bytes[i]==2 || bytes[i]==3) && link.heartbeat(bytes[i])) continue;
             if (bytes[i]!=1) return NGTCP2_ERR_CALLBACK_FAILURE;
             link.requested=true;
         }
@@ -90,6 +97,7 @@ public:
     }
     bool ready() const { return received>=sizeof nonce; }
     void setEncoding(uint16_t value) { encoding=value; }
+    void setCapability(const std::array<uint8_t,16>& value) { capability=value; }
     bool takeKeyRequest() {
         bool result=requested;
         requested=false;

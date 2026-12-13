@@ -75,10 +75,11 @@ enum Listener {
                         }
                         if link == "reject" { bytes[0] ^= 1 }
                         else {
-                            bytes.append(contentsOf:[1,2,1])
-                            connection.receive(minimumIncompleteLength:16,maximumLength:16) { reply,_,end,error in
-                                guard let reply, reply.count == 16, !end, error == nil,
-                                      reply.starts(with:[2,1,60,0,0,0,0,0]), reply.suffix(8).contains(where:{ $0 != 0 })
+                            bytes.append(contentsOf:[1,2,3,1])
+                            connection.receive(minimumIncompleteLength:32,maximumLength:32) { reply,_,end,error in
+                                guard let reply, reply.count == 32, !end, error == nil,
+                                      reply.starts(with:[2,1,60,0,0,0,0,0]), reply[8..<16].contains(where:{ $0 != 0 }),
+                                      reply.suffix(16) == Data([3,1,60,1,4,5,6,7,8,9,10,11,12,13,14,15])
                                 else { exit(25) }
                                 heartbeat = true
                             }
