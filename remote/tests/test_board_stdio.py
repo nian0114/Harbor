@@ -6,6 +6,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import uuid
 
@@ -60,6 +61,17 @@ class BoardStdioTests(unittest.TestCase):
         self.bridge.stdin.close()
         self.assertEqual(self.bridge.wait(timeout=3), 0)
         self.assertFalse(self.path.parent.exists())
+
+    def test_disconnect_during_partial_request(self):
+        with socket.socket(socket.AF_UNIX) as client:
+            client.connect(str(self.path))
+            client.sendall(board.frame(b"partial")[:-1])
+            # Let the bridge enter the payload read before ending the SSH stream.
+            time.sleep(0.1)
+            self.bridge.stdin.close()
+            self.assertEqual(self.bridge.wait(timeout=2), 0)
+            self.assertFalse(self.path.parent.exists())
+            self.assertEqual(self.bridge.stdout.read(), b"")
 
     def test_invalid_frames_never_reach_mac(self):
         for length in (0, board.LIMIT+1, 8):
