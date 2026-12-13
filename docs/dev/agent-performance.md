@@ -1,5 +1,9 @@
 # Agent 与 RemoteApp 帧统计
 
+## 2026-12-14 · 短测资源采样覆盖
+
+Task 30 基于 `7dde59bf`。60 秒和一小时测试均检查 Mac、探针和增强模式下 Agent 的进程采样，要求跨度至少为测试时长减 10 秒，最大间隔不超过 10 秒。硬件编码另按 Agent 视频编码引擎的有效样本检查，要求跨度至少为测试时长减 15 秒，最大间隔不超过 11 秒。连续零值保留，完全缺失记为 `gpuEncoderMissing`，覆盖不足记为 `gpuEncoderCoverage`。这些条件用于判断证据是否充足。20 项脚本测试通过，使用合成时间序列，实际 Windows GPU 采样待验。
+
 ## 2026-12-14 · 整轮源帧缺失
 
 Task 30 基于 `4b9d7b1b`。对照脚本的 `loss` 现以 Windows 探针预热后的提交帧数为分母，包含 Mac 测量首帧之前和末帧之后的源帧缺失。两端预热各自计时，边界差异也会计入，不能据此归因于网络丢包。`leadingFramesMissing`、`trailingFramesMissing` 单列首尾缺帧数，`intervalLoss` 保留原 Mac 首末有效帧之间的丢帧率。帧号越出源范围或有效帧不足两帧时，整轮指标为 null，分别记录 `markerAlignment` 或 `insufficientFrames`。
