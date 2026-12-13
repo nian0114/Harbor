@@ -616,19 +616,10 @@ final class CollaborationWorkspace:NSObject {
                   leaf.claudeHook === hook,self.boundLeaf(attachment.binding) === leaf,
                   self.localRuntime.attachments[id] == attachment,
                   session.foregroundAgentProcess == observation else { return }
-            let snapshot=self.board.snapshot
-            guard manual || snapshot.automatic, let state=snapshot.availability[id],
-                  state.processIdentity == observation.identity,state.canRemainAssigned(at:Date()) else { return }
-            switch notice {
-            case .task(let work,let ticket):
-                guard snapshot.engine.runs[work]?.tickets.contains(where:{ $0.id == ticket }) == true else { return }
-            case .introduction: guard !state.contractAcknowledged else { return }
-            case .message(let message):
-                guard let receipt=snapshot.messages.first(where:{ $0.id == message })?.deliveries[id],
-                      receipt != .acknowledged else { return }
-            }
-            guard hook.submitPaste(paste,queue:{
-                hb_session_queue_notice(session.sess,generation &+ 1,"\r",1)
+            guard self.board.submitNotice(notice,member:id,process:observation.identity,manual:manual,at:Date(),queue:{
+                hook.submitPaste(paste,queue:{
+                    hb_session_queue_notice(session.sess,generation &+ 1,"\r",1)
+                })
             }) else { return }
             if case .message(let message)=notice {
                 do { try self.board.delivered(message,to:id) } catch { self.runtimeFailure=true }

@@ -319,6 +319,28 @@ public final class CollaborationBoard {
         }
         return nil
     }
+    /// Keep the final PTY enqueue atomic with respect to acknowledgements and round changes.
+    public func submitNotice(_ notice:Notice,member:UUID,process:UUID,manual:Bool,
+                             at now:Date,queue:()->Bool) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard !closed, manual || state.automatic, credentials[member]?.processIdentity == process,
+              let status=state.availability[member],status.processIdentity == process,
+              status.canRemainAssigned(at:now) else { return false }
+        switch notice {
+        case .introduction:
+            guard !status.contractAcknowledged else { return false }
+        case .task(let work,let ticket):
+            guard status.contractAcknowledged,state.engine.runs[work]?.tickets.contains(where:{
+                $0.id == ticket && $0.memberID == member && $0.processIdentity == process && $0.ownerConfirmed != true
+            }) == true else { return false }
+        case .message(let id):
+            guard status.contractAcknowledged,let message=state.messages.first(where:{ $0.id == id }),
+                  !message.stale,state.engine.runs[message.workID]?.round == message.round,
+                  let receipt=message.deliveries[member],receipt != .acknowledged else { return false }
+        }
+        return queue()
+    }
+
     /// Native owner only; this is deliberately not a board RPC/Agent verb.
     /// Reason and transition are written in the same atomic snapshot. A retry
     /// of an already committed request ID returns its receipt without replay.
