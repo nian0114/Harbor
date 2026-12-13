@@ -73,6 +73,7 @@ enum Listener {
                             exit(20)
                         }
                         if link == "reject" { bytes[0] ^= 1 }
+                        else { bytes.append(contentsOf:[1,1]) }
                         connection.send(content:bytes,completion:.contentProcessed { error in
                             guard error == nil else { exit(21) }
                             DispatchQueue.main.asyncAfter(deadline:.now()+2) {

@@ -227,7 +227,8 @@ LRESULT CALLBACK procedure(HWND parent,UINT message,WPARAM w,LPARAM l) {
                          SendMessageW(list,LB_GETCURSEL,0,0)!=LB_ERR);
             return 0;
         }
-        if (sharing && (!pairing || !pairing->connected() || !preview->available())) {
+        if (sharing && (!pairing || !pairing->connected() || !preview->available() ||
+                        (pairing->takeKeyRequest() && !preview->requestKey()))) {
             stop(parent,L"Sharing ended. Native RDP active.");
             return 0;
         }

@@ -91,6 +91,7 @@ public:
         if (!baseline.time && now()>=completed.start) baseline.sample();
         return encoder.poll(completed);
     }
+    bool requestKey() { return SUCCEEDED(encoder.keyframe()); }
     HRESULT submit(ID3D11DeviceContext* context,ID3D11Texture2D* frame,int64_t capture) {
         auto begin=now();
         if (begin<nextFrame) return S_FALSE;
@@ -168,6 +169,7 @@ public:
     using Output=std::function<bool(std::span<const uint8_t>,uint16_t,uint16_t,uint64_t,uint64_t)>;
     Output deliver;
     bool available() const { return encoding!=nullptr; }
+    bool requestKey() { return encoding && encoding->requestKey(); }
     ~Preview() {
         if (watched) watched->remove_Closed(cookie);
         close(session);
