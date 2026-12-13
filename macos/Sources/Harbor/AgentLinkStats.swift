@@ -16,6 +16,11 @@ struct AgentLinkStats {
     var uncertainty: Double? { sync?.error }
     #if DEBUG
     var clockOffset: Double? { sync?.offset }
+    func hasRecentSync(at time: Double) -> Bool {
+        // Five seconds for offset selection plus one outstanding heartbeat.
+        guard let sync else { return false }
+        return abs(time-sync.time) <= 6
+    }
     #endif
 
     mutating func beginProbe(at now: Double) -> Bool {
@@ -125,7 +130,11 @@ struct PairedFrameSample {
     }
     var encoding = Encoding()
     enum LatencyVerdict: String, Encodable { case withinLimit, overLimit, inconclusive }
+    enum ReceiverIssue: String, Encodable {
+        case display, hardware, tier, resolution, marker, duration, fps, loss, longIntervals, latency
+    }
     struct Report: Encodable {
+        let receiverIssues: [ReceiverIssue]
         let display: Display
         let encoding: Encoding
         let displayEligible: Bool
@@ -162,7 +171,7 @@ struct PairedFrameSample {
         var times = raw
         times.tier = nil // Keep the requested threshold even if the sender steps down.
         guard pacing.record(serial:UInt64(marker),at:time,times:times),
-              let capture = times.capture, let offset = link.clockOffset,
+              link.hasRecentSync(at:time), let capture = times.capture, let offset = link.clockOffset,
               let error = link.uncertainty else { return }
         let delay = (time-capture-offset)*1000
         guard delay >= 0 else { return }
@@ -186,7 +195,21 @@ struct PairedFrameSample {
             if upper <= 50 { verdict = .withinLimit }
             else if lower > 50 { verdict = .overLimit }
         }
-        return Report(display:display,encoding:encoding,displayEligible:display.eligible,
+        var issues = [ReceiverIssue]()
+        if !display.eligible { issues.append(.display) }
+        if encoding.hardware == 0 || encoding.software > 0 || encoding.unknown > 0 || encoding.unconfirmed > 0 {
+            issues.append(.hardware)
+        }
+        if encoding.tiers != [UInt8(summary.targetFPS)] { issues.append(.tier) }
+        if wrongSize > 0 { issues.append(.resolution) }
+        if unreadable > 0 || summary.rejected > 0 || !summary.sourceVerified { issues.append(.marker) }
+        // 60 seconds includes warmup. The final frame precedes the end by one period.
+        if summary.seconds + 1.0/Double(summary.targetFPS) < 59 { issues.append(.duration) }
+        if summary.fps < Double(summary.targetFPS)-0.5 { issues.append(.fps) }
+        if (summary.lossRatio ?? 1) >= 0.01 { issues.append(.loss) }
+        if summary.longIntervalRatio >= 0.01 { issues.append(.longIntervals) }
+        if verdict != .withinLimit { issues.append(.latency) }
+        return Report(receiverIssues:issues,display:display,encoding:encoding,displayEligible:display.eligible,
                       pacing:summary,unreadable:unreadable,wrongSize:wrongSize,
                       latencyCount:delays.count,p95MS:percentile { ms,_ in ms },maxClockErrorMS:maxError,
                       p95LowerMS:lower,p95UpperMS:upper,latencyVerdict:verdict)
