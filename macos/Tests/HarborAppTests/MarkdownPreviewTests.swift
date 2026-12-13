@@ -38,7 +38,10 @@ final class MarkdownPreviewTests:AppControllerTestCase {
             let drawer = try XCTUnwrap(leaf.markdown.drawer)
             XCTAssertGreaterThan(drawer.bounds.width,0)
             XCTAssertEqual(drawer.frame.maxX,window.content.bounds.maxX,accuracy:0.5)
-            XCTAssertTrue(descendants(drawer).contains { $0 is NSGridView })
+            let table = try XCTUnwrap(descendants(drawer).first { $0 is NSGridView } as? NSGridView)
+            let rightCell = try XCTUnwrap(table.cell(atColumnIndex:1,rowIndex:0).contentView)
+            XCTAssertEqual(rightCell.frame.width,table.bounds.width/2,accuracy:1)
+            XCTAssertGreaterThanOrEqual(rightCell.frame.height,28)
             func checkTop(_ field:NSTextField) {
                 drawer.layoutSubtreeIfNeeded()
                 let clip = drawer.scroll.contentView

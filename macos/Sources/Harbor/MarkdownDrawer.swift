@@ -130,11 +130,33 @@ final class MarkdownDrawer: NSView {
             case let .table(rows):
                 // Keep rendering bounded; Raw always contains the full source.
                 let count = min(12,rows.map(\.count).max() ?? 0)
+                guard count > 0 else { continue }
                 let cells = rows.prefix(128).enumerated().map { index,row in
-                    (0..<count).map { text($0 < row.count ? row[$0] : "",size:12,bold:index == 0) as NSView }
+                    (0..<count).map { column -> NSView in
+                        let field = text(column < row.count ? row[column] : "",size:12,bold:index == 0)
+                        field.translatesAutoresizingMaskIntoConstraints = false
+                        let cell = NSView()
+                        cell.wantsLayer = true
+                        cell.layer?.hbBg = index == 0 ? "subtle" : "content"
+                        cell.addSubview(field)
+                        let inset: CGFloat = count > 6 ? 3 : 9
+                        NSLayoutConstraint.activate([
+                            field.leadingAnchor.constraint(equalTo:cell.leadingAnchor,constant:inset),
+                            field.trailingAnchor.constraint(equalTo:cell.trailingAnchor,constant:-inset),
+                            field.topAnchor.constraint(equalTo:cell.topAnchor,constant:8),
+                            field.bottomAnchor.constraint(lessThanOrEqualTo:cell.bottomAnchor,constant:-8)
+                        ])
+                        return cell
+                    }
                 }
-                let grid = NSGridView(views:cells); grid.columnSpacing = 10; grid.rowSpacing = 8
-                grid.wantsLayer = true; grid.layer?.hbBg = "subtle"; grid.layer?.cornerRadius = 5
+                let grid = NSGridView(views:cells)
+                grid.xPlacement = .fill; grid.yPlacement = .fill
+                grid.columnSpacing = 0; grid.rowSpacing = 1
+                if let header = cells.first, let first = header.first {
+                    for cell in header.dropFirst() { cell.widthAnchor.constraint(equalTo:first.widthAnchor).isActive = true }
+                }
+                grid.wantsLayer = true; grid.layer?.hbBg = "line"; grid.layer?.cornerRadius = 5
+                grid.layer?.masksToBounds = true
                 grid.setAccessibilityIdentifier("markdown-table"); append(grid)
                 if rows.count > 128 || rows.contains(where:{ $0.count > 12 }) { append(text(L("内容较长，请切换 Raw 查看完整原文"),size:11,token:"text3")) }
             case let .code(language,source):
