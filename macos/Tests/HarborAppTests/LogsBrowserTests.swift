@@ -27,6 +27,18 @@ final class LogsBrowserTests: XCTestCase {
     }
 
     func testSixColumnsKeepAllLegacyRecordsAndFilterWithoutBookmarks() throws {
+        try checkLogBrowser(prefixForCapture:"logs-")
+    }
+
+    func testEnglishLogBrowser() throws {
+        let saved = (Lang.appliedChoice, Lang.activeCode, Lang.table)
+        defer { Lang.apply(saved.0.rawValue, preferredLanguages:[saved.1], enTable:saved.2) }
+        let root = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+        Lang.apply("en",bundle:try XCTUnwrap(Bundle(url:root.appendingPathComponent("Harbor.app"))))
+        try checkLogBrowser(prefixForCapture:"logs-en-")
+    }
+
+    private func checkLogBrowser(prefixForCapture:String) throws {
         _ = NSApplication.shared
         let env = ProcessInfo.processInfo.environment
         try XCTSkipUnless(env["HARBOR_DATA_DIR"] != nil && env["HARBOR_DEK_FILE"] == "1",
@@ -67,14 +79,25 @@ final class LogsBrowserTests: XCTestCase {
             XCTAssertTrue(table.tableColumns.allSatisfy { $0.width > 0 })
             XCTAssertGreaterThanOrEqual(table.tableColumns[0].width,164)
             XCTAssertEqual(page.tableView(table,viewFor:table.tableColumns[2],row:0)?.toolTip,prefix+"-new")
-            try ThemeCapture.snapshot(page,name:"logs-"+name)
+            try ThemeCapture.snapshot(page,name:prefixForCapture+name)
             XCTAssertTrue(header.accessibilityPerformPress())
             XCTAssertEqual(try hosts(), [prefix+"-old", prefix+"-new"])
             XCTAssertTrue(header.accessibilityPerformPress())
             XCTAssertEqual(try hosts(), [prefix+"-new", prefix+"-old"])
             let result = try XCTUnwrap(page.tableView(table,viewFor:table.tableColumns[4],row:0))
             let pill = try XCTUnwrap(views(result).compactMap { $0 as? VPill }.first)
+            result.frame = NSRect(x:0,y:0,width:table.tableColumns[4].width,height:table.rowHeight)
+            result.layoutSubtreeIfNeeded()
+            XCTAssertLessThanOrEqual(pill.frame.maxX,result.bounds.maxX,name)
             let failure = LogFormat.reason("",result:"auth_failed")
+            XCTAssertEqual(pill.toolTip,failure)
+            let label = try XCTUnwrap(views(pill).compactMap { $0 as? NSTextField }.first)
+            let expected = Lang.activeCode == "en" ? LogFormat.result("error",durationS:0).0 : failure
+            XCTAssertEqual(label.stringValue,expected)
+            XCTAssertGreaterThanOrEqual(pill.bounds.width,pill.intrinsicContentSize.width)
+            result.setFrameSize(.init(width:240,height:table.rowHeight))
+            result.layoutSubtreeIfNeeded()
+            XCTAssertEqual(label.stringValue,failure)
             XCTAssertEqual(pill.toolTip,failure)
             filter("  "+prefix.uppercased()+"-NEW FIXTURE rdp "+failure+"  ")
             XCTAssertEqual(try hosts(), [prefix+"-new"])
