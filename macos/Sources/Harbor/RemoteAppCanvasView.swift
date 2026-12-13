@@ -53,12 +53,12 @@ final class NativeRailSample {
         }
         previous = marker
         if pacing.record(serial:UInt64(marker),at:time) {
-            resources.observe(at:time,rdpBytes:session?.rd.map { hb_rd_rdp_received($0) })
+            resources.observe(at:time,rdpBytes:session?.rd.map { hb_rd_rdp_received($0) },session:session)
             if firstMarker == nil {
                 firstMarker = marker
                 let timer = Timer(timeInterval:0.5,repeats:true) { [weak self] _ in
                     guard let self else { return }
-                    self.resources.observe(at:CACurrentMediaTime(),rdpBytes:self.session?.rd.map { hb_rd_rdp_received($0) })
+                    self.resources.observe(at:CACurrentMediaTime(),rdpBytes:self.session?.rd.map { hb_rd_rdp_received($0) },session:self.session)
                 }
                 resourceTimer = timer
                 RunLoop.main.add(timer,forMode:.common)

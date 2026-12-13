@@ -43,6 +43,26 @@ def pair(index, path="hardware", tier=120, duration=60):
 
 
 class Comparison(unittest.TestCase):
+    def test_window_count_must_match_across_paths_and_samples(self):
+        native, hardware = pair(1, "native"), pair(2)
+        self.assertIsNone(compare([native, hardware])["railWindows"])
+        for sample in native[2]["macResources"]:
+            sample["railWindows"] = 3
+        with self.assertRaisesRegex(ValueError, "window count"):
+            compare([native, hardware])
+        for count in (1, 3):
+            for sample in hardware[2]["macResources"]:
+                sample["railWindows"] = count
+            if count == 1:
+                with self.assertRaisesRegex(ValueError, "window count"):
+                    compare([native, hardware])
+            else:
+                self.assertEqual(compare([native, hardware])["railWindows"], 3)
+        for invalid in (None, True, 0, 2, 3.0):
+            hardware[2]["macResources"][1]["railWindows"] = invalid
+            with self.assertRaisesRegex(ValueError, "window count"):
+                compare([hardware])
+
     def test_receive_bandwidth(self):
         row = pair(1)
         def run():

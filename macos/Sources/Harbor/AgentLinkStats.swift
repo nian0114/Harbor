@@ -138,18 +138,20 @@ struct AgentLinkStats {
 }
 
 #if DEBUG
+import AppKit
 struct MarkerResources {
     struct Sample: Encodable {
         let seconds: Double
         let residentBytes: UInt64
         let cpuSeconds: Double
         let rdpBytes, agentBytes: UInt64?
+        let railWindows: Int?
     }
     private var origin: Double?
     private var next = 0.0
     private(set) var samples = [Sample]()
 
-    mutating func observe(at time: Double, rdpBytes: UInt64?, agentBytes: UInt64? = nil) {
+    mutating func observe(at time: Double, rdpBytes: UInt64?, agentBytes: UInt64? = nil, session: RdSession? = nil) {
         guard time >= next, samples.count < 750 else { return }
         next = time+5
         var info = proc_taskinfo()
@@ -162,9 +164,17 @@ struct MarkerResources {
         }
         let now = ProcessInfo.processInfo.systemUptime
         if origin == nil { origin = now }
+        let count = session.map { owner in
+            MainActor.assumeIsolated {
+                NSApp.windows.filter { window in
+                    window is RemoteAppWindow && window.isVisible &&
+                    (window.contentView as? RemoteAppCanvasView)?.source.session === owner
+                }.count
+            }
+        }
         samples.append(Sample(seconds:now-(origin ?? now),residentBytes:info.pti_resident_size,
                               cpuSeconds:seconds(usage.ru_utime)+seconds(usage.ru_stime),
-                              rdpBytes:rdpBytes,agentBytes:agentBytes))
+                              rdpBytes:rdpBytes,agentBytes:agentBytes,railWindows:count))
     }
 }
 
@@ -286,13 +296,13 @@ struct PairedFrameSample {
         if pending.count > 64 { pending = pending.filter { $0.key > serial &- 32 } }
     }
 
-    mutating func sampleResources(at time:Double, rdpBytes:UInt64?, agentBytes:UInt64) {
+    mutating func sampleResources(at time:Double, rdpBytes:UInt64?, agentBytes:UInt64, session:RdSession? = nil) {
         guard firstMarker != nil else { return }
-        resources.observe(at:time,rdpBytes:rdpBytes,agentBytes:agentBytes)
+        resources.observe(at:time,rdpBytes:rdpBytes,agentBytes:agentBytes,session:session)
     }
 
     mutating func presented(_ serial: UInt64, at time: Double, link: AgentLinkStats,
-                            rdpBytes: UInt64? = nil, agentBytes: UInt64? = nil) {
+                            rdpBytes: UInt64? = nil, agentBytes: UInt64? = nil, session:RdSession? = nil) {
         guard time > 0, serial > lastStream,
               let (marker,raw) = pending.removeValue(forKey:serial) else { return }
         lastStream = serial
@@ -309,7 +319,7 @@ struct PairedFrameSample {
                 gapPresentation = GapPresentation(marker:marker,present:time,offset:offset,uncertainty:error)
             }
         }
-        resources.observe(at:time,rdpBytes:rdpBytes,agentBytes:agentBytes)
+        resources.observe(at:time,rdpBytes:rdpBytes,agentBytes:agentBytes,session:session)
         if firstMarker == nil {
             firstMarker = marker
             firstCaptureSeconds = times.capture

@@ -483,7 +483,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                             if let self {
                                 self.sample?.presented(seq,at:time,link:self.stats,
                                     rdpBytes:self.session?.rd.map { hb_rd_rdp_received($0) },
-                                    agentBytes:self.receivedVideoBytes)
+                                    agentBytes:self.receivedVideoBytes,session:self.session)
                             }
                             #endif
                             self?.presented(seq,at:time,bound:true)
@@ -710,7 +710,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
         if switched {
             MainActor.assumeIsolated { self.sample?.display.observe(window:self.target?.window) }
             sample?.sampleResources(at:CACurrentMediaTime(),rdpBytes:session?.rd.map { hb_rd_rdp_received($0) },
-                                    agentBytes:receivedVideoBytes)
+                                    agentBytes:receivedVideoBytes,session:session)
         }
         #endif
         if let start = decodeWatchdog.expiredStart(at:CACurrentMediaTime()) {
