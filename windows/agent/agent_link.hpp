@@ -100,6 +100,15 @@ class AgentLink : private QuicClient {
     }
 public:
     ~AgentLink() {
+        // Closing a UDP socket alone leaves the viewer waiting for a heartbeat.
+        if (conn && ready()) {
+            uint8_t packet[1350];
+            ngtcp2_ccerr reason;
+            ngtcp2_ccerr_default(&reason);
+            auto count=ngtcp2_conn_write_connection_close(conn,nullptr,nullptr,packet,
+                                                           sizeof packet,&reason,stamp());
+            if (count>0) (void)send(fd,(const char*)packet,int(count),0);
+        }
 #ifdef _WIN32
         if (fd!=INVALID_SOCKET) closesocket(fd);
 #else
