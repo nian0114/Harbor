@@ -3,8 +3,7 @@
 #include "../pairing.hpp"
 #include "../../../core/src/agent_identity.h"
 #include <atomic>
-#include <deque>
-#include "../hav2.hpp"
+#include "../picture_queue.hpp"
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -18,8 +17,7 @@ class PairSession {
     std::mutex mutex;
     hb_agent_pair displayed{};
     std::array<uint8_t,16> capability{};
-    HAV2 pack;
-    std::deque<std::vector<uint8_t>> frames;
+    PictureQueue frames;
     std::thread worker;
 
     void run() {
@@ -53,11 +51,13 @@ class PairSession {
                 }
                 auto next=GetTickCount64()+250;
                 while (!cancelled && GetTickCount64()<next) {
-                    if (link.writable()) {
+                    {
                         std::lock_guard lock(mutex);
-                        if (!frames.empty()) {
-                            if (!link.submit(std::move(frames.front()))) { cancelled=true; break; }
-                            frames.pop_front();
+                        auto now=GetTickCount64();
+                        if (frames.expired(now)) { cancelled=true; break; }
+                        if (frames.requestKey(now)) keyRequested=true;
+                        if (link.writable() && !frames.empty()) {
+                            if (!link.submit(frames.pop())) { cancelled=true; break; }
                         }
                     }
                     link.setEncoding(encoding.load());
@@ -91,14 +91,11 @@ public:
     bool sendPicture(const std::array<uint8_t,40>& header,std::span<const uint8_t> bytes,uint16_t width,uint16_t height,
                      uint64_t capture,uint64_t encoded) {
         if (!connected()) return false;
-        auto frame=pack.picture(bytes,width,height,capture,encoded);
         std::lock_guard lock(mutex);
-        if (frame.empty() || frames.size()>=3) {
+        if (!frames.push(header,bytes,width,height,capture,encoded,GetTickCount64())) {
             cancel();
             return false;
         }
-        frame.insert(frame.begin(),header.begin(),header.end());
-        frames.push_back(std::move(frame));
         return true;
     }
     hb_agent_pair snapshot() {

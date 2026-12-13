@@ -1,0 +1,62 @@
+#pragma once
+#include "hav2.hpp"
+#include <array>
+#include <deque>
+
+namespace harbor {
+class PictureQueue {
+    struct Entry {
+        std::vector<uint8_t> bytes;
+        HAV2 after;
+    };
+    std::deque<Entry> frames;
+    HAV2 submitted,encoded;
+    uint64_t waitingSince=0,lastRequest=0;
+    uint64_t dropped=0;
+
+public:
+    bool empty() const { return frames.empty(); }
+    uint64_t discarded() const { return dropped; }
+    bool expired(uint64_t now) const { return waitingSince && now-waitingSince>=1000; }
+    bool requestKey(uint64_t now) {
+        if (!waitingSince || (lastRequest && now-lastRequest<250)) return false;
+        lastRequest=now;
+        return true;
+    }
+
+    bool push(const std::array<uint8_t,40>& header,std::span<const uint8_t> sample,
+              uint16_t w,uint16_t h,uint64_t capture,uint64_t completion,uint64_t now) {
+        auto next=encoded;
+        auto data=next.picture(sample,w,h,capture,completion);
+        if (data.empty() || expired(now)) return false;
+        if (frames.size()>=3) {
+            dropped+=frames.size();
+            frames.clear();
+            waitingSince=now;
+        }
+        if (waitingSince) {
+            // Only a self-contained IDR can replace the discarded dependency chain.
+            if (!(data[6]&1)) {
+                ++dropped;
+                encoded=next;
+                return true;
+            }
+            next=submitted;
+            data=next.picture(sample,w,h,capture,completion);
+            if (data.empty()) return false;
+            waitingSince=lastRequest=0;
+        }
+        data.insert(data.begin(),header.begin(),header.end());
+        frames.push_back({std::move(data),next});
+        encoded=next;
+        return true;
+    }
+
+    std::vector<uint8_t> pop() {
+        auto front=std::move(frames.front());
+        frames.pop_front();
+        submitted=front.after;
+        return std::move(front.bytes);
+    }
+};
+}

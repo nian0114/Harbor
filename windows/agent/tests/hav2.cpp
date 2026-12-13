@@ -1,4 +1,5 @@
 #include "../hav2.hpp"
+#include "../picture_queue.hpp"
 #include <cassert>
 #include <fstream>
 #include <iterator>
@@ -16,11 +17,35 @@ int main(int argc,char** argv) {
     assert(pack.picture(delta,640,480,2,3).at(16)==2);
     auto next=pack.picture(key,320,240,4,5);
     assert(next.at(6)==3 && next.at(16)==3);
+    harbor::PictureQueue queue;
+    std::array<uint8_t,40> header{'H','A','W','1'};
+    auto push=[&](std::span<const uint8_t> sample,uint64_t at,uint16_t width=640) {
+        return queue.push(header,sample,width,480,at,at+1,at);
+    };
+    assert(push(key,10));
+    assert(queue.pop().at(40+16)==1);
+    assert(push(delta,20) && push(delta,30) && push(delta,40));
+    assert(push(delta,50) && queue.empty() && queue.discarded()==4);
+    assert(queue.requestKey(50) && !queue.requestKey(299) && queue.requestKey(300));
+    assert(push(delta,301) && queue.empty());
+    assert(push(key,320,320) && !queue.requestKey(321));
+    auto resized=queue.pop();
+    assert(resized.at(40+16)==2 && resized.at(40+6)==3 && queue.discarded()==5);
+    assert(push(key,330) && push(delta,340) && push(delta,350));
+    assert(push(key,360,320));
+    auto immediate=queue.pop();
+    assert(immediate.at(40+16)==3 && immediate.at(40+6)==1 && queue.empty());
+    assert(push(key,380) && push(delta,390) && push(delta,400) && push(delta,410));
+    assert(!queue.expired(1409) && queue.expired(1410) && !push(key,1410));
     if (argc==1) return 0;
     std::ifstream file(argv[1],std::ios::binary);
     std::vector<uint8_t> data(std::istreambuf_iterator<char>(file),{});
     assert(data.size()>64);
     harbor::HAV2 stream;
+    harbor::PictureQueue congested;
+    std::ofstream output;
+    if (argc==3) output.open(argv[2],std::ios::binary);
+    unsigned source=0;
     for (size_t i=16;i<data.size();) {
         auto field=[&](size_t pos,size_t n) {
             uint64_t v=0;
@@ -32,6 +57,18 @@ int main(int argc,char** argv) {
         auto picture=stream.picture(std::span(data).subspan(i+48,length),field(10,2),field(12,2),
                                     field(24,8),field(32,8));
         assert(picture.size()==48+length && std::equal(picture.begin(),picture.end(),data.begin()+i));
+        ++source;
+        if (argc==3 && source<=62) {
+            assert(congested.push(header,std::span(data).subspan(i+48,length),field(10,2),field(12,2),
+                                  field(24,8),field(32,8),source*8));
+            if (source==1 || source>=61) {
+                assert(!congested.empty());
+                auto record=congested.pop();
+                output.write(reinterpret_cast<const char*>(record.data()+40),record.size()-40);
+                assert(output.good());
+            }
+        }
         i+=48+length;
     }
+    if (argc==3) assert(source>=62 && congested.discarded()==59);
 }

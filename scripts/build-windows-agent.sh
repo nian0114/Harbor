@@ -18,6 +18,8 @@ clang++ -std=c++20 -Wall -Wextra -Werror "$root/windows/agent/tests/window_ident
 clang++ -std=c++20 -Wall -Wextra -Werror -I"$root/core/include" -I"$root/core/src" \
     "$root/windows/agent/tests/pairing.cpp" -o "$stage/pairing"
 "$stage/pairing"
+clang++ -std=c++20 -Wall -Wextra -Werror "$root/windows/agent/tests/hav2.cpp" -o "$stage/hav2"
+"$stage/hav2"
 clang++ -std=c++20 -Wall -Wextra -Werror "$root/windows/agent/probe/tests/cadence.cpp" -o "$stage/cadence"
 "$stage/cadence"
 resource HarborAgent "$stage/agent.o"
