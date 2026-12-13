@@ -122,10 +122,44 @@ struct RemoteAppShortcut: Codable {
             _ = try fm.replaceItemAt(app,withItemAt:staging,options:.usingNewMetadataOnly)
         } else {
             guard !fm.fileExists(atPath:app.path) else { throw CocoaError(.fileWriteFileExists) }
-            try JSONEncoder().encode(record).write(to:target,options:.atomic)
-            try fm.moveItem(at:staging,to:app)
+            try record.publish(in:favorites.dataDir) {
+                try fm.moveItem(at:staging,to:app)
+            }
         }
         return app
+    }
+    func publish(in dataDir:URL, installBundle:() throws -> Void) throws {
+        let target = file(in:dataDir)
+        let fm = FileManager.default
+        let directory = open(target.deletingLastPathComponent().path,O_RDONLY|O_DIRECTORY|O_CLOEXEC|O_NOFOLLOW)
+        guard directory >= 0 else { throw POSIXError(POSIXErrorCode(rawValue:errno) ?? .EIO) }
+        defer { close(directory) }
+        guard flock(directory,LOCK_EX|LOCK_NB) == 0 else { throw POSIXError(.EBUSY) }
+        let temporary = target.deletingLastPathComponent().appendingPathComponent("." + UUID().uuidString)
+        try JSONEncoder().encode(self).write(to:temporary,options:.withoutOverwriting)
+        defer { try? fm.removeItem(at:temporary) }
+        // Keep a hard link until the bundle moves so rollback can identify our record.
+        if link(temporary.path,target.path) != 0 {
+            let code = errno
+            guard code == EEXIST else { throw POSIXError(POSIXErrorCode(rawValue:code) ?? .EIO) }
+            guard try resolveExisting(target,in:dataDir) else { throw CocoaError(.fileWriteFileExists) }
+            try installBundle()
+            return
+        }
+        do {
+            try installBundle()
+        } catch {
+            var original = stat(), current = stat()
+            if lstat(temporary.path,&original) == 0, lstat(target.path,&current) == 0,
+               original.st_dev == current.st_dev, original.st_ino == current.st_ino {
+                unlink(target.path)
+            }
+            throw error
+        }
+    }
+    private func resolveExisting(_ url:URL,in dataDir:URL) throws -> Bool {
+        guard try url.resourceValues(forKeys:[.isRegularFileKey]).isRegularFile == true else { return false }
+        return try Self.resolve(url,dataDir:dataDir).0 == hostID
     }
     static func stopProxy(_ key: String) {
         DistributedNotificationCenter.default().postNotificationName(Notification.Name("HarborRemoteAppClosed"),

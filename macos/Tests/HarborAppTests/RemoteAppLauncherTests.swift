@@ -360,6 +360,49 @@ final class RemoteAppLauncherTests: XCTestCase {
         XCTAssertThrowsError(try update())
     }
 
+    func testShortcutRollbackOnlyRemovesItsOwnNewRecord() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? fm.removeItem(at:root) }
+        let favorites = RemoteAppFavorites(dataDir:root,hostID:"rollback")
+        let program = "||editor"
+        try favorites.update(program,add:true)
+        let apps = root.appendingPathComponent("Apps")
+        let app = try RemoteAppShortcut.install(program,favorites:favorites,applications:apps)
+        let dir = root.appendingPathComponent("remote-app-shortcuts")
+        let url = try XCTUnwrap(fm.contentsOfDirectory(at:dir,includingPropertiesForKeys:nil).first)
+        let bytes = try Data(contentsOf:url)
+        let record = try JSONDecoder().decode(RemoteAppShortcut.self,from:bytes)
+        try fm.removeItem(at:app)
+        var attempts = 0
+        func fail() throws {
+            attempts += 1
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        XCTAssertThrowsError(try record.publish(in:root,installBundle:fail))
+        XCTAssertEqual(attempts,1)
+        XCTAssertEqual(try Data(contentsOf:url),bytes)
+        try fm.removeItem(at:url)
+        XCTAssertThrowsError(try record.publish(in:root) {
+            XCTAssertThrowsError(try record.publish(in:root) { XCTFail("Concurrent install used a pending record") }) {
+                XCTAssertEqual(($0 as? POSIXError)?.code,.EBUSY)
+            }
+            try fail()
+        })
+        XCTAssertEqual(attempts,2)
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath:dir.path),[])
+        let replacement = Data("other".utf8)
+        XCTAssertThrowsError(try record.publish(in:root) {
+            try replacement.write(to:url,options:.atomic)
+            try fail()
+        })
+        XCTAssertEqual(attempts,3)
+        XCTAssertEqual(try Data(contentsOf:url),replacement)
+        XCTAssertThrowsError(try record.publish(in:root,installBundle:fail))
+        XCTAssertEqual(attempts,3)
+        XCTAssertEqual(try Data(contentsOf:url),replacement)
+    }
+
     func testShortcutResolvesOnlyCurrentLocalFavoriteAndNeverOverwritesBundle() throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent("Harbor's \(UUID().uuidString)")
