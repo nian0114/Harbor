@@ -6,6 +6,14 @@ import XCTest
 import CryptoKit
 @testable import Harbor
 
+extension RemoteAppCanvasView {
+    var hasPresentedNativeContent: Bool {
+        guard presentedFrames > 0, let texture = surface ?? source.texture else { return false }
+        let size = CGSize(width:texture.width,height:texture.height)
+        return !state.paintRegions(framebuffer:size,independent:surface != nil).isEmpty
+    }
+}
+
 final class RemoteAppLiveTests: XCTestCase {
     func testAgentSessionIdentity() throws {
         XCTAssertEqual(AgentPairPanel.fingerprint(Data(0..<32)),
@@ -136,7 +144,7 @@ final class RemoteAppLiveTests: XCTestCase {
             RunLoop.main.run(until:Date(timeIntervalSinceNow:0.02))
             let visible = windows.entries.values.contains { entry in
                 entry.window.isVisible && entry.state.permitsActivation &&
-                entry.canvas.presentedFrames > 0 && ["Calculator","\u{8ba1}\u{7b97}\u{5668}"].contains {
+                entry.canvas.hasPresentedNativeContent && ["Calculator","\u{8ba1}\u{7b97}\u{5668}"].contains {
                     entry.state.title.localizedCaseInsensitiveContains($0)
                 }
             }
@@ -294,8 +302,8 @@ final class RemoteAppLiveTests: XCTestCase {
             }
         }
         func presented() -> [RemoteAppWindows.Entry] {
-            windows.entries.values.filter { $0.window.isVisible && $0.canvas.surface != nil &&
-                $0.canvas.presentedFrames > 0 && $0.window.screen?.deviceDescription[displayKey] as? NSNumber == displayID && $0.state.permitsActivation }
+            windows.entries.values.filter { $0.window.isVisible && $0.canvas.hasPresentedNativeContent &&
+                $0.window.screen?.deviceDescription[displayKey] as? NSNumber == displayID && $0.state.permitsActivation }
         }
         func match(_ names: [String]) -> RemoteAppWindows.Entry? {
             presented().filter { entry in names.contains { entry.state.title.localizedCaseInsensitiveContains($0) } }
@@ -313,7 +321,7 @@ final class RemoteAppLiveTests: XCTestCase {
                 let entry = try XCTUnwrap(candidate,"Missing native application \(index)")
                 windows.focus(entry.state.id,generation:entry.generation)
                 guard waitFor(10,{ NSApp.keyWindow === entry.window && entry.window.isKeyWindow && windows.active == entry.state.id &&
-                    entry.canvas.surface != nil && entry.canvas.presentedFrames > 0 }) else {
+                    entry.canvas.hasPresentedNativeContent }) else {
                     print("RAIL initial app=\(index) id=\(entry.state.id) key=\(NSApp.keyWindow === entry.window) peer=\(windows.active) surface=\(entry.canvas.surface != nil) presents=\(entry.canvas.presentedFrames) remote=\(entry.canvas.state.frame) native=\(entry.window.frame) shown=\(entry.window.isVisible)")
                     print("RAIL rendering=\(entry.canvas.presentationDiagnostics) occlusion=\(entry.window.occlusionState.rawValue) activeSpace=\(entry.window.isOnActiveSpace) hidden=\(NSApp.isHidden)")
                     return XCTFail("Native application \(index) did not present after activation")

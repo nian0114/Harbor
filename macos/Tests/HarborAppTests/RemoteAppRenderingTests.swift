@@ -22,6 +22,7 @@ final class RemoteAppRenderingTests: XCTestCase {
             "visibility_known":shared,"visibility":[[0,0,1920,1080]]])))
         let sample = try XCTUnwrap(NativeRailSample(target:120))
         canvas.nativeSample = sample
+        XCTAssertFalse(canvas.hasPresentedNativeContent)
         let window = NSWindow(contentRect:NSRect(x:100,y:100,width:480,height:270),
                               styleMask:.borderless,backing:.buffered,defer:false)
         window.isReleasedWhenClosed = false
@@ -58,6 +59,7 @@ final class RemoteAppRenderingTests: XCTestCase {
             let limit = Date().addingTimeInterval(1)
             while canvas.presentedFrames == before && Date()<limit { try await Task.sleep(nanoseconds:10_000_000) }
             XCTAssertGreaterThan(canvas.presentedFrames,before)
+            XCTAssertTrue(canvas.hasPresentedNativeContent)
             try await Task.sleep(nanoseconds:30_000_000)
         }
         try await show(.max)
