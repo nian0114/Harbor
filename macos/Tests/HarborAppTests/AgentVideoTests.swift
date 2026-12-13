@@ -142,6 +142,8 @@ final class AgentVideoTests: XCTestCase {
 
     func testProbeWaitingFramesDoNotStartWarmup() throws {
         var sample = try XCTUnwrap(PairedFrameSample(target:120))
+        XCTAssertNil(sample.report.p95MS)
+        XCTAssertEqual(sample.report.latencyCount,0)
         for (i,time) in [1.0,31,32,32.5,33].enumerated() {
             let serial = UInt64(i+1)
             sample.submit(serial,marker:i<2 ? UInt32.max : UInt32(i-1),hd:true,times:.init())
@@ -155,7 +157,7 @@ final class AgentVideoTests: XCTestCase {
     }
 
     func testReceiverIssuesForPairedMarkerRuns() throws {
-        for tier in [60,120] {
+        for (tier,duration) in [(60,60),(120,60),(120,3600)] {
             var sample = try XCTUnwrap(PairedFrameSample(target:tier))
             var link = AgentLinkStats()
             XCTAssertTrue(link.beginProbe(at:10))
@@ -165,7 +167,7 @@ final class AgentVideoTests: XCTestCase {
             let capability = try XCTUnwrap(AgentCapability(Data([3,1,UInt8(tier),1])+Data(repeating:1,count:12)))
             sample.display.observe(id:1,builtin:true,maxHz:120,contained:true,visible:true,powerSaving:false)
             sample.encoding.observe(encoder:1,tier:UInt8(tier),capability:capability)
-            for frame in 0..<(60*tier) {
+            for frame in 0..<(duration*tier) {
                 let time = 11+Double(frame)/Double(tier)
                 if frame % tier == 0 {
                     XCTAssertTrue(link.beginProbe(at:time-0.004))
@@ -178,10 +180,15 @@ final class AgentVideoTests: XCTestCase {
                 sample.presented(serial,at:time,link:link,rdpBytes:serial*100,agentBytes:serial*200)
                 if frame == tier*5 { XCTAssertEqual(sample.report.receiverIssues,[.duration]) }
             }
-            XCTAssertEqual(sample.report.receiverIssues,[])
-            XCTAssertEqual(sample.report.firstMarker,UInt32(tier+1))
-            XCTAssertEqual(sample.report.lastMarker,UInt32(60*tier))
-            XCTAssertEqual(sample.report.macResources.count,12)
+            let report = sample.report
+            XCTAssertEqual(report.receiverIssues,[])
+            XCTAssertEqual(report.latencyCount,(duration-1)*tier)
+            XCTAssertEqual(try XCTUnwrap(report.p95MS),30,accuracy:0.001)
+            XCTAssertEqual(try XCTUnwrap(report.p95UpperMS),32,accuracy:0.001)
+            XCTAssertEqual(report.firstMarker,UInt32(tier+1))
+            XCTAssertEqual(report.lastMarker,UInt32(duration*tier))
+            XCTAssertEqual(report.macResources.count,duration/5)
+            if duration == 3600 { continue }
             XCTAssertEqual(sample.report.macResources.first?.rdpBytes,UInt64(tier+1)*100)
             XCTAssertEqual(sample.report.macResources.first?.agentBytes,UInt64(tier+1)*200)
             XCTAssertGreaterThan(try XCTUnwrap(sample.report.macResources.last).cpuSeconds,0)
