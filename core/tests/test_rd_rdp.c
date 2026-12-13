@@ -293,6 +293,7 @@ static void scenario(server_mode mode, int depth, bool reject_cert, bool cancel,
     /* These peers send legacy bitmap updates, even when GFX is available.
      * Capability/probe success must never be counted as hardware decoding. */
     CHECK_EQ_INT(hb_rd_h264_frames(rd), 0);
+    if (frame) CHECK(hb_rd_rdp_received(rd) > 0);
     CHECK(!hb_rd_h264_hardware(rd));
     hb_rd_free(rd);
     stop(&fx);

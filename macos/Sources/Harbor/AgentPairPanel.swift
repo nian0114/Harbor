@@ -84,6 +84,7 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
     private var stats = AgentLinkStats()
     #if DEBUG
     private var sample = PairedFrameSample(target:ProcessInfo.processInfo.environment["HARBOR_REMOTEAPP_MARKER_FPS"].flatMap(Int.init))
+    private var receivedVideoBytes: UInt64 = 0
     #endif
     private var pressure = AgentPressure()
     private var timings = [UInt64:FramePacingStats.Times]()
@@ -373,6 +374,9 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
             else { self.fallback(L("窗口身份变化")); return }
             self.source = identity
             self.queue[serial] = (data.dropFirst(AgentWindowIdentity.size),received)
+            #if DEBUG
+            self.receivedVideoBytes += UInt64(data.count)
+            #endif
             self.decodeNext()
         }
     }
@@ -428,7 +432,11 @@ final class AgentPairPanel: NSObject, NSWindowDelegate {
                         guard target.displayAgent(frame.0,serial:serial,first:first,presented:{ [weak self] seq,time in
                             self?.presentationWatchdog.present(seq,at:CACurrentMediaTime())
                             #if DEBUG
-                            if let self { self.sample?.presented(seq,at:time,link:self.stats) }
+                            if let self {
+                                self.sample?.presented(seq,at:time,link:self.stats,
+                                    rdpBytes:self.session?.rd.map { hb_rd_rdp_received($0) },
+                                    agentBytes:self.receivedVideoBytes)
+                            }
                             #endif
                             self?.presented(seq,at:time,bound:true)
                             guard let self, !self.switched, self.firstAgentSerial == seq,

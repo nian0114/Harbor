@@ -136,13 +136,15 @@ final class AgentVideoTests: XCTestCase {
                 }
                 let serial = UInt64(frame+1)
                 sample.submit(serial,marker:UInt32(serial),hd:true,times:.init(capture:time-1.032))
-                sample.presented(serial,at:time,link:link)
+                sample.presented(serial,at:time,link:link,rdpBytes:serial*100,agentBytes:serial*200)
                 if frame == tier*5 { XCTAssertEqual(sample.report.receiverIssues,[.duration]) }
             }
             XCTAssertEqual(sample.report.receiverIssues,[])
             XCTAssertEqual(sample.report.firstMarker,UInt32(tier+1))
             XCTAssertEqual(sample.report.lastMarker,UInt32(60*tier))
             XCTAssertEqual(sample.report.macResources.count,12)
+            XCTAssertEqual(sample.report.macResources.first?.rdpBytes,UInt64(tier+1)*100)
+            XCTAssertEqual(sample.report.macResources.first?.agentBytes,UInt64(tier+1)*200)
             XCTAssertGreaterThan(try XCTUnwrap(sample.report.macResources.last).cpuSeconds,0)
             XCTAssertEqual(try XCTUnwrap(sample.report.firstCaptureSeconds),12-1.032,accuracy:0.000001)
             XCTAssertEqual(try XCTUnwrap(sample.report.lastCaptureSeconds),71-1/Double(tier)-1.032,accuracy:0.000001)

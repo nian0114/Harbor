@@ -24,8 +24,12 @@ def pair(index, path="hardware", tier=120, duration=60):
                                     unknown=0, unconfirmed=0, tiers=[tier]),
                       receiverIssues=[] if path=="hardware" else ["hardware"], displayEligible=True,
                       latencyCount=n, latencyVerdict="withinLimit", p95MS=45, p95UpperMS=49)
-    report["macResources"] = [dict(seconds=t, cpuSeconds=t*1.5, residentBytes=10000+t)
+    report["macResources"] = [dict(seconds=t, cpuSeconds=t*1.5, residentBytes=10000+t,
+                                   rdpBytes=1000+t*125000)
                               for t in range(0, duration, 5)]
+    if path != "native":
+        for sample in report["macResources"]:
+            sample["agentBytes"] = 3000+sample["seconds"]*250000
     probe["probeResources"] = [dict(seconds=t, cpuSeconds=t*0.1, residentBytes=20000)
                                for t in range(0, duration, 5)]
     probe["gpuSamples"] = [dict(seconds=t, system=[20, 40, None], probe=[10, None, 0],
@@ -38,6 +42,20 @@ def pair(index, path="hardware", tier=120, duration=60):
 
 
 class Comparison(unittest.TestCase):
+    def test_receive_bandwidth(self):
+        row = pair(1)
+        def run():
+            return compare([row])["paths"]["hardware"]["runs"][0]
+        self.assertAlmostEqual(run()["rdpMbps"], 1)
+        self.assertAlmostEqual(run()["agentMbps"], 2)
+        samples = row[2]["macResources"]
+        del samples[1]["agentBytes"]
+        self.assertIsNone(run()["agentMbps"])
+        self.assertIn("bandwidthCoverage", run()["issues"])
+        samples[2]["rdpBytes"] = 0
+        with self.assertRaises(ValueError):
+            run()
+
     def test_gpu_missing_and_zero(self):
         row = pair(1)
         def run():

@@ -94,6 +94,7 @@ struct hb_rd {
     atomic_int clipboard_policy;
     atomic_bool audio_enabled;
     atomic_uint_fast64_t audio_bytes;
+    atomic_uint_fast64_t rdp_received;
     atomic_uint_fast64_t h264_frames;
     atomic_bool h264_hardware;
     atomic_uint_fast64_t file_offer_sequence;
