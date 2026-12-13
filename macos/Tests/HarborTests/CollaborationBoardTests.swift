@@ -613,6 +613,7 @@ final class CollaborationBoardTests:XCTestCase {
         try board.completedTurn(member:id,process:process,at:now)
         XCTAssertEqual(board.snapshot.availability[id]?.cooldown.backoffLevel,1)
         try board.completedTurn(member:id,process:process,at:later)
+        try board.rateLimit(member:id,event:.init(id:"late",at:now.addingTimeInterval(5),source:.log,retryAfter:900))
         XCTAssertEqual(board.snapshot.availability[id]?.cooldown.backoffLevel,0)
         XCTAssertEqual(board.snapshot.availability[id]?.cooldown.availableAt,now.addingTimeInterval(120))
     }

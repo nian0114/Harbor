@@ -57,6 +57,18 @@ final class CollaborationEngineTests:XCTestCase {
         XCTAssertTrue(cooldown.observe(.init(id:"custom-week",at:now.addingTimeInterval(30),source:.log),estimate:604800))
         XCTAssertEqual(cooldown.availableAt,now.addingTimeInterval(604830))
     }
+    func testLateRateLimitAfterSuccessCannotReopenCooldownAcrossRestart() throws {
+        var cooldown = AgentCooldown()
+        cooldown.successfulRequest(at:now)
+        cooldown.successfulRequest(at:now.addingTimeInterval(-5))
+        cooldown = try JSONDecoder().decode(AgentCooldown.self,from:JSONEncoder().encode(cooldown))
+        XCTAssertFalse(cooldown.observe(.init(id:"late",at:now.addingTimeInterval(-1),source:.log,retryAfter:300)))
+        XCTAssertNil(cooldown.availableAt)
+        XCTAssertTrue(cooldown.observe(.init(id:"current",at:now,source:.structured)))
+        cooldown.successfulRequest(at:now)
+        XCTAssertEqual(cooldown.backoffLevel,1)
+        XCTAssertEqual(cooldown.availableAt,now.addingTimeInterval(60))
+    }
     func testSimultaneousRateLimitsMergeAcrossRestartInEitherOrder() throws {
         let events = [
             AgentRateLimitEvent(id:"estimated",at:now,source:.terminal),
