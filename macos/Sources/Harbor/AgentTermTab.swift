@@ -24,6 +24,7 @@ extension Error {
 final class AgentTermTab:TermTab {
     let channel:UUID,memberID:UUID
     private(set) var claudeHook:ClaudeHook?
+    var hookExecutable = Bundle.main.executablePath
     private(set) var tool:CollaborationGraph.Tool,configuration:AgentLaunchConfiguration
     init(channel:UUID,member:CollaborationGraph.Member) {
         self.channel=channel; memberID=member.id; tool=member.tool; configuration=member.launch
@@ -55,7 +56,7 @@ final class AgentTermTab:TermTab {
         let grid=term.sessionGrid(),scrollback=Int32(Vault.shared.setting("scrollback") ?? "10000") ?? 10000
         var program = plan
         claudeHook = nil
-        if tool == .claude, let executable = Bundle.main.executablePath,
+        if tool == .claude, let executable = hookExecutable,
            let hook = try? ClaudeHook(), let configured = try? hook.configure(plan,executable:executable) {
             claudeHook = hook
             program = configured
