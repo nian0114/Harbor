@@ -9,10 +9,18 @@ class HAV2 {
     uint64_t sequence=0;
     uint64_t lastCapture=0;
     uint16_t width=0,height=0;
-    static void put(std::vector<uint8_t>& data,size_t offset,uint64_t value,size_t n) {
+    static void put(std::span<uint8_t> data,size_t offset,uint64_t value,size_t n) {
         for (size_t i=0;i<n;i++) data[offset+i]=uint8_t(value>>(8*i));
     }
 public:
+    // Repair a validated picture's transport header after dropping a queued prefix.
+    void rebase(const HAV2& previous,std::span<uint8_t> data) {
+        const bool resized=width!=previous.width || height!=previous.height;
+        const bool refresh=previous.sequence && lastCapture==previous.lastCapture && !resized;
+        sequence=previous.sequence+!refresh;
+        data[6]=(data[6]&1)|(resized && previous.sequence?2:0)|(refresh?4:0);
+        put(data,16,sequence,8);
+    }
     std::vector<uint8_t> picture(std::span<const uint8_t> sample,uint16_t w,uint16_t h,
                                  uint64_t capture,uint64_t encoded) {
         constexpr size_t limit=8*1024*1024;
