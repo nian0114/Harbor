@@ -44,13 +44,26 @@ int main(int argc,char** argv) {
             assert(!link.takeKeyRequest());
             assert(link.takeFeedback()==0x13 && !link.takeFeedback());
             assert(!link.submit({}));
-            for (unsigned i=1;i<=8;i++) {
-                while (!link.writable()) assert(link.pump());
-                assert(link.submit(std::vector<uint8_t>(65536+i,i)));
-                assert(!link.writable());
+            if (!strcmp(argv[2],"stall")) {
+                link.stallPicture=true;
+                auto submitted=harbor::stamp();
+                assert(link.submit(std::vector<uint8_t>(65536,1)));
+                while (link.pump()) assert(harbor::stamp()-submitted<2*NGTCP2_SECONDS);
+                auto now=harbor::stamp();
+                assert(link.pictureExpired(now) && now-submitted<2*NGTCP2_SECONDS);
+            } else {
+                for (unsigned i=1;i<=8;i++) {
+                    while (!link.writable()) assert(link.pump());
+                    auto before=harbor::stamp();
+                    assert(link.submit(std::vector<uint8_t>(65536+i,i)));
+                    if (i==1) assert(!link.pictureExpired(before+NGTCP2_SECONDS-1));
+                    assert(link.pictureExpired(harbor::stamp()+NGTCP2_SECONDS));
+                    assert(!link.writable());
+                }
+                while (link.retainedBytes() && harbor::stamp()-start<2*NGTCP2_SECONDS) assert(link.pump());
+                assert(!link.retainedBytes());
+                assert(!link.pictureExpired(harbor::stamp()+NGTCP2_SECONDS));
             }
-            while (link.retainedBytes() && harbor::stamp()-start<2*NGTCP2_SECONDS) assert(link.pump());
-            assert(!link.retainedBytes());
         }
     }
     X509_free(client);

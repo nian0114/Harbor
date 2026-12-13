@@ -205,12 +205,12 @@ def main():
         check(folder, "client.pem", "harbor-test", False)
         check(folder, "server.pem", "harbor-test", False, "server.der")
         check(folder, "server.pem", "invalid-test", False)
-        for mode in ("accept", "reject"):
+        for mode in ("accept", "reject", "stall"):
             with subprocess.Popen(["./listener","client.der"],cwd=folder,stdout=subprocess.PIPE,
                                   env=dict(os.environ,HARBOR_TEST_LINK=mode)) as server:
                 try:
                     port = int(server.stdout.readline())
-                    run(CLIENT.with_name("agent-link"), str(port), mode)
+                    subprocess.run([CLIENT.with_name("agent-link"),str(port),mode],cwd=folder,check=True,timeout=8)
                     if server.wait(timeout=4):
                         raise RuntimeError(f"Agent link listener failed: {server.returncode}")
                     print("Agent nonce",mode,"passed")
