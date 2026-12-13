@@ -142,8 +142,11 @@ func deliverFiles(target string, entries []fileEntry, read fileReader, publish f
 	for _, e := range entries {
 		if len(e.parts) == 1 {
 			name := e.parts[0]
-			if _, err := os.Lstat(filepath.Join(target, name)); !os.IsNotExist(err) {
-				return os.ErrExist
+			dst := filepath.Join(target, name)
+			if _, err := os.Lstat(dst); err == nil {
+				return fmt.Errorf("Cannot receive %s without overwriting it: %w", dst, os.ErrExist)
+			} else if !os.IsNotExist(err) {
+				return err
 			}
 			roots = append(roots, name)
 		}
@@ -190,6 +193,9 @@ func deliverFiles(target string, entries []fileEntry, read fileReader, publish f
 		if err := publish(filepath.Join(stage, name), filepath.Join(target, name)); err != nil {
 			if completed > 0 {
 				return fmt.Errorf("Kept %d of %d top-level items in %s. Stopped at %s: %w", completed, len(roots), target, name, err)
+			}
+			if errors.Is(err, os.ErrExist) {
+				return fmt.Errorf("Cannot receive %s without overwriting it: %w", filepath.Join(target, name), err)
 			}
 			return err
 		}
