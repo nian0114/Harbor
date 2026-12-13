@@ -1,5 +1,7 @@
 # macOS ab87a43 → d16a114 增量实施
 
+Task 28（实现中，2026-12-13）已接入主机及会话画面模式、HAW1 窗口身份、手动确认、控制流关键帧请求和同窗口 Metal 呈现。真实 Windows 会话切换及三种故障的恢复时间待验证。详见[Agent 实施记录](agent-feasibility.md)。
+
 Task 27（实现中，2026-12-13）已接入 [PAIR v1](../api/dvc.md)、双端指纹确认、Windows 授权窗口编码输出、QUIC 分帧传输和 Mac 独立查看窗口。已完成本机分段测试，跨机视频和撤销仍待实测，过载恢复待接入。详见[会话验证记录](agent-feasibility.md)。
 
 2026-12-13 Task 25 增加按积压时间与 H.264 依赖分类的过期策略，限速试验从五次重置减至一次。Task 26 的 [Windows Agent 本地预览](agent-feasibility.md) 已交叉编译，独立窗口确认、停止、代次检查和可选 GPU 编码计数已有实现，实机运行及硬件吞吐待验证。
