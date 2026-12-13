@@ -158,7 +158,14 @@ final class RemoteAppRenderingTests: XCTestCase {
     @MainActor func testPictureStreamEndingBeforeReceiveRestoresNative() async throws {
         try await checkRecovery(stall:false,streamEnded:true)
     }
-    @MainActor private func checkRecovery(stall: Bool, rebind: Bool = false, downgrade: Bool = false, streamEnded: Bool = false, presentation: Bool = false, hidden: Bool = false, reportedReason: AgentCapability.Fallback? = nil) async throws {
+    @MainActor func testIdleHeartbeatTimeoutRestoresLatestNativeFrame() async throws {
+        try await checkRecovery(stall:false,interruption:.heartbeat)
+    }
+    @MainActor func testOutOfRangePictureReportsVideoInterruption() async throws {
+        try await checkRecovery(stall:false,interruption:.outOfRange)
+    }
+    private enum Interruption { case heartbeat, outOfRange }
+    @MainActor private func checkRecovery(stall: Bool, rebind: Bool = false, downgrade: Bool = false, streamEnded: Bool = false, presentation: Bool = false, hidden: Bool = false, reportedReason: AgentCapability.Fallback? = nil, interruption: Interruption? = nil) async throws {
         guard let path = ProcessInfo.processInfo.environment["HARBOR_H264_FIXTURE"] else {
             throw XCTSkip("Requires the encoder fixture")
         }
@@ -261,6 +268,12 @@ final class RemoteAppRenderingTests: XCTestCase {
         if stall {
             s.pairPanel = AgentPairPanel(s,host:"",rail:true)
             s.pairPanel?.simulateStalledDecode(on:canvas,presentation:presentation)
+        } else if let interruption {
+            let panel = AgentPairPanel(s,host:"",rail:true)
+            s.pairPanel = panel
+            panel.simulateAutomaticBinding(on:canvas)
+            if interruption == .heartbeat { panel.simulateMissingHeartbeat() }
+            else { panel.simulateOutOfRangePicture() }
         } else if streamEnded {
             let panel = AgentPairPanel(s,host:"",rail:true)
             s.pairPanel = panel
@@ -296,6 +309,11 @@ final class RemoteAppRenderingTests: XCTestCase {
             try await Task.sleep(nanoseconds:10_000_000)
         }
         let elapsed = try XCTUnwrap(s.agentFallback?.milliseconds)
+        if let interruption {
+            XCTAssertEqual(s.agentFallback?.reason,interruption == .heartbeat ? L("Agent 心跳超时") : L("视频流中断"))
+            if interruption == .heartbeat { XCTAssertGreaterThanOrEqual(elapsed,1000) }
+            XCTAssertNil(s.pairPanel)
+        }
         if stall {
             XCTAssertGreaterThanOrEqual(elapsed,1000)
             XCTAssertEqual(s.agentFallback?.reason,presentation ? L("画面呈现失败") : L("视频解码失败"))
