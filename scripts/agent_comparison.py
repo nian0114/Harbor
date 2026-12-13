@@ -21,7 +21,11 @@ def read_pair(source, log):
                 detected = event["detected"]
                 if not math.isfinite(detected) or detected < time:
                     raise ValueError("invalid recovery detection")
-                recoveries[key] = dict(start=time, detected=detected, elapsedMS=None)
+                cause = event.get("cause", "unknown")
+                if cause not in ("unknown", "ended", "connection", "stream", "identity", "decode",
+                                 "aspect", "presentation", "heartbeat", "capability"):
+                    raise ValueError("invalid recovery cause")
+                recoveries[key] = dict(start=time, detected=detected, elapsedMS=None, cause=cause)
             elif phase == "present" and key in recoveries:
                 entry = recoveries[key]
                 if entry["elapsedMS"] is not None or time < entry["detected"]:
@@ -366,6 +370,22 @@ def session_policy(probe):
     return snapshots[0]
 
 
+def recovery_summary(runs):
+    groups = {}
+    for run in runs:
+        for event in run["recoveries"]:
+            group = groups.setdefault(event.get("cause", "unknown"),
+                                      dict(attempts=0, missing=0, slow=0, worstMS=None))
+            group["attempts"] += 1
+            elapsed = event["elapsedMS"]
+            if elapsed is None:
+                group["missing"] += 1
+            else:
+                group["slow"] += int(elapsed > 2000)
+                group["worstMS"] = max(group["worstMS"] or 0, elapsed)
+    return groups
+
+
 def compare(pairs):
     groups = {}
     starts, presentations, configurations = set(), set(), set()
@@ -402,6 +422,7 @@ def compare(pairs):
     for name in sorted(set(groups) | {"native", "hardware", "software"}):
         runs = groups.get(name, [])
         summary[name] = dict(rounds=len(runs), missing=max(0, required-len(runs)),
+                             recoveryByCause=recovery_summary(runs),
                              minimumFPS=min((r["fps"] for r in runs), default=None), runs=runs)
     return dict(session=session, targetFPS=tier, scene=scene, seconds=duration, railWindows=count,
                 sessionPolicy=policy, policyKnown=policy is not None and None not in policy.values(), paths=summary)

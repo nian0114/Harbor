@@ -1,5 +1,11 @@
 # Windows Agent 会话可行性
 
+## M9/M10 · 按原因核对原生画面恢复
+
+调试构建设置 `HARBOR_REMOTEAPP_MARKER_FPS=120` 后，`RemoteApp recovery` 的开始事件携带固定的 `cause`。分析脚本 `scripts/agent_comparison.py` 在每条编码路径的 `recoveryByCause` 下按原因统计尝试次数、缺失首帧次数、超过 2000 ms 的次数和最长恢复时间。普通结束共享归入 `ended`，旧日志归入 `unknown`，空分组表示没有对应证据。恢复时间从故障计时起点到首个原生画面呈现，包含检测等待时间。
+
+2026-12-14 在 arm64 Mac 隔离 AppKit 宿主运行 RemoteAppRenderingTests 的四项故障注入，每项一次。心跳超时 1026.0 ms、窗口身份变化 24.3 ms、解码停滞 1025.5 ms、呈现停滞 1032.4 ms，均收到对应原生画面呈现回调。Windows Agent 实际异常退出及跨机三轮验收待测。
+
 ## 阶段 F · 主机设置与还原
 
 2026-12-14 基于 `57abdbc2`，每轮探针在测量前后分别保存 `policyStart` 和 `policyEnd`。其中 `DWMFRAMEINTERVAL` 与 `gpuPolicy` 使用整数表示已有值，`"absent"` 表示未配置，null 表示读取失败。对照脚本拒绝起止值不同、不同轮次或多窗口基线之间策略不同的数据。旧日志及读取失败时 `policyKnown=false`，不能用于证明配置。快照不证明已重启或设置实际生效。24 项报告测试和 Windows x64 交叉构建通过。
