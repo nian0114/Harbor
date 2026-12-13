@@ -160,7 +160,8 @@ final class TerminalMarkdownPreview {
     private func show(_ document:MarkdownDocument,title:String) {
         guard let leaf,let window = leaf.view.window as? MainWindow,!leaf.view.isHiddenOrHasHiddenAncestor else { return }
         close(restoreFocus:false); host = window
-        let drawer = MarkdownDrawer(document:document,title:title); self.drawer = drawer
+        let drawer = MarkdownDrawer(document:document,title:title,pinned:window.markdownPinned); self.drawer = drawer
+        drawer.onPinChanged = { [weak window] pinned in window?.markdownPinned = pinned }
         drawer.onClose = { [weak self] in self?.close() }
         drawer.translatesAutoresizingMaskIntoConstraints = false; window.content.addSubview(drawer)
         NSLayoutConstraint.activate([drawer.trailingAnchor.constraint(equalTo:window.content.trailingAnchor),drawer.topAnchor.constraint(equalTo:window.content.topAnchor),drawer.bottomAnchor.constraint(equalTo:window.content.bottomAnchor),drawer.widthAnchor.constraint(equalTo:window.content.widthAnchor,multiplier:0.54).withPriority(750),drawer.widthAnchor.constraint(lessThanOrEqualToConstant:500)])
@@ -176,6 +177,8 @@ final class TerminalMarkdownPreview {
         ViewEntrance.show(drawer,duration:0.22,offset:12)
     }
     func close(restoreFocus:Bool = true) {
+        drawer?.onPinChanged = nil
+        drawer?.onClose = nil
         drawer?.removeFromSuperview(); drawer = nil
         if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
         if restoreFocus,let leaf,!leaf.view.isHiddenOrHasHiddenAncestor { leaf.view.window?.makeFirstResponder(leaf.term) }
