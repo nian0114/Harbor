@@ -73,7 +73,7 @@ class LocalEncoding {
     probe::CaptureCadence cadence;
     probe::IdleRefresh idle;
     ComPtr<IMFMediaBuffer> latest;
-    bool boosted=false;
+    int boostedMbps=0;
     probe::ProcessCPU baseline;
     probe::CaptureOffers offers;
     probe::Cadence completed{};
@@ -85,13 +85,15 @@ public:
 
     void feedback(unsigned signal) {
         pressure|=signal;
-        if (fixed || boosted || !pressure || now()<nextAdjust) return;
+        if (fixed || !pressure || (boostedMbps && !(pressure&7)) || now()<nextAdjust) return;
         nextAdjust=now()+ticks/2;
         int target=bitrate.target(pressure);
         pressure=0;
         if (target==bitrate.mbps) return;
-        if (SUCCEEDED(encoder.setBitrate(target))) bitrate.mbps=target;
-        else fixed=true;
+        if (SUCCEEDED(encoder.setBitrate(target))) {
+            bitrate.mbps=target;
+            boostedMbps=0;
+        } else if (!boostedMbps) fixed=true;
     }
 
     HRESULT start(ID3D11Device* device,ID3D11DeviceContext* context,SizeInt32 size) {
@@ -116,12 +118,12 @@ public:
         if (!lower) return false;
         probe::Bitrate reduced(lower);
         if (bitrate.mbps<reduced.mbps) reduced.mbps=bitrate.mbps;
-        if (boosted || reduced.mbps!=bitrate.mbps) {
+        if (boostedMbps || reduced.mbps!=bitrate.mbps) {
             if (fixed || FAILED(encoder.setBitrate(reduced.mbps))) {
                 fixed=true;
-                reduced.mbps=boosted?tier:bitrate.mbps;
+                reduced.mbps=boostedMbps?boostedMbps:bitrate.mbps;
             }
-            boosted=false;
+            boostedMbps=0;
         }
         bitrate=reduced;
         tier=completed.target=lower;
@@ -169,7 +171,13 @@ public:
             idle.sent();
             return S_FALSE;
         }
-        if (!boosted && !fixed) boosted=SUCCEEDED(encoder.setBitrate(tier));
+        const int target=bitrate.refreshTarget(idle.requested,pressure);
+        if (boostedMbps && target!=boostedMbps) {
+            HB_TRY(encoder.setBitrate(bitrate.mbps));
+            boostedMbps=0;
+        }
+        if (!boostedMbps && !fixed && target>bitrate.mbps && SUCCEEDED(encoder.setBitrate(target)))
+            boostedMbps=target;
         auto skipped=encoder.skipped;
         HB_TRY(encoder.push(latest.Get(),++serial,idle.capture,true,encoder.rate/tier));
         if (encoder.skipped==skipped) idle.sent();
@@ -186,9 +194,9 @@ public:
         auto candidate=cadence;
         if (!offers.qualify(candidate,capture,tier,retry?begin:0,begin>=completed.start)) return S_FALSE;
         if (encoder.events && !encoder.credits) return S_FALSE;
-        if (boosted) {
+        if (boostedMbps) {
             HB_TRY(encoder.setBitrate(bitrate.mbps));
-            boosted=false;
+            boostedMbps=0;
         }
         if (idle.requested) HB_TRY(encoder.keyframe());
         ComPtr<IMFMediaBuffer> buffer;
