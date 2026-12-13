@@ -466,8 +466,8 @@ final class CollaborationWorkspace:NSObject {
             let copy=button(L("复制远端 hello 命令"),id:"collaboration-ssh-copy") { [weak self] in
                 guard let self, self.selectedMember == id, self.currentRemote(id,binding) != nil,
                       let command=self.remoteLinks[id]?.command else { return }
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(command+" hello",forType:.string)
+                self.commandPasteboard.clearContents()
+                self.commandPasteboard.setString(command+" hello",forType:.string)
             }
             append(toggle); append(copy)
             remoteToggle=toggle; remoteCopy=copy

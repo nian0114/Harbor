@@ -1,5 +1,7 @@
 # macOS ab87a43 → d16a114 增量实施
 
+Task 21（2026-12-13）基于 `b35bb692`，在 Mac 上通过本机回环中继中断隔离 sshd 的 TCP 连接。成员离线期间消息排队，重连获得新 SSH 会话，新通道需要重新 hello。通过界面复制的新命令读取断线期间的消息并回执成功。此处验证的是 SSH Shell 与远端 Python 助手，尚未验证远端 CLI 的输入状态。
+
 Task 19（2026-12-13）基于 `a725060a`，本机 VNC 经 SSH 隧道上传后取消主机的 SSH 关联，复现旧标签仍接受上传。拖入、打开抽屉及保存默认目录时现会核对当前主机地址、端口和 SSH 关联。拖入或打开时路由失效会释放原抽屉及传输。7 项 DesktopFileTransferTests 通过。
 
 Task 19（2026-12-13）基于 `f031e4d0`，隔离 sshd 复现后续拖入预览改变在途上传的自动插入行为。修复前原本关闭自动插入，上传过程中开启并再次悬停后，终端输入代次由 1 变为 2。修复后上传开始和完成时均需启用自动插入，途中关闭也保留空提示符。10 项 SSHFileDropTests 通过。
@@ -143,7 +145,7 @@ Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper �
 | 3ec6c3d | 画布主题和停靠设置 | FR-23 | 协作画布抽屉 | 主题切换 | CollaborationCanvasTests | 6 套主题 × 900/1440 点窗口的 12 张 Retina 截图复核通过。画布与设置窗不重叠，滚动后关闭按钮位置保持 | 验证通过 |
 | 3ec6c3d | 缩放与成员拖移删除 | FR-23 | 画布交互 | 滚轮与拖动 | CollaborationCanvasTests、CollaborationViewportTests | Mac AppKit 窗口滚轮锚点、按需成员拖移与 Option 复制、同成员跨工作悬停删除及撤销通过 | 验证通过 |
 | aff152c | 隐藏运行中监控文字 | FR-23 | 终端底栏 | 状态栏降噪 | terminal-monitor-noise.log | AppKit 退出状态回归通过 | 验证通过 |
-| aff152c | 活跃 CLI 协作入口 | FR-23 | 本机前台进程判断 | 条件入口 | AgentCollaborationEntryTests、CollaborationCanvasTests | 隔离 sshd 主动断开 board、助手异常退出后原 PTY 重连、离线补收、重复回执与重投去重通过。Shell PID 和含空格工作目录保持，重连须重新 hello。SSH CLI 身份与意外断网待验 | 实现中 |
+| aff152c | 活跃 CLI 协作入口 | FR-23 | 本机前台进程判断 | 条件入口 | AgentCollaborationEntryTests、CollaborationCanvasTests | 隔离 sshd 主动断开 board、助手异常退出后原 PTY 重连、离线补收、重复回执与重投去重通过。仅助手重启时 Shell PID 和含空格工作目录保持。TCP 中断后新会话重新 hello 和补收通过。SSH CLI 身份待验 | 实现中 |
 | 7510300 | 独立桌面与 RAIL | FR-07 | RemoteAppWindows | 规格 | RemoteAppLiveTests | 三应用、600 秒通过 | 验证通过 |
 | 7510300 | L1 至 L3 降级 | FR-07 | 发布引导与桌面回退 | 规格 | RemoteAppFallbackTests | Helper 目录待 Windows 联验 | 实现中 |
 | 2353640 | 键鼠透传与激活 | FR-07 | RemoteAppCanvasView | 键盘透传 | RemoteAppLiveTests | 计算器键鼠通过 | 验证通过 |
