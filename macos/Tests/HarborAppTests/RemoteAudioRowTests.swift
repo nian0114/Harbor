@@ -107,7 +107,10 @@ final class RemoteAudioRowTests: AppControllerTestCase {
             let row = try view("rd-audio-row", in: editor, as: NSView.self)
             let last = try view("rd-clip-none", in: editor, as: NSView.self)
             XCTAssertLessThan(row.frame.maxY, last.frame.maxY)
-            XCTAssertEqual(editor.depth.superview!.frame.maxY, editor.requiredHeight, accuracy: 0.01)
+            let video = try XCTUnwrap(editor.videoMode.superview)
+            XCTAssertFalse(video.isHidden)
+            XCTAssertGreaterThan(video.frame.minY, editor.depth.superview!.frame.maxY)
+            XCTAssertEqual(video.frame.maxY, editor.requiredHeight, accuracy: 0.01)
         }
         XCTAssertGreaterThanOrEqual(resizes, 2)
         XCTAssertEqual(editor.requiredHeight, wide, accuracy: 0.01)
