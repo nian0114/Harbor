@@ -14,6 +14,16 @@ Each record starts with a 12-byte header. Bytes 0 through 3 are ASCII HDVC. Byte
 
 Windows sends HELLO (1). Mac accepts the version and channel with ACCEPT (2). ACK (3) confirms receipt of a validated record. These three records have empty payloads. HELLO and ACCEPT occur exactly once in their respective directions. Reject invalid framing, channel mismatch, unsupported versions and data before the handshake. Close on errors and discard all partial data and authorization state on disconnect. A fresh connection requires a new handshake.
 
-Only HarborHelper accepts ALIASES (16), a nonempty `HarborRemoteApps/1` ASCII catalog. Only HarborAgent accepts the reserved PAIR (32) envelope. Its payload semantics and user confirmation require a separate pairing specification before use. Receipt alone never establishes pairing.
+Only HarborHelper accepts ALIASES (16), a nonempty `HarborRemoteApps/1` ASCII catalog. Only HarborAgent accepts PAIR (32).
+
+## PAIR v1
+
+The 88-byte payload contains version 1 and action (one byte each), Mac IPv4 and port in network order, a 16-byte random Mac nonce, then the Mac and Agent SHA-256 leaf certificate fingerprints (32 raw bytes each).
+
+1. Mac explicitly enables one offer on an interactive RDP connection. Windows sends QUERY (1) with its fingerprint and all other fields after action zeroed. OFFER (2) returns the complete record and binds the channel. All further messages echo every field except action.
+2. After user confirmation Windows sends CONFIRM (3). Mac replies WAIT (4). Windows sends POLL (5) to check for WAIT or GRANTED (6). Only approval of the exact pending record on Mac can grant access.
+3. Windows can send STOP (7), echoed once. Revocation, view-only mode, disconnect, malformed data or a failed reply invalidate the bound record. A new attempt needs a fresh offer and nonce. A channel without authorization receives no pairing response and must time out.
+
+GRANTED permits a separate mutually authenticated connection only while the grant remains current. Both peers must verify the certificate fingerprints. Window selection and sharing consent remain separate.
 
 [dvc-v1.txt](dvc-v1.txt) contains hex records in HELLO, ACCEPT, data, ACK order for each channel. The three bytes `abc` test framing only. The vectors do not represent valid application data.

@@ -2,6 +2,17 @@
 #include <freerdp/client/channels.h>
 #include <harbor/dvc.h>
 #include <stdio.h>
+#include "rd_pair.h"
+static hb_pair_state pair;
+static hb_agent_pair received;
+static bool fail_write;
+static bool hb_dvc_pair(rdpContext *ctx,const void *owner,const hb_agent_pair *request,hb_agent_pair *response)
+{
+    (void)ctx;
+    if (request) return hb_pair_exchange(&pair,owner,request,response);
+    hb_pair_clear(&pair,owner);
+    return false;
+}
 #define CHECK(x) do { if (!(x)) { fprintf(stderr,"failed line %d: %s\n",__LINE__,#x); abort(); } } while(0)
 static bool allowed;
 static bool hb_dvc_allowed(rdpContext *ctx) { (void)ctx; return allowed; }
@@ -60,6 +71,13 @@ static UINT reply(IWTSVirtualChannel *wire,ULONG n,const BYTE *data,void *reserv
 {
     (void)wire; (void)reserved;
     uint8_t header[12];
+    if (n==12+sizeof received) {
+        CHECK(hb_dvc_header(header,channel,HB_DVC_PAIR,sizeof received));
+        CHECK(!memcmp(header,data,12));
+        memcpy(&received,data+12,sizeof received);
+        writes++;
+        return fail_write ? 1 : 0;
+    }
     CHECK(hb_dvc_header(header,channel,writes?HB_DVC_ACK:HB_DVC_ACCEPT,0));
     CHECK(n==12 && !memcmp(header,data,12));
     writes++;
@@ -73,6 +91,80 @@ static void feed(IWTSVirtualChannelCallback *cb,uint8_t *bytes,size_t size)
         Stream_Free(s,FALSE);
     }
 }
+static IWTSVirtualChannelCallback *open_agent(IWTSVirtualChannel *wire)
+{
+    IWTSVirtualChannelCallback *cb=NULL;
+    BOOL accepted=TRUE;
+    CHECK(!acceptor->OnNewChannelConnection(acceptor,wire,NULL,&accepted,&cb));
+    uint8_t header[12];
+    writes=0;
+    CHECK(cb && accepted && hb_dvc_header(header,channel,HB_DVC_HELLO,0));
+    feed(cb,header,12);
+    CHECK(writes==1);
+    return cb;
+}
+
+static void send_pair(IWTSVirtualChannelCallback *cb,hb_agent_pair request,unsigned expected)
+{
+    unsigned before=writes;
+    uint8_t header[12];
+    CHECK(hb_dvc_header(header,channel,HB_DVC_PAIR,sizeof request));
+    feed(cb,header,12);
+    feed(cb,(uint8_t *)&request,sizeof request);
+    CHECK(writes==before+(expected!=0));
+    CHECK(!expected || received.action==expected);
+}
+
+static void test_pair(IWTSVirtualChannel *wire)
+{
+    CHECK(sizeof received==88);
+    hb_agent_pair query={.version=1,.action=HB_PAIR_QUERY,.agent={7}};
+    hb_agent_pair offer={.version=1,.action=HB_PAIR_OFFER,.mac={5},.ip={10,1,1,1},.port={1},.nonce={3}};
+    IWTSVirtualChannelCallback *old=open_agent(wire);
+    send_pair(old,query,0);
+    CHECK(!old->OnClose(old));
+    for (unsigned i=0;i<5;i++) {
+        pair.value=offer;
+        pair.value.nonce[1]=i;
+        IWTSVirtualChannelCallback *cb=open_agent(wire);
+        send_pair(cb,query,HB_PAIR_OFFER);
+        hb_agent_pair ignored={0};
+        CHECK(!hb_pair_exchange(&pair,&ignored,&query,&ignored));
+        hb_pair_clear(&pair,&ignored);
+        CHECK(pair.owner==cb);
+        hb_agent_pair request=received;
+        CHECK(!hb_pair_approve(&pair,&request));
+        request.action=HB_PAIR_CONFIRM;
+        if (i==0) request.nonce[0]++;
+        if (i==1) request.agent[0]++;
+        fail_write=i==2;
+        send_pair(cb,request,i<2?0:HB_PAIR_WAIT);
+        fail_write=false;
+        if (i>=3) {
+            hb_agent_pair stale=received;
+            stale.mac[1]++;
+            CHECK(!hb_pair_approve(&pair,&stale));
+            request.action=HB_PAIR_POLL;
+            send_pair(cb,request,HB_PAIR_WAIT);
+            CHECK(hb_pair_approve(&pair,&received));
+            send_pair(cb,request,HB_PAIR_GRANTED);
+            if (i==3) {
+                hb_pair_clear(&pair,NULL);
+                send_pair(cb,request,0);
+            } else {
+                request.action=HB_PAIR_STOP;
+                send_pair(cb,request,HB_PAIR_STOP);
+            }
+        }
+        CHECK(!pair.owner && !pair.value.action);
+        CHECK(!cb->OnClose(cb));
+    }
+    pair.value=offer;
+    old=open_agent(wire);
+    send_pair(old,query,HB_PAIR_OFFER);
+    CHECK(!old->OnClose(old) && !pair.owner && !pair.value.action);
+}
+
 int main(void)
 {
     IDRDYNVC_ENTRY_POINTS ep={ .RegisterPlugin=register_plugin,.GetPlugin=lookup,
@@ -134,6 +226,7 @@ int main(void)
             }
             catalog=original;
         }
+        if (channel==HB_DVC_AGENT) test_pair(&wire);
         CHECK(plugin->Terminated(plugin)==0 && !acceptor);
     }
     return 0;

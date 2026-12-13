@@ -4,6 +4,7 @@
 /* rd 模块内部共享：事件队列、帧缓冲、输入队列、答复通道、worker 线程。 */
 
 #include "harbor/rd.h"
+#include "rd_pair.h"
 
 #include <pthread.h>
 #include <stdint.h>
@@ -88,6 +89,8 @@ struct hb_rd {
     void *be;
     atomic_bool view_only;
     atomic_bool helper_catalog;
+    hb_pair_state pairing; /* rp_mu */
+    bool pairing_ended;
     atomic_int clipboard_policy;
     atomic_bool audio_enabled;
     atomic_uint_fast64_t audio_bytes;

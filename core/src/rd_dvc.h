@@ -30,6 +30,17 @@ static bool hb_dvc_message(void *user,unsigned kind,const uint8_t *data,size_t s
     hb_dvc_plugin *plugin=(hb_dvc_plugin *)connection->base.plugin;
     unsigned channel=!strcmp(plugin->base.dynvc_name,"HarborHelper") ? HB_DVC_HELPER : HB_DVC_AGENT;
     unsigned reply=HB_DVC_ACCEPT;
+    if (kind==HB_DVC_PAIR && channel==HB_DVC_AGENT) {
+        hb_agent_pair request,response;
+        if (size!=sizeof request) return false;
+        memcpy(&request,data,size);
+        if (!hb_dvc_pair(plugin->context,connection,&request,&response)) return false;
+        uint8_t packet[HB_DVC_HEADER+sizeof response];
+        if (!hb_dvc_header(packet,channel,kind,sizeof response)) return false;
+        memcpy(packet+HB_DVC_HEADER,&response,sizeof response);
+        IWTSVirtualChannel *wire=connection->base.channel;
+        return wire->Write(wire,sizeof packet,packet,NULL)==CHANNEL_RC_OK;
+    }
     if (kind!=HB_DVC_HELLO) {
         if (channel!=HB_DVC_HELPER || connection->delivered) return false;
         if (kind==HB_DVC_CATALOG) {
@@ -70,14 +81,19 @@ static UINT hb_dvc_data(IWTSVirtualChannelCallback *callback,wStream *stream)
     unsigned channel=!strcmp(plugin->base.dynvc_name,"HarborHelper") ? HB_DVC_HELPER : HB_DVC_AGENT;
     /* Invalid input disables this channel only. FreeRDP propagates callback
        errors to the RDP connection, which must remain usable without Helper. */
-    hb_dvc_feed(&connection->reader,channel,true,Stream_Pointer(stream),
-                Stream_GetRemainingLength(stream),hb_dvc_message,connection);
+    if (!hb_dvc_feed(&connection->reader,channel,true,Stream_Pointer(stream),
+                Stream_GetRemainingLength(stream),hb_dvc_message,connection) && channel==HB_DVC_AGENT)
+        hb_dvc_pair(plugin->context,connection,NULL,NULL);
     return CHANNEL_RC_OK;
 }
 
 static UINT hb_dvc_close(IWTSVirtualChannelCallback *callback)
 {
-    free(((hb_dvc_connection *)callback)->catalog);
+    hb_dvc_connection *connection=(hb_dvc_connection *)callback;
+    hb_dvc_plugin *plugin=(hb_dvc_plugin *)connection->base.plugin;
+    if (!strcmp(plugin->base.dynvc_name,"HarborAgent"))
+        hb_dvc_pair(plugin->context,connection,NULL,NULL);
+    free(connection->catalog);
     free(callback);
     return CHANNEL_RC_OK;
 }
