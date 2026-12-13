@@ -424,7 +424,7 @@ struct Measurement {
         } else PROBE_CHECK(session->StartCapture());
         const auto origin = now(), start = origin+ticks, end = start+seconds*ticks;
         GPUTrace gpu;
-        if (sourceOnly) gpu.begin(start,agentPID,agent.handle);
+        gpu.begin(start,agentPID,agent.handle);
         Cadence generated{hz,start,end}, captured{hz,start,end};
         std::vector<uint32_t> submissions(seconds);
         converted = encoded = generated;
@@ -457,12 +457,12 @@ struct Measurement {
                 generated.add(serial,submitted,&submissions);
                 next = origin+nextFrameDeadline(t-origin,hz);
             }
+            if (t >= nextSample && t < end) {
+                probeTrace.sample(GetCurrentProcess(),start);
+                if (agentPID && agent.running()) agentTrace.sample(agent.handle,start);
+                nextSample += 5*ticks;
+            }
             if (sourceOnly) {
-                if (t >= nextSample && t < end) {
-                    probeTrace.sample(GetCurrentProcess(),start);
-                    if (agent.running()) agentTrace.sample(agent.handle,start);
-                    nextSample += 5*ticks;
-                }
                 Sleep(1);
                 continue;
             }
@@ -496,6 +496,9 @@ struct Measurement {
                     encoded.fps(),encoded.longRatio(),encoder.skipped,encoder.unmatched,encoder.bytes,
                     finalCPU.percent(baseline).c_str());
         std::printf(",\"policyStart\":%s,\"policyEnd\":%s",policyStart.c_str(),harbor::sessionPolicySnapshot().c_str());
+        std::fputs(",\"probeResources\":",stdout);
+        probeTrace.print();
+        gpu.print(agentPID!=0);
         if (sourceOnly) {
             if (idle) std::printf(",\"resumeMarker\":%u,\"resumeQPC100ns\":%lld,\"resumePresentStartQPC100ns\":%lld",
                                   resumeMarker,resumeTime,resumeStart);
@@ -503,9 +506,6 @@ struct Measurement {
             for (size_t i=0;i<submissions.size();++i)
                 std::printf("%s%u",i?",":"",submissions[i]);
             std::putchar(']');
-            std::fputs(",\"probeResources\":",stdout);
-            probeTrace.print();
-            gpu.print(agentPID!=0);
             if (agentPID) {
                 std::printf(",\"agentRunning\":%s,\"agentResources\":",agent.running() ? "true" : "false");
                 agentTrace.print();

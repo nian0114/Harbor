@@ -20,6 +20,25 @@ class Evidence(unittest.TestCase):
                 row["encoded"] = min(row["captured"], int(rate*60))
             self.assertEqual(summarize(self.rows)["candidate"], expected)
 
+    def test_trial_resources_and_pacing(self):
+        self.rows[0].update(longIntervalRatio=.02, encodeLongRatio=.01,
+                            probeResources=[dict(seconds=t, residentBytes=5000+t, cpuSeconds=t*1.25)
+                                            for t in range(0,60,5)],
+                            gpuSamples=[dict(seconds=t, system=[50,35,None], probe=[30,20,None])
+                                        for t in range(5,60,5)])
+        first, second, _ = summarize(self.rows)["loads"][0]["runs"]
+        self.assertEqual(first["probeResources"]["meanCPUPercent"], 125)
+        self.assertEqual(first["gpu"]["probe"]["videoEncode"]["meanPercent"], 20)
+        self.assertEqual(first["captureLongIntervalRatio"], .02)
+        self.assertEqual(first["encodeLongIntervalRatio"], .01)
+        self.assertEqual(first["encodedMbps"], .12)
+        self.assertIsNone(second["gpu"])
+        self.assertIsNone(second["probeResources"])
+        for invalid in (-1, 2, True, float("nan")):
+            self.rows[1]["encodeLongRatio"] = invalid
+            with self.assertRaisesRegex(ValueError, "encodeLongRatio"):
+                summarize(self.rows)
+
     def test_distinguishes_insufficient_source_from_pipeline_limit(self):
         for row in self.rows[6:]:
             row["submitted"] = 7169
