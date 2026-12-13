@@ -7,6 +7,13 @@ in the QUIC receive callback before reordering or waiting for decode.
 Those waits count toward receive-to-presentation time. Arrival timestamps
 can therefore be out of order when listed by frame serial.
 
+Mac decodes in stream order and admits at most two pictures at a time,
+including decoded pictures awaiting the main queue. Each admission starts
+its own one-second deadline. Once a newer picture has decoded successfully,
+the receiver may omit an older non-key picture from presentation. Keyframes
+and idle refreshes are retained. All records count toward bitrate. Only
+distinct presented source pictures contribute to FPS and latency.
+
 When tearing down an established link, the Agent sends a best-effort QUIC
 CONNECTION_CLOSE before closing UDP. The viewer can fall back on control
 stream termination. Network loss or abrupt process exit still requires

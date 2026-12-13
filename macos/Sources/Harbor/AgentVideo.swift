@@ -67,6 +67,11 @@ final class AgentDecodedSequence {
         lock.lock(); defer { lock.unlock() }
         return latest > serial
     }
+
+    func shouldPresentPaired(_ serial: UInt64, flags: UInt8) -> Bool {
+        // Binding and static refresh both require the keyframe even if decoding has advanced.
+        flags & 1 != 0 || !superseded(serial)
+    }
 }
 
 /// Explicit stdin viewer. No host connection or discovery runs in the normal app.

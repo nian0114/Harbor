@@ -90,10 +90,15 @@ final class RemoteAppRenderingTests: XCTestCase {
     func testDecodeDeadlineOnlyAppliesToInFlightPictures() {
         var watchdog = AgentDecodeWatchdog()
         XCTAssertNil(watchdog.expiredStart(at:60))
-        watchdog.started = 61
+        XCTAssertTrue(watchdog.begin(at:61))
+        XCTAssertTrue(watchdog.begin(at:61.2))
+        XCTAssertFalse(watchdog.begin(at:61.4))
         XCTAssertNil(watchdog.expiredStart(at:61.999))
         XCTAssertEqual(watchdog.expiredStart(at:62),61)
-        watchdog.started = nil
+        watchdog.finish()
+        XCTAssertNil(watchdog.expiredStart(at:62.1))
+        XCTAssertEqual(watchdog.expiredStart(at:62.3),61.2)
+        watchdog.finish()
         XCTAssertNil(watchdog.expiredStart(at:120))
     }
 
