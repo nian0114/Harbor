@@ -100,6 +100,8 @@ static void outputFrame(void *opaque,void *ref,OSStatus status,VTEncodeInfoFlags
         put64(header+32,nowNS()-sink->start);
         put64(header+40,payload.length);
         if (idr && sink->adaptive) header[44]=sink->tier;
+        if (idr && sink->adaptive && sink->motion)
+            fprintf(stderr,"{\"keyFrame\":%llu,\"keyBytes\":%zu}\n",src.id,payload.length);
         if (fwrite(header,1,sizeof(header),sink->output)!=sizeof(header) ||
             fwrite(payload.bytes,1,payload.length,sink->output)!=payload.length) sink->failed=1;
         if (sink->stationary && fflush(sink->output)) sink->failed=1;
@@ -171,7 +173,9 @@ static int segment(Sink *sink,int fps,int first,int end,int mbps,BOOL small) {
     sink->width=small?1280:Width;
     sink->height=small?720:Height;
     VTCompressionSessionRef vt=NULL;
-    NSDictionary *spec=@{(__bridge NSString *)kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder:@YES};
+    NSMutableDictionary *spec=[@{(__bridge NSString *)kVTVideoEncoderSpecification_RequireHardwareAcceleratedVideoEncoder:@YES} mutableCopy];
+    if (sink->adaptive && sink->motion && getenv("HARBOR_TEST_LOW_LATENCY"))
+        spec[(__bridge NSString *)kVTVideoEncoderSpecification_EnableLowLatencyRateControl]=@YES;
     NSDictionary *attrs=@{(__bridge NSString *)kCVPixelBufferPixelFormatTypeKey:@(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange),
                           (__bridge NSString *)kCVPixelBufferIOSurfacePropertiesKey:@{}};
     OSStatus err=VTCompressionSessionCreate(NULL,sink->width,sink->height,kCMVideoCodecType_H264,
