@@ -517,8 +517,14 @@ final class CollaborationBoardTests:XCTestCase {
         try board.setAutomatic(true)
         let queued = try post(1)
         XCTAssertEqual(try notice(),.message(queued.id))
+        var submitted=[UUID]()
+        func submit(_ id:UUID) -> Bool {
+            board.submitNotice(.message(id),member:recipient.memberID,process:recipient.processIdentity,
+                               manual:false,at:now) { submitted.append(id); return true }
+        }
         graph.works[0].goal = "Updated acceptance criteria"
         try board.updateGraph(graph)
+        XCTAssertFalse(submit(queued.id))
         let late = try post(1)
         XCTAssertTrue(late.stale)
         XCTAssertNil(try notice())
@@ -537,6 +543,11 @@ final class CollaborationBoardTests:XCTestCase {
         XCTAssertTrue(try board.acknowledge(late.id,credential:recipient))
         XCTAssertEqual(try pending(),[current.id])
         XCTAssertEqual(try notice(),.message(current.id))
+        XCTAssertFalse(submit(late.id))
+        XCTAssertTrue(submit(current.id))
+        XCTAssertTrue(try board.acknowledge(current.id,credential:recipient))
+        XCTAssertFalse(submit(current.id))
+        XCTAssertEqual(submitted,[current.id])
     }
 
     func testOldRoundIsRecordedButCannotAdvanceCurrentWorkAndCurrentResultNeedsExactTicket() throws {
