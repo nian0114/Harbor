@@ -1,5 +1,7 @@
 # macOS ab87a43 → d16a114 增量实施
 
+Task 19（2026-12-13）基于 `91c2c116` 的 arm64 Debug 应用通过 5 项 DesktopFileTransferTests。隔离 sshd 覆盖抽屉下载、桌面上传、已打开列表刷新、Esc 关闭和端点变化拒绝。无 SSH 路由时验证提示回调，不创建上传任务或抽屉。六主题、900 和 1440 点窗口下检查目录输入框和操作按钮，采集 12 张 Retina 截图。尚未在实际 VNC 会话内联验。
+
 Task 19（2026-12-13）基于 `738df634` 的 arm64 Debug 应用通过 4 项 Local 和 8 项 SSH 拖放测试。隔离 sshd 验证左右分区、上传重名处理、取消清理及输入行保护。右区按住 Option 时通过真实输入行验证包含空格、单引号的本地路径已转义，未提交命令或创建上传任务。设置 `HARBOR_THEME_CAPTURE_DIR` 后，六主题、900 和 1440 点宽度分别采集上传、文件名和完整路径三种状态，共 36 张 2× 浮层图。窗口内直接调用拖放控制器，未模拟 Finder 的系统拖拽手势。
 
 Task 24（2026-12-13）修复英文协作工作区最小宽度达到 924 点的问题。顶部间距由 12 点缩至 6 点，900×640 中英文窗口打开及关闭详情时均通过控件可见性与点击检查。英文截图确认完整显示场景、投递模式和终端按钮。
@@ -104,7 +106,7 @@ Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper �
 | 21b0622 | RDP 文件剪贴板 | FR-25 | Core 双向文件通道 | L1 规格 | rd-rdp-files、rd-rdp-receive | 单文件通过，目录待验 | 已实现待验证 |
 | d16a114 | SSH 双区与路径 | FR-25 | SFTP 上传与插入 | 双区拖放 | SSHFileDropTests | arm64 六主题、隔离 sshd 与真实输入行 | 验证通过 |
 | d16a114 | RDP Helper 落盘和拖出 | FR-25 | [桌面和资源管理器接收](windows-helper.md) | L2 拖放 | Go 文件树及目录解析测试 | Windows 落盘待验，拖出使用文件剪贴板 | 实现中 |
-| d16a114 | VNC 文件抽屉 | FR-25 | 借道 SFTP | 文件抽屉 | RemoteDesktopControlsTests | 待实机矩阵 | 已实现待验证 |
+| d16a114 | VNC 文件抽屉 | FR-25 | 借道 SFTP | 文件抽屉 | DesktopFileTransferTests | 隔离 sshd 与六主题通过，VNC 联验待完成 | 已实现待验证 |
 <!-- /d16-trace -->
 
 ## FR-25 Local 文件路径
