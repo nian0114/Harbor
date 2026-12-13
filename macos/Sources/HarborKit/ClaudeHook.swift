@@ -114,7 +114,7 @@ public final class ClaudeHook {
         let command = "exec '" + executable.replacingOccurrences(of:"'",with:"'\\''") + "' claude-hook " + directory + "/events"
         let handler: [String:Any] = ["type":"command","command":command,"timeout":3]
         let events = ["SessionStart","UserPromptSubmit","PreToolUse","PostToolUse","PermissionRequest",
-                      "Notification","Stop","StopFailure","Interrupt","SessionEnd"]
+                      "Notification","Stop","StopFailure","SessionEnd"]
         let hooks = Dictionary(uniqueKeysWithValues:events.map { ($0,[["hooks":[handler]]]) })
         let data = try JSONSerialization.data(withJSONObject:["hooks":hooks])
         var args = plan.arguments

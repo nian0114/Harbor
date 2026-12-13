@@ -319,6 +319,8 @@ the current deadline. Only `Notification.idle_prompt` from an inactive
 turn can signal idle, for at most three seconds and invalidated by new local input.
 Unrelated notifications invalidate idle readiness but preserve active work
 and pending permission requests, even if a delayed idle notification follows.
+Harbor omits the unsupported `Interrupt` key from generated settings because
+Claude Code 2.1.197 stops interactive startup to report invalid hook keys.
 The hook never supplies an approval decision. `StopFailure.error=rate_limit` records
 a structured cooldown with an estimated reset. Only a new `UserPromptSubmit`
 allows another limit event. Late tool activity cannot restart a limited turn.
