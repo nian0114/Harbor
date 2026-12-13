@@ -384,13 +384,62 @@ def compare(pairs):
     return dict(session=session, targetFPS=tier, scene=scene, seconds=duration, railWindows=count, paths=summary)
 
 
+def window_impact(baseline, loaded):
+    if baseline["railWindows"] != 1 or (loaded["railWindows"] or 0) < 2:
+        raise ValueError("expected one baseline window and at least two loaded windows")
+    if any(baseline[k] != loaded[k] for k in ("session", "targetFPS", "scene", "seconds")):
+        raise ValueError("window comparison requires matching session, target, scene and duration")
+    for key in ("startQPC100ns", "lastPresentationSeconds"):
+        def values(group):
+            return {r[key] for path in group["paths"].values() for r in path["runs"] if r[key] is not None}
+        if values(baseline) & values(loaded):
+            raise ValueError("reused marker run across window groups")
+
+    def median(runs, key):
+        values = []
+        for run in runs:
+            value = run
+            for field in key.split("."):
+                value = value.get(field)
+                if value is None:
+                    return None
+            values.append(value)
+        return statistics.median(values)
+
+    metrics = {key: key for key in ("fps", "rdpMbps", "agentMbps", "p95MS", "loss", "longIntervals")}
+    for name in ("mac", "probe", "agent"):
+        metrics[name+"CPUPoints"] = name+"Resources.meanCPUPercent"
+    for name in ("system", "probe", "agent"):
+        for engine in ("3D", "videoEncode", "other"):
+            metrics[name+"GPU"+engine+"Points"] = f"gpu.{name}.{engine}.meanPercent"
+    paths = {}
+    for name in ("native", "hardware", "software"):
+        before, after = baseline["paths"][name], loaded["paths"][name]
+        if not before["runs"] or not after["runs"]:
+            continue
+        deltas = {}
+        for label, key in metrics.items():
+            a, b = median(before["runs"], key), median(after["runs"], key)
+            deltas[label] = None if a is None or b is None else b-a
+        paths[name] = dict(missingRounds=before["missing"]+after["missing"], medianDelta=deltas)
+    if not paths:
+        raise ValueError("no matching native, hardware or software trials")
+    return paths
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", nargs=2, type=Path, action="append", required=True,
                         metavar=("PROBE_JSON", "MAC_LOG"))
+    parser.add_argument("--baseline-run", nargs=2, type=Path, action="append",
+                        metavar=("PROBE_JSON", "MAC_LOG"), help="single-window reference for multi-window trials")
     args = parser.parse_args()
     try:
         result = compare(read_pair(*pair) for pair in args.run)
+        if args.baseline_run:
+            baseline = compare(read_pair(*pair) for pair in args.baseline_run)
+            result["windowImpact"] = window_impact(baseline, result)
+            result["baseline"] = baseline
         print(json.dumps(result, indent=2, allow_nan=False))
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
         parser.error(str(error))

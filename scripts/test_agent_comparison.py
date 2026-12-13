@@ -3,7 +3,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from agent_comparison import compare, read_pair
+from agent_comparison import compare, read_pair, window_impact
 
 
 def pair(index, path="hardware", tier=120, duration=60):
@@ -43,6 +43,31 @@ def pair(index, path="hardware", tier=120, duration=60):
 
 
 class Comparison(unittest.TestCase):
+    def test_window_impact(self):
+        def group(count, path="hardware"):
+            rows = [pair(count*10+i, path) for i in range(3)]
+            for i, (_, _, report) in enumerate(rows):
+                for s in report["macResources"]:
+                    s.update(railWindows=count, cpuSeconds=s["seconds"]*(count+i))
+                    s["rdpBytes"] *= count if i < 2 else 100
+            return compare(rows)
+
+        single, multi = group(1), group(3)
+        result = window_impact(single, multi)["hardware"]
+        self.assertEqual(result["missingRounds"], 0)
+        self.assertEqual(result["medianDelta"]["macCPUPoints"], 200)
+        self.assertEqual(result["medianDelta"]["rdpMbps"], 2)
+        self.assertEqual(result["medianDelta"]["systemGPU3DPoints"], 0)
+        self.assertIsNone(result["medianDelta"]["agentGPU3DPoints"])
+        for other in (single, group(3, "native"), dict(multi, scene="idle"), dict(multi, railWindows=None)):
+            with self.assertRaises(ValueError):
+                window_impact(single, other)
+        for key in ("startQPC100ns", "lastPresentationSeconds"):
+            repeated = group(3)
+            repeated["paths"]["hardware"]["runs"][2][key] = single["paths"]["hardware"]["runs"][0][key]
+            with self.assertRaisesRegex(ValueError, "reused"):
+                window_impact(single, repeated)
+
     def test_window_count_must_match_across_paths_and_samples(self):
         native, hardware = pair(1, "native"), pair(2)
         self.assertIsNone(compare([native, hardware])["railWindows"])
