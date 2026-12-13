@@ -40,6 +40,19 @@ int main(int argc,char** argv) {
     assert(immediate.at(40+16)==3 && immediate.at(40+6)==1 && queue.empty());
     assert(push(key,380) && push(delta,390) && push(delta,400) && push(delta,410));
     assert(!queue.expired(1409) && queue.expired(1410) && !push(key,1410));
+    // An IDR queued behind a blocked transport has not recovered the link.
+    harbor::PictureQueue blocked;
+    auto offer=[&](std::span<const uint8_t> sample,uint64_t at) {
+        return blocked.push(header,sample,640,480,at,at+1,at);
+    };
+    assert(offer(key,10) && offer(delta,20) && offer(delta,30));
+    assert(offer(delta,40) && blocked.requestKey(40));
+    assert(offer(key,50) && !blocked.requestKey(60));
+    assert(offer(delta,70) && offer(delta,80) && offer(delta,90));
+    assert(!blocked.requestKey(100) && blocked.requestKey(290));
+    assert(offer(key,300) && !blocked.requestKey(600));
+    assert(!blocked.expired(1039) && blocked.expired(1040));
+    assert(!offer(key,1040));
     if (argc==1) return 0;
     std::ifstream file(argv[1],std::ios::binary);
     std::vector<uint8_t> data(std::istreambuf_iterator<char>(file),{});

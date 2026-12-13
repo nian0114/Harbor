@@ -19,7 +19,7 @@ public:
     uint64_t discarded() const { return dropped; }
     bool expired(uint64_t now) const { return waitingSince && now-waitingSince>=1000; }
     bool requestKey(uint64_t now) {
-        if (!waitingSince || (lastRequest && now-lastRequest<250)) return false;
+        if (!waitingSince || !frames.empty() || (lastRequest && now-lastRequest<250)) return false;
         lastRequest=now;
         return true;
     }
@@ -32,9 +32,9 @@ public:
         if (frames.size()>=3) {
             dropped+=frames.size();
             frames.clear();
-            waitingSince=now;
+            if (!waitingSince) waitingSince=now;
         }
-        if (waitingSince) {
+        if (waitingSince && frames.empty()) {
             // Only a self-contained IDR can replace the discarded dependency chain.
             if (!(data[6]&1)) {
                 ++dropped;
@@ -44,7 +44,6 @@ public:
             next=submitted;
             data=next.picture(sample,w,h,capture,completion);
             if (data.empty()) return false;
-            waitingSince=lastRequest=0;
         }
         data.insert(data.begin(),header.begin(),header.end());
         frames.push_back({std::move(data),next});
@@ -56,6 +55,9 @@ public:
         auto front=std::move(frames.front());
         frames.pop_front();
         submitted=front.after;
+        // The recovery IDR must leave the queue before another overflow
+        // gets a fresh deadline. The transport cancels on failed submission.
+        waitingSince=lastRequest=0;
         return std::move(front.bytes);
     }
 };
