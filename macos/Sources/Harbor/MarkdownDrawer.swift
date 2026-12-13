@@ -13,7 +13,9 @@ final class MarkdownDrawer: NSView {
     private let lineCount: Int
     private(set) var pinned = false
     var onClose: (() -> Void)?
-    init(document:MarkdownDocument,title:String) {
+    var onPinChanged: ((Bool) -> Void)?
+    init(document:MarkdownDocument,title:String,pinned:Bool = false) {
+        self.pinned = pinned
         self.document = document
         lineCount = document.source.utf8.reduce(1) { $1 == 10 ? $0 + 1 : $0 }
         super.init(frame:.zero)
@@ -72,6 +74,7 @@ final class MarkdownDrawer: NSView {
     func togglePin() {
         pinned.toggle()
         updateStatus()
+        onPinChanged?(pinned)
     }
     private func updateStatus() {
         pin.style = pinned ? .primary : .ghost

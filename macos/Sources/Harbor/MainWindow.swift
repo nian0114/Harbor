@@ -4,6 +4,7 @@ import HarborKit
 
 // ---------- 主窗口 ----------
 final class MainWindow: NSWindow, NSWindowDelegate {
+    var markdownPinned = false
     let strip = TabStrip()
     let dockPreview = WorkspaceDockPreview()
     let paneDragFeedback = WorkspacePaneDragFeedback()

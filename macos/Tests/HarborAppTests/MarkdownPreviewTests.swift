@@ -70,6 +70,7 @@ final class MarkdownPreviewTests:AppControllerTestCase {
             XCTAssertEqual(raw.stringValue,source)
             checkTop(raw)
             try ThemeCapture.snapshot(drawer,name:"raw-"+prefix+name)
+            drawer.togglePin()
         }
     }
     private func terminalText() throws -> String {
@@ -122,7 +123,19 @@ final class MarkdownPreviewTests:AppControllerTestCase {
         let drawer = try XCTUnwrap(leaf.markdown.drawer); drawer.togglePin(); XCTAssertTrue(drawer.pinned)
         window.select(0); XCTAssertNil(leaf.markdown.drawer)
         window.select(window.tabs.count-1)
-        leaf.markdown.open(); XCTAssertNotNil(leaf.markdown.drawer)
+        leaf.markdown.open()
+        let reopened = try XCTUnwrap(leaf.markdown.drawer)
+        XCTAssertTrue(reopened.pinned)
+        reopened.togglePin()
+        XCTAssertFalse(window.markdownPinned)
+        drawer.togglePin()
+        drawer.togglePin()
+        drawer.onClose?()
+        XCTAssertTrue(leaf.markdown.drawer === reopened)
+        XCTAssertFalse(window.markdownPinned)
+        leaf.markdown.close()
+        leaf.markdown.open()
+        XCTAssertFalse(try XCTUnwrap(leaf.markdown.drawer).pinned)
         window.closeTabNow(window.selTab)
         XCTAssertNil(leaf.markdown.drawer); XCTAssertNil(leaf.markdown.pill)
     }
