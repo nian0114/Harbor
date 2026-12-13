@@ -9,11 +9,26 @@ constexpr int width = 1920, height = 1080;
 constexpr unsigned markerX = 64, markerY = 64;
 constexpr int64_t ticks = 10000000; // WinRT TimeSpan units, 100 ns
 
-inline bool packNV12(uint8_t* dest, size_t capacity, const uint8_t* source, size_t pitch) {
-    if (!dest || !source || pitch < width || capacity < width*height*3/2) return false;
-    for (int row = 0; row < height*3/2; ++row)
-        std::memcpy(dest+row*width,source+row*pitch,width);
+inline bool packNV12(uint8_t* dest, size_t capacity, const uint8_t* source, size_t pitch,
+                     unsigned w=width, unsigned h=height) {
+    if (!dest || !source || !w || !h || ((w|h)&1) || w>width || h>height ||
+        pitch < w || capacity < w*h*3/2 || pitch>SIZE_MAX/(h*3/2)) return false;
+    for (unsigned row = 0; row < h*3/2; ++row)
+        std::memcpy(dest+row*w,source+row*pitch,w);
     return true;
+}
+
+enum class Trial { warming, measuring, insufficientSource, sustained, slower, unavailable };
+
+inline Trial assess(int target,int64_t elapsed,unsigned inputs,unsigned outputs,bool overloaded) {
+    if (elapsed<2*ticks) return Trial::warming;
+    if (elapsed<4*ticks) return Trial::measuring;
+    auto enough=[&](unsigned count) {
+        return double(count)*ticks/(elapsed-2*ticks)>=target-0.5;
+    };
+    if (!enough(inputs) && !overloaded) return Trial::insufficientSource;
+    if (enough(outputs)) return Trial::sustained;
+    return target>30 ? Trial::slower : Trial::unavailable;
 }
 
 // Match an output timestamp only once, and only to a submitted picture.

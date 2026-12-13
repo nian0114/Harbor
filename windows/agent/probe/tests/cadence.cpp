@@ -5,6 +5,16 @@
 
 int main() {
     using namespace probe;
+    assert(assess(60,2*ticks-1,0,0,false)==Trial::warming);
+    assert(assess(60,2*ticks,0,0,false)==Trial::measuring);
+    assert(assess(60,4*ticks,0,0,false)==Trial::insufficientSource);
+    assert(assess(120,4*ticks,240,238,false)==Trial::slower);
+    assert(assess(60,4*ticks,120,119,false)==Trial::sustained);
+    assert(assess(60,4*ticks,80,80,true)==Trial::slower);
+    assert(assess(30,4*ticks,60,58,false)==Trial::unavailable);
+    uint8_t rows[]{1,2,0,3,4,0,5,6,0}, compact[6]{};
+    assert(packNV12(compact,6,rows,3,2,2) && compact[4]==5 && compact[5]==6);
+    assert(!packNV12(compact,6,rows,3,1,2));
     Pending pending;
     for (int i=0;i<32;++i) assert(pending.submit(i*100,i+1));
     assert(!pending.submit(3200,33));

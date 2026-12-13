@@ -121,7 +121,7 @@ LRESULT CALLBACK procedure(HWND parent,UINT message,WPARAM w,LPARAM l) {
         child(L"BUTTON",L"&Refresh",Refresh,WS_TABSTOP,12,155,90,30);
         startButton=child(L"BUTTON",L"&Preview",Start,WS_TABSTOP,110,155,90,30);
         stopButton=child(L"BUTTON",L"&Stop",Stop,WS_TABSTOP,208,155,90,30);
-        encodeBox=child(L"BUTTON",L"Test H.264 hardware encoding",5,BS_AUTOCHECKBOX|WS_TABSTOP,312,155,340,30);
+        encodeBox=child(L"BUTTON",L"Test H.264 encoding",5,BS_AUTOCHECKBOX|WS_TABSTOP,312,155,340,30);
         status=child(L"STATIC",L"",0,SS_CENTERIMAGE,12,562,640,26);
         output=child(L"STATIC",L"",0,SS_BLACKRECT,12,197,640,360);
         if (!list || !startButton || !stopButton || !output || !status || !encodeBox) return -1;
@@ -140,9 +140,7 @@ LRESULT CALLBACK procedure(HWND parent,UINT message,WPARAM w,LPARAM l) {
             stop(parent,L"Window unavailable. Preview stopped.");
         if (preview && encoding && GetTickCount64()>=nextUpdate) {
             nextUpdate=GetTickCount64()+500;
-            auto count=preview->encoded();
-            auto line=count<0 ? std::wstring(L"Local preview active. Hardware encoder unavailable.") :
-                L"Local preview active. Hardware H.264 frames encoded: "+std::to_wstring(count);
+            auto line=preview->status();
             SetWindowTextW(status,line.c_str());
         }
         return 0;
