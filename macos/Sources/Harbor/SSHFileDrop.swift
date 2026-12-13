@@ -52,7 +52,7 @@ final class SSHFileDropController {
     private var progress:NSProgressIndicator?
     private var cancelButton:HBtn?,insertButton:HBtn?
     private var inputIdentity:UUID?
-    private var inputGeneration:UInt64 = 0
+    private var inputGeneration:UInt64?
     private var handledCompletion = false
     init(leaf:SSHTab) { self.leaf = leaf }
     func hover(_ urls:[URL],point:NSPoint,option:Bool) -> Bool {
@@ -89,7 +89,7 @@ final class SSHFileDropController {
         let job = SessionUploadJob(target:.init(hostID:leaf.conn.hostId,quickTarget:leaf.conn.quickTarget,endpoint:endpoint),urls:urls,
             directory:leaf.session?.currentDirectory,window:leaf.view.window)
         self.job = job; inputIdentity = leaf.session?.inputIdentity; handledCompletion = false
-        inputGeneration = hb_session_input_generation(leaf.session?.sess)
+        inputGeneration = hb_session_input_empty(leaf.session?.sess) ? hb_session_input_generation(leaf.session?.sess) : nil
         installProgress(in:leaf.view)
         job.onChange = { [weak self] in self?.refresh() }; job.start(); return true
     }
@@ -131,12 +131,19 @@ final class SSHFileDropController {
     }
     func insertPaths(automatic:Bool) {
         guard let leaf,let job,!job.paths.isEmpty,leaf.session?.inputIdentity == inputIdentity,
-              leaf.conn.verifiedEndpointIdentity == job.target.endpoint,let session = leaf.session,
-              let prefix = hb_session_input_prefix(session.sess) else {
+              leaf.conn.verifiedEndpointIdentity == job.target.endpoint,let session = leaf.session else {
             if !automatic,let leaf { terminalInputFeedback(L("终端正忙或连接已变化，请稍后插入路径"),in:leaf.view) }; return
         }
-        defer { free(prefix) }
-        if automatic, hb_session_input_generation(session.sess) != inputGeneration || prefix.pointee != 0 { return }
+        if automatic {
+            guard let inputGeneration, hb_session_input_generation(session.sess) == inputGeneration,
+                  hb_session_input_empty(session.sess) else { return }
+        } else {
+            guard let prefix = hb_session_input_prefix(session.sess) else {
+                terminalInputFeedback(L("终端正忙或连接已变化，请稍后插入路径"),in:leaf.view)
+                return
+            }
+            free(prefix)
+        }
         guard let text = TerminalFileDrop.text(paths:job.paths) else { return }
         leaf.term?.pasteDroppedText(text,focus:!automatic,mirror:!automatic)
     }

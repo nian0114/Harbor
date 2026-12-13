@@ -1752,6 +1752,30 @@ out:
     return result;
 }
 
+bool hb_session_input_empty(hb_session *s)
+{
+    if (!s || !s->vt) return false;
+    hb_vt_lock(s->vt);
+    char *prefix = hb_session_input_prefix(s);
+    bool empty = prefix && !*prefix;
+    free(prefix);
+    if (empty) {
+        int row, col, cols;
+        hb_vt_cursor(s->vt, &row, &col, NULL, NULL, NULL);
+        hb_vt_size(s->vt, NULL, &cols);
+        /* At the right margin a pending wrap and a cursor over the last
+         * character share a position. Do not infer an empty edit there. */
+        empty = col < cols - 1 && !hb_vt_line_wrapped(s->vt, row);
+        for (int i = col; empty && i < cols; i++) {
+            hb_cell cell;
+            empty = hb_vt_get_cell(s->vt, row, i, &cell) && cell.width == 1 &&
+                    !cell.chars[1] && (!cell.chars[0] || cell.chars[0] == ' ');
+        }
+    }
+    hb_vt_unlock(s->vt);
+    return empty;
+}
+
 void hb_session_run_on_thread(hb_session *s, hb_session_run_fn fn, void *ud)
 {
     run_node *n;

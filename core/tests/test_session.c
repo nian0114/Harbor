@@ -811,6 +811,14 @@ static void test_input_context(void)
     hb_vt_feed(vt,empty_prompt,strlen(empty_prompt));
     char *empty=hb_session_input_prefix(s);
     CHECK(empty && !strcmp(empty,""));free(empty);
+    CHECK(hb_session_input_empty(s));
+    const char *edit = "echo keep\033[9D";
+    hb_vt_feed(vt,edit,strlen(edit));
+    CHECK(!hb_session_input_empty(s));
+    hb_vt_feed(vt,empty_prompt,strlen(empty_prompt));
+    const char *margin = "\033[78G$ x";
+    hb_vt_feed(vt,margin,strlen(margin));
+    CHECK(!hb_session_input_empty(s));
     const char *bare_marker="\r\033[2Kfixture$";
     hb_vt_feed(vt,bare_marker,strlen(bare_marker));
     CHECK(hb_session_input_prefix(s)==NULL);
@@ -823,6 +831,7 @@ static void test_input_context(void)
     hb_vt_feed(vt, idle, strlen(idle));
     hb_input_snapshot first = hb_session_input_state(s);
     CHECK(first.state == HB_INPUT_IDLE);
+    CHECK(hb_session_input_empty(s));
     CHECK(hb_session_input_state(s).revision == first.revision);
     hb_vt_feed(vt,"git st",6);
     char *prefix=hb_session_input_prefix(s);

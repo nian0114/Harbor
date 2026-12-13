@@ -170,7 +170,13 @@ final class SSHFileDropTests:AppControllerTestCase {
         settle { job.finished }
         XCTAssertEqual(job.state,.done)
         let prefix = try XCTUnwrap(hb_session_input_prefix(ssh.session?.sess)); defer { free(prefix) }
-        XCTAssertEqual(String(cString:prefix),typed)
+        let vt = hb_session_vt(ssh.session?.sess)
+        var row:Int32 = 0, col:Int32 = 0, cols:Int32 = 0
+        hb_vt_cursor(vt,&row,&col,nil,nil,nil)
+        hb_vt_size(vt,nil,&cols)
+        let line = try XCTUnwrap(hb_vt_get_text(vt,row,0,row,cols,false))
+        defer { free(line) }
+        XCTAssertEqual(String(cString:prefix),typed,"col \(col)/\(cols) full line contains typed \(String(cString:line).contains(typed)) length \(String(cString:line).count)")
     }
 
 }
