@@ -7,6 +7,25 @@ import XCTest
 final class LogsBrowserTests: XCTestCase {
     private func views(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(views) }
 
+    func testResultAndReasonUseActiveLanguage() throws {
+        let saved = (Lang.appliedChoice, Lang.activeCode, Lang.table)
+        defer { Lang.apply(saved.0.rawValue, preferredLanguages:[saved.1], enTable:saved.2) }
+        let root = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+        let app = try XCTUnwrap(Bundle(url:root.appendingPathComponent("Harbor.app")))
+        var labels = Set<String>()
+        for locale in ["zh_CN","en","zh_CN"] {
+            Lang.apply(locale,bundle:app)
+            let label = L("认证失败")
+            labels.insert(label)
+            XCTAssertEqual(LogFormat.reason("auth_failed",result:"error"),label)
+            XCTAssertEqual(LogFormat.displayResult("error",reason:"auth_failed",durationS:1).0,label)
+            XCTAssertTrue(LogFormat.matches(query:"server user SSH "+label,user:"user",host:"server",
+                                            proto:"SSH",result:"error",reason:"auth_failed",durationS:1))
+            XCTAssertEqual(LogFormat.reason("custom detail",result:"error"),"custom detail")
+        }
+        XCTAssertEqual(labels.count,2)
+    }
+
     func testSixColumnsKeepAllLegacyRecordsAndFilterWithoutBookmarks() throws {
         _ = NSApplication.shared
         let env = ProcessInfo.processInfo.environment

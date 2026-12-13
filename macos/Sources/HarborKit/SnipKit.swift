@@ -74,28 +74,29 @@ public enum LogFormat {
         if r == "interrupted" { return (L("中断"), "wait") }
         return (L("失败"), "err")
     }
-    private static let reasonMap: [(String, String)] = [
-        ("auth_failed", L("认证失败")),
-        ("unreachable", L("无法连接")),
-        ("resolve", L("无法连接")),
-        ("refused", L("无法连接")),
-        ("hostkey_changed", L("主机密钥变更")),
-        ("hostkey_rejected", L("主机密钥被拒绝")),
-        ("timeout", L("超时")),
-        ("cancelled", L("已取消")),
-        ("skipped", L("已跳过")),
-        ("interrupted", L("中断")),
-        ("process exited", L("进程已退出")),
-        ("key confirm denied", L("已取消")),
-        ("closed", L("已关闭")),
-        ("ok", ""),
-        ("connecting", L("进行中")),
-    ]
+    private static func knownReason(_ code: String) -> String? {
+        switch code {
+        case "auth_failed": return L("认证失败")
+        case "unreachable": return L("无法连接")
+        case "resolve": return L("无法连接")
+        case "refused": return L("无法连接")
+        case "hostkey_changed": return L("主机密钥变更")
+        case "hostkey_rejected": return L("主机密钥被拒绝")
+        case "timeout": return L("超时")
+        case "cancelled": return L("已取消")
+        case "skipped": return L("已跳过")
+        case "interrupted": return L("中断")
+        case "process exited": return L("进程已退出")
+        case "key confirm denied": return L("已取消")
+        case "closed": return L("已关闭")
+        case "ok": return ""
+        case "connecting": return L("进行中")
+        default: return nil
+        }
+    }
     public static func reason(_ reason: String, result: String) -> String {
-        let r = !reason.isEmpty ? reason : result
-        if r.isEmpty { return "" }
-        for (k, zh) in reasonMap where k == r { return zh }
-        return r
+        let code = reason.isEmpty ? result : reason
+        return knownReason(code) ?? code
     }
     public static func duration(_ s: Int64) -> String {
         if s < 0 { return L("进行中") }
@@ -107,10 +108,9 @@ public enum LogFormat {
     /// Keep the stored outcome intact while exposing recognized failures in the pill.
     public static func displayResult(_ result: String, reason: String, durationS: Int64) -> (String, String) {
         let base = self.result(result, durationS: durationS)
-        guard base.1 == "err", let known = reasonMap.first(where: { $0.0 == reason })
-                ?? reasonMap.first(where: { $0.0 == result }),
-              !known.1.isEmpty else { return base }
-        return (known.1, base.1)
+        guard base.1 == "err", let label = knownReason(reason) ?? knownReason(result),
+              !label.isEmpty else { return base }
+        return (label, base.1)
     }
     public static func matches(query: String, user: String, host: String, proto: String,
                                result: String, reason: String, durationS: Int64) -> Bool {
