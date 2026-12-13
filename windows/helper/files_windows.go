@@ -31,6 +31,30 @@ type storageMedium struct {
 type dataObject struct{ query, addRef, release, getData uintptr }
 type inputStream struct{ query, addRef, release, read uintptr }
 
+// IProgressDialog (shlobj.h), Windows x64.
+type progressDialog struct {
+	query, addRef, release, start, stop, title, animation, cancelled, progress, progress64 uintptr
+}
+
+func startFileProgress(total int64) (**progressDialog, error) {
+	clsid := windows.GUID{Data1: 0xf8383852, Data2: 0xfcd3, Data3: 0x11d1, Data4: [8]byte{0xa6, 0xb9, 0, 0x60, 0x97, 0xdf, 0x5b, 0xd4}}
+	iid := windows.GUID{Data1: 0xebbc7c04, Data2: 0x315e, Data3: 0x11d2, Data4: [8]byte{0xb6, 0x2f, 0, 0x60, 0x97, 0xdf, 0x5b, 0xd4}}
+	var dialog **progressDialog
+	hr, _, _ := createObject.Call(uintptr(unsafe.Pointer(&clsid)), 0, 1, uintptr(unsafe.Pointer(&iid)), uintptr(unsafe.Pointer(&dialog)))
+	if hr != 0 || dialog == nil {
+		return nil, errors.New("cannot create file progress dialog")
+	}
+	title, _ := windows.UTF16PtrFromString("Harbor - Receiving clipboard files")
+	syscall.SyscallN((*dialog).title, uintptr(unsafe.Pointer(dialog)), uintptr(unsafe.Pointer(title)))
+	hr, _, _ = syscall.SyscallN((*dialog).start, uintptr(unsafe.Pointer(dialog)), 0, 0, 0, 0)
+	if hr != 0 {
+		syscall.SyscallN((*dialog).release, uintptr(unsafe.Pointer(dialog)))
+		return nil, errors.New("cannot start file progress dialog")
+	}
+	syscall.SyscallN((*dialog).progress64, uintptr(unsafe.Pointer(dialog)), 0, uintptr(max(total, 1)))
+	return dialog, nil
+}
+
 func clipboardData(obj **dataObject, name string, index int32, kind uint32) (*storageMedium, error) {
 	label, err := windows.UTF16PtrFromString(name)
 	if err != nil {
@@ -81,31 +105,21 @@ func descriptors(obj **dataObject) ([]fileEntry, error) {
 	return parseFiles(data[:needed])
 }
 
-func streamFile(obj **dataObject, index int, size int64, dst io.Writer) error {
+func streamFile(obj **dataObject, index int, size int64, dst io.Writer, check func() error, advance func(int)) error {
 	m, err := clipboardData(obj, "FileContents", int32(index), 4)
 	if err != nil {
 		return err
 	}
 	defer m.release()
 	stream := (**inputStream)(m.handle)
-	buf := make([]byte, 1024*1024)
-	for size > 0 {
+	return copyClipboardStream(dst, size, func(buf []byte) (int, error) {
 		var got uint32
-		count := min(int64(len(buf)), size)
-		hr, _, _ := syscall.SyscallN((*stream).read, uintptr(m.handle), uintptr(unsafe.Pointer(&buf[0])), uintptr(count), uintptr(unsafe.Pointer(&got)))
-		if hr > 1 || got == 0 || int64(got) > count {
-			return io.ErrUnexpectedEOF
+		hr, _, _ := syscall.SyscallN((*stream).read, uintptr(m.handle), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), uintptr(unsafe.Pointer(&got)))
+		if hr > 1 {
+			return 0, io.ErrUnexpectedEOF
 		}
-		n, err := dst.Write(buf[:got])
-		if err != nil {
-			return err
-		}
-		if n != int(got) {
-			return io.ErrShortWrite
-		}
-		size -= int64(got)
-	}
-	return nil
+		return int(got), nil
+	}, check, advance)
 }
 
 func moveExclusive(src, dst string) error {
@@ -145,19 +159,53 @@ func pasteFiles(target string) error {
 	if message(fmt.Sprintf("Receive %d clipboard entries (%d bytes) in this folder?\n\n%s\n\nExisting files will be preserved.", len(entries), total, target), 0x124) != 6 {
 		return nil
 	}
-	read := func(index int, size int64, dst io.Writer) error {
+	dialog, err := startFileProgress(total)
+	if err != nil {
+		if message("The progress dialog is unavailable. Continue receiving files without a Cancel button?", 0x134) != 6 {
+			return nil
+		}
+	} else {
+		defer syscall.SyscallN((*dialog).release, uintptr(unsafe.Pointer(dialog)))
+	}
+	cancelled := errors.New("file transfer cancelled")
+	check := func() error {
+		if dialog != nil {
+			if stop, _, _ := syscall.SyscallN((*dialog).cancelled, uintptr(unsafe.Pointer(dialog))); stop != 0 {
+				return cancelled
+			}
+		}
 		if current, _, _ := seq.Call(); current != before {
 			return errors.New("clipboard changed")
 		}
-		return streamFile(obj, index, size, dst)
+		return nil
+	}
+	var done int64
+	advance := func(n int) {
+		done += int64(n)
+		if dialog != nil {
+			syscall.SyscallN((*dialog).progress64, uintptr(unsafe.Pointer(dialog)), uintptr(done), uintptr(total))
+		}
+	}
+	read := func(index int, size int64, dst io.Writer) error {
+		if err := check(); err != nil {
+			return err
+		}
+		return streamFile(obj, index, size, dst, check, advance)
 	}
 	publish := func(src, dst string) error {
-		if current, _, _ := seq.Call(); current != before {
-			return errors.New("clipboard changed")
+		if err := check(); err != nil {
+			return err
 		}
 		return moveExclusive(src, dst)
 	}
-	if err := deliverFiles(target, entries, read, publish); err != nil {
+	err = deliverFiles(target, entries, read, publish)
+	if dialog != nil {
+		syscall.SyscallN((*dialog).stop, uintptr(unsafe.Pointer(dialog)))
+	}
+	if err == cancelled {
+		return nil
+	}
+	if err != nil {
 		return err
 	}
 	message("Clipboard files received.", 0x40)

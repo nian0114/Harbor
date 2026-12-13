@@ -102,6 +102,36 @@ func parseFiles(data []byte) ([]fileEntry, error) {
 
 type fileReader func(index int, size int64, dst io.Writer) error
 
+func copyClipboardStream(dst io.Writer, size int64, read func([]byte) (int, error), check func() error, advance func(int)) error {
+	buf := make([]byte, min(size, 1<<20))
+	for size > 0 {
+		if err := check(); err != nil {
+			return err
+		}
+		chunk := buf[:min(int64(len(buf)), size)]
+		got, err := read(chunk)
+		if err != nil {
+			return err
+		}
+		if got <= 0 || got > len(chunk) {
+			return io.ErrUnexpectedEOF
+		}
+		if err := check(); err != nil {
+			return err
+		}
+		n, err := dst.Write(chunk[:got])
+		if err != nil {
+			return err
+		}
+		if n != got {
+			return io.ErrShortWrite
+		}
+		size -= int64(n)
+		advance(n)
+	}
+	return nil
+}
+
 func deliverFiles(target string, entries []fileEntry, read fileReader, publish func(string, string) error) error {
 	info, err := os.Lstat(target)
 	if err != nil || !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
