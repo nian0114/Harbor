@@ -152,7 +152,12 @@ public:
     }
     HRESULT submit(ID3D11DeviceContext* context,ID3D11Texture2D* frame,int64_t capture,bool retry) {
         auto begin=now();
-        if (capture<=cadence.last) return S_OK;
+        if (capture<=cadence.last) {
+            // Repeated WGC timestamps must not starve idle or requested IDRs.
+            // S_FALSE from refresh means retry later, not retain this old frame.
+            HB_TRY(refresh());
+            return S_OK;
+        }
         auto candidate=cadence;
         if (!offers.qualify(candidate,capture,tier,retry?begin:0,begin>=completed.start)) return S_FALSE;
         if (encoder.events && !encoder.credits) return S_FALSE;
