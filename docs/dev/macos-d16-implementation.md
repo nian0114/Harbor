@@ -101,7 +101,7 @@ Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper �
 | 7a0cec6 | 最近关闭和退出策略 | FR-24 | 20 项栈及快照 | 恢复规格 | SessionRecoveryTests | 跨屏待验 | 已实现待验证 |
 | 7a0cec6 | 崩溃恢复和忽略 | FR-24 | 崩溃横幅 | 恢复规格 | SessionRecoveryTests | 隔离进程 SIGKILL 通过 | 验证通过 |
 | ab18778 | 快捷键重开与多窗布局 | FR-24 | 工作区恢复 | 重开标签 | SessionReopenTests、test-macos-crash-recovery.py | 10 项重开测试、双窗口 SIGKILL 恢复、原生全屏进出与模拟拔屏通过 | 验证通过 |
-| ab18778 | 惰性重连 | FR-24 | 恢复请求路由 | 恢复横幅 | SafeDesktopRestorationTests | 混合认证待验 | 已实现待验证 |
+| ab18778 | 惰性重连 | FR-24 | 恢复请求路由 | 恢复横幅 | SafeDesktopRestorationTests、DesktopFileTransferTests | 本机 VNC 直连与隧道后台首帧通过，缺指纹 RDP 保持待连接，Local PTY 焦点不变。Windows 成功恢复待验 | 已实现待验证 |
 | 21b0622 | Local 路径插入 | FR-25 | 终端文件拖放 | 路径规格 | TerminalFileDropTests | 真实 PTY 通过 | 验证通过 |
 | 21b0622 | RDP 文件剪贴板 | FR-25 | Core 双向文件通道 | L1 规格 | rd-rdp-files、rd-rdp-receive | 单文件通过，目录待验 | 已实现待验证 |
 | d16a114 | SSH 双区与路径 | FR-25 | SFTP 上传与插入 | 双区拖放 | SSHFileDropTests | arm64 六主题、隔离 sshd 与真实输入行 | 验证通过 |

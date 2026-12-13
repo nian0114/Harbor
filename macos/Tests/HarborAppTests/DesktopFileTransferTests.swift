@@ -139,8 +139,28 @@ final class DesktopFileTransferTests:AppControllerTestCase {
         app.win.makeKeyAndOrderFront(nil)
         let tab = try XCTUnwrap(app.win.installRestoredTab(.init(kind:.vnc,title:"VNC",hostID:id),
                                                             at:app.win.tabs.count) as? DesktopTab)
-        guard tab.restoreWithoutInteraction() else { return XCTFail("VNC restore unavailable") }
-        app.win.select(app.win.tabs.count-1)
+        let vncIndex = app.win.tabs.count-1
+        let untrusted = try XCTUnwrap(hb_obj_new("host"))
+        defer { hb_obj_free(untrusted) }
+        hb_obj_set_str(untrusted,"proto","rdp")
+        hb_obj_set_str(untrusted,"address","127.0.0.1")
+        hb_obj_set_int(untrusted,"port",1)
+        hb_obj_set_str(untrusted,"user","fixture")
+        hb_obj_set_str(untrusted,"auth","password")
+        XCTAssertEqual(hb_vault_put(Vault.shared.vault,untrusted),HB_OK)
+        let gatedID = hb_obj_id(untrusted).str
+        ids.append(gatedID)
+        XCTAssertEqual(hb_vault_set_secret(Vault.shared.vault,gatedID,"password","fixture"),HB_OK)
+        let gated = try XCTUnwrap(app.win.installRestoredTab(.init(kind:.rdp,title:"RDP",hostID:gatedID),
+                                                              at:app.win.tabs.count) as? DesktopTab)
+        let leaf = TermTab.local(rows:24,cols:80), local = WsTab(leaf:leaf)
+        app.win.appendTransferredTab(local)
+        local.ws.layoutNow()
+        leaf.startSession()
+        let input = try XCTUnwrap(leaf.term)
+        XCTAssertTrue(app.win.makeFirstResponder(input))
+        let selected = app.win.selTab
+        XCTAssertEqual(SessionRestoration.connectAllWithoutInteraction(in:app.win),1)
         func receivedFrame() -> Bool {
             let state = try? JSONSerialization.jsonObject(with:Data(tab.devState.utf8)) as? [String:Any]
             return state?["connected"] as? Bool == true && (state?["frameNotifications"] as? Int ?? 0) > 0
@@ -153,6 +173,12 @@ final class DesktopFileTransferTests:AppControllerTestCase {
             let state = try XCTUnwrap(JSONSerialization.jsonObject(with:Data(tab.devState.utf8)) as? [String:Any])
             return XCTFail("No VNC frame \(tab.sessionListDetail) \(state.filter { ["connected","lastRdError","frameNotifications","boundPort","proto"].contains($0.key) })")
         }
+        XCTAssertTrue(gated.restorationPending)
+        XCTAssertFalse(gated.running)
+        XCTAssertEqual(app.win.selTab,selected)
+        XCTAssertTrue(app.win.firstResponder === input)
+        XCTAssertNil(app.win.attachedSheet)
+        app.win.select(vncIndex)
         let display = tab.remoteMenuEntries(.display).map(\.title)
         XCTAssertTrue(display.first?.contains("640×480") == true, "\(display)")
         XCTAssertTrue(display.contains(L("真彩色 (32-bit)")))
