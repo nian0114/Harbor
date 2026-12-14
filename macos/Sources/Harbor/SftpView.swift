@@ -908,14 +908,12 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         // table
         let scr = SftpFilesScroll()
         scr.translatesAutoresizingMaskIntoConstraints = false
-        scr.verticalScroller = SftpScroller()
-        scr.horizontalScroller = SftpScroller()
+        scr.scrollerStyle = .overlay
         scr.hasVerticalScroller = true
         scr.hasHorizontalScroller = true
         scr.autohidesScrollers = true
         scr.drawsBackground = true
         scr.backgroundColor = Theme.dyn("content")
-        scr.scrollerStyle = .overlay
         scr.setAccessibilityIdentifier("sftp-files-scroll-\(side)")
         tableScroll = scr
         let cols: [(String, String, CGFloat, Bool)] = [
@@ -2149,20 +2147,6 @@ private final class SftpHeaderCorner: NSView {
     override func draw(_ dirtyRect: NSRect) { drawSftpHeaderSurface(bounds) }
 }
 
-/// Keep AppKit's native knob and input behavior, with the file surface behind it
-/// when the system preference makes scrollbars persistent instead of overlaid.
-private final class SftpScroller: NSScroller {
-    override class var isCompatibleWithOverlayScrollers: Bool { true }
-    override func drawKnobSlot(in slotRect: NSRect, highlight flag: Bool) {
-        if scrollerStyle == .legacy {
-            Theme.dyn("content").setFill()
-            bounds.fill()
-        } else {
-            super.drawKnobSlot(in: slotRect, highlight: flag)
-        }
-    }
-}
-
 /// prototype .filetable th：浅灰底 + 上下描边，12px semibold text2。
 private final class SftpHeaderView: NSTableHeaderView {
     override var isFlipped: Bool { true }
@@ -2198,6 +2182,14 @@ private final class SftpHeaderView: NSTableHeaderView {
 /// Keep metadata at its user-selected width and let only Name fill spare space.
 /// The document must remain wider than a narrow clip so permissions are reachable.
 final class SftpFilesScroll: NSScrollView {
+    // AppKit can reapply the preferred style after setup. Legacy gutters change
+    // the width used to fit Name and can remove the between-scrollers view
+    // during window layout, invalidating constraints on macOS 27.
+    override var scrollerStyle: NSScroller.Style {
+        get { super.scrollerStyle }
+        set { if super.scrollerStyle != .overlay { super.scrollerStyle = .overlay } }
+    }
+
     private var sizingColumns = false
     override func tile() {
         super.tile()
