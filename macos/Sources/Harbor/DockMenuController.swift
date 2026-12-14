@@ -65,6 +65,15 @@ final class DockMenuController: NSObject, NSMenuItemValidation {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    func raiseVisibleSession(in app: NSApplication) -> Bool {
+        let sessions = Set(entries.filter { !$0.remoteMinimized }.map { ObjectIdentifier($0.window) })
+        guard let window = app.orderedWindows.first(where: {
+            sessions.contains(ObjectIdentifier($0)) && $0.isVisible && !$0.isMiniaturized && $0.isOnActiveSpace
+        }) else { return false }
+        activate(window)
+        return true
+    }
+
     func makeMenu() -> NSMenu {
         let menu = NSMenu()
         let entries = entries

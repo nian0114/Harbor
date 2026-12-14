@@ -271,13 +271,14 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             recovery?.windowClosed(win)
         }
         guard let win else { return }
-        NSApp.setActivationPolicy(.regular)
-        if win.isMiniaturized { win.deminiaturize(nil) }
-        win.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        DockMenuController.activateWindow(win)
     }
     func applicationShouldHandleReopen(_ sender:NSApplication,hasVisibleWindows:Bool) -> Bool {
-        if !hasVisibleWindows { showMainWindow() }
+        // AppKit counts auxiliary windows too. Prefer the frontmost session
+        // on this Space, including detached desktops, before restoring a main window.
+        if sender.modalWindow == nil, !dockMenuController.raiseVisibleSession(in: sender) {
+            showMainWindow()
+        }
         return true
     }
     func showNotificationTarget(_ target: UUID) {

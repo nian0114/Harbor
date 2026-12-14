@@ -194,6 +194,20 @@ final class SessionRecoveryTests: AppControllerTestCase {
         XCTAssertNil(app.win.sftpTab.sftp.panes[1].sess)
         XCTAssertEqual(app.win.sftpTab.sftp.panes[1].layoutLocation,location)
     }
+    func testDockReopenRestoresHiddenSessionDespiteVisibleAuxiliaryWindow() {
+        let original = app.win!
+        original.orderOut(nil)
+        XCTAssertTrue(app.applicationShouldHandleReopen(NSApp,hasVisibleWindows:true))
+        XCTAssertTrue(original.isVisible)
+        XCTAssertTrue(app.win === original)
+    }
+    func testDockReopenKeepsVisibleSecondarySession() {
+        let secondary = app.newSessionWindow()
+        app.win.orderOut(nil)
+        XCTAssertTrue(app.applicationShouldHandleReopen(NSApp,hasVisibleWindows:true))
+        XCTAssertFalse(app.win.isVisible)
+        XCTAssertTrue(secondary.isVisible)
+    }
     func testIdleWindowClosesWithoutQuittingAndDockReopenCreatesFreshWindow() throws {
         let old = app.win!
         XCTAssertTrue(old.windowShouldClose(old))
