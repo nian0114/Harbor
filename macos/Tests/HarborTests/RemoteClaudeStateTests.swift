@@ -346,10 +346,11 @@ final class RemoteClaudeStateTests:XCTestCase {
         let cooldown = try XCTUnwrap(board.snapshot.availability[member]?.cooldown)
         // Replaying the exact first start must not retire the current instance or its ticket.
         XCTAssertFalse(try board.remoteState(first,credential:credential,at:now))
-        // A retired identity cannot revive itself even with a forged-newer sequence.
-        XCTAssertFalse(try board.remoteState(event(.start,pid:4242,sequence:10_000_000),
-                                             credential:credential,at:now))
-        XCTAssertNotEqual(board.snapshot.availability[member]?.remoteOrderingGap,true)
+        // A forged sequence so far beyond the reorder window cannot be trusted;
+        // it must enter recovery instead of silently advancing or ignoring the gap.
+        XCTAssertTrue(try board.remoteState(event(.start,pid:4242,sequence:10_000_000),
+                                            credential:credential,at:now))
+        XCTAssertEqual(board.snapshot.availability[member]?.remoteOrderingGap,true)
         XCTAssertEqual(board.snapshot.availability[member]?.remoteAgent?.id,current.id)
         XCTAssertEqual(board.snapshot.availability[member]?.remoteAgent?.pid,4307)
         XCTAssertTrue(board.snapshot.engine.runs.values.contains { run in run.tickets.contains { $0.id == ticket.id } })
@@ -395,10 +396,11 @@ final class RemoteClaudeStateTests:XCTestCase {
                                              credential:credential,at:now))
         XCTAssertEqual(board.snapshot.availability[member]?.remoteAgent?.id,current.id)
         XCTAssertEqual(board.snapshot.availability[member]?.cooldown,cooldown)
-        // A forged-newer sequence still cannot reactivate a non-current instance.
-        XCTAssertFalse(try board.remoteState(event(.rateLimit,pid:4242,sequence:10_000_000),
-                                             credential:credential,at:now))
-        XCTAssertNotEqual(board.snapshot.availability[member]?.remoteOrderingGap,true)
+        // A forged-newer sequence cannot reactivate a non-current instance and is
+        // outside the reorder window, so it places the channel in recovery.
+        XCTAssertTrue(try board.remoteState(event(.rateLimit,pid:4242,sequence:10_000_000),
+                                            credential:credential,at:now))
+        XCTAssertEqual(board.snapshot.availability[member]?.remoteOrderingGap,true)
         XCTAssertEqual(board.snapshot.availability[member]?.remoteAgent?.id,current.id)
         XCTAssertEqual(board.snapshot.availability[member]?.cooldown,cooldown)
     }
@@ -495,9 +497,9 @@ final class RemoteClaudeStateTests:XCTestCase {
         }
         XCTAssertEqual(board.snapshot.availability[member]?.remoteAgent?.pid,512)
         XCTAssertFalse(try board.remoteState(first,credential:credential,at:now))
-        XCTAssertFalse(try board.remoteState(event(.start,pid:1,sequence:10_000_000),
-                                             credential:credential,at:now))
-        XCTAssertNotEqual(board.snapshot.availability[member]?.remoteOrderingGap,true)
+        XCTAssertTrue(try board.remoteState(event(.start,pid:1,sequence:10_000_000),
+                                            credential:credential,at:now))
+        XCTAssertEqual(board.snapshot.availability[member]?.remoteOrderingGap,true)
         XCTAssertEqual(board.snapshot.availability[member]?.remoteAgent?.pid,512)
         XCTAssertLessThanOrEqual(RemoteInstanceReplayFilter.byteCount,8_192)
         XCTAssertEqual(RemoteInstanceReplayFilter.byteCount,RemoteInstanceReplayFilter.bitCount/8)
@@ -798,5 +800,150 @@ final class RemoteClaudeStateTests:XCTestCase {
         XCTAssertEqual(state.input,.unknown)
         XCTAssertNotEqual(state.remoteOrderingGap,true)
         XCTAssertNotNil(try board.manualOffer(member:member,process:process,at:now))
+    }
+
+    private func allRemoteArrivalOrders(of count:Int) -> [[Int]] {
+        var result = [[Int]]()
+        var indices = Array(0..<count)
+        func visit(_ size:Int) {
+            if size == 1 {
+                result.append(indices)
+                return
+            }
+            for offset in 0..<size {
+                visit(size - 1)
+                if size % 2 == 1 {
+                    indices.swapAt(0,size - 1)
+                } else {
+                    indices.swapAt(offset,size - 1)
+                }
+            }
+        }
+        visit(count)
+        return result
+    }
+
+    private func fiveRemoteLifecycleEvents() -> [RemoteAgentStateEvent] {
+        let first = "Tue Dec 15 11:00:00 2026", second = "Tue Dec 15 11:05:00 2026"
+        return [
+            event(.start,pid:101,start:first,sequence:1),
+            event(.start,pid:202,start:second,sequence:2),
+            event(.working,pid:202,start:second,sequence:3),
+            event(.ended,pid:101,start:first,sequence:4),
+            event(.permission,pid:202,start:second,sequence:5)
+        ]
+    }
+
+    func testAllFiveRemoteEventArrivalOrdersMatchTheInOrderResult() throws {
+        let events = fiveRemoteLifecycleEvents()
+        let expected = try remotePermutationOutcome(events)
+        XCTAssertEqual(expected,"permission|202|true|false|0")
+        let orders = allRemoteArrivalOrders(of:events.count)
+        XCTAssertEqual(orders.count,120)
+        for order in orders {
+            let actual = try remotePermutationOutcome(order.map { events[$0] })
+            XCTAssertEqual(actual,expected,"arrival order \(order)")
+        }
+    }
+
+    func testMultipleRetiredEventsInterleaveWithoutBlockingCurrentInstance() throws {
+        let first = "Tue Dec 15 11:00:00 2026", second = "Tue Dec 15 11:05:00 2026"
+        let third = "Tue Dec 15 11:10:00 2026"
+        let events = [
+            event(.start,pid:101,start:first,sequence:1),
+            event(.working,pid:101,start:first,sequence:2),
+            event(.start,pid:202,start:second,sequence:3),
+            event(.start,pid:303,start:third,sequence:4),
+            event(.ended,pid:101,start:first,sequence:5),
+            event(.working,pid:202,start:second,sequence:6),
+            event(.ended,pid:202,start:second,sequence:7),
+            event(.permission,pid:303,start:third,sequence:8)
+        ]
+        let expected = try remotePermutationOutcome(events)
+        XCTAssertEqual(expected,"permission|303|true|false|0")
+        let actual = try remotePermutationOutcome([0,2,3,4,5,6,1,7].map { events[$0] })
+        XCTAssertEqual(actual,expected)
+    }
+
+    func testThreeInstanceSwitchesPreserveEveryRetiredChannelPosition() throws {
+        let first = "Tue Dec 15 11:00:00 2026", second = "Tue Dec 15 11:05:00 2026"
+        let third = "Tue Dec 15 11:10:00 2026"
+        let events = [
+            event(.start,pid:101,start:first,sequence:1),
+            event(.working,pid:101,start:first,sequence:2),
+            event(.start,pid:202,start:second,sequence:3),
+            event(.working,pid:202,start:second,sequence:4),
+            event(.ended,pid:101,start:first,sequence:5),
+            event(.start,pid:303,start:third,sequence:6),
+            event(.ended,pid:202,start:second,sequence:7),
+            event(.permission,pid:303,start:third,sequence:8)
+        ]
+        let expected = try remotePermutationOutcome(events)
+        XCTAssertEqual(expected,"permission|303|true|false|0")
+        let actual = try remotePermutationOutcome([2,0,3,6,5,1,4,7].map { events[$0] })
+        XCTAssertEqual(actual,expected)
+    }
+
+    func testDuplicateRetiredEventStillConsumesItsChannelPosition() throws {
+        let (_,board,member,process,credential) = try remoteFixture()
+        let events = fiveRemoteLifecycleEvents()
+        XCTAssertTrue(try board.remoteState(events[0],credential:credential,at:now))
+        XCTAssertTrue(try board.remoteState(events[1],credential:credential,at:now))
+        XCTAssertTrue(try board.remoteState(events[3],credential:credential,at:now))
+        XCTAssertFalse(try board.remoteState(events[3],credential:credential,at:now))
+        XCTAssertTrue(try board.remoteState(events[2],credential:credential,at:now))
+        XCTAssertTrue(try board.remoteState(events[4],credential:credential,at:now))
+        let state = try XCTUnwrap(board.snapshot.availability[member])
+        XCTAssertEqual(state.remoteAgent?.pid,202)
+        XCTAssertEqual(state.input,.permission)
+        XCTAssertNotEqual(state.remoteOrderingGap,true)
+        XCTAssertEqual(board.remotePendingEventCount,0)
+        XCTAssertNil(try board.manualOffer(member:member,process:process,at:now))
+    }
+
+    func testRetiredEventCannotHideAPermanentMissingSequence() throws {
+        let (_,board,member,process,credential) = try remoteFixture()
+        let first = "Tue Dec 15 11:00:00 2026", second = "Tue Dec 15 11:05:00 2026"
+        let third = "Tue Dec 15 11:10:00 2026"
+        XCTAssertTrue(try board.remoteState(event(.start,pid:101,start:first,sequence:1),credential:credential,at:now))
+        XCTAssertTrue(try board.remoteState(event(.start,pid:202,start:second,sequence:2),credential:credential,at:now))
+        XCTAssertTrue(try board.remoteState(event(.ended,pid:101,start:first,sequence:4),credential:credential,at:now))
+        // The channel is already in a gap; adding another pending position does not
+        // change the visible state a second time.
+        XCTAssertFalse(try board.remoteState(event(.permission,pid:202,start:second,sequence:5),credential:credential,at:now))
+        var state = try XCTUnwrap(board.snapshot.availability[member])
+        XCTAssertEqual(state.remoteAgent?.pid,202)
+        XCTAssertEqual(state.input,.unknown)
+        XCTAssertEqual(state.remoteOrderingGap,true)
+        XCTAssertEqual(board.remotePendingEventCount,2)
+        XCTAssertNil(try board.manualOffer(member:member,process:process,at:now))
+        // A fresh CLI instance is the only valid recovery boundary for the
+        // permanently missing position, while both retired and current buffered
+        // events are discarded rather than allowed to guess seq=3.
+        XCTAssertTrue(try board.remoteState(event(.start,pid:303,start:third,sequence:6),credential:credential,at:now))
+        state = try XCTUnwrap(board.snapshot.availability[member])
+        XCTAssertEqual(state.remoteAgent?.pid,303)
+        XCTAssertNotEqual(state.remoteOrderingGap,true)
+        XCTAssertEqual(board.remotePendingEventCount,0)
+    }
+
+    func testRetiredEventsCannotChangeTicketPermissionOrCooldown() throws {
+        let (_,board,member,process,credential) = try remoteFixture()
+        let first = "Tue Dec 15 11:00:00 2026", second = "Tue Dec 15 11:05:00 2026"
+        XCTAssertTrue(try board.remoteState(event(.start,pid:101,start:first,sequence:1),credential:credential,at:now))
+        XCTAssertTrue(try board.remoteState(event(.start,pid:202,start:second,sequence:2),credential:credential,at:now))
+        let offer = try XCTUnwrap(board.manualOffer(member:member,process:process,at:now))
+        let ticket = try board.confirmManual(offer,at:now)
+        let before = try XCTUnwrap(board.snapshot.availability[member])
+        _ = try board.remoteState(event(.ended,pid:101,start:first,sequence:4),credential:credential,at:now)
+        _ = try board.remoteState(event(.rateLimit,pid:101,start:first,sequence:5),credential:credential,at:now)
+        _ = try board.remoteState(event(.permission,pid:202,start:second,sequence:3),credential:credential,at:now)
+        let after = try XCTUnwrap(board.snapshot.availability[member])
+        XCTAssertEqual(after.remoteAgent?.pid,202)
+        XCTAssertEqual(after.input,.permission)
+        XCTAssertNotEqual(after.remoteOrderingGap,true)
+        XCTAssertEqual(after.cooldown,before.cooldown)
+        XCTAssertTrue(board.snapshot.engine.runs.values.contains { run in run.tickets.contains { $0.id == ticket.id } })
+        XCTAssertNil(try board.manualOffer(member:member,process:process,at:now))
     }
 }

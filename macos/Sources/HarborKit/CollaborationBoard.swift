@@ -275,12 +275,15 @@ public final class CollaborationBoard {
             remoteLimited[memberID] = limited
             if lostNow { remoteLost.insert(memberID) } else { remoteLost.remove(memberID) }
         }
+        func discardRemoteOrdering() throws -> Bool {
+            pendingMap.removeAll(); lostNow = true
+            try markRemoteOrderingLost(memberID:memberID,next:&next,at:now)
+            saveRemote(); return true
+        }
         func addPending(_ item:PendingRemoteState) throws -> Bool {
             pendingMap[item.event.sequence] = item
             guard pendingMap.count > Self.remoteReorderLimit else { return true }
-            pendingMap.removeAll(); lostNow = true
-            try markRemoteOrderingLost(memberID:memberID,next:&next,at:now)
-            saveRemote(); return false
+            return try discardRemoteOrdering()
         }
         func applyPending() throws -> Bool {
             var outcome = RemoteFlushOutcome()
@@ -325,6 +328,9 @@ public final class CollaborationBoard {
             return outcome.changed || outcome.invalidated || gapChanged
         }
         func bufferRemote(_ item:PendingRemoteState) throws -> Bool {
+            if outsideRemoteOrderingWindow(item.event.sequence,applied: applied) {
+                return try discardRemoteOrdering()
+            }
             guard try addPending(item) else { return true }
             let gapChanged = next.remoteOrderingGap != true
             next.remoteOrderingGap = true
@@ -369,6 +375,9 @@ public final class CollaborationBoard {
                 pendingMap = pendingMap.filter { $0.key >= event.sequence }
                 applied = event.sequence - 1
                 lostNow = false
+                if pendingMap.keys.contains(where:{ outsideRemoteOrderingWindow($0,applied: applied) }) {
+                    return try discardRemoteOrdering()
+                }
             }
             guard try addPending(item) else { return true }
             return try applyPending()
@@ -386,12 +395,10 @@ public final class CollaborationBoard {
             guard try addPending(item) else { return true }
             return try applyPending()
         }
-        if disposition == .current {
-            return try bufferRemote(item)
-        }
-        // A retired event ahead of the contiguous stream cannot affect current
-        // state and is deliberately not retained as a channel gap.
-        saveRemote(); return false
+        // Both current and retired future events occupy a real channel position.
+        // A retired event remains pending and cannot change state, but the Mac
+        // consumes it once its position becomes contiguous.
+        return try bufferRemote(item)
     }
     private enum RemoteDisposition { case current,retired,newStart,unknown }
     private struct RemoteFlushOutcome {
@@ -404,6 +411,9 @@ public final class CollaborationBoard {
         if current?.id == instance.id { return .current }
         if replay.contains(instance.id) { return .retired }
         return event.kind == .start ? .newStart : .unknown
+    }
+    private func outsideRemoteOrderingWindow(_ sequence:Int64,applied:Int64) -> Bool {
+        sequence > applied && sequence - applied > Int64(Self.remoteReorderLimit)
     }
     /// A gap that cannot be filled without dropping events makes the remote
     /// input state unreliable. Keep the last known state for display, but
