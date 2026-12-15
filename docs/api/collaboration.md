@@ -462,31 +462,46 @@ The Mac accepts `.state` only through the current SSH attachment credential
 after `hello`, only for a remote-bound member whose tool is `claude`, and only
 when the event validates. A remote CLI instance is identified by the hash of
 the current attachment process identity, member UUID, workspace channel UUID,
-session digest, PID, process start identity and lowercased executable name. A
-new instance must begin with `start`; a newer non-start event for a different
-instance is rejected with `unauthorized`, while an event at or below the last
-applied sequence is ignored so a delayed old event cannot disturb the current
-instance. Replacing an instance retires the previous identity and invalidates
-all tickets for that member. Retired identities are remembered in a fixed
-8 KiB, four-hash Bloom filter per member: an exact replay or even a forged-newer
-`start` for a retired identity is rejected without an unbounded history. A Bloom
-false positive can only reject a new identity until the attachment reconnects;
-it cannot revive an old one.
+session digest, PID, process start identity and lowercased executable name.
+Channel ordering and instance authorization are separate layers: sequence
+determines when an event is eligible for processing, while identity determines
+whether it may affect the current instance. An event from another or retired
+instance can consume its channel position but can never replace or alter the
+current instance's lifecycle state.
 
-For the current instance, the Mac applies exactly the next sequence. Events
-ahead of a missing sequence are held in a bounded, per-member reorder buffer of
-at most 64 distinct sequences. A gap leaves the last applied state visible but
-sets an explicit ordering-gap flag: new automatic and owner-confirmed manual
-assignments are blocked, while existing tickets are not revoked. When the
-missing sequence arrives, the buffered events are applied in sequence order in
-one state transition and the gap clears. A duplicate buffered event is
-dropped. A conflicting event at the same sequence, or a buffer overflow, marks
-the ordering as lost, drops the pending events and ignores further
-same-instance events until a fresh instance `start` or reconnect supplies a
-new baseline. The applied sequence, pending events, gap/lost flags, replay
-filter and retired identities are ephemeral and are cleared by reconnect,
-revoke or an identity change; a same-instance `start` is ordered like any other
-same-instance event.
+Replacing an instance retires the previous identity and invalidates all tickets
+for that member. Retired identities are remembered in a fixed 8 KiB, four-hash
+Bloom filter per member. A `start` for a retired identity is not adopted: an
+exact replay or even a forged-newer start cannot revive the retired instance
+without an unbounded history. A Bloom false positive can only suppress a new
+identity until the attachment reconnects; it cannot revive an old one. A stale
+event at or below the last applied sequence is likewise never adopted, but its
+identity is recorded as known non-current so that later events from that process
+can be classified correctly.
+
+For the contiguous channel stream, the Mac processes one sequence at a time.
+Events ahead of a missing sequence are held in a bounded, per-member reorder
+buffer of at most 64 distinct sequences, regardless of whether their instance
+has been seen. A future event from an unseen instance remains pending and makes
+input unassignable; it becomes eligible when that instance's `start` arrives
+through the sequence stream, or its identity is identified from a stale channel
+position. Events from a known retired instance are consumed when they are the
+next sequence, preventing an old-instance event from stranding newer events on
+the shared channel. A retired event beyond the next sequence is ignored without
+occupying the buffer, so it cannot manufacture a false gap. When the head event
+is applied, the Mac continues consuming any contiguous pending events in one
+transition.
+
+A new `start` beyond the next sequence is an explicit resynchronization point.
+The Mac seeks to that start, records identities held below it as known
+non-current, preserves pending events at or above it, and applies the start in
+the normal instance state machine. A duplicate buffered event is dropped. A
+conflicting event at the same sequence, or a buffer overflow, marks ordering as
+lost, drops pending events and ignores same-stream events until a fresh `start`
+or reconnect supplies a new baseline. The applied sequence, pending events,
+gap/lost flags, replay filter and retired identities are ephemeral and are
+cleared by reconnect, revoke or an identity change; a same-instance `start` is
+ordered like any other same-instance event.
 
 The initial `start` marks agent verification and leaves input `unknown`.
 `working` and `toolActivity` set `working` from any non-ended state;

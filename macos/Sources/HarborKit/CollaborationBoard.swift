@@ -259,96 +259,159 @@ public final class CollaborationBoard {
         }
         guard let availability = state.availability[memberID],
               availability.processIdentity == credential.processIdentity else { throw CollaborationError.unauthorized }
-        let previous = availability.remoteAgent
-        let isNew = previous?.id != instance.id
-        let applied = remoteApplied[memberID] ?? 0
-        if isNew {
-            // A stale event from a replaced instance is ignored. A newer
-            // non-start event cannot reactivate it.
-            guard event.sequence > applied else { return false }
-            guard event.kind == .start else { throw CollaborationError.unauthorized }
-            var replay = remoteReplay[memberID] ?? RemoteInstanceReplayFilter()
-            if replay.contains(instance.id) { throw CollaborationError.unauthorized }
-            if let previous { replay.insert(previous.id) }
-            var next = availability
-            next.remoteAgent = instance; next.agentVerified = true; next.input = .unknown
-            next.remoteOrderingGap = nil
-            try commit { snapshot in
-                snapshot.availability[memberID] = next
-                if previous != nil { snapshot.engine.invalidateTickets(for:memberID) }
-                snapshot.engine.reconcile(availability:snapshot.availability,at:now)
-            }
+
+        // Sequence order is a channel concern. Instance legitimacy and lifecycle
+        // transitions are applied only to the next contiguous channel event.
+        var next = availability
+        var replay = remoteReplay[memberID] ?? RemoteInstanceReplayFilter()
+        var pendingMap = remotePending[memberID] ?? [:]
+        var applied = remoteApplied[memberID] ?? 0
+        var limited = remoteLimited[memberID]
+        var lostNow = remoteLost.contains(memberID)
+        func saveRemote() {
+            remoteApplied[memberID] = applied
+            remotePending[memberID] = pendingMap.isEmpty ? nil : pendingMap
             remoteReplay[memberID] = replay
-            remoteApplied[memberID] = event.sequence
-            remotePending[memberID] = nil
-            remoteLost.remove(memberID)
-            remoteLimited[memberID] = nil
-            return true
+            remoteLimited[memberID] = limited
+            if lostNow { remoteLost.insert(memberID) } else { remoteLost.remove(memberID) }
         }
-        // A sequence is only a delivery-order key. Events are applied in
-        // contiguous sequence order, so a gap never lets a newer event erase a
-        // delayed permission or terminal state.
-        guard event.sequence > applied else { return false }
-        guard !remoteLost.contains(memberID) else { return false }
-        if let waiting = remotePending[memberID]?[event.sequence] {
-            if waiting.event == event { return false }
-            try markRemoteOrderingLost(memberID:memberID, availability:availability, at:now)
-            return true
+        func addPending(_ item:PendingRemoteState) throws -> Bool {
+            pendingMap[item.event.sequence] = item
+            guard pendingMap.count > Self.remoteReorderLimit else { return true }
+            pendingMap.removeAll(); lostNow = true
+            try markRemoteOrderingLost(memberID:memberID,next:&next,at:now)
+            saveRemote(); return false
         }
-        let pending = PendingRemoteState(event:event,instance:instance,at:now)
-        if event.sequence == applied + 1 {
-            var pendingMap = remotePending[memberID] ?? [:]
-            var batch = [pending]
-            var nextSequence = event.sequence + 1
-            while let item = pendingMap[nextSequence] {
-                batch.append(item); pendingMap[nextSequence] = nil; nextSequence += 1
-            }
-            var next = availability, nextLimited = remoteLimited[memberID]
-            var changed = false
-            for item in batch {
-                if remoteTransition(item.event,instance:item.instance,member:member,
-                                    next:&next,limited:&nextLimited,at:item.at) { changed = true }
+        func applyPending() throws -> Bool {
+            var outcome = RemoteFlushOutcome()
+            while let item = pendingMap[applied + 1] {
+                let itemDisposition = remoteDisposition(event:item.event,instance:item.instance,
+                                                        current:next.remoteAgent,replay:replay)
+                switch itemDisposition {
+                case .current:
+                    if remoteTransition(item.event,instance:item.instance,member:member,
+                                        next:&next,limited:&limited,at:item.at) { outcome.changed = true }
+                case .retired:
+                    // The channel sequence is still consumed. An old instance can
+                    // never affect the current state, but its sequence must not
+                    // strand every later current event.
+                    break
+                case .newStart:
+                    if let previous = next.remoteAgent {
+                        replay.insert(previous.id); outcome.invalidated = true
+                    }
+                    next.remoteAgent = item.instance
+                    next.agentVerified = true; next.input = .unknown
+                    next.remoteOrderingGap = nil
+                    limited = nil; outcome.changed = true
+                case .unknown:
+                    break
+                }
+                if itemDisposition == .unknown { break }
+                pendingMap.removeValue(forKey:item.event.sequence)
+                applied = item.event.sequence
             }
             let gap = !pendingMap.isEmpty
             let gapChanged = (next.remoteOrderingGap == true) != gap
             next.remoteOrderingGap = gap ? true : nil
-            if changed || gapChanged {
+            if outcome.changed || outcome.invalidated || gapChanged {
+                try commit { snapshot in
+                    snapshot.availability[memberID] = next
+                    if outcome.invalidated { snapshot.engine.invalidateTickets(for:memberID) }
+                    snapshot.engine.reconcile(availability:snapshot.availability,at:now)
+                }
+            }
+            saveRemote()
+            return outcome.changed || outcome.invalidated || gapChanged
+        }
+        func bufferRemote(_ item:PendingRemoteState) throws -> Bool {
+            guard try addPending(item) else { return true }
+            let gapChanged = next.remoteOrderingGap != true
+            next.remoteOrderingGap = true
+            if gapChanged {
                 try commit { snapshot in
                     snapshot.availability[memberID] = next
                     snapshot.engine.reconcile(availability:snapshot.availability,at:now)
                 }
             }
-            remoteApplied[memberID] = batch.last?.event.sequence ?? event.sequence
-            remotePending[memberID] = pendingMap.isEmpty ? nil : pendingMap
-            if let nextLimited { remoteLimited[memberID] = nextLimited } else { remoteLimited[memberID] = nil }
-            return changed || gapChanged
+            saveRemote()
+            return gapChanged
         }
-        var pendingMap = remotePending[memberID] ?? [:]
-        pendingMap[event.sequence] = pending
-        guard pendingMap.count <= Self.remoteReorderLimit else {
-            try markRemoteOrderingLost(memberID:memberID, availability:availability, at:now)
-            return true
-        }
-        var next = availability
-        let changed = next.remoteOrderingGap != true
-        next.remoteOrderingGap = true
-        if changed {
-            try commit { snapshot in
-                snapshot.availability[memberID] = next
-                snapshot.engine.reconcile(availability:snapshot.availability,at:now)
+
+        let item = PendingRemoteState(event:event,instance:instance,at:now)
+        let disposition = remoteDisposition(event:event,instance:instance,
+                                           current:next.remoteAgent,replay:replay)
+        if event.sequence > applied,let waiting = pendingMap[event.sequence] {
+            if waiting.event == event {
+                saveRemote(); return false
             }
+            pendingMap.removeAll(); lostNow = true
+            try markRemoteOrderingLost(memberID:memberID,next:&next,at:now)
+            saveRemote(); return true
         }
-        remotePending[memberID] = pendingMap
-        return changed
+        if event.sequence <= applied {
+            // A stale event cannot change lifecycle state, but its identity proves
+            // that identity is old. Record it and retry pending channel events that
+            // this knowledge may now classify as retired.
+            if !lostNow && disposition != .current { replay.insert(instance.id) }
+            if lostNow { saveRemote(); return false }
+            return try applyPending()
+        }
+
+        if disposition == .newStart {
+            if event.sequence > applied + 1 || lostNow {
+                // A fresh start is an explicit resynchronization boundary. Channel
+                // positions below it cannot be reconstructed; their identities are
+                // retained so later old events cannot masquerade as current ones.
+                for (sequence,waiting) in pendingMap where sequence < event.sequence && waiting.instance.id != instance.id {
+                    replay.insert(waiting.instance.id)
+                }
+                pendingMap = pendingMap.filter { $0.key >= event.sequence }
+                applied = event.sequence - 1
+                lostNow = false
+            }
+            guard try addPending(item) else { return true }
+            return try applyPending()
+        }
+
+        if lostNow {
+            saveRemote(); return false
+        }
+        if disposition == .unknown {
+            // Future events from an unseen CLI are held until its start (which may
+            // arrive with a lower channel sequence) resolves the identity.
+            return try bufferRemote(item)
+        }
+        if event.sequence == applied + 1 {
+            guard try addPending(item) else { return true }
+            return try applyPending()
+        }
+        if disposition == .current {
+            return try bufferRemote(item)
+        }
+        // A retired event ahead of the contiguous stream cannot affect current
+        // state and is deliberately not retained as a channel gap.
+        saveRemote(); return false
+    }
+    private enum RemoteDisposition { case current,retired,newStart,unknown }
+    private struct RemoteFlushOutcome {
+        var changed = false
+        var invalidated = false
+    }
+    private func remoteDisposition(event:RemoteAgentStateEvent,instance:RemoteAgentInstance,
+                                   current:RemoteAgentInstance?,
+                                   replay:RemoteInstanceReplayFilter) -> RemoteDisposition {
+        if current?.id == instance.id { return .current }
+        if replay.contains(instance.id) { return .retired }
+        return event.kind == .start ? .newStart : .unknown
     }
     /// A gap that cannot be filled without dropping events makes the remote
     /// input state unreliable. Keep the last known state for display, but
     /// block new assignments until a fresh start or reconnect.
-    private func markRemoteOrderingLost(memberID:UUID,availability:AgentAvailability,at now:Date) throws {
+    private func markRemoteOrderingLost(memberID:UUID,next:inout AgentAvailability,at now:Date) throws {
         remotePending[memberID] = nil
         remoteLost.insert(memberID)
-        guard availability.remoteOrderingGap != true else { return }
-        var next = availability
+        guard next.remoteOrderingGap != true else { return }
         next.remoteOrderingGap = true
         try commit { snapshot in
             snapshot.availability[memberID] = next
