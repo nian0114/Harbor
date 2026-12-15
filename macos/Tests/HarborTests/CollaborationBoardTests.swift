@@ -85,6 +85,12 @@ final class CollaborationBoardTests:XCTestCase {
         return (graph,directory,board,credentials)
     }
     private func proposal(_ graph:CollaborationGraph) -> BoardPost { .init(channel:graph.id,workID:graph.works[0].id,round:1,kind:.propose,summary:"A proposal") }
+    private func bind(_ board:CollaborationBoard,member:UUID) throws -> CollaborationBoard.Credential {
+        let process = UUID(),credential = try board.register(member:member,process:process)
+        var state = AgentAvailability(); state.connected = true; state.agentVerified = true
+        state.processIdentity = process; state.input = .idle
+        try board.updateAvailability(member:member,state,at:now); try board.hello(credential); return credential
+    }
     func testDeliveryTargetsIncludeOnlyDirectParticipantsInGraphOrder() throws {
         var (graph,_,board,credentials)=try fixture()
         defer { board.close() }
@@ -636,6 +642,79 @@ final class CollaborationBoardTests:XCTestCase {
         try board.setAutomatic(true)
         XCTAssertTrue(try board.advanceAutomaticSchedule(at:now).isEmpty)
         XCTAssertTrue(board.snapshot.engine.runs.values.allSatisfy { $0.tickets.isEmpty })
+    }
+    func testAutomaticFanInUnlocksDownstreamWhenLastUpstreamPasses() throws {
+        var (graph,_,board,credentials) = try fixture()
+        defer { board.close() }
+        let ids = graph.members.map(\.id),sourceA = graph.works[0].id
+        graph.works[0].assignments=[.init(memberID:ids[0])]
+        var sourceB = CollaborationGraph.Work(name:"Source B"),merged = CollaborationGraph.Work(name:"Merge")
+        sourceB.assignments=[.init(memberID:ids[1])]; merged.assignments=[.init(memberID:ids[2])]
+        graph.works.append(contentsOf:[sourceB,merged])
+        graph.edges=[.init(from:sourceA,to:merged.id),.init(from:sourceB.id,to:merged.id)]
+        try board.updateGraph(graph); try board.setAutomatic(true)
+        let upstream = try board.advanceAutomaticSchedule(at:now)
+        XCTAssertEqual(Set(upstream.map(\.workID)),Set([sourceA,sourceB.id]))
+        func deliver(_ ticket:CollaborationEngine.Ticket) throws {
+            let credential = try XCTUnwrap(credentials.first { $0.memberID == ticket.memberID })
+            var post = BoardPost(channel:graph.id,workID:ticket.workID,round:ticket.round,kind:.deliver,summary:"Upstream complete")
+            post.ticketID = ticket.id
+            _ = try board.post(post,credential:credential,at:now)
+        }
+        try deliver(try XCTUnwrap(upstream.first { $0.workID == sourceA }))
+        XCTAssertEqual(board.snapshot.engine.runs[merged.id]?.phase,.waiting)
+        XCTAssertTrue(try board.advanceAutomaticSchedule(at:now).isEmpty,"One passed upstream must not open a fan-in ticket")
+        try deliver(try XCTUnwrap(upstream.first { $0.workID == sourceB.id }))
+        let downstream = try board.advanceAutomaticSchedule(at:now)
+        XCTAssertEqual(downstream.map(\.workID),[merged.id])
+        XCTAssertEqual(downstream.map(\.memberID),[ids[2]])
+    }
+    func testCompletedUpstreamResultSurvivesRestartAndDownstreamInputRemainsPending() throws {
+        var (graph,directory,board,credentials) = try fixture()
+        graph.works[0].assignments=[.init(memberID:graph.members[0].id)]
+        var review = CollaborationGraph.Work(name:"Check",kind:.review)
+        review.assignments=[.init(memberID:graph.members[1].id)]
+        graph.works.append(review); graph.edges=[.init(from:graph.works[0].id,to:review.id)]
+        try board.updateGraph(graph)
+        let ticket = try XCTUnwrap(try board.claim(at:now).first)
+        var delivery = BoardPost(channel:graph.id,workID:ticket.workID,round:ticket.round,kind:.deliver,summary:"Accepted upstream")
+        delivery.id = UUID(); delivery.ticketID = ticket.id
+        delivery.audience = .members; delivery.recipients = [graph.members[1].id]
+        _ = try board.post(delivery,credential:credentials[0],at:now)
+        board.close()
+        let restarted = try CollaborationBoard(directory:directory,initialGraph:graph)
+        let reviewer = try bind(restarted,member:graph.members[1].id)
+        _ = try restarted.claim(at:now)
+        XCTAssertEqual(restarted.snapshot.engine.runs[graph.works[0].id]?.phase,.passed,"A completed delivery cannot disappear merely because the board restarted")
+        var task = try restarted.task(review.id,credential:reviewer)
+        XCTAssertEqual(task.upstreamMessageIDs,[delivery.id]); XCTAssertEqual(task.pendingInputIDs,[delivery.id])
+        XCTAssertTrue(try restarted.acknowledge(delivery.id,credential:reviewer))
+        task = try restarted.task(review.id,credential:reviewer)
+        XCTAssertEqual(task.upstreamMessageIDs,[delivery.id]); XCTAssertEqual(task.pendingInputIDs,[])
+    }
+    func testDeliveredUnacknowledgedMessageSurvivesRestartForPendingAndNotice() throws {
+        let (graph,directory,board,credentials) = try fixture()
+        let recipientID = graph.members[2].id
+        var post = proposal(graph)
+        post.audience = .members; post.recipients = [recipientID]
+        let message = try board.post(post,credential:credentials[0],at:now)
+        try board.delivered(message.id,to:recipientID); try board.setAutomatic(true)
+        board.close()
+        let restarted = try CollaborationBoard(directory:directory,initialGraph:graph)
+        XCTAssertEqual(restarted.snapshot.messages.first?.deliveries[recipientID],.delivered)
+        let recipient = try bind(restarted,member:recipientID)
+        let rpc = BoardRPC(board:restarted)
+        func pending() throws -> [UUID]? {
+            let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .secondsSince1970
+            let request = BoardRPCRequest(operation:.pending,credential:recipient)
+            return try decoder.decode(BoardRPCReply.self,from:rpc.handle(JSONEncoder().encode(request))).messages?.map(\.id)
+        }
+        XCTAssertEqual(try pending(),[message.id])
+        let notice = try restarted.notice(member:recipient.memberID,process:recipient.processIdentity,manual:false,alreadySent:[],at:now)
+        XCTAssertEqual(notice,.message(message.id),"Delivery to the PTY alone is not acknowledgement; a reconnecting member must be able to recover it")
+        XCTAssertTrue(try restarted.acknowledge(message.id,credential:recipient))
+        XCTAssertEqual(try pending(),[])
+        XCTAssertNil(try restarted.notice(member:recipient.memberID,process:recipient.processIdentity,manual:false,alreadySent:[],at:now))
     }
     func testCompletedTurnResetsOnlyBackoffForCurrentProcess() throws {
         let (graph,_,board,_) = try fixture()
