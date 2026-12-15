@@ -69,7 +69,7 @@ public struct CollaborationBoardSnapshot: Codable, Equatable {
         for action in actions { try action.validate() }
         let members = Set(engine.graph.members.map(\.id))
         guard Set(availability.keys).isSubset(of:members) else { throw CollaborationError.invalidGraph }
-        for value in availability.values { try value.cooldown.validate() }
+        for value in availability.values { try value.validate() }
         var ticketIDs = Set<UUID>(),occupied = Set<UUID>()
         for (id,run) in engine.runs {
             guard (1...1_000_000).contains(run.round),(1...100).contains(run.discussionRound),run.tickets.count <= 256,run.results.count <= 256,run.verdicts.count <= 256,
@@ -109,6 +109,8 @@ public final class CollaborationBoard {
     private var state:CollaborationBoardSnapshot
     private var credentials:[UUID:Credential] = [:]
     private var manualPreviews:[UUID:UUID] = [:]
+    private var remoteRetired:[UUID:[UUID]] = [:]
+    private var remoteLimited:[UUID:UUID] = [:]
     private var closed = false
     public var snapshot:CollaborationBoardSnapshot { lock.lock(); defer { lock.unlock() }; return state }
     public init(directory:URL,initialGraph:CollaborationGraph) throws {
@@ -120,6 +122,7 @@ public final class CollaborationBoard {
         for id in state.availability.keys {
             state.availability[id]?.connected = false; state.availability[id]?.agentVerified = false
             state.availability[id]?.contractAcknowledged = false; state.availability[id]?.input = .unknown; state.availability[id]?.processIdentity = nil
+            state.availability[id]?.remoteAgent = nil
         }
         state.engine.reconcile(availability:state.availability,at:Date()); try storage.write(state)
     }
@@ -145,7 +148,7 @@ public final class CollaborationBoard {
         let credential = Credential(channel:state.engine.graph.id,memberID:member,processIdentity:process,token:token)
         try commit { snapshot in
             var availability = snapshot.availability[member] ?? AgentAvailability()
-            if availability.processIdentity != process { availability.connected = false; availability.agentVerified = false; availability.input = .unknown }
+            if availability.processIdentity != process { availability.connected = false; availability.agentVerified = false; availability.input = .unknown; availability.remoteAgent = nil }
             availability.processIdentity = process; availability.contractAcknowledged = false
             snapshot.availability[member] = availability
             snapshot.engine.reconcile(availability:snapshot.availability,at:Date())
@@ -164,6 +167,7 @@ public final class CollaborationBoard {
             observation.connected = true
             observation.processIdentity = process
             try updateAvailability(member:member,observation,at:Date())
+            remoteRetired[member] = nil; remoteLimited[member] = nil
             return credential
         } catch {
             try? revoke(member:member)
@@ -200,11 +204,12 @@ public final class CollaborationBoard {
     /// A storage fault must never keep an exited/rebound process authorized.
     public func revoke(member:UUID) throws {
         lock.lock(); defer { lock.unlock() }; credentials[member]=nil
+        remoteRetired[member] = nil; remoteLimited[member] = nil
         guard state.engine.graph.members.contains(where:{ $0.id == member }) else { return }
         try commit { snapshot in
             snapshot.availability[member]?.connected=false; snapshot.availability[member]?.agentVerified=false
             snapshot.availability[member]?.contractAcknowledged=false; snapshot.availability[member]?.processIdentity=nil
-            snapshot.availability[member]?.input = .ended
+            snapshot.availability[member]?.input = .ended; snapshot.availability[member]?.remoteAgent=nil
             snapshot.engine.reconcile(availability:snapshot.availability,at:Date())
         }
     }
@@ -220,6 +225,88 @@ public final class CollaborationBoard {
             next.contractAcknowledged = credentials[member]?.processIdentity == observation.processIdentity && snapshot.availability[member]?.contractAcknowledged == true
             snapshot.availability[member] = next; snapshot.engine.reconcile(availability:snapshot.availability,at:now)
         }
+    }
+    /// Remote Claude lifecycle events are accepted only through the current
+    /// SSH attachment credential and only for the active CLI instance. The
+    /// event carries no prompt, tool input, cwd or transcript data.
+    @discardableResult public func remoteState(_ event:RemoteAgentStateEvent,credential:Credential,at now:Date) throws -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        guard now.timeIntervalSince1970.isFinite else { throw CollaborationError.invalidMessage }
+        let memberID = try authenticate(credential)
+        guard let member = state.engine.graph.members.first(where:{ $0.id == memberID }),
+              member.tool == .claude, let binding = member.binding, binding.hostID != nil else {
+            throw CollaborationError.unauthorized
+        }
+        try event.validate()
+        guard event.isClaudeProcess,
+              let instance = RemoteAgentInstance(connection:credential.processIdentity,member:memberID,
+                                                  channel:state.engine.graph.id,event:event) else {
+            throw CollaborationError.invalidMessage
+        }
+        let retired = remoteRetired[memberID] ?? []
+        if retired.contains(instance.id) { throw CollaborationError.unauthorized }
+        guard let availability = state.availability[memberID],
+              availability.processIdentity == credential.processIdentity else { throw CollaborationError.unauthorized }
+        let previous = availability.remoteAgent
+        let isNew = previous?.id != instance.id
+        if isNew && event.kind != .start { throw CollaborationError.unauthorized }
+        if !isNew, availability.input == .ended, event.kind != .rateLimit { return false }
+        var next = availability, changed = false, nextRetired = retired
+        var nextLimited = remoteLimited[memberID]
+        if isNew {
+            if let previous {
+                nextRetired.append(previous.id)
+                if nextRetired.count > 64 { nextRetired.removeFirst(nextRetired.count-64) }
+            }
+            next.remoteAgent = instance; next.agentVerified = true; next.input = .unknown
+            nextLimited = nil; changed = true
+        } else {
+            switch event.kind {
+            case .start:
+                if next.input == .idle { next.input = .unknown; changed = true }
+            case .working:
+                nextLimited = nil
+                if next.input != .working { next.input = .working; changed = true }
+                if !next.agentVerified { next.agentVerified = true; changed = true }
+            case .toolActivity:
+                if nextLimited != instance.id, next.input != .working { next.input = .working; changed = true }
+            case .permission:
+                if next.input != .permission { next.input = .permission; changed = true }
+            case .notification:
+                if next.input == .idle { next.input = .unknown; changed = true }
+            case .idle:
+                if next.input == .unknown { next.input = .idle; changed = true }
+            case .unknown:
+                if next.input != .unknown { next.input = .unknown; changed = true }
+            case .completed:
+                if next.input == .working {
+                    let before = next.cooldown
+                    next.cooldown.successfulRequest(at:now)
+                    if next.cooldown != before { changed = true }
+                }
+                if next.input != .unknown { next.input = .unknown; changed = true }
+            case .rateLimit:
+                if nextLimited != instance.id {
+                    let limit = AgentRateLimitEvent(id:UUID().uuidString,at:now,source:.structured)
+                    if next.cooldown.observe(limit,estimate:member.launch.estimatedCooldownSeconds) { changed = true }
+                    nextLimited = instance.id
+                }
+                if next.input != .ended, next.input != .unknown { next.input = .unknown; changed = true }
+            case .ended:
+                if next.input != .ended { next.input = .ended; changed = true }
+            }
+        }
+        let invalidateOld = isNew && previous != nil
+        if changed || invalidateOld {
+            try commit { snapshot in
+                snapshot.availability[memberID] = next
+                if invalidateOld { snapshot.engine.invalidateTickets(for:memberID) }
+                snapshot.engine.reconcile(availability:snapshot.availability,at:now)
+            }
+        }
+        if isNew { remoteRetired[memberID] = nextRetired }
+        if let nextLimited { remoteLimited[memberID] = nextLimited } else { remoteLimited[memberID] = nil }
+        return changed || invalidateOld
     }
     public func rateLimit(member:UUID,event:AgentRateLimitEvent) throws {
         lock.lock(); defer { lock.unlock() }
@@ -294,6 +381,8 @@ public final class CollaborationBoard {
                        at now:Date) throws -> Notice? {
         lock.lock(); defer { lock.unlock() }
         guard !closed, manual || state.automatic,
+              let graphMember = state.engine.graph.members.first(where:{ $0.id == member }),
+              manual || graphMember.binding?.hostID == nil,
               credentials[member]?.processIdentity == process,
               let status = state.availability[member], status.processIdentity == process,
               status.canRemainAssigned(at:now), status.input == .idle else { return nil }
@@ -323,7 +412,10 @@ public final class CollaborationBoard {
     public func submitNotice(_ notice:Notice,member:UUID,process:UUID,manual:Bool,
                              at now:Date,queue:()->Bool) -> Bool {
         lock.lock(); defer { lock.unlock() }
-        guard !closed, manual || state.automatic, credentials[member]?.processIdentity == process,
+        guard !closed, manual || state.automatic,
+              let graphMember = state.engine.graph.members.first(where:{ $0.id == member }),
+              manual || graphMember.binding?.hostID == nil,
+              credentials[member]?.processIdentity == process,
               let status=state.availability[member],status.processIdentity == process,
               status.canRemainAssigned(at:now) else { return false }
         switch notice {
@@ -396,11 +488,15 @@ public final class CollaborationBoard {
             for id in changed {
                 snapshot.availability[id]?.connected = false; snapshot.availability[id]?.agentVerified = false
                 snapshot.availability[id]?.contractAcknowledged = false; snapshot.availability[id]?.processIdentity = nil; snapshot.availability[id]?.input = .unknown
+                snapshot.availability[id]?.remoteAgent = nil
             }
         }
         credentials = credentials.filter { member,credential in
             !changed.contains(member) && state.engine.graph.members.contains { $0.id == member && $0.binding != nil } && state.availability[member]?.processIdentity == credential.processIdentity
         }
+        let remaining = Set(graph.members.map(\.id))
+        remoteRetired = remoteRetired.filter { remaining.contains($0.key) && !changed.contains($0.key) }
+        remoteLimited = remoteLimited.filter { remaining.contains($0.key) && !changed.contains($0.key) }
     }
     @discardableResult public func post(_ request:BoardPost,credential:Credential,at now:Date) throws -> BoardMessage {
         lock.lock(); defer { lock.unlock() }
@@ -562,7 +658,7 @@ public final class CollaborationBoard {
     private static func hash(_ data:Data) -> String { SHA256.hash(data:data).map { String(format:"%02x",$0) }.joined() }
     public func close() {
         lock.lock(); defer { lock.unlock() }
-        closed = true; credentials = [:]; storage.releaseOwnership()
+        closed = true; credentials = [:]; remoteRetired = [:]; remoteLimited = [:]; storage.releaseOwnership()
     }
     deinit { close() }
 }
