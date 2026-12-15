@@ -118,6 +118,7 @@ public final class CollaborationBoard {
     private var remoteApplied:[UUID:Int64] = [:]
     private var remotePending:[UUID:[Int64:PendingRemoteState]] = [:]
     private var remoteLost:Set<UUID> = []
+    private var remoteUnreliable:[UUID:Int64] = [:]
     private var remoteReplay:[UUID:RemoteInstanceReplayFilter] = [:]
     private var remoteLimited:[UUID:UUID] = [:]
     private var closed = false
@@ -180,7 +181,8 @@ public final class CollaborationBoard {
             observation.connected = true
             observation.processIdentity = process
             try updateAvailability(member:member,observation,at:Date())
-            remoteApplied[member] = nil; remotePending[member] = nil; remoteLost.remove(member); remoteReplay[member] = nil; remoteLimited[member] = nil
+            remoteApplied[member] = nil; remotePending[member] = nil; remoteLost.remove(member); remoteUnreliable[member] = nil
+            remoteReplay[member] = nil; remoteLimited[member] = nil
             return credential
         } catch {
             try? revoke(member:member)
@@ -217,7 +219,8 @@ public final class CollaborationBoard {
     /// A storage fault must never keep an exited/rebound process authorized.
     public func revoke(member:UUID) throws {
         lock.lock(); defer { lock.unlock() }; credentials[member]=nil
-        remoteApplied[member] = nil; remotePending[member] = nil; remoteLost.remove(member); remoteReplay[member] = nil; remoteLimited[member] = nil
+        remoteApplied[member] = nil; remotePending[member] = nil; remoteLost.remove(member); remoteUnreliable[member] = nil
+        remoteReplay[member] = nil; remoteLimited[member] = nil
         guard state.engine.graph.members.contains(where:{ $0.id == member }) else { return }
         try commit { snapshot in
             snapshot.availability[member]?.connected=false; snapshot.availability[member]?.agentVerified=false
@@ -268,22 +271,29 @@ public final class CollaborationBoard {
         var applied = remoteApplied[memberID] ?? 0
         var limited = remoteLimited[memberID]
         var lostNow = remoteLost.contains(memberID)
+        var unreliable = remoteUnreliable[memberID] ?? 0
+        func raiseRemoteUnreliable(_ sequence:Int64) {
+            unreliable = Swift.max(unreliable,sequence)
+        }
         func saveRemote() {
             remoteApplied[memberID] = applied
             remotePending[memberID] = pendingMap.isEmpty ? nil : pendingMap
+            remoteUnreliable[memberID] = unreliable > 0 ? unreliable : nil
             remoteReplay[memberID] = replay
             remoteLimited[memberID] = limited
             if lostNow { remoteLost.insert(memberID) } else { remoteLost.remove(memberID) }
         }
-        func discardRemoteOrdering() throws -> Bool {
+        func discardRemoteOrdering(observed:Int64? = nil) throws -> Bool {
+            if let observed { raiseRemoteUnreliable(observed) }
+            for sequence in pendingMap.keys { raiseRemoteUnreliable(sequence) }
             pendingMap.removeAll(); lostNow = true
-            try markRemoteOrderingLost(memberID:memberID,next:&next,at:now)
+            try markRemoteOrderingLost(memberID:memberID,next:&next,at:now,unreliable:unreliable)
             saveRemote(); return true
         }
         func addPending(_ item:PendingRemoteState) throws -> Bool {
             pendingMap[item.event.sequence] = item
             guard pendingMap.count > Self.remoteReorderLimit else { return true }
-            return try discardRemoteOrdering()
+            return try discardRemoteOrdering(observed:item.event.sequence)
         }
         func applyPending() throws -> Bool {
             var outcome = RemoteFlushOutcome()
@@ -329,7 +339,7 @@ public final class CollaborationBoard {
         }
         func bufferRemote(_ item:PendingRemoteState) throws -> Bool {
             if outsideRemoteOrderingWindow(item.event.sequence,applied: applied) {
-                return try discardRemoteOrdering()
+                return try discardRemoteOrdering(observed:item.event.sequence)
             }
             guard try addPending(item) else { return true }
             let gapChanged = next.remoteOrderingGap != true
@@ -349,23 +359,33 @@ public final class CollaborationBoard {
                                            current:next.remoteAgent,replay:replay)
         if event.sequence > applied,let waiting = pendingMap[event.sequence] {
             if waiting.event == event {
+                if lostNow { raiseRemoteUnreliable(event.sequence) }
                 saveRemote(); return false
             }
-            pendingMap.removeAll(); lostNow = true
-            try markRemoteOrderingLost(memberID:memberID,next:&next,at:now)
-            saveRemote(); return true
+            return try discardRemoteOrdering(observed:event.sequence)
         }
         if event.sequence <= applied {
             // A stale event cannot change lifecycle state, but its identity proves
             // that identity is old. Record it and retry pending channel events that
             // this knowledge may now classify as retired.
             if !lostNow && disposition != .current { replay.insert(instance.id) }
-            if lostNow { saveRemote(); return false }
+            if lostNow {
+                raiseRemoteUnreliable(event.sequence)
+                saveRemote(); return false
+            }
             return try applyPending()
         }
 
         if disposition == .newStart {
             if event.sequence > applied + 1 || lostNow {
+                let canResynchronize = !lostNow || event.sequence > unreliable
+                raiseRemoteUnreliable(event.sequence)
+                guard canResynchronize else {
+                    // A start below the highest lost sequence cannot prove that
+                    // every discarded position is older. Treat it as unreliable
+                    // evidence and leave manual assignment blocked.
+                    saveRemote(); return false
+                }
                 // A fresh start is an explicit resynchronization boundary. Channel
                 // positions below it cannot be reconstructed; their identities are
                 // retained so later old events cannot masquerade as current ones.
@@ -375,8 +395,9 @@ public final class CollaborationBoard {
                 pendingMap = pendingMap.filter { $0.key >= event.sequence }
                 applied = event.sequence - 1
                 lostNow = false
+                unreliable = 0
                 if pendingMap.keys.contains(where:{ outsideRemoteOrderingWindow($0,applied: applied) }) {
-                    return try discardRemoteOrdering()
+                    return try discardRemoteOrdering(observed:event.sequence)
                 }
             }
             guard try addPending(item) else { return true }
@@ -384,6 +405,7 @@ public final class CollaborationBoard {
         }
 
         if lostNow {
+            raiseRemoteUnreliable(event.sequence)
             saveRemote(); return false
         }
         if disposition == .unknown {
@@ -418,9 +440,10 @@ public final class CollaborationBoard {
     /// A gap that cannot be filled without dropping events makes the remote
     /// input state unreliable. Keep the last known state for display, but
     /// block new assignments until a fresh start or reconnect.
-    private func markRemoteOrderingLost(memberID:UUID,next:inout AgentAvailability,at now:Date) throws {
+    private func markRemoteOrderingLost(memberID:UUID,next:inout AgentAvailability,at now:Date,unreliable:Int64) throws {
         remotePending[memberID] = nil
         remoteLost.insert(memberID)
+        remoteUnreliable[memberID] = unreliable > 0 ? unreliable : nil
         guard next.remoteOrderingGap != true else { return }
         next.remoteOrderingGap = true
         try commit { snapshot in
@@ -667,6 +690,7 @@ public final class CollaborationBoard {
         remoteApplied = remoteApplied.filter { remaining.contains($0.key) && !changed.contains($0.key) }
         remotePending = remotePending.filter { remaining.contains($0.key) && !changed.contains($0.key) }
         remoteLost = remoteLost.intersection(remaining).subtracting(changed)
+        remoteUnreliable = remoteUnreliable.filter { remaining.contains($0.key) && !changed.contains($0.key) }
         remoteReplay = remoteReplay.filter { remaining.contains($0.key) && !changed.contains($0.key) }
         remoteLimited = remoteLimited.filter { remaining.contains($0.key) && !changed.contains($0.key) }
     }
@@ -830,7 +854,7 @@ public final class CollaborationBoard {
     private static func hash(_ data:Data) -> String { SHA256.hash(data:data).map { String(format:"%02x",$0) }.joined() }
     public func close() {
         lock.lock(); defer { lock.unlock() }
-        closed = true; credentials = [:]; remoteApplied = [:]; remotePending = [:]; remoteLost = []; remoteReplay = [:]; remoteLimited = [:]; storage.releaseOwnership()
+        closed = true; credentials = [:]; remoteApplied = [:]; remotePending = [:]; remoteLost = []; remoteUnreliable = [:]; remoteReplay = [:]; remoteLimited = [:]; storage.releaseOwnership()
     }
     deinit { close() }
 }
