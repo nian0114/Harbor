@@ -208,6 +208,7 @@ class BoardStdioTests(unittest.TestCase):
             ({"hook_event_name": "Interrupt", "session_id": session}, "unknown"),
             ({"hook_event_name": "SessionEnd", "session_id": session}, "ended"),
         ]
+        previous = 0
         for payload, expected in cases:
             payload = dict(payload, cwd="/private/work", transcript_path="/private/transcript.jsonl",
                            agent_id=None)
@@ -219,7 +220,10 @@ class BoardStdioTests(unittest.TestCase):
                 self.assertEqual(request["version"], 1)
                 self.assertEqual(request["operation"], "state")
                 state = request["state"]
-                self.assertEqual(set(state), {"session", "kind", "pid", "start", "name"})
+                self.assertEqual(set(state), {"session", "kind", "pid", "start", "name", "sequence"})
+                self.assertIsInstance(state["sequence"], int)
+                self.assertGreater(state["sequence"], previous)
+                previous = state["sequence"]
                 self.assertEqual(state["kind"], expected)
                 self.assertEqual(state["session"], digest)
                 self.assertEqual(state["pid"], os.getpid())
@@ -233,6 +237,9 @@ class BoardStdioTests(unittest.TestCase):
                 self.assertEqual(client.wait(timeout=3), 0)
                 self.assertEqual(client.stdout.read(), b"")
                 self.assertEqual(client.stderr.read(), b"")
+        sequence_file = Path(str(self.path) + ".sequence")
+        self.assertEqual(sequence_file.stat().st_mode & 0o777, 0o600)
+        self.assertGreater(int(sequence_file.read_text()), 0)
 
     def test_parent_process_uses_command_name_not_truncated_path(self):
         def fake(command, **kwargs):

@@ -1,5 +1,6 @@
 """Harbor Board v1 over an existing SSH exec channel (POSIX, Python 3)."""
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -208,6 +209,29 @@ def parent_process():
     return None
 
 
+def next_sequence(socket_path):
+    path = socket_path + ".sequence"
+    flags = os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(path, flags, 0o600)
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid():
+            raise ValueError("private sequence file required")
+        os.fchmod(fd, 0o600)
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        raw = os.read(fd, 64)
+        value = int(raw) if raw.strip() else 0
+        if not 0 <= value < 2**63 - 1:
+            raise ValueError("sequence exhausted")
+        value += 1
+        os.lseek(fd, 0, os.SEEK_SET)
+        os.ftruncate(fd, 0)
+        os.write(fd, str(value).encode("ascii"))
+        return value
+    finally:
+        os.close(fd)
+
+
 def claude_state(args):
     try:
         data = sys.stdin.buffer.read(LIMIT + 1)
@@ -220,7 +244,8 @@ def claude_state(args):
             return 0
         pid, name, start = parent
         session = hashlib.sha256(event["session_id"].encode("utf-8")).hexdigest()
-        state = {"session": session, "kind": kind, "pid": pid, "start": start, "name": name}
+        state = {"session": session, "kind": kind, "pid": pid, "start": start, "name": name,
+                 "sequence": next_sequence(args.socket)}
         exchange(args.socket, {"version": 1, "operation": "state", "state": state}, timeout=1.5)
     except (OSError, ValueError, EOFError, AttributeError, TypeError, KeyError,
             RecursionError, subprocess.SubprocessError):
