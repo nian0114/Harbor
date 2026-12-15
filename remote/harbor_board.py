@@ -1,5 +1,6 @@
 """Harbor Board v1 over an existing SSH exec channel (POSIX, Python 3)."""
 import argparse
+import hashlib
 import json
 import os
 import select
@@ -7,6 +8,7 @@ import shlex
 import socket
 import stat
 import struct
+import subprocess
 import sys
 import tempfile
 import time
@@ -26,8 +28,8 @@ class ChannelClosed(Exception):
     pass
 
 
-def read_frame(fd, *, watch_stdin=False):
-    deadline = time.monotonic() + 10
+def read_frame(fd, *, watch_stdin=False, timeout=10):
+    deadline = time.monotonic() + timeout
     inputs = [fd, 0] if watch_stdin else [fd]
 
     def exact(size):
@@ -94,27 +96,135 @@ def serve():
                         continue
 
 
-def exchange(path, message):
+def exchange(path, message, *, timeout=5):
     root = os.lstat(os.path.dirname(path))
     endpoint = os.lstat(path)
     if (not stat.S_ISDIR(root.st_mode) or not stat.S_ISSOCK(endpoint.st_mode)
             or any(item.st_uid != os.geteuid() or item.st_mode & 0o077 for item in (root, endpoint))):
         raise ValueError("private socket required")
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
-        client.settimeout(5)
+        client.settimeout(timeout)
         client.connect(path)
         client.sendall(frame(json.dumps(message, ensure_ascii=False).encode()))
-        return read_frame(client.fileno())
+        return read_frame(client.fileno(), timeout=timeout)
 
 
 def claude_settings(args):
-    command = " ".join(shlex.quote(part) for part in (
-        sys.executable, "-I", os.path.abspath(__file__), "--socket", args.socket,
-        "claude-prompt", str(args.id)))
-    hook = {"type": "command", "command": command, "timeout": 15}
+    base = (sys.executable, "-I", os.path.abspath(__file__), "--socket", args.socket)
+    prompt = " ".join(shlex.quote(part) for part in base + ("claude-prompt", str(args.id)))
+    state = " ".join(shlex.quote(part) for part in base + ("claude-state",))
+    prompt_hook = {"type": "command", "command": prompt, "timeout": 15}
+    state_hook = {"type": "command", "command": state, "timeout": 2}
+    events = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PermissionRequest",
+              "Notification", "Stop", "StopFailure", "SessionEnd")
+    hooks = {event: [{"hooks": [state_hook]}] for event in events}
+    hooks["UserPromptSubmit"] = [{"hooks": [prompt_hook, state_hook]}]
     env = {"HARBOR_SSH_BOARD_PYTHON": sys.executable, "HARBOR_SSH_BOARD_CLIENT": os.path.abspath(__file__),
            "HARBOR_SSH_BOARD_SOCKET": args.socket}
-    print(json.dumps({"env": env, "hooks": {"UserPromptSubmit": [{"hooks": [hook]}]}}))
+    print(json.dumps({"env": env, "hooks": hooks}))
+    return 0
+
+
+def claude_kind(event):
+    if not isinstance(event, dict):
+        raise ValueError("hook event")
+    session = event.get("session_id")
+    if not isinstance(session, str) or not session or len(session.encode("utf-8")) > 256:
+        raise ValueError("session")
+    if event.get("agent_id") is not None:
+        raise ValueError("subagent")
+    hook = event.get("hook_event_name")
+    if not isinstance(hook, str):
+        raise ValueError("event")
+    if hook == "SessionStart":
+        return "start"
+    if hook == "UserPromptSubmit":
+        return "working"
+    if hook in ("PreToolUse", "PostToolUse"):
+        return "toolActivity"
+    if hook == "PermissionRequest":
+        return "permission"
+    if hook == "Notification":
+        kind = event.get("notification_type")
+        if kind == "idle_prompt":
+            return "idle"
+        if kind in ("permission_prompt", "elicitation_dialog", "elicitation_url_dialog"):
+            return "permission"
+        return "notification"
+    if hook == "StopFailure":
+        return "rateLimit" if event.get("error") == "rate_limit" else "unknown"
+    if hook == "Stop":
+        return "completed"
+    if hook == "Interrupt":
+        return "unknown"
+    if hook == "SessionEnd":
+        return "ended"
+    raise ValueError("event")
+
+
+def _proc_parent(pid):
+    try:
+        with open("/proc/%d/comm" % pid, "r", encoding="utf-8", errors="replace") as handle:
+            name = handle.read().strip()
+        with open("/proc/%d/stat" % pid, "r", encoding="utf-8", errors="replace") as handle:
+            stat_text = handle.read()
+    except OSError:
+        return None
+    end = stat_text.rfind(")")
+    if end < 0 or not name:
+        return None
+    fields = stat_text[end + 1:].split()
+    if len(fields) < 20 or not fields[19].isdigit():
+        return None
+    return pid, name, "linux:" + fields[19]
+
+
+def parent_process():
+    pid = os.getppid()
+    if pid <= 1:
+        return None
+    info = _proc_parent(pid)
+    if info is not None:
+        return info
+    for binary in ("ps", "/bin/ps", "/usr/bin/ps"):
+        for field in ("ucomm=", "comm="):
+            try:
+                output = subprocess.check_output([binary, "-o", field, "-o", "lstart=", "-p", str(pid)],
+                                                 stderr=subprocess.DEVNULL, text=True, timeout=2)
+            except (OSError, subprocess.SubprocessError):
+                continue
+            line = output.strip()
+            if not line:
+                return None
+            parts = line.split(None, 1)
+            if len(parts) != 2:
+                return None
+            name = os.path.basename(parts[0].strip())
+            start = " ".join(parts[1].split())
+            if (not name or len(name.encode("utf-8")) >= 128 or not start
+                    or len(start.encode("utf-8")) > 256):
+                continue
+            return pid, name, "posix:" + start
+    return None
+
+
+def claude_state(args):
+    try:
+        data = sys.stdin.buffer.read(LIMIT + 1)
+        if len(data) > LIMIT:
+            raise ValueError("hook event size")
+        event = json.loads(data)
+        kind = claude_kind(event)
+        parent = parent_process()
+        if parent is None:
+            return 0
+        pid, name, start = parent
+        session = hashlib.sha256(event["session_id"].encode("utf-8")).hexdigest()
+        state = {"session": session, "kind": kind, "pid": pid, "start": start, "name": name}
+        exchange(args.socket, {"version": 1, "operation": "state", "state": state}, timeout=1.5)
+    except (OSError, ValueError, EOFError, AttributeError, TypeError, KeyError,
+            RecursionError, subprocess.SubprocessError):
+        pass
     return 0
 
 
@@ -212,7 +322,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--socket", required=True)
     parser.add_argument("operation", choices=("hello", "status", "task", "list", "pending", "read", "ack", "post",
-                                              "claude-settings", "claude-prompt"))
+                                              "claude-settings", "claude-prompt", "claude-state"))
     parser.add_argument("id", nargs="?", type=uuid.UUID)
     parser.add_argument("--after", type=uuid.UUID)
     args = parser.parse_args()
@@ -224,6 +334,8 @@ def main():
         return claude_settings(args)
     if args.operation == "claude-prompt":
         return claude_prompt(args)
+    if args.operation == "claude-state":
+        return claude_state(args)
     return request(args)
 
 
