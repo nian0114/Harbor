@@ -6,6 +6,7 @@ enum CollaborationMemberAvailability {
         let state=state ?? AgentAvailability();var lines=[String]()
         if state.paused { lines.append(L("已手动暂停")) }
         if !state.connected { lines.append(L("未连接")) }
+        if state.remoteOrderingGap == true { lines.append(L("状态乱序，请重连或重新启动 Claude")) }
         if state.input == .ended { lines.append(L("进程已退出")) }
         else if state.input == .permission { lines.append(L("等待权限确认")) }
         else if !state.agentVerified || state.input == .unknown { lines.append(L("输入状态待验证")) }

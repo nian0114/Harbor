@@ -53,6 +53,7 @@ final class CollaborationMemberChip:HBtn,NSDraggingSource {
         let marker:(String,String)
         if let state {
             if !state.connected || state.input == .ended { marker=("plug","text3") }
+            else if state.remoteOrderingGap == true { marker=("clock","amber") }
             else if state.input == .permission { marker=("lock","red") }
             else if state.paused || state.cooldown.active(at:now) { marker=("clock","amber") }
             else if !state.agentVerified || state.input == .unknown { marker=("terminal","text2") }

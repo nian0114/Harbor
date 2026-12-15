@@ -829,7 +829,7 @@ final class CollaborationWorkspace:NSObject {
         pendingCopy?.isEnabled=editor.graph.members.first { $0.id == id }?.binding.flatMap { pendingCommand(id,$0) } != nil
         let assigned=board.snapshot.engine.runs.values.contains { $0.tickets.contains { $0.memberID == id } }
         manualTask?.title=assigned ? L("复制任务读取命令") : L("手动指派任务…")
-        manualTask?.isEnabled=(assigned || state?.input == .unknown || state?.input == .idle) && state?.cooldown.active(at:Date()) == false &&
+        manualTask?.isEnabled=state?.remoteOrderingGap != true && (assigned || state?.input == .unknown || state?.input == .idle) && state?.cooldown.active(at:Date()) == false &&
             editor.graph.members.first { $0.id == id }?.binding.flatMap { memberCommand(id,$0) } != nil
         memberPauseButton?.title=state?.paused == true ? L("恢复成员") : L("暂停成员")
         memberAvailability?.stringValue=CollaborationMemberAvailability.text(state,at:Date())
@@ -846,6 +846,7 @@ final class CollaborationWorkspace:NSObject {
             case .closed: label.stringValue=L("对讲机 · 通道已关闭，请检查远端助手")
             case .ready:
                 if state?.contractAcknowledged != true { label.stringValue=L("对讲机 · 契约待确认") }
+                else if state?.remoteOrderingGap == true { label.stringValue=L("对讲机 · 远端状态乱序，请重连或重新启动 Claude") }
                 else if state?.agentVerified != true { label.stringValue=L("对讲机 · 契约已确认，输入状态待验证") }
                 else {
                     switch state?.input {

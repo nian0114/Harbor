@@ -10860,5 +10860,11 @@ msgstr "Board · Contract acknowledged; remote process exited"
 msgid "对讲机 · 契约已确认，远端输入状态待确认"
 msgstr "Board · Contract acknowledged; remote input state unconfirmed"
 
+msgid "对讲机 · 远端状态乱序，请重连或重新启动 Claude"
+msgstr "Board · Remote state is out of order; reconnect or restart Claude"
+
+msgid "状态乱序，请重连或重新启动 Claude"
+msgstr "State is out of order; reconnect or restart Claude"
+
 msgid "成员 %@ 已报告空闲。确认该成员可接收「%@」第 %d 轮任务？"
 msgstr "Member %@ reports idle. Is this member ready for “%@”, round %d?"
