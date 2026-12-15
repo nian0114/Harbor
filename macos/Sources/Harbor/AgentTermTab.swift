@@ -76,4 +76,5 @@ final class AgentTermTab:TermTab {
     }
     override var wakeReconnectable:Bool { false }
     override var requiresExplicitRestoredStart:Bool { true }
+    override func kill() { claudeHook = nil; super.kill() }
 }
