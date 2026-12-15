@@ -116,6 +116,9 @@ final class CollaborationWorkspace:NSObject {
     private func build() {
         view.wantsLayer=true; view.layer?.hbBg="content"; view.setAccessibilityIdentifier("collaboration-design")
         let title=NSTextField(labelWithString:L("Agent 协作")); title.font = .systemFont(ofSize:15,weight:.semibold); title.hbText="text"
+        title.lineBreakMode = .byTruncatingTail; title.maximumNumberOfLines = 1
+        title.toolTip = L("Agent 协作")
+        title.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
         scenes.target=self; scenes.action=#selector(sceneChanged); scenes.controlSize = .small; scenes.setAccessibilityIdentifier("collaboration-scenes")
         terminalButton.setAccessibilityIdentifier("collaboration-terminal"); terminalButton.onTap={ [weak self] in self?.showTerminal() }
         terminalButton.constrainToContent()
