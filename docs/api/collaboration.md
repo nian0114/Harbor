@@ -432,8 +432,22 @@ Only these fields cross the private socket to the Mac in a `.state` request:
 {"version":1,"operation":"state","state":{
   "session":"<sha256 of session_id, 64 lowercase hex>",
   "kind":"start|working|toolActivity|permission|idle|notification|unknown|completed|rateLimit|ended",
-  "pid":1234,"start":"linux:<starttime>|posix:<lstart>","name":"claude"}}
+  "pid":1234,"start":"linux:<starttime>|posix:<lstart>","name":"claude",
+  "sequence":1234567890123456789}}
 ```
+
+`sequence` is required and must be positive. The helper assigns a strictly
+increasing counter from a private per-board sequence file
+(`<socket>.sequence`, mode 0600) under an exclusive lock. The counter survives
+helper process restarts and does not use wall-clock or per-process timing, so
+separate hook processes cannot reorder each other. If the file is missing,
+corrupt or exhausted, the helper sends no state. The Mac trusts this hook-side
+order, not socket delivery order: a state event is accepted only when its
+sequence is strictly greater than the last accepted sequence for that
+attachment. Missing, zero or non-increasing sequences are rejected or ignored.
+The sequence is attachment-scoped and not persisted; reconnecting starts a
+fresh channel and requires a new `hello` and `start`. A deleted or reset
+counter file fails closed until the attachment reconnects.
 
 Prompts, tool arguments, `cwd`, transcript paths and `error_details` are never
 forwarded. Hook mapping is `SessionStart` → `start`; `UserPromptSubmit` →
@@ -450,20 +464,28 @@ the current attachment process identity, member UUID, workspace channel UUID,
 session digest, PID, process start identity and lowercased executable name. A
 new instance must begin with `start`; events for a different or retired
 instance are rejected with `unauthorized`. Replacing an instance retires the
-previous identity (bounded in memory) and invalidates all tickets for that
-member. The initial `start` marks agent verification and leaves input `unknown`.
-`working` and `toolActivity` set `working`; `permission` sets `permission`;
-`idle` is accepted only from `unknown`; `notification` only clears `idle`;
-`completed` clears only `working` to `unknown` and records a successful turn
-for cooldown recovery; it never clears `permission`, because without a turn
-identifier a delayed Stop from the previous turn is indistinguishable from a
-fresh one. `unknown` clears to `unknown`; `ended` is terminal except that one
-late `rateLimit` can still be recorded. `rateLimit` records at most
-one structured cooldown per instance and does not revive an ended process.
+previous identity and invalidates all tickets for that member. Retired
+identities are remembered in a fixed 8 KiB, four-hash Bloom filter per member:
+an exact replay or even a forged-newer `start` for a retired identity is
+rejected without an unbounded history. A Bloom false positive can only reject
+a new identity until the attachment reconnects; it cannot revive an old one.
+The initial `start` marks agent verification and leaves input `unknown`.
+`working` and `toolActivity` set `working` from any non-ended state;
+`permission` sets `permission`; `idle` is accepted only from `unknown`;
+`notification` only clears `idle`. `completed` only clears `working` to
+`unknown` and records a successful turn for cooldown recovery; it never clears
+`permission`. A late `idle`/`notification` cannot clear a permission prompt
+produced by an accepted newer event. `unknown` clears to `unknown`; `ended` is
+terminal except that one late `rateLimit` from the current instance can still
+be recorded. `rateLimit` records at most one structured cooldown per instance
+and does not revive an ended process.
 Disconnecting or closing the attachment revokes the credential, clears the
 remote instance and marks input `ended`; a reconnected attachment has no
 inherited `hello`, verification, idle state or input permission and needs a
-fresh `start`. The retired-instance list is ephemeral and not persisted.
+fresh `start`. The sequence fence, replay filter and retired state are
+ephemeral and not persisted. A helper that omits `sequence` is rejected as
+`invalid_message`; redeploy the helper and reconnect rather than accepting
+unordered lifecycle events.
 
 Remote automatic dispatch is intentionally disabled. The Mac can observe local
 foreground process groups and PTY input generations, but it has no independent

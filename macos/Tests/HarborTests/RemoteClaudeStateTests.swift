@@ -5,10 +5,14 @@ import XCTest
 final class RemoteClaudeStateTests:XCTestCase {
     private let now = Date(timeIntervalSince1970:1_800_000_000)
 
+    private var sequence:Int64 = 0
     private func event(_ kind:RemoteAgentStateEvent.Kind,session:String = String(repeating:"a",count:64),
                        pid:Int64 = 4242,start:String = "Tue Dec 15 11:00:00 2026",
-                       name:String = "claude") -> RemoteAgentStateEvent {
-        .init(session:session,kind:kind,pid:pid,start:start,name:name)
+                       name:String = "claude",sequence:Int64? = nil) -> RemoteAgentStateEvent {
+        self.sequence += 1
+        let value = sequence ?? self.sequence
+        if value > self.sequence { self.sequence = value }
+        return .init(session:session,kind:kind,pid:pid,start:start,name:name,sequence:value)
     }
 
     private func fixture(remoteTool:CollaborationGraph.Tool = .claude) throws
@@ -56,6 +60,7 @@ final class RemoteClaudeStateTests:XCTestCase {
         XCTAssertEqual(try call(channel,.state,state:event(.start,session:"short"),credential:local).error,"invalid_message")
         XCTAssertEqual(try call(channel,.state,state:event(.start,session:String(repeating:"A",count:64)),credential:local).error,"invalid_message")
         XCTAssertEqual(try call(channel,.state,state:event(.start,pid:0),credential:local).error,"invalid_message")
+        XCTAssertEqual(try call(channel,.state,state:event(.start,sequence:0),credential:local).error,"invalid_message")
         XCTAssertEqual(try call(channel,.state,state:event(.start,start:""),credential:local).error,"invalid_message")
         XCTAssertEqual(try call(channel,.state,state:event(.start,name:"claude\n"),credential:local).error,"invalid_message")
         XCTAssertEqual(try call(channel,.state,state:event(.start,name:"../claude"),credential:local).error,"invalid_message")
@@ -290,19 +295,202 @@ final class RemoteClaudeStateTests:XCTestCase {
         let process = UUID()
         let credential = try board.registerSSH(member:member,binding:binding,process:process)
         try board.hello(credential)
-        func send(_ event:RemoteAgentStateEvent) throws -> Bool {
-            try board.remoteState(event,credential:credential,at:now)
+        func send(_ event:RemoteAgentStateEvent,at date:Date = now) throws -> Bool {
+            try board.remoteState(event,credential:credential,at:date)
         }
         XCTAssertTrue(try send(event(.start)))
         XCTAssertTrue(try send(event(.working)))
-        XCTAssertTrue(try send(event(.completed)))
+        let staleCompletion = event(.completed)
+        XCTAssertTrue(try send(staleCompletion))
         XCTAssertTrue(try send(event(.working)))
         XCTAssertTrue(try send(event(.permission)))
-        // A Stop from an earlier turn cannot clear the prompt. Even a current
-        // Stop is not proof of permission release without a turn identity.
+        // The Stop from the previous turn is delivered late. Its sequence is
+        // older than the permission event, so it cannot clear the wait.
+        XCTAssertFalse(try send(staleCompletion))
+        XCTAssertEqual(try XCTUnwrap(board.snapshot.availability[member]).input,.permission)
+        XCTAssertNil(try board.manualOffer(member:member,process:process,at:now))
+        // Even a current Stop does not release a permission wait without a
+        // turn identity; only a newer prompt, tool activity or interrupt can.
         XCTAssertFalse(try send(event(.completed)))
         XCTAssertEqual(try XCTUnwrap(board.snapshot.availability[member]).input,.permission)
         XCTAssertNil(try board.manualOffer(member:member,process:process,at:now))
         XCTAssertTrue(board.snapshot.engine.runs.values.allSatisfy { $0.tickets.isEmpty })
+    }
+
+    func testRetiredStartCannotReplaceCurrentInstanceAfterHistoryLimit() throws {
+        var (graph,board,local) = try fixture()
+        _ = local
+        let member = graph.members[0].id
+        graph.works[0].assignments = [.init(memberID:member)]
+        try board.updateGraph(graph)
+        let binding = try XCTUnwrap(graph.members[0].binding)
+        let process = UUID()
+        let credential = try board.registerSSH(member:member,binding:binding,process:process)
+        try board.hello(credential)
+        let first = event(.start,pid:4242)
+        XCTAssertTrue(try board.remoteState(first,credential:credential,at:now))
+        for pid in Int64(4243)...4307 {
+            XCTAssertTrue(try board.remoteState(event(.start,pid:pid),credential:credential,at:now))
+        }
+        let current = try XCTUnwrap(board.snapshot.availability[member]?.remoteAgent)
+        XCTAssertEqual(current.pid,4307)
+        let offer = try XCTUnwrap(board.manualOffer(member:member,process:process,at:now))
+        let ticket = try board.confirmManual(offer,at:now)
+        XCTAssertTrue(board.snapshot.engine.runs.values.contains { run in run.tickets.contains { $0.id == ticket.id } })
+        let cooldown = try XCTUnwrap(board.snapshot.availability[member]?.cooldown)
+        // Replaying the exact first start must not retire the current instance or its ticket.
+        XCTAssertFalse(try board.remoteState(first,credential:credential,at:now))
+        // Even a forged newer sequence cannot revive the retired identity.
+        XCTAssertThrowsError(try board.remoteState(event(.start,pid:4242,sequence:10_000_000),
+                                                   credential:credential,at:now))
+        XCTAssertEqual(board.snapshot.availability[member]?.remoteAgent?.id,current.id)
+        XCTAssertEqual(board.snapshot.availability[member]?.remoteAgent?.pid,4307)
+        XCTAssertTrue(board.snapshot.engine.runs.values.contains { run in run.tickets.contains { $0.id == ticket.id } })
+        let after = try XCTUnwrap(board.snapshot.availability[member])
+        XCTAssertTrue(after.contractAcknowledged)
+        XCTAssertEqual(after.cooldown,cooldown)
+    }
+
+    func testDuplicateStartPreservesCurrentTicket() throws {
+        var (graph,board,local) = try fixture()
+        _ = local
+        let member = graph.members[0].id
+        graph.works[0].assignments = [.init(memberID:member)]
+        try board.updateGraph(graph)
+        let binding = try XCTUnwrap(graph.members[0].binding)
+        let process = UUID()
+        let credential = try board.registerSSH(member:member,binding:binding,process:process)
+        try board.hello(credential)
+        XCTAssertTrue(try board.remoteState(event(.start),credential:credential,at:now))
+        let instance = try XCTUnwrap(board.snapshot.availability[member]?.remoteAgent)
+        let offer = try XCTUnwrap(board.manualOffer(member:member,process:process,at:now))
+        let ticket = try board.confirmManual(offer,at:now)
+        _ = try board.remoteState(event(.start),credential:credential,at:now)
+        XCTAssertEqual(board.snapshot.availability[member]?.remoteAgent?.id,instance.id)
+        XCTAssertTrue(board.snapshot.engine.runs.values.contains { run in run.tickets.contains { $0.id == ticket.id } })
+    }
+
+    func testLateRateLimitFromReplacedInstanceDoesNotAffectCurrent() throws {
+        let (graph,board,local) = try fixture()
+        _ = local
+        let member = graph.members[0].id
+        let binding = try XCTUnwrap(graph.members[0].binding)
+        let process = UUID()
+        let credential = try board.registerSSH(member:member,binding:binding,process:process)
+        try board.hello(credential)
+        let old = event(.start,pid:4242)
+        XCTAssertTrue(try board.remoteState(old,credential:credential,at:now))
+        XCTAssertTrue(try board.remoteState(event(.start,pid:4307),credential:credential,at:now))
+        let current = try XCTUnwrap(board.snapshot.availability[member]?.remoteAgent)
+        let cooldown = try XCTUnwrap(board.snapshot.availability[member]?.cooldown)
+        // The original event has its original, older sequence.
+        XCTAssertFalse(try board.remoteState(event(.rateLimit,pid:4242,sequence:old.sequence),
+                                             credential:credential,at:now))
+        XCTAssertEqual(board.snapshot.availability[member]?.remoteAgent?.id,current.id)
+        XCTAssertEqual(board.snapshot.availability[member]?.cooldown,cooldown)
+        // A forged newer sequence still cannot reactivate a non-current instance.
+        XCTAssertThrowsError(try board.remoteState(event(.rateLimit,pid:4242,sequence:10_000_000),
+                                                   credential:credential,at:now))
+        XCTAssertEqual(board.snapshot.availability[member]?.remoteAgent?.id,current.id)
+        XCTAssertEqual(board.snapshot.availability[member]?.cooldown,cooldown)
+    }
+
+    func testEndedIgnoresLateWorkingAndIdleEvents() throws {
+        let (graph,board,local) = try fixture()
+        _ = local
+        let member = graph.members[0].id
+        let binding = try XCTUnwrap(graph.members[0].binding)
+        let credential = try board.registerSSH(member:member,binding:binding,process:UUID())
+        try board.hello(credential)
+        XCTAssertTrue(try board.remoteState(event(.start),credential:credential,at:now))
+        XCTAssertTrue(try board.remoteState(event(.ended),credential:credential,at:now))
+        XCTAssertFalse(try board.remoteState(event(.working),credential:credential,at:now))
+        XCTAssertFalse(try board.remoteState(event(.idle),credential:credential,at:now))
+        XCTAssertFalse(try board.remoteState(event(.toolActivity),credential:credential,at:now))
+        XCTAssertEqual(board.snapshot.availability[member]?.input,.ended)
+    }
+
+    func testReconnectRejectsOldChannelAfterFreshHello() throws {
+        let (graph,board,local) = try fixture()
+        _ = local
+        let member = graph.members[0].id
+        let binding = try XCTUnwrap(graph.members[0].binding)
+        let first = try SSHBoardChannel(board:board,member:member,binding:binding,process:UUID())
+        XCTAssertTrue(try call(first,.hello,credential:local).ok)
+        XCTAssertTrue(try call(first,.state,state:event(.start),credential:local).ok)
+        try first.close()
+        let replacement = try SSHBoardChannel(board:board,member:member,binding:binding,process:UUID())
+        defer { try? replacement.close() }
+        XCTAssertTrue(try call(replacement,.hello,credential:local).ok)
+        XCTAssertTrue(try call(replacement,.state,state:event(.start),credential:local).ok)
+        XCTAssertEqual(try call(first,.state,state:event(.start),credential:local).error,"unauthorized")
+        XCTAssertEqual(board.snapshot.availability[member]?.remoteAgent?.pid,4242)
+    }
+
+    func testSamePIDWithNewStartTimeIsALegalReplacement() throws {
+        var (graph,board,local) = try fixture()
+        _ = local
+        let member = graph.members[0].id
+        graph.works[0].assignments = [.init(memberID:member)]
+        try board.updateGraph(graph)
+        let binding = try XCTUnwrap(graph.members[0].binding)
+        let process = UUID()
+        let credential = try board.registerSSH(member:member,binding:binding,process:process)
+        try board.hello(credential)
+        XCTAssertTrue(try board.remoteState(event(.start,pid:4242,start:"Tue Dec 15 11:00:00 2026"),
+                                            credential:credential,at:now))
+        let first = try XCTUnwrap(board.snapshot.availability[member]?.remoteAgent)
+        let offer = try XCTUnwrap(board.manualOffer(member:member,process:process,at:now))
+        let ticket = try board.confirmManual(offer,at:now)
+        XCTAssertTrue(try board.remoteState(event(.start,pid:4242,start:"Tue Dec 15 11:05:00 2026"),
+                                            credential:credential,at:now))
+        let second = try XCTUnwrap(board.snapshot.availability[member]?.remoteAgent)
+        XCTAssertNotEqual(first.id,second.id)
+        XCTAssertEqual(second.pid,4242)
+        XCTAssertEqual(second.start,"Tue Dec 15 11:05:00 2026")
+        XCTAssertFalse(board.snapshot.engine.runs.values.contains { run in run.tickets.contains { $0.id == ticket.id } })
+    }
+
+    func testOldTurnEventsCannotChangeTheNewTurn() throws {
+        let (graph,board,local) = try fixture()
+        _ = local
+        let member = graph.members[0].id
+        let binding = try XCTUnwrap(graph.members[0].binding)
+        let credential = try board.registerSSH(member:member,binding:binding,process:UUID())
+        try board.hello(credential)
+        XCTAssertTrue(try board.remoteState(event(.start),credential:credential,at:now))
+        XCTAssertTrue(try board.remoteState(event(.working),credential:credential,at:now))
+        let oldCompletion = event(.completed)
+        XCTAssertTrue(try board.remoteState(oldCompletion,credential:credential,at:now))
+        XCTAssertTrue(try board.remoteState(event(.working),credential:credential,at:now))
+        XCTAssertFalse(try board.remoteState(oldCompletion,credential:credential,at:now))
+        XCTAssertEqual(board.snapshot.availability[member]?.input,.working)
+        let oldPermission = event(.permission)
+        XCTAssertTrue(try board.remoteState(oldPermission,credential:credential,at:now))
+        XCTAssertTrue(try board.remoteState(event(.unknown),credential:credential,at:now))
+        XCTAssertTrue(try board.remoteState(event(.working),credential:credential,at:now))
+        XCTAssertFalse(try board.remoteState(oldPermission,credential:credential,at:now))
+        XCTAssertEqual(board.snapshot.availability[member]?.input,.working)
+    }
+
+    func testManyInstanceSwitchesKeepAConstantReplayFence() throws {
+        let (graph,board,local) = try fixture()
+        _ = local
+        let member = graph.members[0].id
+        let binding = try XCTUnwrap(graph.members[0].binding)
+        let credential = try board.registerSSH(member:member,binding:binding,process:UUID())
+        try board.hello(credential)
+        let first = event(.start,pid:1)
+        XCTAssertTrue(try board.remoteState(first,credential:credential,at:now))
+        for pid in Int64(2)...512 {
+            XCTAssertTrue(try board.remoteState(event(.start,pid:pid),credential:credential,at:now))
+        }
+        XCTAssertEqual(board.snapshot.availability[member]?.remoteAgent?.pid,512)
+        XCTAssertFalse(try board.remoteState(first,credential:credential,at:now))
+        XCTAssertThrowsError(try board.remoteState(event(.start,pid:1,sequence:10_000_000),
+                                                   credential:credential,at:now))
+        XCTAssertEqual(board.snapshot.availability[member]?.remoteAgent?.pid,512)
+        XCTAssertLessThanOrEqual(RemoteInstanceReplayFilter.byteCount,8_192)
+        XCTAssertEqual(RemoteInstanceReplayFilter.byteCount,RemoteInstanceReplayFilter.bitCount/8)
     }
 }

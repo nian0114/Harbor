@@ -109,7 +109,8 @@ public final class CollaborationBoard {
     private var state:CollaborationBoardSnapshot
     private var credentials:[UUID:Credential] = [:]
     private var manualPreviews:[UUID:UUID] = [:]
-    private var remoteRetired:[UUID:[UUID]] = [:]
+    private var remoteSequence:[UUID:Int64] = [:]
+    private var remoteReplay:[UUID:RemoteInstanceReplayFilter] = [:]
     private var remoteLimited:[UUID:UUID] = [:]
     private var closed = false
     public var snapshot:CollaborationBoardSnapshot { lock.lock(); defer { lock.unlock() }; return state }
@@ -167,7 +168,7 @@ public final class CollaborationBoard {
             observation.connected = true
             observation.processIdentity = process
             try updateAvailability(member:member,observation,at:Date())
-            remoteRetired[member] = nil; remoteLimited[member] = nil
+            remoteSequence[member] = nil; remoteReplay[member] = nil; remoteLimited[member] = nil
             return credential
         } catch {
             try? revoke(member:member)
@@ -204,7 +205,7 @@ public final class CollaborationBoard {
     /// A storage fault must never keep an exited/rebound process authorized.
     public func revoke(member:UUID) throws {
         lock.lock(); defer { lock.unlock() }; credentials[member]=nil
-        remoteRetired[member] = nil; remoteLimited[member] = nil
+        remoteSequence[member] = nil; remoteReplay[member] = nil; remoteLimited[member] = nil
         guard state.engine.graph.members.contains(where:{ $0.id == member }) else { return }
         try commit { snapshot in
             snapshot.availability[member]?.connected=false; snapshot.availability[member]?.agentVerified=false
@@ -243,21 +244,28 @@ public final class CollaborationBoard {
                                                   channel:state.engine.graph.id,event:event) else {
             throw CollaborationError.invalidMessage
         }
-        let retired = remoteRetired[memberID] ?? []
-        if retired.contains(instance.id) { throw CollaborationError.unauthorized }
         guard let availability = state.availability[memberID],
               availability.processIdentity == credential.processIdentity else { throw CollaborationError.unauthorized }
+        // The hook helper stamps each observation with a monotonic sequence.
+        // Delivery order is never trusted: a delayed or replayed event that is
+        // not newer than the last accepted one cannot change state or identity.
+        guard event.sequence > (remoteSequence[memberID] ?? 0) else { return false }
         let previous = availability.remoteAgent
         let isNew = previous?.id != instance.id
-        if isNew && event.kind != .start { throw CollaborationError.unauthorized }
-        if !isNew, availability.input == .ended, event.kind != .rateLimit { return false }
-        var next = availability, changed = false, nextRetired = retired
+        if isNew {
+            guard event.kind == .start else { throw CollaborationError.unauthorized }
+            var replay = remoteReplay[memberID] ?? RemoteInstanceReplayFilter()
+            if replay.contains(instance.id) { throw CollaborationError.unauthorized }
+            if let previous { replay.insert(previous.id) }
+            remoteReplay[memberID] = replay
+        }
+        if !isNew, availability.input == .ended, event.kind != .rateLimit {
+            remoteSequence[memberID] = event.sequence
+            return false
+        }
+        var next = availability, changed = false
         var nextLimited = remoteLimited[memberID]
         if isNew {
-            if let previous {
-                nextRetired.append(previous.id)
-                if nextRetired.count > 64 { nextRetired.removeFirst(nextRetired.count-64) }
-            }
             next.remoteAgent = instance; next.agentVerified = true; next.input = .unknown
             nextLimited = nil; changed = true
         } else {
@@ -309,7 +317,7 @@ public final class CollaborationBoard {
                 snapshot.engine.reconcile(availability:snapshot.availability,at:now)
             }
         }
-        if isNew { remoteRetired[memberID] = nextRetired }
+        remoteSequence[memberID] = event.sequence
         if let nextLimited { remoteLimited[memberID] = nextLimited } else { remoteLimited[memberID] = nil }
         return changed || invalidateOld
     }
@@ -500,7 +508,8 @@ public final class CollaborationBoard {
             !changed.contains(member) && state.engine.graph.members.contains { $0.id == member && $0.binding != nil } && state.availability[member]?.processIdentity == credential.processIdentity
         }
         let remaining = Set(graph.members.map(\.id))
-        remoteRetired = remoteRetired.filter { remaining.contains($0.key) && !changed.contains($0.key) }
+        remoteSequence = remoteSequence.filter { remaining.contains($0.key) && !changed.contains($0.key) }
+        remoteReplay = remoteReplay.filter { remaining.contains($0.key) && !changed.contains($0.key) }
         remoteLimited = remoteLimited.filter { remaining.contains($0.key) && !changed.contains($0.key) }
     }
     @discardableResult public func post(_ request:BoardPost,credential:Credential,at now:Date) throws -> BoardMessage {
@@ -663,7 +672,7 @@ public final class CollaborationBoard {
     private static func hash(_ data:Data) -> String { SHA256.hash(data:data).map { String(format:"%02x",$0) }.joined() }
     public func close() {
         lock.lock(); defer { lock.unlock() }
-        closed = true; credentials = [:]; remoteRetired = [:]; remoteLimited = [:]; storage.releaseOwnership()
+        closed = true; credentials = [:]; remoteSequence = [:]; remoteReplay = [:]; remoteLimited = [:]; storage.releaseOwnership()
     }
     deinit { close() }
 }
