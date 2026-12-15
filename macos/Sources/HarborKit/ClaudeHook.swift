@@ -56,6 +56,7 @@ public final class ClaudeHook {
     private var generation: UInt64?
     private var failed = false
     private var pasteID:UUID?
+    private var ambiguous = false
 
     public func beginPaste(generation:UInt64, queue:()->Bool) -> UUID? {
         lock.lock(); defer { lock.unlock() }
@@ -72,6 +73,29 @@ public final class ClaudeHook {
         guard pasteID == id else { return false }
         pasteID=nil
         return !failed && ProcessInfo.processInfo.systemUptime < idleUntil && queue()
+    }
+
+    /// Atomically record foreground-candidate ambiguity for this hook.
+    /// Entering ambiguity cancels a pending Return without retracting the
+    /// visible paste and clears cached idle. While ambiguous, idle events are
+    /// ignored; recovery requires a fresh official idle received after the
+    /// workspace observes a unique candidate. Repeated unambiguous polls are
+    /// no-ops so a legitimate post-recovery idle is not cleared.
+    public func setAmbiguity(_ active: Bool) {
+        lock.lock(); defer { lock.unlock() }
+        guard active != ambiguous else { return }
+        ambiguous = active
+        if active {
+            pasteID = nil
+            if input == .idle {
+                input = .unknown
+                idleUntil = 0
+            }
+        } else if input == .idle {
+            // Never carry idle across recovery; only a post-recovery event counts.
+            input = .unknown
+            idleUntil = 0
+        }
     }
 
     public static func forward(path: String) {
@@ -174,9 +198,10 @@ public final class ClaudeHook {
         case .permission: input = .permission
         case .ended: input = .ended
         case .idle:
-            // An idle notification is useful only briefly, and never while
-            // a permission dialog is pending.
-            guard input == .unknown else { return }
+            // An idle notification is useful only briefly, never while
+            // a permission dialog is pending, and never while multiple
+            // foreground candidates make the input target ambiguous.
+            guard !ambiguous, input == .unknown else { return }
             input = .idle
             idleUntil = ProcessInfo.processInfo.systemUptime + 3
         case .rateLimit:

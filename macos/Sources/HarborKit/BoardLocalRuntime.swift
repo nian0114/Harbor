@@ -6,7 +6,7 @@ import Darwin
 /// Call lifecycle methods from the owner's serial queue (AppKit uses main).
 public final class BoardLocalRuntime {
     public struct Attachment:Equatable {
-        public let memberID:UUID,processIdentity:UUID,binding:CollaborationGraph.Binding
+        public let memberID:UUID,processIdentity:UUID,binding:CollaborationGraph.Binding,tool:CollaborationGraph.Tool
         public let directory:URL,contract:URL,helper:URL,contractText:String
         public var command:String { BoardLocalRuntime.quote(helper.path) }
         public func noticeText(_ notice: CollaborationBoard.Notice) -> String {
@@ -75,12 +75,13 @@ public final class BoardLocalRuntime {
             !observation.isShell && graph.members.contains { $0.id == id && $0.binding != nil && $0.binding?.hostID == nil }
         }
         for (id,entry) in attachments {
-            if eligible[id]?.identity != entry.processIdentity || graph.members.first(where:{ $0.id == id })?.binding != entry.binding || board.snapshot.availability[id]?.processIdentity != entry.processIdentity {
+            let member=graph.members.first(where:{ $0.id == id })
+            if eligible[id]?.identity != entry.processIdentity || member?.binding != entry.binding || member?.tool != entry.tool || board.snapshot.availability[id]?.processIdentity != entry.processIdentity {
                 try revoke(id)
             }
         }
         for (id,observation) in eligible where attachments[id] == nil {
-            guard let binding=graph.members.first(where:{ $0.id == id })?.binding else { continue }
+            guard let member=graph.members.first(where:{ $0.id == id }),let binding=member.binding else { continue }
             let run=try start(),directory=run.appendingPathComponent(UUID().uuidString,isDirectory:true)
             guard mkdir(directory.path,0o700) == 0 else { throw CollaborationError.storage }
             do {
@@ -95,7 +96,7 @@ public final class BoardLocalRuntime {
                 try Self.write("#!/bin/sh\nexec "+Self.quote(executable.path)+" board --socket "+Self.quote(run.appendingPathComponent("rpc.sock").path)+" --credential "+Self.quote(file.path)+" \"$@\"\n",to:helper,mode:0o700)
                 let text=Self.contract(channel:graph.id,member:id,helper:helper)
                 try Self.write(text,to:contract)
-                attachments[id] = .init(memberID:id,processIdentity:observation.identity,binding:binding,directory:directory,contract:contract,helper:helper,contractText:text)
+                attachments[id] = .init(memberID:id,processIdentity:observation.identity,binding:binding,tool:member.tool,directory:directory,contract:contract,helper:helper,contractText:text)
             } catch {
                 try? board.revoke(member:id)
                 try? FileManager.default.removeItem(at:directory); throw error

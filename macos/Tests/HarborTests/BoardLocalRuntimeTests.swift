@@ -63,6 +63,21 @@ final class BoardLocalRuntimeTests:XCTestCase {
         try runtime.synchronize([:]); XCTAssertTrue(runtime.attachments.isEmpty)
         XCTAssertFalse(FileManager.default.fileExists(atPath:third.directory.path)); XCTAssertEqual(board.snapshot.availability[id]?.input,.ended)
     }
+    func testSessionChangeReplacesAttachmentAndRevokesOldCredential() throws {
+        let (board,runtime,_,id)=try fixture(),session=UUID()
+        try runtime.synchronize([id:observation(pid:42,birth:100,session:session)])
+        let first=try XCTUnwrap(runtime.attachments[id])
+        let credential=try JSONDecoder().decode(CollaborationBoard.Credential.self,from:Data(contentsOf:first.directory.appendingPathComponent("credential.json")))
+        try board.hello(credential)
+        XCTAssertTrue(board.snapshot.availability[id]?.contractAcknowledged == true)
+        try runtime.synchronize([id:observation(pid:42,birth:100,session:UUID())])
+        let second=try XCTUnwrap(runtime.attachments[id])
+        XCTAssertNotEqual(second.processIdentity,first.processIdentity)
+        XCTAssertNotEqual(second.directory,first.directory)
+        XCTAssertFalse(FileManager.default.fileExists(atPath:first.directory.path))
+        XCTAssertThrowsError(try board.hello(credential))
+        XCTAssertFalse(board.snapshot.availability[id]?.contractAcknowledged ?? true)
+    }
     func testShellAndRemoteBindingNeverCreateLocalCapability() throws {
         let (board,runtime,directory,id)=try fixture()
         try runtime.synchronize([id:observation(shell:true)]); XCTAssertTrue(runtime.attachments.isEmpty)

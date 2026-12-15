@@ -657,7 +657,21 @@ executable basename, PID and start stamp only. It excludes other/background
 groups and returns no partial snapshot on overflow or foreground changes.
 Native known-tool detection requires exactly one recognized executable; a Node
 or shell wrapper does not hide a separate recognizable CLI child, and the
-child's identity owns its capability. Multiple candidates are ambiguous. A
+child's identity owns its capability. Multiple candidates prevent new
+attachments, automatic PTY input and new automatic dispatch. An existing
+recognized member retains its board attachment, process identity, contract
+acknowledgment, assigned tickets and message receipts only while the exact
+original identity remains in the foreground group under the same binding and
+tool. Entering ambiguity cancels a pending notice Return without retracting
+the visible paste, clears cached idle, and ignores idle events received while
+ambiguous; busy, permission, 429 cooldown and ended events remain recorded.
+Once a unique candidate is observed again, a fresh official idle signal and
+the unchanged PTY input generation are required before any new input; cached
+pre-ambiguity or ambiguous-period idle is not reused, and repeated unambiguous
+polls do not clear a legitimate post-recovery idle. If the original process
+exits, is replaced or leaves the foreground group, its attachment and credential
+are revoked even if a same-name process remains. Changing the member's tool, terminal binding or deleting/unbinding the
+member also revokes the old attachment. A
 Node-only CLI without a recognizable child requires explicit user identification
 to prepare communication; official input-state adapters remain separate work.
 Names remain advisory, never a source of official-binary or idle verification.

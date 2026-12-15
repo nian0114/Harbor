@@ -13,7 +13,28 @@ final class AgentProcessObservationTests:XCTestCase {
         XCTAssertEqual(native.suggestedTool,.claude)
         XCTAssertNil(AgentProcessObservation.uniqueAgent(in:[second,native]))
         XCTAssertNil(AgentProcessObservation.uniqueAgent(in:[wrapper,cli,second]))
+        XCTAssertNil(AgentProcessObservation.uniqueAgent(in:[cli,second]))
+        XCTAssertNil(AgentProcessObservation.uniqueAgent(in:[second,cli]))
+        XCTAssertEqual(AgentProcessObservation.existingAgent(in:[wrapper,second,cli],identity:cli.identity),cli)
+        XCTAssertEqual(AgentProcessObservation.existingAgent(in:[cli,second],identity:cli.identity),cli)
+        XCTAssertEqual(AgentProcessObservation.existingAgent(in:[second,cli],identity:cli.identity),cli)
+        XCTAssertNil(AgentProcessObservation.existingAgent(in:[wrapper,second],identity:cli.identity))
+        XCTAssertNil(AgentProcessObservation.existingAgent(in:[wrapper,second],identity:wrapper.identity))
         XCTAssertNil(AgentProcessObservation.uniqueAgent(in:[]))
+    }
+    func testExistingAgentRequiresExactPIDBirthSessionAndToolIdentity() throws {
+        let session=UUID()
+        let original=try XCTUnwrap(AgentProcessObservation(sessionID:session,pid:100,birth:200,name:"claude"))
+        let reusedPID=try XCTUnwrap(AgentProcessObservation(sessionID:session,pid:100,birth:201,name:"claude"))
+        let changedSession=try XCTUnwrap(AgentProcessObservation(sessionID:UUID(),pid:100,birth:200,name:"claude"))
+        let changedTool=try XCTUnwrap(AgentProcessObservation(sessionID:session,pid:100,birth:200,name:"codex"))
+        let changedPID=try XCTUnwrap(AgentProcessObservation(sessionID:session,pid:101,birth:200,name:"claude"))
+        for other in [reusedPID,changedSession,changedTool,changedPID] {
+            XCTAssertNil(AgentProcessObservation.existingAgent(in:[other],identity:original.identity))
+        }
+        XCTAssertNil(AgentProcessObservation.existingAgent(in:[reusedPID,changedSession,changedTool],identity:original.identity))
+        XCTAssertEqual(AgentProcessObservation.existingAgent(in:[reusedPID,original],identity:original.identity),original)
+        XCTAssertNil(AgentProcessObservation.existingAgent(in:[],identity:original.identity))
     }
     func testProvenanceIdentitySurvivesSamplingAndChangesWithProcessOrSession() throws {
         let session=UUID(),first=try XCTUnwrap(AgentProcessObservation(sessionID:session,pid:100,birth:200,name:"codex"))
