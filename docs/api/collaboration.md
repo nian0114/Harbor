@@ -454,9 +454,11 @@ previous identity (bounded in memory) and invalidates all tickets for that
 member. The initial `start` marks agent verification and leaves input `unknown`.
 `working` and `toolActivity` set `working`; `permission` sets `permission`;
 `idle` is accepted only from `unknown`; `notification` only clears `idle`;
-`completed` clears `working` to `unknown` and records a successful turn for
-cooldown recovery; `unknown` clears to `unknown`; `ended` is terminal except
-that one late `rateLimit` can still be recorded. `rateLimit` records at most
+`completed` clears only `working` to `unknown` and records a successful turn
+for cooldown recovery; it never clears `permission`, because without a turn
+identifier a delayed Stop from the previous turn is indistinguishable from a
+fresh one. `unknown` clears to `unknown`; `ended` is terminal except that one
+late `rateLimit` can still be recorded. `rateLimit` records at most
 one structured cooldown per instance and does not revive an ended process.
 Disconnecting or closing the attachment revokes the credential, clears the
 remote instance and marks input `ended`; a reconnected attachment has no
