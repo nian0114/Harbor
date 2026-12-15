@@ -319,8 +319,8 @@ runtime navigation/message surface remain separate implementation work.
 
 Each attachment binds exactly one remote host, Tab, pane, member and process
 identity. Its v1 JSON request carries `version`, `operation` and only the
-corresponding `id`, `after` or `post` fields. The Mac supplies the credential
-from memory. Client-supplied identity fields have no effect. The same 2 MiB
+corresponding `id`, `after`, `post` or `state` fields. The Mac supplies the
+credential from memory. Client-supplied identity fields have no effect. The same 2 MiB
 limit, recipient checks and reply schema apply as for local board requests.
 Reconnecting invalidates the old attachment, including when the process ID
 is unchanged. A late disconnect cannot revoke the replacement. Each attachment
@@ -342,9 +342,11 @@ the bridge and cleans up the private directory on normal shutdown.
 
 The remote member calls `python3 -I harbor_board.py --socket PATH OPERATION`.
 `read`, `ack` and `task` take a positional UUID. `pending` and `list` accept
-`--after UUID`. `post` reads the v1 BoardPost JSON object from stdin. Only
-the reply is written to stdout. Programs running under the same remote Unix
-account can access its private socket, so the bridge requires a trusted account.
+`--after UUID`. `post` reads the v1 BoardPost JSON object from stdin.
+`claude-state` reads one Claude Code hook JSON object from stdin and forwards
+only the minimal lifecycle fields described below. Only the reply is written
+to stdout. Programs running under the same remote Unix account can access its
+private socket, so the bridge requires a trusted account.
 
 ### Opt-in remote Claude Code task context
 
@@ -407,6 +409,73 @@ For a participant holding a review ticket, `judgeIDs` names the on-demand
 judges of that review. The SSH check draft includes them as proposed recipients.
 Removing a judge from the final recipients keeps that check private from them.
 Receiving a check does not issue a verdict ticket.
+
+### Remote Claude Code lifecycle state
+
+`claude-settings WORK_ID` installs the official hook configuration for nine
+events: `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`,
+`PermissionRequest`, `Notification`, `Stop`, `StopFailure` and `SessionEnd`.
+The existing task-context hook stays first on `UserPromptSubmit`; a second
+hook with timeout 2 seconds runs `claude-state` on every event. The state hook
+command carries the socket path but no work or member UUID. Harbor does not
+install this configuration globally and does not modify an existing CLI
+session. `claude-state` reads at most 2 MiB of hook JSON, rejects subagent
+events (`agent_id` present), empty or over-256-byte `session_id` values and
+unknown events, and ignores all errors without writing stdout or a non-zero
+exit status so Claude Code approvals are unaffected. The parent process name
+and start identity come from `/proc` on Linux or `ps` on POSIX hosts and must
+resolve to `claude` or `claude.exe`.
+
+Only these fields cross the private socket to the Mac in a `.state` request:
+
+```json
+{"version":1,"operation":"state","state":{
+  "session":"<sha256 of session_id, 64 lowercase hex>",
+  "kind":"start|working|toolActivity|permission|idle|notification|unknown|completed|rateLimit|ended",
+  "pid":1234,"start":"linux:<starttime>|posix:<lstart>","name":"claude"}}
+```
+
+Prompts, tool arguments, `cwd`, transcript paths and `error_details` are never
+forwarded. Hook mapping is `SessionStart` → `start`; `UserPromptSubmit` →
+`working`; `PreToolUse`/`PostToolUse` → `toolActivity`; `PermissionRequest` →
+`permission`; `Notification.idle_prompt` → `idle`; other permission or
+elicitation notifications → `permission`; other notifications → `notification`;
+`StopFailure.error=rate_limit` → `rateLimit` (other errors → `unknown`);
+`Stop` → `completed`; `Interrupt` → `unknown`; `SessionEnd` → `ended`.
+
+The Mac accepts `.state` only through the current SSH attachment credential
+after `hello`, only for a remote-bound member whose tool is `claude`, and only
+when the event validates. A remote CLI instance is identified by the hash of
+the current attachment process identity, member UUID, workspace channel UUID,
+session digest, PID, process start identity and lowercased executable name. A
+new instance must begin with `start`; events for a different or retired
+instance are rejected with `unauthorized`. Replacing an instance retires the
+previous identity (bounded in memory) and invalidates all tickets for that
+member. The initial `start` marks agent verification and leaves input `unknown`.
+`working` and `toolActivity` set `working`; `permission` sets `permission`;
+`idle` is accepted only from `unknown`; `notification` only clears `idle`;
+`completed` clears `working` to `unknown` and records a successful turn for
+cooldown recovery; `unknown` clears to `unknown`; `ended` is terminal except
+that one late `rateLimit` can still be recorded. `rateLimit` records at most
+one structured cooldown per instance and does not revive an ended process.
+Disconnecting or closing the attachment revokes the credential, clears the
+remote instance and marks input `ended`; a reconnected attachment has no
+inherited `hello`, verification, idle state or input permission and needs a
+fresh `start`. The retired-instance list is ephemeral and not persisted.
+
+Remote automatic dispatch is intentionally disabled. The Mac can observe local
+foreground process groups and PTY input generations, but it has no independent
+view of the remote foreground process or keystroke ownership: official hooks
+run as child processes of the remote CLI and report lifecycle only, and the
+user may type directly in the remote terminal while a turn or permission
+dialog is active. Harbor does not parse terminal text or infer remote input
+safety. Automatic notices and normal engine claims skip remote-bound members.
+The owner-confirmed manual offer remains available for remote members only when
+connected, contract-acknowledged, unpaused, not cooling down, and input is
+`unknown` or `idle`; it only copies a task-read command and never writes to the
+remote PTY. Status labels distinguish contract pending, input unverified,
+remote idle (no automatic input), working, awaiting permission, exited and
+unknown input.
 
 ## Local Claude Code events
 

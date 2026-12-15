@@ -255,8 +255,10 @@ public struct CollaborationEngine: Codable, Equatable {
                       assisting || work.kind == .discussion || work.kind == .review || run.failures[assignment.memberID,default:0] < work.retryLimit else { continue }
                 if ownerConfirmed {
                     guard member == assignment.memberID, state.connected, state.contractAcknowledged,
-                          !state.paused, !state.cooldown.active(at:now), state.input == .unknown else { continue }
-                } else if !state.canReceive(at:now) { continue }
+                          !state.paused, !state.cooldown.active(at:now),
+                          state.input == .unknown || state.input == .idle else { continue }
+                } else if graph.members.first(where:{ $0.id == assignment.memberID })?.binding?.hostID != nil
+                            || !state.canReceive(at:now) { continue }
                 let instructions=TaskInstructions(work:work,workspaceGoal:graph.goal,assignment:assignment)
                 var ticket = Ticket(workID:id,memberID:assignment.memberID,round:run.round,processIdentity:process,instructions:instructions)
                 if ownerConfirmed { ticket.ownerConfirmed = true }
@@ -281,6 +283,10 @@ public struct CollaborationEngine: Codable, Equatable {
         return claimed
     }
     public mutating func release(_ ticket:Ticket) { runs[ticket.workID]?.removeTickets { $0 == ticket } }
+    /// A replaced remote CLI instance cannot keep tickets issued to its predecessor.
+    mutating func invalidateTickets(for member:UUID) {
+        for id in Array(runs.keys) { runs[id]?.removeTickets { $0.memberID == member } }
+    }
     public mutating func invite(_ workID:UUID) throws {
         guard graph.work(workID)?.kind == .review,runs[workID]?.phase != .passed,
               runs[workID]?.humanReason != .blocker else { throw CollaborationError.invalidGraph }

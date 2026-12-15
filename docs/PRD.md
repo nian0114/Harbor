@@ -761,6 +761,8 @@ Mac 阅读抽屉的固定底栏显示置顶状态和原文行数。渲染和 Raw
 
 远端 Claude Code 可在新会话中按需启用[任务上下文](api/collaboration.md#opt-in-remote-claude-code-task-context)。用户明确提交 `Harbor task` 后，当前人工确认的任务及返工摘要会发送给所配置的模型服务。既有进程保留手动读取方式，SSH hello 不视为空闲信号。
 
+2026-12-15 远端 Claude Code 通过官方 Hook 同步最小生命周期状态（`start`、`working`、`toolActivity`、`permission`、`idle`、`notification`、`unknown`、`completed`、`rateLimit`、`ended`），只经当前 SSH 通道发送会话摘要及父 CLI 进程身份，不发送提示词、工具参数、工作目录或终端内容。状态绑定当前连接、成员、工作区和实际 CLI 实例；旧实例迟到事件拒绝，同名新进程使旧票据失效，断线或重连清空状态并要求重新 hello 与 start。由于 Mac 无法独立观察远端前台进程和输入归属，且官方 Hook 只报告生命周期，远端自动派发保持关闭；人工确认仅在已连接、契约已确认、无冷却且输入未知或空闲时可用，只复制读取命令而不向远端 PTY 写入或解析终端文本。
+
 当前任务单列本成员尚未确认的上游交付、返工和检查消息。成员处理后逐条回执，重读任务时保留已确认的证据，读取本身不会发送回执。
 
 2026-12-13 已绑定的普通 SSH 终端可在成员详情中显式连接和断开远端对讲机。远端用户需安装 [Python 3 助手](api/collaboration.md)，可复制当前通道的 hello 命令。连接使用原 SSH 会话的独立通道，保持原 PTY、工作目录及成员配置。断线、端点或绑定变化后重新确认。远端通信回执不授权自动输入。

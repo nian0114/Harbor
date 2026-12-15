@@ -28,10 +28,11 @@ public struct BoardTaskContext:Codable {
     public internal(set) var ownerRepairReason:String?
 }
 public struct BoardRPCRequest:Codable {
-    public enum Operation:String,Codable { case hello,status,list,pending,read,ack,post,task }
+    public enum Operation:String,Codable { case hello,status,list,pending,read,ack,post,task,state }
     public var version = 1
     public var operation:Operation,credential:CollaborationBoard.Credential
     public var post:BoardPost?,id:UUID?,after:UUID?
+    public var state:RemoteAgentStateEvent?
     public init(operation:Operation,credential:CollaborationBoard.Credential) { self.operation=operation; self.credential=credential }
 }
 public struct BoardRPCReply:Codable {
@@ -55,6 +56,7 @@ public final class BoardRPC {
                 if request.operation != .hello { try board.requireSSHHello(bound) }
             } else {
                 request = try JSONDecoder().decode(BoardRPCRequest.self,from:data)
+                if request.operation == .state { throw CollaborationError.unauthorized }
             }
             guard request.version == 1 else { throw CollaborationError.invalidMessage }
             var result = BoardRPCReply(ok:true),mutated = false
@@ -84,6 +86,9 @@ public final class BoardRPC {
             case .post:
                 guard let post = request.post else { throw CollaborationError.invalidMessage }
                 result.message = try board.post(post,credential:request.credential,at:Date()); mutated = true
+            case .state:
+                guard let state = request.state else { throw CollaborationError.invalidMessage }
+                mutated = try board.remoteState(state,credential:request.credential,at:Date())
             }
             reply = result; if mutated { didMutate?() }
         } catch {
@@ -106,11 +111,13 @@ private struct SSHBoardRequest:Decodable {
     let operation:BoardRPCRequest.Operation
     let id,after:UUID?
     let post:BoardPost?
+    let state:RemoteAgentStateEvent?
 
     func request(for credential:CollaborationBoard.Credential) throws -> BoardRPCRequest {
         guard version == 1,
               (post != nil) == (operation == .post),
               (id != nil) == [.task,.read,.ack].contains(operation),
+              (state != nil) == (operation == .state),
               after == nil || operation == .list || operation == .pending else {
             throw CollaborationError.invalidMessage
         }
@@ -118,6 +125,7 @@ private struct SSHBoardRequest:Decodable {
         request.id = id
         request.post = post
         request.after = after
+        request.state = state
         return request
     }
 }

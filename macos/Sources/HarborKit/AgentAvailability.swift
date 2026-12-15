@@ -66,8 +66,13 @@ public struct AgentAvailability: Codable, Equatable {
     public var connected = false,agentVerified = false,contractAcknowledged = false,paused = false
     public var input:Input = .unknown
     public var processIdentity:UUID?
+    public var remoteAgent:RemoteAgentInstance?
     public var cooldown = AgentCooldown()
     public init() {}
+    public func validate() throws {
+        try cooldown.validate()
+        if let remoteAgent { try remoteAgent.validate() }
+    }
     public func canReceive(at now:Date) -> Bool {
         connected && agentVerified && processIdentity != nil && contractAcknowledged && !paused && input == .idle && !cooldown.active(at:now)
     }
