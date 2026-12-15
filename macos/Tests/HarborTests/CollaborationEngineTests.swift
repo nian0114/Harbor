@@ -386,6 +386,46 @@ final class CollaborationEngineTests:XCTestCase {
         try complete(first[0],.pass,engine:&engine)
         XCTAssertEqual(try engine.claim(availability:states,at:now).count,1)
     }
+    func testFanInDownstreamCannotStartBeforeEveryUpstreamAndFillsConcurrencyAfterUnlock() throws {
+        var graph = CollaborationGraph()
+        graph.members = (0..<4).map { .init(name:"Member \($0)") }
+        var left = CollaborationGraph.Work(name:"Left"),right = CollaborationGraph.Work(name:"Right"),merge = CollaborationGraph.Work(name:"Merge")
+        left.assignments = [.init(memberID:graph.members[0].id)]
+        right.assignments = [.init(memberID:graph.members[1].id)]
+        merge.concurrency = 2
+        merge.assignments = graph.members[2...].map { .init(memberID:$0.id) }
+        graph.works = [left,right,merge]
+        graph.edges = [.init(from:left.id,to:merge.id),.init(from:right.id,to:merge.id)]
+        try graph.validate()
+        var engine = try CollaborationEngine(graph:graph); let states = availability(graph)
+        let upstream = try engine.claim(availability:states,at:now)
+        XCTAssertEqual(Set(upstream.map(\.workID)),Set([left.id,right.id]))
+        XCTAssertTrue(try engine.claim(availability:states,at:now).isEmpty)
+        try complete(try XCTUnwrap(upstream.first { $0.workID == left.id }),.pass,engine:&engine)
+        XCTAssertEqual(engine.runs[merge.id]?.phase,.waiting)
+        XCTAssertTrue(try engine.claim(availability:states,at:now).isEmpty)
+        try complete(try XCTUnwrap(upstream.first { $0.workID == right.id }),.pass,engine:&engine)
+        let downstream = try engine.claim(availability:states,at:now)
+        XCTAssertEqual(Set(downstream.map(\.workID)),[merge.id])
+        XCTAssertEqual(Set(downstream.map(\.memberID)),Set(graph.members[2...].map(\.id)))
+    }
+    func testReleasedTicketIsReclaimableWithoutCountingAsAFailure() throws {
+        var graph = CollaborationGraph()
+        graph.members = [.init(name:"Worker")]
+        var work = CollaborationGraph.Work(name:"Only work"); work.assignments = [.init(memberID:graph.members[0].id)]
+        graph.works = [work]
+        var engine = try CollaborationEngine(graph:graph); let states = availability(graph)
+        let first = try XCTUnwrap(try engine.claim(availability:states,at:now).first)
+        engine.release(first)
+        XCTAssertTrue(engine.runs[work.id]?.tickets.isEmpty == true)
+        let second = try XCTUnwrap(try engine.claim(availability:states,at:now).first)
+        XCTAssertNotEqual(first.id,second.id)
+        XCTAssertEqual(second.memberID,first.memberID)
+        XCTAssertEqual(engine.runs[work.id]?.failures[first.memberID,default:0],0,"Releasing work is not evidence of an Agent failure")
+        XCTAssertThrowsError(try complete(first,.pass,engine:&engine),"A released ticket cannot complete its replacement")
+        try complete(second,.pass,engine:&engine)
+        XCTAssertEqual(engine.runs[work.id]?.phase,.passed)
+    }
     func testDiscussionHasIndependentFiniteRoundsAndHumanDecisionCannotBeEmpty() throws {
         var graph = try CollaborationGraph.preset(.discussion)
         graph.works[0].concurrency = 3; graph.works[0].policy = .unanimous
