@@ -638,13 +638,28 @@ final class CollaborationWorkspace:NSObject {
             }
         }
         var observations:[UUID:AgentProcessObservation]=[:]
+        var retained:[UUID:AgentProcessObservation]=[:]
         processDeclarations=processDeclarations.filter { id,_ in editor.graph.members.contains { $0.id==id } }
         for member in editor.graph.members {
-            guard let binding=member.binding,binding.hostID == nil,let session=boundLeaf(binding)?.session else { processDeclarations[member.id]=nil;continue }
+            guard let binding=member.binding,binding.hostID == nil else { processDeclarations[member.id]=nil;continue }
+            let leaf=boundLeaf(binding)
+            guard let session=leaf?.session else {
+                if let claude=leaf as? AgentTermTab { claude.claudeHook?.setAmbiguity(false) }
+                processDeclarations[member.id]=nil;continue
+            }
             let processes=session.foregroundProcesses
             // Custom programs have no official adapter. Prepare their channel
             // for the real group leader only; input stays unverified either way.
             var candidate=member.tool == .custom ? processes.first : AgentProcessObservation.uniqueAgent(in:processes)
+            if member.tool != .custom,candidate?.suggestedTool != member.tool { candidate=nil }
+            let ambiguous=member.tool != .custom && processes.filter { $0.suggestedTool != nil }.count > 1
+            if let claude=leaf as? AgentTermTab { claude.claudeHook?.setAmbiguity(ambiguous) }
+            if candidate == nil,let prior=localRuntime.attachments[member.id],prior.binding == binding,
+               let original=AgentProcessObservation.existingAgent(in:processes,identity:prior.processIdentity),
+               original.suggestedTool == member.tool {
+                retained[member.id]=original
+                continue
+            }
             if candidate != nil { processDeclarations[member.id]=nil }
             else if let declaration=processDeclarations[member.id],declaration.matches(member:member,processes:processes) { candidate=declaration.observation }
             else { processDeclarations[member.id]=nil }
@@ -652,7 +667,14 @@ final class CollaborationWorkspace:NSObject {
             observations[member.id]=observation
         }
         do {
-            try localRuntime.synchronize(observations)
+            // A transient second CLI must not revoke the original's hello or permit PTY input.
+            try localRuntime.synchronize(observations.merging(retained) { current,_ in current })
+            for (id,original) in retained {
+                guard var state=board.snapshot.availability[id],state.processIdentity == original.identity,
+                      state.input == .idle else { continue }
+                state.input = .unknown
+                try board.updateAvailability(member:id,state,at:Date())
+            }
             let active = Set(localRuntime.attachments.values.map(\.directory))
             sentNotices = sentNotices.filter { active.contains($0.key) }
             var idleMembers = [UUID]()

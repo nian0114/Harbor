@@ -56,6 +56,12 @@ final class ClaudeHookTests: XCTestCase {
         let first=try XCTUnwrap(hook.beginPaste(generation:1) { true })
         XCTAssertTrue(hook.submitPaste(first) { true })
         XCTAssertFalse(hook.submitPaste(first) { XCTFail(); return true })
+        send(.unknown)
+        send(.idle)
+        let cancelled=try XCTUnwrap(hook.beginPaste(generation:1) { true })
+        hook.setAmbiguity(true)
+        XCTAssertFalse(hook.submitPaste(cancelled) { XCTFail(); return true })
+        hook.setAmbiguity(false)
         for kind in [ClaudeHookEvent.Kind.permission,.working,.notification,.rateLimit,.ended] {
             send(.unknown)
             send(.idle)
@@ -87,6 +93,17 @@ final class ClaudeHookTests: XCTestCase {
         send(.idle)
         XCTAssertEqual(sample(),.idle)
         XCTAssertEqual(sample(1),.unknown)
+        send(.idle)
+        XCTAssertEqual(sample(1),.idle)
+        hook.setAmbiguity(true)
+        XCTAssertEqual(sample(1),.unknown)
+        send(.idle)
+        XCTAssertEqual(sample(1),.unknown)
+        hook.setAmbiguity(false)
+        send(.idle)
+        XCTAssertEqual(sample(1),.idle)
+        hook.setAmbiguity(false)
+        XCTAssertEqual(sample(1),.idle)
         send(.rateLimit)
         XCTAssertEqual(hook.sample(process,inputGeneration:1)?.limit?.source,.structured)
         send(.completed)
@@ -500,10 +517,14 @@ final class ClaudeHookTests: XCTestCase {
                 let attachment = try XCTUnwrap(runtime.attachments[member.id])
                 expectedLine = attachment.noticeText(notice)
                 let prompt = Data(try XCTUnwrap(attachment.claudeNoticeLine(notice)).utf8)
-                XCTAssertEqual(prompt.withUnsafeBytes { write(master,$0.baseAddress,prompt.count) },prompt.count)
+                let paste = prompt.dropLast()
+                XCTAssertEqual(paste.withUnsafeBytes { write(master,$0.baseAddress,paste.count) },paste.count)
                 XCTAssertNil(try board.notice(member:member.id,process:process.identity,manual:false,alreadySent:[notice],at:Date()))
                 generation += 1
                 XCTAssertNotEqual(hook.sample(process,inputGeneration:generation)?.input,.idle)
+                // Match the owner: send Return separately so Claude submits the paste.
+                Thread.sleep(forTimeInterval:0.2)
+                XCTAssertEqual(write(master,"\r",1),1)
             }
             if let permissionSince {
                 guard state == .permission else { return XCTFail("Permission wait cleared without a decision") }

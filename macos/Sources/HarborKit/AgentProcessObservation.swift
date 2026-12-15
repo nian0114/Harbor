@@ -30,4 +30,8 @@ public struct AgentProcessObservation:Equatable {
         let candidates=processes.filter { $0.suggestedTool != nil }
         guard candidates.count == 1 else { return nil }; return candidates[0]
     }
+    /// For continuity of an existing board attachment only. Never selects an input target.
+    public static func existingAgent(in processes:[Self],identity:UUID) -> Self? {
+        processes.first { $0.suggestedTool != nil && $0.identity == identity }
+    }
 }
