@@ -481,27 +481,31 @@ can be classified correctly.
 
 For the contiguous channel stream, the Mac processes one sequence at a time.
 Events ahead of a missing sequence are held in a bounded, per-member reorder
-buffer of at most 64 distinct sequences, regardless of whether their instance
-has been seen. A future event from an unseen instance remains pending and makes
-input unassignable; it becomes eligible when that instance's `start` arrives
-through the sequence stream, or its identity is identified from a stale channel
-position. Events from a known retired instance are consumed when they are the
-next sequence, preventing an old-instance event from stranding newer events on
-the shared channel. A retired event beyond the next sequence is ignored without
-occupying the buffer, so it cannot manufacture a false gap. When the head event
-is applied, the Mac continues consuming any contiguous pending events in one
-transition.
+buffer of at most 64 distinct positions and never more than 64 positions beyond
+the last applied sequence, regardless of whether their instance is current,
+unknown or retired. A future event from an unseen instance remains pending and
+makes input unassignable; it becomes eligible when that instance's `start`
+arrives through the sequence stream, or its identity is identified from a stale
+channel position.
+
+An early event from a retired instance occupies its real channel position and is
+rechecked when that position becomes contiguous. Consuming it keeps the channel
+sequence continuous, but its current identity classification prevents any
+lifecycle change. An exact retired duplicate is discarded; a payload conflict at
+the same sequence or an event outside the reorder window is not silently
+skipped and puts the channel into recovery. When any head event is applied, the
+Mac continues consuming contiguous pending events in one transition.
 
 A new `start` beyond the next sequence is an explicit resynchronization point.
 The Mac seeks to that start, records identities held below it as known
-non-current, preserves pending events at or above it, and applies the start in
-the normal instance state machine. A duplicate buffered event is dropped. A
-conflicting event at the same sequence, or a buffer overflow, marks ordering as
-lost, drops pending events and ignores same-stream events until a fresh `start`
-or reconnect supplies a new baseline. The applied sequence, pending events,
-gap/lost flags, replay filter and retired identities are ephemeral and are
-cleared by reconnect, revoke or an identity change; a same-instance `start` is
-ordered like any other same-instance event.
+non-current, preserves pending events at or above it when they remain inside the
+reorder window, and applies the start in the normal instance state machine. A
+duplicate buffered event is dropped. A conflicting event at the same sequence,
+or a buffer overflow, marks ordering as lost, drops pending events and ignores
+same-stream events until a fresh `start` or reconnect supplies a new baseline.
+The applied sequence, pending events, gap/lost flags, replay filter and retired
+identities are ephemeral and are cleared by reconnect, revoke or an identity
+change; a same-instance `start` is ordered like any other same-instance event.
 
 The initial `start` marks agent verification and leaves input `unknown`.
 `working` and `toolActivity` set `working` from any non-ended state;
