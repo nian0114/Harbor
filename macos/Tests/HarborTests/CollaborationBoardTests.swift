@@ -614,6 +614,29 @@ final class CollaborationBoardTests:XCTestCase {
         _ = try board.post(delivery,credential:backup,at:recovered)
         XCTAssertEqual(board.snapshot.engine.runs[first.workID]?.phase,.passed)
     }
+    func testAutomaticScheduleIssuesTicketsOnlyWhenAutomaticModeIsEnabled() throws {
+        var (graph,_,board,_) = try fixture()
+        defer { board.close() }
+        graph.works[0].assignments=[.init(memberID:graph.members[0].id)]
+        try board.updateGraph(graph)
+        XCTAssertTrue(try board.advanceAutomaticSchedule(at:now).isEmpty)
+        XCTAssertTrue(board.snapshot.engine.runs.values.allSatisfy { $0.tickets.isEmpty })
+        try board.setAutomatic(true)
+        let tickets = try board.advanceAutomaticSchedule(at:now)
+        XCTAssertEqual(tickets.map(\.memberID),[graph.members[0].id])
+        XCTAssertEqual(board.snapshot.engine.runs[graph.works[0].id]?.tickets,tickets)
+        XCTAssertTrue(try board.advanceAutomaticSchedule(at:now).isEmpty)
+    }
+    func testAutomaticScheduleNeverIssuesTicketsToRemoteMembers() throws {
+        var (graph,_,board,_) = try fixture()
+        defer { board.close() }
+        graph.members[0].binding = .init(tabID:UUID(),paneID:UUID(),hostID:"remote-fixture")
+        graph.works[0].assignments=[.init(memberID:graph.members[0].id)]
+        try board.updateGraph(graph)
+        try board.setAutomatic(true)
+        XCTAssertTrue(try board.advanceAutomaticSchedule(at:now).isEmpty)
+        XCTAssertTrue(board.snapshot.engine.runs.values.allSatisfy { $0.tickets.isEmpty })
+    }
     func testCompletedTurnResetsOnlyBackoffForCurrentProcess() throws {
         let (graph,_,board,_) = try fixture()
         let id = graph.members[0].id
