@@ -94,6 +94,9 @@ when a replacement receives a new ticket. Unused concurrency does not create
 additional required results. The dispatch history retains both tickets.
 When a different executor takes over, the previous executor's blocked result
 leaves the current result set. Its original board message remains available.
+Explicitly releasing a live ticket does not count as an Agent failure. Submitted
+results and dispatch history remain, while the work returns to waiting once no
+live ticket remains; the same round may issue a replacement ticket.
 
 Review collects every primary result, in batches if necessary. All pass accepts;
 all fail returns to the referenced/configured responsible work without asking a
@@ -132,6 +135,12 @@ draft/version, excluding other members' drafts and all launch credentials.
 returns the current preview. Current and historical rounds retain their dispatch
 records even after completion or release. Optional instruction/history fields
 keep existing schema-1 snapshots decodable; restart still revokes live claims.
+
+Automatic scheduling is level-triggered. While automatic mode is enabled, the
+native owner re-evaluates claims after each runtime observation, so the last
+upstream pass, ticket release or cooldown expiry can dispatch without waiting
+for another idle notice. Manual mode still requires explicit confirmation, and
+remote members never receive automatic claims.
 
 For an active ticket, `deliveryTargets` lists direct successors in graph order.
 `repairTarget` identifies the configured return destination when present.
@@ -846,9 +855,11 @@ the inspector or disturbing its field editor. View contract/copy initialization
 instructions allow explicit setup while input-idle adapters remain incomplete;
 preparing files does not type into a terminal, invoke a model, or claim readiness.
 
-The native editor and local durable CLI/socket exist, but are not yet a live
-collaboration runner. Safe PTY dispatch, remote board forwarding/startup, live
-remote environment tests and complete runtime navigation remain subsequent layers.
+The native editor and local durable CLI/socket are live for manually confirmed
+local Claude PTYs and level-triggered local automatic dispatch. Remote board
+forwarding, manual ticket confirmation and reconnected pending replay are live;
+remote automatic PTY input remains disabled until input ownership can be
+independently verified.
 Selected native connections expose draggable source and destination handles.
 Dragging previews without graph mutation; dropping on a work commits one atomic
 `reconnect`/`reconnectRework` edit and Undo reverses it once. Invalid DAG cycles,
