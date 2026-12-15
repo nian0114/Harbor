@@ -497,15 +497,22 @@ skipped and puts the channel into recovery. When any head event is applied, the
 Mac continues consuming contiguous pending events in one transition.
 
 A new `start` beyond the next sequence is an explicit resynchronization point.
-The Mac seeks to that start, records identities held below it as known
-non-current, preserves pending events at or above it when they remain inside the
-reorder window, and applies the start in the normal instance state machine. A
-duplicate buffered event is dropped. A conflicting event at the same sequence,
-or a buffer overflow, marks ordering as lost, drops pending events and ignores
-same-stream events until a fresh `start` or reconnect supplies a new baseline.
-The applied sequence, pending events, gap/lost flags, replay filter and retired
-identities are ephemeral and are cleared by reconnect, revoke or an identity
-change; a same-instance `start` is ordered like any other same-instance event.
+When the channel is not already in recovery, the Mac seeks to that start,
+records identities held below it as known non-current, preserves pending events
+at or above it when they remain inside the reorder window, and applies the start
+in the normal instance state machine. A duplicate buffered event is dropped. A
+conflicting event at the same sequence, a buffer overflow or an event outside
+the reorder window marks ordering as lost, drops pending events and records the
+highest sequence that was discarded or otherwise observed unreliably. While that
+protection is active, later events may raise the high-water mark but cannot
+change lifecycle state. A new-instance `start` clears the protection only when
+its sequence is above that mark; a same-instance, retired or lower/equal start
+cannot claim to supersede events that were already discarded. The mark is reset
+by an accepted resynchronizing start or cleared by reconnect, revoke or an
+identity change.
+The applied sequence, pending events, gap/lost flags, unreliable high-water mark,
+replay filter and retired identities are ephemeral; a same-instance `start` is
+ordered like any other same-instance event.
 
 The initial `start` marks agent verification and leaves input `unknown`.
 `working` and `toolActivity` set `working` from any non-ended state;

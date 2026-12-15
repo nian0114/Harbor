@@ -946,4 +946,97 @@ final class RemoteClaudeStateTests:XCTestCase {
         XCTAssertTrue(board.snapshot.engine.runs.values.contains { run in run.tickets.contains { $0.id == ticket.id } })
         XCTAssertNil(try board.manualOffer(member:member,process:process,at:now))
     }
+
+    func testLostRemoteOrderingIgnoresStartsOlderThanHighestLostSequence() throws {
+        let (_,board,member,process,credential) = try remoteFixture()
+        XCTAssertTrue(try board.remoteState(event(.start,pid:101,sequence:1),credential:credential,at:now))
+        XCTAssertTrue(try board.remoteState(event(.permission,pid:202,sequence:66),credential:credential,at:now))
+        var state=try XCTUnwrap(board.snapshot.availability[member])
+        XCTAssertEqual(state.remoteAgent?.pid,101)
+        XCTAssertEqual(state.remoteOrderingGap,true)
+        XCTAssertNil(try board.manualOffer(member:member,process:process,at:now))
+        // seq65 cannot prove it is newer than the discarded seq66.
+        XCTAssertFalse(try board.remoteState(event(.start,pid:202,sequence:65),credential:credential,at:now))
+        state=try XCTUnwrap(board.snapshot.availability[member])
+        XCTAssertEqual(state.remoteAgent?.pid,101)
+        XCTAssertEqual(state.remoteOrderingGap,true)
+        XCTAssertNil(try board.manualOffer(member:member,process:process,at:now))
+        XCTAssertTrue(try board.remoteState(event(.start,pid:202,sequence:67),credential:credential,at:now))
+        state=try XCTUnwrap(board.snapshot.availability[member])
+        XCTAssertEqual(state.remoteAgent?.pid,202)
+        XCTAssertEqual(state.input,.unknown)
+        XCTAssertNotEqual(state.remoteOrderingGap,true)
+        XCTAssertNotNil(try board.manualOffer(member:member,process:process,at:now))
+    }
+
+    func testLaterUnreliableEventsRaiseTheResynchronizationHighWaterMark() throws {
+        let (_,board,member,process,credential) = try remoteFixture()
+        XCTAssertTrue(try board.remoteState(event(.start,pid:101,sequence:1),credential:credential,at:now))
+        XCTAssertTrue(try board.remoteState(event(.permission,pid:202,sequence:66),credential:credential,at:now))
+        XCTAssertFalse(try board.remoteState(event(.working,pid:101,sequence:100),credential:credential,at:now))
+        XCTAssertEqual(board.snapshot.availability[member]?.remoteOrderingGap,true)
+        XCTAssertFalse(try board.remoteState(event(.start,pid:202,sequence:67),credential:credential,at:now))
+        XCTAssertEqual(board.snapshot.availability[member]?.remoteAgent?.pid,101)
+        XCTAssertTrue(try board.remoteState(event(.start,pid:303,sequence:101),credential:credential,at:now))
+        let state=try XCTUnwrap(board.snapshot.availability[member])
+        XCTAssertEqual(state.remoteAgent?.pid,303)
+        XCTAssertNotEqual(state.remoteOrderingGap,true)
+        XCTAssertNotNil(try board.manualOffer(member:member,process:process,at:now))
+    }
+
+    func testConflictingSequenceCannotBeRecoveredByCurrentOrOlderStart() throws {
+        let (_,board,member,process,credential) = try remoteFixture()
+        XCTAssertTrue(try board.remoteState(event(.start,pid:101,sequence:1),credential:credential,at:now))
+        XCTAssertTrue(try board.remoteState(event(.permission,pid:202,sequence:3),credential:credential,at:now))
+        XCTAssertTrue(try board.remoteState(event(.working,pid:202,sequence:3),credential:credential,at:now))
+        XCTAssertEqual(board.snapshot.availability[member]?.remoteOrderingGap,true)
+        XCTAssertFalse(try board.remoteState(event(.start,pid:101,sequence:4),credential:credential,at:now))
+        XCTAssertEqual(board.snapshot.availability[member]?.remoteAgent?.pid,101)
+        XCTAssertNil(try board.manualOffer(member:member,process:process,at:now))
+        XCTAssertTrue(try board.remoteState(event(.start,pid:202,sequence:5),credential:credential,at:now))
+        let state=try XCTUnwrap(board.snapshot.availability[member])
+        XCTAssertEqual(state.remoteAgent?.pid,202)
+        XCTAssertNotEqual(state.remoteOrderingGap,true)
+    }
+
+    func testRetiredIdentityCannotResynchronizeAfterRemoteOrderingLoss() throws {
+        let (_,board,member,process,credential) = try remoteFixture()
+        XCTAssertTrue(try board.remoteState(event(.start,pid:101,sequence:1),credential:credential,at:now))
+        XCTAssertTrue(try board.remoteState(event(.start,pid:202,sequence:2),credential:credential,at:now))
+        XCTAssertTrue(try board.remoteState(event(.permission,pid:303,sequence:67),credential:credential,at:now))
+        XCTAssertFalse(try board.remoteState(event(.start,pid:101,sequence:68),credential:credential,at:now))
+        let state=try XCTUnwrap(board.snapshot.availability[member])
+        XCTAssertEqual(state.remoteAgent?.pid,202)
+        XCTAssertEqual(state.remoteOrderingGap,true)
+        XCTAssertNil(try board.manualOffer(member:member,process:process,at:now))
+        XCTAssertTrue(try board.remoteState(event(.start,pid:303,sequence:69),credential:credential,at:now))
+        XCTAssertNotNil(board.snapshot.availability[member]?.remoteAgent?.id)
+    }
+
+    func testDuplicateCurrentStartCannotResynchronizeAfterRemoteOrderingLoss() throws {
+        let (_,board,member,_,credential) = try remoteFixture()
+        XCTAssertTrue(try board.remoteState(event(.start,pid:101,sequence:1),credential:credential,at:now))
+        XCTAssertTrue(try board.remoteState(event(.permission,pid:202,sequence:66),credential:credential,at:now))
+        XCTAssertFalse(try board.remoteState(event(.start,pid:101,sequence:67),credential:credential,at:now))
+        XCTAssertEqual(board.snapshot.availability[member]?.remoteOrderingGap,true)
+        XCTAssertTrue(try board.remoteState(event(.start,pid:202,sequence:68),credential:credential,at:now))
+        XCTAssertNotEqual(board.snapshot.availability[member]?.remoteOrderingGap,true)
+    }
+
+    func testAuthenticatedSSHReconnectClearsRemoteOrderingProtection() throws {
+        let (graph,board,member,_,credential) = try remoteFixture()
+        let binding = try XCTUnwrap(graph.members[0].binding)
+        XCTAssertTrue(try board.remoteState(event(.start,pid:101,sequence:1),credential:credential,at:now))
+        XCTAssertTrue(try board.remoteState(event(.permission,pid:202,sequence:66),credential:credential,at:now))
+        XCTAssertEqual(board.snapshot.availability[member]?.remoteOrderingGap,true)
+        try board.disconnectSSH(credential)
+        let replacementProcess = UUID()
+        let replacement = try board.registerSSH(member:member,binding:binding,process:replacementProcess)
+        try board.hello(replacement)
+        XCTAssertTrue(try board.remoteState(event(.start,pid:101,sequence:1),credential:replacement,at:now))
+        let state=try XCTUnwrap(board.snapshot.availability[member])
+        XCTAssertEqual(state.remoteAgent?.pid,101)
+        XCTAssertNotEqual(state.remoteOrderingGap,true)
+        XCTAssertNotNil(try board.manualOffer(member:member,process:replacementProcess,at:now))
+    }
 }
