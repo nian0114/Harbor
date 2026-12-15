@@ -517,6 +517,13 @@ public final class CollaborationBoard {
     public func claim(at now:Date) throws -> [CollaborationEngine.Ticket] {
         lock.lock(); defer { lock.unlock() }; return try commit { try $0.engine.claim(availability:$0.availability,at:now) }
     }
+    /// Level-triggered production scheduling. Manual mode deliberately does not
+    /// claim here: a ticket is evidence of work dispatch, not merely an offer.
+    @discardableResult public func advanceAutomaticSchedule(at now:Date) throws -> [CollaborationEngine.Ticket] {
+        lock.lock(); defer { lock.unlock() }
+        guard !closed,state.automatic else { return [] }
+        return try commit { try $0.engine.claim(availability:$0.availability,at:now) }
+    }
 
     public func setAutomatic(_ enabled:Bool) throws {
         lock.lock(); defer { lock.unlock() }

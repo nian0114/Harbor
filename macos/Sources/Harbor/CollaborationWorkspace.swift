@@ -699,6 +699,9 @@ final class CollaborationWorkspace:NSObject {
                 }
                 if input == .idle { idleMembers.append(member.id) }
             }
+            // Ready work must be level-triggered: waiting for one member's idle
+            // edge can leave downstream unlocks and human gates permanently stale.
+            try board.advanceAutomaticSchedule(at:Date())
             // A later member's 429 can free a slot for an earlier idle member.
             if board.snapshot.automatic {
                 for id in idleMembers { try deliverNotice(id,manual:false) }
