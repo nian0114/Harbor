@@ -67,6 +67,10 @@ public struct AgentAvailability: Codable, Equatable {
     public var input:Input = .unknown
     public var processIdentity:UUID?
     public var remoteAgent:RemoteAgentInstance?
+    /// Set when a lifecycle sequence gap makes the remote input state
+    /// uncertain. New automatic and manual assignments stay blocked until a
+    /// fresh start or reconnect supplies a complete state transition.
+    public var remoteOrderingGap:Bool?
     public var cooldown = AgentCooldown()
     public init() {}
     public func validate() throws {

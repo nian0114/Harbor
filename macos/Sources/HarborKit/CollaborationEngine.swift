@@ -255,7 +255,7 @@ public struct CollaborationEngine: Codable, Equatable {
                       assisting || work.kind == .discussion || work.kind == .review || run.failures[assignment.memberID,default:0] < work.retryLimit else { continue }
                 if ownerConfirmed {
                     guard member == assignment.memberID, state.connected, state.contractAcknowledged,
-                          !state.paused, !state.cooldown.active(at:now),
+                          !state.paused, !state.cooldown.active(at:now), state.remoteOrderingGap != true,
                           state.input == .unknown || state.input == .idle else { continue }
                 } else if graph.members.first(where:{ $0.id == assignment.memberID })?.binding?.hostID != nil
                             || !state.canReceive(at:now) { continue }

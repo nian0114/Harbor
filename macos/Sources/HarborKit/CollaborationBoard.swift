@@ -109,11 +109,23 @@ public final class CollaborationBoard {
     private var state:CollaborationBoardSnapshot
     private var credentials:[UUID:Credential] = [:]
     private var manualPreviews:[UUID:UUID] = [:]
-    private var remoteSequence:[UUID:Int64] = [:]
+    private struct PendingRemoteState {
+        let event:RemoteAgentStateEvent
+        let instance:RemoteAgentInstance
+        let at:Date
+    }
+    static let remoteReorderLimit = 64
+    private var remoteApplied:[UUID:Int64] = [:]
+    private var remotePending:[UUID:[Int64:PendingRemoteState]] = [:]
+    private var remoteLost:Set<UUID> = []
     private var remoteReplay:[UUID:RemoteInstanceReplayFilter] = [:]
     private var remoteLimited:[UUID:UUID] = [:]
     private var closed = false
     public var snapshot:CollaborationBoardSnapshot { lock.lock(); defer { lock.unlock() }; return state }
+    var remotePendingEventCount:Int {
+        lock.lock(); defer { lock.unlock() }
+        return remotePending.values.reduce(0) { $0 + $1.count }
+    }
     public init(directory:URL,initialGraph:CollaborationGraph) throws {
         storage = CollaborationBoardStorage(directory:directory)
         try storage.takeOwnership()
@@ -123,7 +135,7 @@ public final class CollaborationBoard {
         for id in state.availability.keys {
             state.availability[id]?.connected = false; state.availability[id]?.agentVerified = false
             state.availability[id]?.contractAcknowledged = false; state.availability[id]?.input = .unknown; state.availability[id]?.processIdentity = nil
-            state.availability[id]?.remoteAgent = nil
+            state.availability[id]?.remoteAgent = nil; state.availability[id]?.remoteOrderingGap = nil
         }
         state.engine.reconcile(availability:state.availability,at:Date()); try storage.write(state)
     }
@@ -149,7 +161,7 @@ public final class CollaborationBoard {
         let credential = Credential(channel:state.engine.graph.id,memberID:member,processIdentity:process,token:token)
         try commit { snapshot in
             var availability = snapshot.availability[member] ?? AgentAvailability()
-            if availability.processIdentity != process { availability.connected = false; availability.agentVerified = false; availability.input = .unknown; availability.remoteAgent = nil }
+            if availability.processIdentity != process { availability.connected = false; availability.agentVerified = false; availability.input = .unknown; availability.remoteAgent = nil; availability.remoteOrderingGap = nil }
             availability.processIdentity = process; availability.contractAcknowledged = false
             snapshot.availability[member] = availability
             snapshot.engine.reconcile(availability:snapshot.availability,at:Date())
@@ -168,7 +180,7 @@ public final class CollaborationBoard {
             observation.connected = true
             observation.processIdentity = process
             try updateAvailability(member:member,observation,at:Date())
-            remoteSequence[member] = nil; remoteReplay[member] = nil; remoteLimited[member] = nil
+            remoteApplied[member] = nil; remotePending[member] = nil; remoteLost.remove(member); remoteReplay[member] = nil; remoteLimited[member] = nil
             return credential
         } catch {
             try? revoke(member:member)
@@ -205,12 +217,13 @@ public final class CollaborationBoard {
     /// A storage fault must never keep an exited/rebound process authorized.
     public func revoke(member:UUID) throws {
         lock.lock(); defer { lock.unlock() }; credentials[member]=nil
-        remoteSequence[member] = nil; remoteReplay[member] = nil; remoteLimited[member] = nil
+        remoteApplied[member] = nil; remotePending[member] = nil; remoteLost.remove(member); remoteReplay[member] = nil; remoteLimited[member] = nil
         guard state.engine.graph.members.contains(where:{ $0.id == member }) else { return }
         try commit { snapshot in
             snapshot.availability[member]?.connected=false; snapshot.availability[member]?.agentVerified=false
             snapshot.availability[member]?.contractAcknowledged=false; snapshot.availability[member]?.processIdentity=nil
             snapshot.availability[member]?.input = .ended; snapshot.availability[member]?.remoteAgent=nil
+            snapshot.availability[member]?.remoteOrderingGap=nil
             snapshot.engine.reconcile(availability:snapshot.availability,at:Date())
         }
     }
@@ -246,80 +259,147 @@ public final class CollaborationBoard {
         }
         guard let availability = state.availability[memberID],
               availability.processIdentity == credential.processIdentity else { throw CollaborationError.unauthorized }
-        // The hook helper stamps each observation with a monotonic sequence.
-        // Delivery order is never trusted: a delayed or replayed event that is
-        // not newer than the last accepted one cannot change state or identity.
-        guard event.sequence > (remoteSequence[memberID] ?? 0) else { return false }
         let previous = availability.remoteAgent
         let isNew = previous?.id != instance.id
+        let applied = remoteApplied[memberID] ?? 0
         if isNew {
+            // A stale event from a replaced instance is ignored. A newer
+            // non-start event cannot reactivate it.
+            guard event.sequence > applied else { return false }
             guard event.kind == .start else { throw CollaborationError.unauthorized }
             var replay = remoteReplay[memberID] ?? RemoteInstanceReplayFilter()
             if replay.contains(instance.id) { throw CollaborationError.unauthorized }
             if let previous { replay.insert(previous.id) }
-            remoteReplay[memberID] = replay
-        }
-        if !isNew, availability.input == .ended, event.kind != .rateLimit {
-            remoteSequence[memberID] = event.sequence
-            return false
-        }
-        var next = availability, changed = false
-        var nextLimited = remoteLimited[memberID]
-        if isNew {
+            var next = availability
             next.remoteAgent = instance; next.agentVerified = true; next.input = .unknown
-            nextLimited = nil; changed = true
-        } else {
-            switch event.kind {
-            case .start:
-                if next.input == .idle { next.input = .unknown; changed = true }
-            case .working:
-                nextLimited = nil
-                if next.input != .working { next.input = .working; changed = true }
-                if !next.agentVerified { next.agentVerified = true; changed = true }
-            case .toolActivity:
-                if next.input != .working { next.input = .working; changed = true }
-            case .permission:
-                if next.input != .permission { next.input = .permission; changed = true }
-            case .notification:
-                if next.input == .idle { next.input = .unknown; changed = true }
-            case .idle:
-                if next.input == .unknown { next.input = .idle; changed = true }
-            case .unknown:
-                if next.input != .unknown { next.input = .unknown; changed = true }
-            case .completed:
-                // A completion proves only the current working turn ended. It
-                // never clears a permission wait: without a turn identifier a
-                // delayed Stop from the previous turn is indistinguishable from
-                // a fresh one, so permission is released only by a newer prompt,
-                // tool activity, interrupt or session end.
-                if next.input == .working {
-                    let before = next.cooldown
-                    next.cooldown.successfulRequest(at:now)
-                    if next.cooldown != before { changed = true }
-                    next.input = .unknown; changed = true
-                }
-            case .rateLimit:
-                if nextLimited != instance.id {
-                    let limit = AgentRateLimitEvent(id:UUID().uuidString,at:now,source:.structured)
-                    if next.cooldown.observe(limit,estimate:member.launch.estimatedCooldownSeconds) { changed = true }
-                    nextLimited = instance.id
-                }
-                if next.input != .ended, next.input != .unknown { next.input = .unknown; changed = true }
-            case .ended:
-                if next.input != .ended { next.input = .ended; changed = true }
-            }
-        }
-        let invalidateOld = isNew && previous != nil
-        if changed || invalidateOld {
+            next.remoteOrderingGap = nil
             try commit { snapshot in
                 snapshot.availability[memberID] = next
-                if invalidateOld { snapshot.engine.invalidateTickets(for:memberID) }
+                if previous != nil { snapshot.engine.invalidateTickets(for:memberID) }
+                snapshot.engine.reconcile(availability:snapshot.availability,at:now)
+            }
+            remoteReplay[memberID] = replay
+            remoteApplied[memberID] = event.sequence
+            remotePending[memberID] = nil
+            remoteLost.remove(memberID)
+            remoteLimited[memberID] = nil
+            return true
+        }
+        // A sequence is only a delivery-order key. Events are applied in
+        // contiguous sequence order, so a gap never lets a newer event erase a
+        // delayed permission or terminal state.
+        guard event.sequence > applied else { return false }
+        guard !remoteLost.contains(memberID) else { return false }
+        if let waiting = remotePending[memberID]?[event.sequence] {
+            if waiting.event == event { return false }
+            try markRemoteOrderingLost(memberID:memberID, availability:availability, at:now)
+            return true
+        }
+        let pending = PendingRemoteState(event:event,instance:instance,at:now)
+        if event.sequence == applied + 1 {
+            var pendingMap = remotePending[memberID] ?? [:]
+            var batch = [pending]
+            var nextSequence = event.sequence + 1
+            while let item = pendingMap[nextSequence] {
+                batch.append(item); pendingMap[nextSequence] = nil; nextSequence += 1
+            }
+            var next = availability, nextLimited = remoteLimited[memberID]
+            var changed = false
+            for item in batch {
+                if remoteTransition(item.event,instance:item.instance,member:member,
+                                    next:&next,limited:&nextLimited,at:item.at) { changed = true }
+            }
+            let gap = !pendingMap.isEmpty
+            let gapChanged = (next.remoteOrderingGap == true) != gap
+            next.remoteOrderingGap = gap ? true : nil
+            if changed || gapChanged {
+                try commit { snapshot in
+                    snapshot.availability[memberID] = next
+                    snapshot.engine.reconcile(availability:snapshot.availability,at:now)
+                }
+            }
+            remoteApplied[memberID] = batch.last?.event.sequence ?? event.sequence
+            remotePending[memberID] = pendingMap.isEmpty ? nil : pendingMap
+            if let nextLimited { remoteLimited[memberID] = nextLimited } else { remoteLimited[memberID] = nil }
+            return changed || gapChanged
+        }
+        var pendingMap = remotePending[memberID] ?? [:]
+        pendingMap[event.sequence] = pending
+        guard pendingMap.count <= Self.remoteReorderLimit else {
+            try markRemoteOrderingLost(memberID:memberID, availability:availability, at:now)
+            return true
+        }
+        var next = availability
+        let changed = next.remoteOrderingGap != true
+        next.remoteOrderingGap = true
+        if changed {
+            try commit { snapshot in
+                snapshot.availability[memberID] = next
                 snapshot.engine.reconcile(availability:snapshot.availability,at:now)
             }
         }
-        remoteSequence[memberID] = event.sequence
-        if let nextLimited { remoteLimited[memberID] = nextLimited } else { remoteLimited[memberID] = nil }
-        return changed || invalidateOld
+        remotePending[memberID] = pendingMap
+        return changed
+    }
+    /// A gap that cannot be filled without dropping events makes the remote
+    /// input state unreliable. Keep the last known state for display, but
+    /// block new assignments until a fresh start or reconnect.
+    private func markRemoteOrderingLost(memberID:UUID,availability:AgentAvailability,at now:Date) throws {
+        remotePending[memberID] = nil
+        remoteLost.insert(memberID)
+        guard availability.remoteOrderingGap != true else { return }
+        var next = availability
+        next.remoteOrderingGap = true
+        try commit { snapshot in
+            snapshot.availability[memberID] = next
+            snapshot.engine.reconcile(availability:snapshot.availability,at:now)
+        }
+    }
+    private func remoteTransition(_ event:RemoteAgentStateEvent,instance:RemoteAgentInstance,
+                                  member:CollaborationGraph.Member,next:inout AgentAvailability,
+                                  limited:inout UUID?,at now:Date) -> Bool {
+        if next.input == .ended, event.kind != .rateLimit { return false }
+        var changed = false
+        switch event.kind {
+        case .start:
+            if next.input == .idle { next.input = .unknown; changed = true }
+        case .working:
+            limited = nil
+            if next.input != .working { next.input = .working; changed = true }
+            if !next.agentVerified { next.agentVerified = true; changed = true }
+        case .toolActivity:
+            if next.input != .working { next.input = .working; changed = true }
+        case .permission:
+            if next.input != .permission { next.input = .permission; changed = true }
+        case .notification:
+            if next.input == .idle { next.input = .unknown; changed = true }
+        case .idle:
+            if next.input == .unknown { next.input = .idle; changed = true }
+        case .unknown:
+            if next.input != .unknown { next.input = .unknown; changed = true }
+        case .completed:
+            // A completion proves only the current working turn ended. It
+            // never clears a permission wait: without a turn identifier a
+            // delayed Stop from the previous turn is indistinguishable from
+            // a fresh one, so permission is released only by a newer prompt,
+            // tool activity, interrupt or session end.
+            if next.input == .working {
+                let before = next.cooldown
+                next.cooldown.successfulRequest(at:now)
+                if next.cooldown != before { changed = true }
+                next.input = .unknown; changed = true
+            }
+        case .rateLimit:
+            if limited != instance.id {
+                let limit = AgentRateLimitEvent(id:UUID().uuidString,at:now,source:.structured)
+                if next.cooldown.observe(limit,estimate:member.launch.estimatedCooldownSeconds) { changed = true }
+                limited = instance.id
+            }
+            if next.input != .ended, next.input != .unknown { next.input = .unknown; changed = true }
+        case .ended:
+            if next.input != .ended { next.input = .ended; changed = true }
+        }
+        return changed
     }
     public func rateLimit(member:UUID,event:AgentRateLimitEvent) throws {
         lock.lock(); defer { lock.unlock() }
@@ -365,7 +445,8 @@ public final class CollaborationBoard {
     }
     public func manualOffer(member:UUID,process:UUID,at now:Date) throws -> ManualOffer? {
         lock.lock(); defer { lock.unlock() }
-        guard !closed, let credential=credentials[member], credential.processIdentity == process else { return nil }
+        guard !closed, let credential=credentials[member], credential.processIdentity == process,
+              state.availability[member]?.remoteOrderingGap != true else { return nil }
         var engine=state.engine
         guard let ticket=try engine.claim(availability:state.availability,at:now,only:member,ownerConfirmed:true).first,
               ticket.processIdentity == process, let run=state.engine.runs[ticket.workID] else { return nil }
@@ -376,6 +457,7 @@ public final class CollaborationBoard {
     public func confirmManual(_ offer:ManualOffer,at now:Date) throws -> CollaborationEngine.Ticket {
         lock.lock(); defer { lock.unlock() }
         let member=try authenticate(offer.credential)
+        guard state.availability[member]?.remoteOrderingGap != true else { throw CollaborationError.staleRound }
         var engine=state.engine
         guard manualPreviews[member] == offer.revision, state.engine.runs[offer.ticket.workID] == offer.run,
               let ticket=try engine.claim(availability:state.availability,at:now,only:member,ownerConfirmed:true).first,
@@ -398,6 +480,7 @@ public final class CollaborationBoard {
               manual || graphMember.binding?.hostID == nil,
               credentials[member]?.processIdentity == process,
               let status = state.availability[member], status.processIdentity == process,
+              status.remoteOrderingGap != true,
               status.canRemainAssigned(at:now), status.input == .idle else { return nil }
         if !status.contractAcknowledged {
             return manual || !alreadySent.contains(.introduction) ? .introduction : nil
@@ -501,14 +584,16 @@ public final class CollaborationBoard {
             for id in changed {
                 snapshot.availability[id]?.connected = false; snapshot.availability[id]?.agentVerified = false
                 snapshot.availability[id]?.contractAcknowledged = false; snapshot.availability[id]?.processIdentity = nil; snapshot.availability[id]?.input = .unknown
-                snapshot.availability[id]?.remoteAgent = nil
+                snapshot.availability[id]?.remoteAgent = nil; snapshot.availability[id]?.remoteOrderingGap = nil
             }
         }
         credentials = credentials.filter { member,credential in
             !changed.contains(member) && state.engine.graph.members.contains { $0.id == member && $0.binding != nil } && state.availability[member]?.processIdentity == credential.processIdentity
         }
         let remaining = Set(graph.members.map(\.id))
-        remoteSequence = remoteSequence.filter { remaining.contains($0.key) && !changed.contains($0.key) }
+        remoteApplied = remoteApplied.filter { remaining.contains($0.key) && !changed.contains($0.key) }
+        remotePending = remotePending.filter { remaining.contains($0.key) && !changed.contains($0.key) }
+        remoteLost = remoteLost.intersection(remaining).subtracting(changed)
         remoteReplay = remoteReplay.filter { remaining.contains($0.key) && !changed.contains($0.key) }
         remoteLimited = remoteLimited.filter { remaining.contains($0.key) && !changed.contains($0.key) }
     }
@@ -672,7 +757,7 @@ public final class CollaborationBoard {
     private static func hash(_ data:Data) -> String { SHA256.hash(data:data).map { String(format:"%02x",$0) }.joined() }
     public func close() {
         lock.lock(); defer { lock.unlock() }
-        closed = true; credentials = [:]; remoteSequence = [:]; remoteReplay = [:]; remoteLimited = [:]; storage.releaseOwnership()
+        closed = true; credentials = [:]; remoteApplied = [:]; remotePending = [:]; remoteLost = []; remoteReplay = [:]; remoteLimited = [:]; storage.releaseOwnership()
     }
     deinit { close() }
 }

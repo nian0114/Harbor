@@ -493,4 +493,153 @@ final class RemoteClaudeStateTests:XCTestCase {
         XCTAssertLessThanOrEqual(RemoteInstanceReplayFilter.byteCount,8_192)
         XCTAssertEqual(RemoteInstanceReplayFilter.byteCount,RemoteInstanceReplayFilter.bitCount/8)
     }
+
+    private func remoteFixture() throws -> (CollaborationGraph,CollaborationBoard,UUID,UUID,CollaborationBoard.Credential) {
+        var (graph,board,local) = try fixture()
+        _ = local
+        let member = graph.members[0].id
+        graph.works[0].assignments = [.init(memberID:member)]
+        try board.updateGraph(graph)
+        let binding = try XCTUnwrap(graph.members[0].binding)
+        let process = UUID()
+        let credential = try board.registerSSH(member:member,binding:binding,process:process)
+        try board.hello(credential)
+        return (graph,board,member,process,credential)
+    }
+
+    func testOutOfOrderNotificationCannotClearPermission() throws {
+        let (_,board,member,process,credential) = try remoteFixture()
+        let start=event(.start,sequence:1),permission=event(.permission,sequence:2),notification=event(.notification,sequence:3)
+        XCTAssertTrue(try board.remoteState(start,credential:credential,at:now))
+        _ = try board.remoteState(notification,credential:credential,at:now)
+        _ = try board.remoteState(permission,credential:credential,at:now)
+        XCTAssertEqual(board.snapshot.availability[member]?.input,.permission)
+        XCTAssertNil(try board.manualOffer(member:member,process:process,at:now))
+    }
+
+    func testOutOfOrderIdleCannotReviveEndedProcess() throws {
+        let (_,board,member,process,credential) = try remoteFixture()
+        let start=event(.start,sequence:1),ended=event(.ended,sequence:2),idle=event(.idle,sequence:3)
+        XCTAssertTrue(try board.remoteState(start,credential:credential,at:now))
+        _ = try board.remoteState(idle,credential:credential,at:now)
+        _ = try board.remoteState(ended,credential:credential,at:now)
+        XCTAssertEqual(board.snapshot.availability[member]?.input,.ended)
+        XCTAssertNil(try board.manualOffer(member:member,process:process,at:now))
+    }
+
+    func testMissingSequenceBlocksManualAssignmentUntilItArrives() throws {
+        let (_,board,member,process,credential) = try remoteFixture()
+        XCTAssertTrue(try board.remoteState(event(.start,sequence:1),credential:credential,at:now))
+        _ = try board.remoteState(event(.permission,sequence:3),credential:credential,at:now)
+        XCTAssertEqual(board.snapshot.availability[member]?.input,.unknown)
+        XCTAssertNil(try board.manualOffer(member:member,process:process,at:now))
+        XCTAssertTrue(try board.remoteState(event(.notification,sequence:2),credential:credential,at:now))
+        XCTAssertEqual(board.snapshot.availability[member]?.input,.permission)
+        XCTAssertNil(try board.manualOffer(member:member,process:process,at:now))
+    }
+
+    func testOutOfOrderRateLimitAndCompletionRecordsTheLimit() throws {
+        let (_,board,member,process,credential) = try remoteFixture()
+        XCTAssertTrue(try board.remoteState(event(.start,sequence:1),credential:credential,at:now))
+        _ = try board.remoteState(event(.completed,sequence:3),credential:credential,at:now)
+        _ = try board.remoteState(event(.rateLimit,sequence:2),credential:credential,at:now)
+        let state=try XCTUnwrap(board.snapshot.availability[member])
+        XCTAssertEqual(state.input,.unknown)
+        XCTAssertTrue(state.cooldown.active(at:now))
+        XCTAssertEqual(state.cooldown.source,.structured)
+        XCTAssertNotEqual(state.remoteOrderingGap,true)
+        XCTAssertNil(try board.manualOffer(member:member,process:process,at:now))
+    }
+
+    func testOutOfOrderWorkingCannotReviveEndedProcess() throws {
+        let (_,board,member,process,credential) = try remoteFixture()
+        XCTAssertTrue(try board.remoteState(event(.start,sequence:1),credential:credential,at:now))
+        _ = try board.remoteState(event(.working,sequence:3),credential:credential,at:now)
+        _ = try board.remoteState(event(.ended,sequence:2),credential:credential,at:now)
+        XCTAssertEqual(board.snapshot.availability[member]?.input,.ended)
+        XCTAssertNotEqual(board.snapshot.availability[member]?.remoteOrderingGap,true)
+        XCTAssertNil(try board.manualOffer(member:member,process:process,at:now))
+    }
+
+    func testDuplicateSequenceIsAppliedOnce() throws {
+        let (_,board,member,process,credential) = try remoteFixture()
+        let start=event(.start,sequence:1),working=event(.working,sequence:2)
+        XCTAssertTrue(try board.remoteState(start,credential:credential,at:now))
+        XCTAssertTrue(try board.remoteState(working,credential:credential,at:now))
+        XCTAssertFalse(try board.remoteState(working,credential:credential,at:now))
+        XCTAssertFalse(try board.remoteState(start,credential:credential,at:now))
+        XCTAssertEqual(board.snapshot.availability[member]?.input,.working)
+        XCTAssertNotEqual(board.snapshot.availability[member]?.remoteOrderingGap,true)
+        XCTAssertNil(try board.manualOffer(member:member,process:process,at:now))
+    }
+
+    func testPermanentSequenceGapBlocksUntilFreshInstanceStarts() throws {
+        let (_,board,member,process,credential) = try remoteFixture()
+        XCTAssertTrue(try board.remoteState(event(.start,sequence:1),credential:credential,at:now))
+        _ = try board.remoteState(event(.permission,sequence:3),credential:credential,at:now)
+        var state=try XCTUnwrap(board.snapshot.availability[member])
+        XCTAssertEqual(state.input,.unknown)
+        XCTAssertEqual(state.remoteOrderingGap,true)
+        XCTAssertEqual(board.remotePendingEventCount,1)
+        XCTAssertNil(try board.manualOffer(member:member,process:process,at:now))
+        // A fresh CLI instance is an explicit resynchronization boundary.
+        XCTAssertTrue(try board.remoteState(event(.start,pid:4307,sequence:4),credential:credential,at:now))
+        state=try XCTUnwrap(board.snapshot.availability[member])
+        XCTAssertEqual(state.remoteAgent?.pid,4307)
+        XCTAssertEqual(state.input,.unknown)
+        XCTAssertNotEqual(state.remoteOrderingGap,true)
+        XCTAssertEqual(board.remotePendingEventCount,0)
+        XCTAssertNotNil(try board.manualOffer(member:member,process:process,at:now))
+    }
+
+    func testManyOutOfOrderEventsKeepTheReorderBufferBounded() throws {
+        let (_,board,member,process,credential) = try remoteFixture()
+        XCTAssertTrue(try board.remoteState(event(.start,sequence:1),credential:credential,at:now))
+        for sequence in Int64(3)...200 {
+            _ = try board.remoteState(event(.notification,sequence:sequence),credential:credential,at:now)
+        }
+        XCTAssertLessThanOrEqual(board.remotePendingEventCount,CollaborationBoard.remoteReorderLimit)
+        let state=try XCTUnwrap(board.snapshot.availability[member])
+        XCTAssertEqual(state.remoteOrderingGap,true)
+        XCTAssertNil(try board.manualOffer(member:member,process:process,at:now))
+        // Recovery does not depend on the lost events.
+        XCTAssertTrue(try board.remoteState(event(.start,pid:4307,sequence:2000),credential:credential,at:now))
+        XCTAssertEqual(board.remotePendingEventCount,0)
+        XCTAssertNotEqual(board.snapshot.availability[member]?.remoteOrderingGap,true)
+    }
+
+    func testOrderingGapInvalidatesOpenManualOffer() throws {
+        let (_,board,member,process,credential) = try remoteFixture()
+        XCTAssertTrue(try board.remoteState(event(.start,sequence:1),credential:credential,at:now))
+        let offer=try XCTUnwrap(board.manualOffer(member:member,process:process,at:now))
+        _ = try board.remoteState(event(.permission,sequence:3),credential:credential,at:now)
+        XCTAssertEqual(board.snapshot.availability[member]?.remoteOrderingGap,true)
+        XCTAssertNil(try board.manualOffer(member:member,process:process,at:now))
+        XCTAssertThrowsError(try board.confirmManual(offer,at:now))
+        XCTAssertTrue(try board.claim(at:now).isEmpty)
+    }
+
+    func testDuplicatePendingSequenceDoesNotCorruptReordering() throws {
+        let (_,board,member,process,credential) = try remoteFixture()
+        XCTAssertTrue(try board.remoteState(event(.start,sequence:1),credential:credential,at:now))
+        let permission=event(.permission,sequence:3),notification=event(.notification,sequence:2)
+        _ = try board.remoteState(permission,credential:credential,at:now)
+        _ = try board.remoteState(permission,credential:credential,at:now)
+        XCTAssertEqual(board.remotePendingEventCount,1)
+        _ = try board.remoteState(notification,credential:credential,at:now)
+        XCTAssertEqual(board.snapshot.availability[member]?.input,.permission)
+        XCTAssertNotEqual(board.snapshot.availability[member]?.remoteOrderingGap,true)
+        XCTAssertNil(try board.manualOffer(member:member,process:process,at:now))
+    }
+
+    func testOrderingGapKeepsAnExistingTicket() throws {
+        let (_,board,member,process,credential) = try remoteFixture()
+        XCTAssertTrue(try board.remoteState(event(.start,sequence:1),credential:credential,at:now))
+        let offer=try XCTUnwrap(board.manualOffer(member:member,process:process,at:now))
+        let ticket=try board.confirmManual(offer,at:now)
+        _ = try board.remoteState(event(.permission,sequence:3),credential:credential,at:now)
+        XCTAssertEqual(board.snapshot.availability[member]?.remoteOrderingGap,true)
+        XCTAssertTrue(board.snapshot.engine.runs.values.contains { run in run.tickets.contains { $0.id == ticket.id } })
+        XCTAssertNil(try board.manualOffer(member:member,process:process,at:now))
+    }
 }

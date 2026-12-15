@@ -440,14 +440,15 @@ Only these fields cross the private socket to the Mac in a `.state` request:
 increasing counter from a private per-board sequence file
 (`<socket>.sequence`, mode 0600) under an exclusive lock. The counter survives
 helper process restarts and does not use wall-clock or per-process timing, so
-separate hook processes cannot reorder each other. If the file is missing,
-corrupt or exhausted, the helper sends no state. The Mac trusts this hook-side
-order, not socket delivery order: a state event is accepted only when its
-sequence is strictly greater than the last accepted sequence for that
-attachment. Missing, zero or non-increasing sequences are rejected or ignored.
-The sequence is attachment-scoped and not persisted; reconnecting starts a
-fresh channel and requires a new `hello` and `start`. A deleted or reset
-counter file fails closed until the attachment reconnects.
+separate hook processes cannot assign the same sequence. If the file is
+missing, corrupt or exhausted, the helper sends no state. Assignment does not
+make socket delivery atomic: concurrent hook processes can send an allocated
+sequence out of order, so the Mac treats the sequence as the total order and
+rebuilds it instead of trusting arrival order. Missing or zero sequences are
+rejected; a duplicate or already-applied sequence is ignored. The sequence is
+attachment-scoped and not persisted; reconnecting starts a fresh channel and
+requires a new `hello` and `start`. A deleted or reset counter file fails
+closed until the attachment reconnects.
 
 Prompts, tool arguments, `cwd`, transcript paths and `error_details` are never
 forwarded. Hook mapping is `SessionStart` → `start`; `UserPromptSubmit` →
@@ -462,13 +463,31 @@ after `hello`, only for a remote-bound member whose tool is `claude`, and only
 when the event validates. A remote CLI instance is identified by the hash of
 the current attachment process identity, member UUID, workspace channel UUID,
 session digest, PID, process start identity and lowercased executable name. A
-new instance must begin with `start`; events for a different or retired
-instance are rejected with `unauthorized`. Replacing an instance retires the
-previous identity and invalidates all tickets for that member. Retired
-identities are remembered in a fixed 8 KiB, four-hash Bloom filter per member:
-an exact replay or even a forged-newer `start` for a retired identity is
-rejected without an unbounded history. A Bloom false positive can only reject
-a new identity until the attachment reconnects; it cannot revive an old one.
+new instance must begin with `start`; a newer non-start event for a different
+instance is rejected with `unauthorized`, while an event at or below the last
+applied sequence is ignored so a delayed old event cannot disturb the current
+instance. Replacing an instance retires the previous identity and invalidates
+all tickets for that member. Retired identities are remembered in a fixed
+8 KiB, four-hash Bloom filter per member: an exact replay or even a forged-newer
+`start` for a retired identity is rejected without an unbounded history. A Bloom
+false positive can only reject a new identity until the attachment reconnects;
+it cannot revive an old one.
+
+For the current instance, the Mac applies exactly the next sequence. Events
+ahead of a missing sequence are held in a bounded, per-member reorder buffer of
+at most 64 distinct sequences. A gap leaves the last applied state visible but
+sets an explicit ordering-gap flag: new automatic and owner-confirmed manual
+assignments are blocked, while existing tickets are not revoked. When the
+missing sequence arrives, the buffered events are applied in sequence order in
+one state transition and the gap clears. A duplicate buffered event is
+dropped. A conflicting event at the same sequence, or a buffer overflow, marks
+the ordering as lost, drops the pending events and ignores further
+same-instance events until a fresh instance `start` or reconnect supplies a
+new baseline. The applied sequence, pending events, gap/lost flags, replay
+filter and retired identities are ephemeral and are cleared by reconnect,
+revoke or an identity change; a same-instance `start` is ordered like any other
+same-instance event.
+
 The initial `start` marks agent verification and leaves input `unknown`.
 `working` and `toolActivity` set `working` from any non-ended state;
 `permission` sets `permission`; `idle` is accepted only from `unknown`;
@@ -479,11 +498,11 @@ produced by an accepted newer event. `unknown` clears to `unknown`; `ended` is
 terminal except that one late `rateLimit` from the current instance can still
 be recorded. `rateLimit` records at most one structured cooldown per instance
 and does not revive an ended process.
+
 Disconnecting or closing the attachment revokes the credential, clears the
 remote instance and marks input `ended`; a reconnected attachment has no
 inherited `hello`, verification, idle state or input permission and needs a
-fresh `start`. The sequence fence, replay filter and retired state are
-ephemeral and not persisted. A helper that omits `sequence` is rejected as
+fresh `start`. A helper that omits `sequence` is rejected as
 `invalid_message`; redeploy the helper and reconnect rather than accepting
 unordered lifecycle events.
 
@@ -495,11 +514,11 @@ user may type directly in the remote terminal while a turn or permission
 dialog is active. Harbor does not parse terminal text or infer remote input
 safety. Automatic notices and normal engine claims skip remote-bound members.
 The owner-confirmed manual offer remains available for remote members only when
-connected, contract-acknowledged, unpaused, not cooling down, and input is
-`unknown` or `idle`; it only copies a task-read command and never writes to the
-remote PTY. Status labels distinguish contract pending, input unverified,
-remote idle (no automatic input), working, awaiting permission, exited and
-unknown input.
+connected, contract-acknowledged, unpaused, not cooling down, not waiting to
+repair an ordering gap, and input is `unknown` or `idle`; it only copies a
+task-read command and never writes to the remote PTY. Status labels distinguish
+contract pending, input unverified, ordering recovery needed, remote idle (no
+automatic input), working, awaiting permission, exited and unknown input.
 
 ## Local Claude Code events
 
