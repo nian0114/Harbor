@@ -269,7 +269,7 @@ public final class CollaborationBoard {
                 if next.input != .working { next.input = .working; changed = true }
                 if !next.agentVerified { next.agentVerified = true; changed = true }
             case .toolActivity:
-                if nextLimited != instance.id, next.input != .working { next.input = .working; changed = true }
+                if next.input != .working { next.input = .working; changed = true }
             case .permission:
                 if next.input != .permission { next.input = .permission; changed = true }
             case .notification:
@@ -279,12 +279,17 @@ public final class CollaborationBoard {
             case .unknown:
                 if next.input != .unknown { next.input = .unknown; changed = true }
             case .completed:
+                // A completion proves only the current working turn ended. It
+                // never clears a permission wait: without a turn identifier a
+                // delayed Stop from the previous turn is indistinguishable from
+                // a fresh one, so permission is released only by a newer prompt,
+                // tool activity, interrupt or session end.
                 if next.input == .working {
                     let before = next.cooldown
                     next.cooldown.successfulRequest(at:now)
                     if next.cooldown != before { changed = true }
+                    next.input = .unknown; changed = true
                 }
-                if next.input != .unknown { next.input = .unknown; changed = true }
             case .rateLimit:
                 if nextLimited != instance.id {
                     let limit = AgentRateLimitEvent(id:UUID().uuidString,at:now,source:.structured)

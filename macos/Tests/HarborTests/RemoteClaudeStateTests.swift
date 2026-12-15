@@ -279,4 +279,30 @@ final class RemoteClaudeStateTests:XCTestCase {
         XCTAssertNil(try board.manualOffer(member:member,process:process,at:now))
         XCTAssertNotNil(try board.manualOffer(member:member,process:try XCTUnwrap(state.processIdentity),at:now))
     }
+
+    func testLateCompletionCannotClearPermission() throws {
+        var (graph,board,local) = try fixture()
+        _ = local
+        let member = graph.members[0].id
+        graph.works[0].assignments = [.init(memberID:member)]
+        try board.updateGraph(graph)
+        let binding = try XCTUnwrap(graph.members[0].binding)
+        let process = UUID()
+        let credential = try board.registerSSH(member:member,binding:binding,process:process)
+        try board.hello(credential)
+        func send(_ event:RemoteAgentStateEvent) throws -> Bool {
+            try board.remoteState(event,credential:credential,at:now)
+        }
+        XCTAssertTrue(try send(event(.start)))
+        XCTAssertTrue(try send(event(.working)))
+        XCTAssertTrue(try send(event(.completed)))
+        XCTAssertTrue(try send(event(.working)))
+        XCTAssertTrue(try send(event(.permission)))
+        // A Stop from an earlier turn cannot clear the prompt. Even a current
+        // Stop is not proof of permission release without a turn identity.
+        XCTAssertFalse(try send(event(.completed)))
+        XCTAssertEqual(try XCTUnwrap(board.snapshot.availability[member]).input,.permission)
+        XCTAssertNil(try board.manualOffer(member:member,process:process,at:now))
+        XCTAssertTrue(board.snapshot.engine.runs.values.allSatisfy { $0.tickets.isEmpty })
+    }
 }
