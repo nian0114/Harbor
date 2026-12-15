@@ -262,6 +262,222 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         return server
     }
 
+    func testRemoteClaudeHooksSyncLifecycleWithoutAutomaticInput() throws {
+        guard let claude=ProcessInfo.processInfo.environment["HARBOR_TEST_SSH_CLAUDE"] else {
+            throw XCTSkip("Set HARBOR_TEST_SSH_CLAUDE to the installed executable")
+        }
+        let home=URL(fileURLWithPath:"/tmp/hb-board-"+UUID().uuidString)
+        try FileManager.default.createDirectory(at:home,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+        defer { try? FileManager.default.removeItem(at:home) }
+        let helper=home.appendingPathComponent(".local/lib/harbor/harbor_board.py")
+        try FileManager.default.createDirectory(at:helper.deletingLastPathComponent(),withIntermediateDirectories:true)
+        let repo=URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        try FileManager.default.copyItem(at:repo.appendingPathComponent("remote/harbor_board.py"),to:helper)
+        var status:Int32=0
+        guard let fixture=hb_test_sshd_start_home(&status,home.path) else { throw XCTSkip("Isolated sshd unavailable: \(status)") }
+        defer { hb_test_sshd_stop(fixture) }
+        var options=hb_ssh_opts(); hb_test_sshd_options(fixture,&options)
+        let key=try XCTUnwrap(hb_obj_new("key")),host=try XCTUnwrap(hb_obj_new("host")),known=try XCTUnwrap(hb_obj_new("known"))
+        defer { hb_obj_free(key); hb_obj_free(host); hb_obj_free(known) }
+        hb_obj_set_str(key,"name","Remote state fixture"); hb_obj_set_str(key,"kind","ed25519")
+        XCTAssertEqual(hb_vault_create_key(Vault.shared.vault,key,options.target.privkey,nil),HB_OK)
+        hb_obj_set_str(host,"name","Remote state fixture"); hb_obj_set_str(host,"proto","ssh")
+        hb_obj_set_str(host,"address",options.target.host); hb_obj_set_str(host,"user",options.target.user)
+        hb_obj_set_int(host,"port",Int64(options.target.port)); hb_obj_set_str(host,"auth","key"); hb_obj_set_str(host,"key_id",hb_obj_id(key))
+        XCTAssertEqual(hb_vault_put(Vault.shared.vault,host),HB_OK)
+        let knownLine=String(cString:try XCTUnwrap(options.known_lines?[0]))
+        hb_obj_set_str(known,"line",knownLine); XCTAssertEqual(hb_vault_put(Vault.shared.vault,known),HB_OK)
+        let ids=[hb_obj_id(host).str,hb_obj_id(key).str,hb_obj_id(known).str]
+        defer { ids.forEach { Vault.shared.delete($0) } }
+        window.openSSH(hostId:ids[0],quickTarget:nil,title:"Remote state source")
+        let source=try XCTUnwrap(window.tabs.last as? WsTab),ssh=try XCTUnwrap(source.ws.focusedLeaf as? SSHTab)
+        let connectDeadline=Date(timeIntervalSinceNow:15)
+        while (ssh.onboarding != nil || ssh.conn.verifiedEndpointIdentity.isEmpty),Date()<connectDeadline { pump() }
+        XCTAssertNil(ssh.onboarding); XCTAssertFalse(ssh.conn.verifiedEndpointIdentity.isEmpty)
+        let identity=try XCTUnwrap(ssh.session?.inputIdentity)
+        func shellState(_ name:String) throws -> String {
+            let path=home.appendingPathComponent(name)
+            let command="printf '%s\\n%s\\n' \"$$\" \"$PWD\" > \"$HOME/\(name)\"\n"
+            hb_session_write(ssh.session?.sess,command,command.utf8.count)
+            let until=Date(timeIntervalSinceNow:4)
+            while Date()<until {
+                if let state=try? String(contentsOf:path),state.hasSuffix("\n") { return state }
+                pump()
+            }
+            return try String(contentsOf:path)
+        }
+        let workdir=home.appendingPathComponent("work")
+        try FileManager.default.createDirectory(at:workdir,withIntermediateDirectories:false)
+        let cd="cd \"$HOME/work\"\n"
+        hb_session_write(ssh.session?.sess,cd,cd.utf8.count)
+        let initialShell=try shellState("before")
+        XCTAssertTrue(initialShell.hasSuffix("/work\n"))
+        let (_,design)=try design(); try press("collaboration-new-member",design)
+        let popup:NSPopUpButton=try find("collaboration-member-binding",in:design.view)
+        let index=try XCTUnwrap(popup.itemTitles.firstIndex { $0.hasPrefix(source.title+" · ") })
+        popup.selectItem(at:index); _=popup.sendAction(popup.action,to:popup.target); pump()
+        let member=try XCTUnwrap(design.editor.graph.members.first { $0.binding?.paneID == ssh.wsLeafId })
+        let tool:NSPopUpButton=try find("collaboration-member-tool",in:design.view)
+        tool.selectItem(withTitle:CollaborationGraph.Tool.claude.rawValue)
+        _=tool.sendAction(tool.action,to:tool.target); pump()
+        XCTAssertEqual(design.editor.graph.members.first { $0.id == member.id }?.tool,.claude)
+        let work=CollaborationGraph.Work(name:"Remote state"),queued=CollaborationGraph.Work(name:"Never auto dispatched")
+        var assigned=work; assigned.assignments=[.init(memberID:member.id)]
+        var waiting=queued; waiting.assignments=[.init(memberID:member.id)]
+        design.change { graph in
+            graph.works.append(contentsOf:[assigned,waiting])
+        }
+        try press("collaboration-ssh-board",design)
+        let ready=Date(timeIntervalSinceNow:6)
+        while design.board.snapshot.availability[member.id]?.connected != true, Date()<ready { pump() }
+        XCTAssertTrue(design.board.snapshot.availability[member.id]?.connected == true)
+        let client="python3 -I \"$HOME/.local/lib/harbor/harbor_board.py\" --socket \"$HOME\"/.hb-*/board"
+        let hello="\(client) hello\n"
+        hb_session_write(ssh.session?.sess,hello,hello.utf8.count)
+        let helloDeadline=Date(timeIntervalSinceNow:6)
+        while design.board.snapshot.availability[member.id]?.contractAcknowledged != true, Date()<helloDeadline { pump() }
+        let confirmed=try XCTUnwrap(design.board.snapshot.availability[member.id])
+        XCTAssertTrue(confirmed.contractAcknowledged)
+        XCTAssertFalse(confirmed.agentVerified)
+        XCTAssertEqual(confirmed.input,.unknown)
+        let process=try XCTUnwrap(confirmed.processIdentity)
+        design.synchronizeLocalRuntime(); pump()
+        let statusLabel:NSTextField=try find("collaboration-communication-status",in:design.view)
+        XCTAssertEqual(statusLabel.stringValue,L("对讲机 · 契约已确认，输入状态待验证"))
+        let offer=try XCTUnwrap(design.board.manualOffer(member:member.id,process:process,at:Date()))
+        XCTAssertEqual(offer.ticket.workID,work.id)
+        let firstTicket=try design.board.confirmManual(offer,at:Date())
+        let pasteboard=NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        design.commandPasteboard=pasteboard
+        design.synchronizeLocalRuntime(); pump()
+        try press("collaboration-ssh-claude",design)
+        let launch=try XCTUnwrap(pasteboard.string(forType:.string))
+        XCTAssertTrue(launch.contains(" claude-settings "+work.id.uuidString))
+        let events=[
+            #"{"type":"message_start","message":{"id":"msg_remote","type":"message","role":"assistant","model":"claude-sonnet-4-6","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":0}}}"#,
+            #"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
+            #"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"remote-ok"}}"#,
+            #"{"type":"content_block_stop","index":0}"#,
+            #"{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":4}}"#,
+            #"{"type":"message_stop"}"#
+        ]
+        let stream=try events.map { json in
+            let event=try XCTUnwrap(JSONSerialization.jsonObject(with:Data(json.utf8)) as? [String:Any])
+            return "event: \(try XCTUnwrap(event["type"] as? String))\ndata: \(json)\n\n"
+        }.joined()
+        let server=try LoopbackHTTPServer { request in
+            guard request.path.hasPrefix("/v1/messages") else { return .init(status:404) }
+            if FileManager.default.fileExists(atPath:home.appendingPathComponent("rate").path) {
+                return .init(status:429,json:#"{"type":"error","error":{"type":"rate_limit_error","message":"Rate limit exceeded"}}"#,
+                             headers:["x-should-retry":"false"])
+            }
+            Thread.sleep(forTimeInterval:1.5)
+            return .init(headers:["Content-Type":"text/event-stream"],body:Data(stream.utf8))
+        }
+        defer { server.stop() }
+        let runner="""
+        import json, os, pathlib, subprocess, sys
+        root=pathlib.Path.home()
+        exe=(root/"cli-path").read_text()
+        env=dict(HOME=str(root), CLAUDE_CONFIG_DIR=str(root), PATH=os.path.dirname(exe)+":/usr/bin:/bin",
+                 CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC="1", ANTHROPIC_API_KEY="local-fixture",
+                 ANTHROPIC_BASE_URL="\(server.baseURL)")
+        args=[exe,"-p",*sys.argv[1:],"--model","claude-sonnet-4-6","--tools","","--verbose",
+              "--input-format","stream-json","--output-format","stream-json"]
+        with subprocess.Popen(args,env=env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,
+                              stderr=open(root/"cli.err","w"),text=True) as child:
+            msg=dict(type="user",message=dict(role="user",content="remote state fixture"))
+            print(json.dumps(msg),file=child.stdin,flush=True)
+            for line in child.stdout:
+                event=json.loads(line)
+                if event["type"]=="result":
+                    (root/"result.tmp").write_text(str(event.get("is_error"))+" "+str(event.get("result","")))
+                    (root/"result.tmp").replace(root/"result")
+                    break
+        """
+        try runner.write(to:home.appendingPathComponent("runner.py"),atomically:true,encoding:.utf8)
+        try claude.write(to:home.appendingPathComponent("cli-path"),atomically:true,encoding:.utf8)
+        func launchCLI(_ name:String) {
+            let command="(claude() { python3 -I \"$HOME/runner.py\" \"$@\"; }; \(launch)) > \"$HOME/\(name).log\" 2>&1 &\n"
+            hb_session_write(ssh.session?.sess,command,command.utf8.count)
+        }
+        launchCLI("first")
+        let diagnostic="sleep 2; ps -ax -o pid,ppid,stat,comm > \"$HOME/ps.txt\" 2>&1; command -V claude >> \"$HOME/ps.txt\" 2>&1; ENV=1 python3 -I \"$HOME/.local/lib/harbor/harbor_board.py\" --socket \"$HOME\"/.hb-*/board claude-settings 00000000-0000-0000-0000-000000000000 >> \"$HOME/ps.txt\" 2>&1\n"
+        hb_session_write(ssh.session?.sess,diagnostic,diagnostic.utf8.count)
+        let probe="touch \"$HOME/launch-marker\"; ls -la \"$HOME\" > \"$HOME/ls.txt\"; cat \"$HOME/first.log\" > \"$HOME/log-copy.txt\"\n"
+        hb_session_write(ssh.session?.sess,probe,probe.utf8.count)
+        let probeDeadline=Date(timeIntervalSinceNow:4)
+        while !FileManager.default.fileExists(atPath:home.appendingPathComponent("launch-marker").path),Date()<probeDeadline { pump() }
+        let startedDeadline=Date(timeIntervalSinceNow:15)
+        while design.board.snapshot.availability[member.id]?.remoteAgent == nil,Date()<startedDeadline { pump() }
+        if design.board.snapshot.availability[member.id]?.remoteAgent == nil {
+            func text(_ name:String) -> String {
+                (try? String(contentsOf:home.appendingPathComponent(name),encoding:.utf8)) ?? "<missing>"
+            }
+            XCTFail("remote state missing: launch=\(launch) marker=\(FileManager.default.fileExists(atPath:home.appendingPathComponent("launch-marker").path)) ls=\(text("ls.txt")) log=\(text("first.log")) copy=\(text("log-copy.txt")) err=\(text("cli.err")) result=\(text("result")) ps=\(text("ps.txt"))")
+        }
+        let started=try XCTUnwrap(design.board.snapshot.availability[member.id])
+        XCTAssertTrue(started.agentVerified)
+        let first=try XCTUnwrap(started.remoteAgent)
+        XCTAssertTrue(["claude","claude.exe"].contains(first.name.lowercased()))
+        XCTAssertEqual(first.session.count,64)
+        XCTAssertGreaterThan(first.pid,0)
+        XCTAssertFalse(first.start.isEmpty)
+        XCTAssertNotEqual(first.id,UUID())
+        let workingDeadline=Date(timeIntervalSinceNow:8)
+        while design.board.snapshot.availability[member.id]?.input != .working,Date()<workingDeadline { pump() }
+        XCTAssertEqual(design.board.snapshot.availability[member.id]?.input,.working)
+        design.synchronizeLocalRuntime(); pump()
+        XCTAssertEqual(statusLabel.stringValue,L("对讲机 · 契约已确认，远端工作中"))
+        try design.board.setAutomatic(true)
+        // A draft typed in the remote shell must remain untouched while hook state changes.
+        let draft="printf draft > \"$HOME/draft-check\""
+        hb_session_write(ssh.session?.sess,draft,draft.utf8.count)
+        design.synchronizeLocalRuntime()
+        XCTAssertNil(try design.board.notice(member:member.id,process:process,manual:false,alreadySent:[],at:Date()))
+        XCTAssertTrue(try design.board.claim(at:Date()).isEmpty)
+        XCTAssertTrue(design.board.snapshot.engine.runs[waiting.id]?.tickets.isEmpty == true)
+        let draftPath=home.appendingPathComponent("draft-check")
+        let endedDeadline=Date(timeIntervalSinceNow:12)
+        while design.board.snapshot.availability[member.id]?.input != .ended,Date()<endedDeadline {
+            pump(); XCTAssertFalse(FileManager.default.fileExists(atPath:draftPath.path))
+        }
+        XCTAssertEqual(design.board.snapshot.availability[member.id]?.input,.ended)
+        XCTAssertFalse(FileManager.default.fileExists(atPath:draftPath.path))
+        XCTAssertTrue(try design.board.claim(at:Date()).isEmpty)
+        XCTAssertTrue(design.board.snapshot.engine.runs[waiting.id]?.tickets.isEmpty == true)
+        let newline="\n"
+        hb_session_write(ssh.session?.sess,newline,newline.utf8.count)
+        let draftDeadline=Date(timeIntervalSinceNow:4)
+        while !FileManager.default.fileExists(atPath:draftPath.path),Date()<draftDeadline { pump() }
+        XCTAssertEqual(try String(contentsOf:draftPath), "draft")
+        design.synchronizeLocalRuntime(); pump()
+        XCTAssertEqual(statusLabel.stringValue,L("对讲机 · 契约已确认，远端进程已退出"))
+        // Same-name replacement is a new instance and invalidates the old ticket.
+        try Data().write(to:home.appendingPathComponent("rate"))
+        try? FileManager.default.removeItem(at:home.appendingPathComponent("result"))
+        launchCLI("second")
+        let replacedDeadline=Date(timeIntervalSinceNow:12)
+        while design.board.snapshot.availability[member.id]?.remoteAgent?.id == first.id,Date()<replacedDeadline { pump() }
+        let second=try XCTUnwrap(design.board.snapshot.availability[member.id]?.remoteAgent)
+        XCTAssertNotEqual(second.id,first.id)
+        XCTAssertTrue(["claude","claude.exe"].contains(second.name.lowercased()))
+        XCTAssertTrue(design.board.snapshot.engine.runs.values.allSatisfy { run in
+            run.tickets.allSatisfy { $0.id != firstTicket.id }
+        })
+        let limitDeadline=Date(timeIntervalSinceNow:10)
+        while design.board.snapshot.availability[member.id]?.cooldown.active(at:Date()) != true,Date()<limitDeadline { pump() }
+        let limited=try XCTUnwrap(design.board.snapshot.availability[member.id])
+        XCTAssertTrue(limited.cooldown.active(at:Date()))
+        XCTAssertEqual(limited.cooldown.source,.structured)
+        XCTAssertEqual(limited.cooldown.backoffLevel,1)
+        XCTAssertTrue(design.board.snapshot.engine.runs[waiting.id]?.tickets.isEmpty == true)
+        XCTAssertEqual(try shellState("after"),initialShell)
+        XCTAssertEqual(ssh.session?.inputIdentity,identity)
+        source.kill()
+    }
+
     func testAdoptingRenamedSSHReusesActualSessionAndNamesFollowTheOriginalTabBothWays() throws {
         let home=URL(fileURLWithPath:"/tmp/hb-board-"+UUID().uuidString)
         try FileManager.default.createDirectory(at:home,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])

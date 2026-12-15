@@ -782,7 +782,9 @@ final class CollaborationWorkspace:NSObject {
             return
         }
         let modal=HModal(title:L("确认本次指派"),width:480)
-        let message=String(format:L("成员 %@ 的输入状态未知。确认该成员可接收「%@」第 %d 轮任务？"),member.name,work.name,offer.ticket.round)
+        let message=state.input == .idle
+            ? String(format:L("成员 %@ 已报告空闲。确认该成员可接收「%@」第 %d 轮任务？"),member.name,work.name,offer.ticket.round)
+            : String(format:L("成员 %@ 的输入状态未知。确认该成员可接收「%@」第 %d 轮任务？"),member.name,work.name,offer.ticket.round)
         modal.addBody(vWrappedLabel(message,font:.systemFont(ofSize:13),token:"text"))
         modal.addFootBtn(L("取消"),accept:false)
         modal.addFootBtn(L("指派并复制读取命令"),style:.primary,accept:true,id:"collaboration-confirm-task")
@@ -827,7 +829,7 @@ final class CollaborationWorkspace:NSObject {
         pendingCopy?.isEnabled=editor.graph.members.first { $0.id == id }?.binding.flatMap { pendingCommand(id,$0) } != nil
         let assigned=board.snapshot.engine.runs.values.contains { $0.tickets.contains { $0.memberID == id } }
         manualTask?.title=assigned ? L("复制任务读取命令") : L("手动指派任务…")
-        manualTask?.isEnabled=(assigned || state?.input == .unknown) && state?.cooldown.active(at:Date()) == false &&
+        manualTask?.isEnabled=(assigned || state?.input == .unknown || state?.input == .idle) && state?.cooldown.active(at:Date()) == false &&
             editor.graph.members.first { $0.id == id }?.binding.flatMap { memberCommand(id,$0) } != nil
         memberPauseButton?.title=state?.paused == true ? L("恢复成员") : L("暂停成员")
         memberAvailability?.stringValue=CollaborationMemberAvailability.text(state,at:Date())
@@ -842,7 +844,18 @@ final class CollaborationWorkspace:NSObject {
             case nil: label.stringValue=L("对讲机 · 远端通道待接入")
             case .connecting: label.stringValue=L("对讲机 · 正在连接远端助手")
             case .closed: label.stringValue=L("对讲机 · 通道已关闭，请检查远端助手")
-            case .ready: label.stringValue=state?.contractAcknowledged == true ? L("对讲机 · 契约已确认，输入状态待验证") : L("对讲机 · 契约待确认")
+            case .ready:
+                if state?.contractAcknowledged != true { label.stringValue=L("对讲机 · 契约待确认") }
+                else if state?.agentVerified != true { label.stringValue=L("对讲机 · 契约已确认，输入状态待验证") }
+                else {
+                    switch state?.input {
+                    case .idle: label.stringValue=L("对讲机 · 契约已确认，远端已空闲（不自动输入）")
+                    case .working: label.stringValue=L("对讲机 · 契约已确认，远端工作中")
+                    case .permission: label.stringValue=L("对讲机 · 契约已确认，远端等待权限确认")
+                    case .ended: label.stringValue=L("对讲机 · 契约已确认，远端进程已退出")
+                    default: label.stringValue=L("对讲机 · 契约已确认，远端输入状态待确认")
+                    }
+                }
             }
         }
         else if localRuntime.attachments[id] == nil { label.stringValue=state?.input == .ended ? L("对讲机 · 连接中断") : L("对讲机 · 等待本地进程") }
