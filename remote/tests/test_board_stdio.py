@@ -1,5 +1,7 @@
+import hashlib
 import json
 import os
+import select
 import shlex
 from pathlib import Path
 import socket
@@ -9,6 +11,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -160,6 +163,114 @@ class BoardStdioTests(unittest.TestCase):
         receipt = exchange(["sh", "-c", delivery["command"]], post, dict(version=1, operation="post", post=post),
                            dict(ok=True, message=dict(id=post["id"])))
         self.assertEqual(receipt["message"]["id"], post["id"])
+
+
+    def test_claude_settings_installs_state_hooks_for_official_events(self):
+        work = str(uuid.uuid4())
+        settings = json.loads(subprocess.check_output(
+            self.command + ["--socket", str(self.path), "claude-settings", work]))
+        events = ("SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse",
+                  "PermissionRequest", "Notification", "Stop", "StopFailure", "SessionEnd")
+        self.assertEqual(set(settings["hooks"]), set(events))
+        self.assertEqual(set(settings["env"]),
+                         {"HARBOR_SSH_BOARD_PYTHON", "HARBOR_SSH_BOARD_CLIENT", "HARBOR_SSH_BOARD_SOCKET"})
+        prompt = settings["hooks"]["UserPromptSubmit"][0]["hooks"][0]
+        self.assertIn("claude-prompt", prompt["command"])
+        self.assertEqual(prompt["timeout"], 15)
+        self.assertIn(work, shlex.split(prompt["command"]))
+        for event in events:
+            hooks = settings["hooks"][event][0]["hooks"]
+            state = [entry for entry in hooks if "claude-state" in entry["command"]]
+            self.assertEqual(len(state), 1, event)
+            self.assertEqual(state[0]["timeout"], 2)
+            self.assertEqual(shlex.split(state[0]["command"])[-1], "claude-state")
+            self.assertNotIn(work, state[0]["command"])
+        self.assertEqual(len(settings["hooks"]["UserPromptSubmit"][0]["hooks"]), 2)
+
+    def test_claude_state_forwards_only_minimal_lifecycle_fields(self):
+        settings = json.loads(subprocess.check_output(
+            self.command + ["--socket", str(self.path), "claude-settings", str(uuid.uuid4())]))
+        hook = shlex.split(settings["hooks"]["SessionStart"][0]["hooks"][0]["command"])
+        session = "private-session-" + uuid.uuid4().hex
+        digest = hashlib.sha256(session.encode("utf-8")).hexdigest()
+        cases = [
+            ({"hook_event_name": "SessionStart", "session_id": session}, "start"),
+            ({"hook_event_name": "UserPromptSubmit", "session_id": session, "prompt": "secret prompt"}, "working"),
+            ({"hook_event_name": "PreToolUse", "session_id": session, "tool_input": {"command": "secret"}}, "toolActivity"),
+            ({"hook_event_name": "PostToolUse", "session_id": session}, "toolActivity"),
+            ({"hook_event_name": "PermissionRequest", "session_id": session}, "permission"),
+            ({"hook_event_name": "Notification", "session_id": session, "notification_type": "idle_prompt"}, "idle"),
+            ({"hook_event_name": "Notification", "session_id": session, "notification_type": "permission_prompt"}, "permission"),
+            ({"hook_event_name": "Notification", "session_id": session, "notification_type": "auth_success"}, "notification"),
+            ({"hook_event_name": "Stop", "session_id": session, "last_assistant_message": "secret"}, "completed"),
+            ({"hook_event_name": "StopFailure", "session_id": session, "error": "rate_limit"}, "rateLimit"),
+            ({"hook_event_name": "StopFailure", "session_id": session, "error": "server_error"}, "unknown"),
+            ({"hook_event_name": "Interrupt", "session_id": session}, "unknown"),
+            ({"hook_event_name": "SessionEnd", "session_id": session}, "ended"),
+        ]
+        for payload, expected in cases:
+            payload = dict(payload, cwd="/private/work", transcript_path="/private/transcript.jsonl",
+                           agent_id=None)
+            with subprocess.Popen(hook, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE) as client:
+                client.stdin.write(json.dumps(payload).encode("utf-8"))
+                client.stdin.close()
+                request = json.loads(board.read_frame(self.bridge.stdout.fileno()))
+                self.assertEqual(request["version"], 1)
+                self.assertEqual(request["operation"], "state")
+                state = request["state"]
+                self.assertEqual(set(state), {"session", "kind", "pid", "start", "name"})
+                self.assertEqual(state["kind"], expected)
+                self.assertEqual(state["session"], digest)
+                self.assertEqual(state["pid"], os.getpid())
+                self.assertTrue(state["name"])
+                self.assertTrue(state["start"])
+                raw = json.dumps(request)
+                for private in ("private-session", "secret prompt", "secret", "/private/", "transcript"):
+                    self.assertNotIn(private, raw)
+                self.bridge.stdin.write(board.frame(b'{"ok":true}'))
+                self.bridge.stdin.flush()
+                self.assertEqual(client.wait(timeout=3), 0)
+                self.assertEqual(client.stdout.read(), b"")
+                self.assertEqual(client.stderr.read(), b"")
+
+    def test_parent_process_uses_command_name_not_truncated_path(self):
+        def fake(command, **kwargs):
+            self.assertEqual(command[2], "ucomm=")
+            return "claude.exe       Tue Dec 15 12:51:15 2026    \n"
+        with mock.patch.object(board, "_proc_parent", return_value=None), \
+                mock.patch.object(board.subprocess, "check_output", side_effect=fake):
+            self.assertEqual(board.parent_process(),
+                             (os.getppid(), "claude.exe", "posix:Tue Dec 15 12:51:15 2026"))
+
+    def test_claude_state_ignores_invalid_subagent_oversize_and_unavailable_socket(self):
+        settings = json.loads(subprocess.check_output(
+            self.command + ["--socket", str(self.path), "claude-settings", str(uuid.uuid4())]))
+        hook = shlex.split(settings["hooks"]["Stop"][0]["hooks"][0]["command"])
+        invalid = [
+            b"{",
+            b"[]",
+            json.dumps({"hook_event_name": "Stop"}).encode(),
+            json.dumps({"hook_event_name": "Stop", "session_id": ""}).encode(),
+            json.dumps({"hook_event_name": "Stop", "session_id": "x" * 257}).encode(),
+            json.dumps({"hook_event_name": "Stop", "session_id": "s", "agent_id": "sub"}).encode(),
+            json.dumps({"hook_event_name": "Unknown", "session_id": "s"}).encode(),
+            b'{"hook_event_name":"Stop","session_id":"s"}' + b" " * board.LIMIT,
+        ]
+        for data in invalid:
+            result = subprocess.run(hook, input=data, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, timeout=3)
+            self.assertEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, b"")
+            self.assertEqual(result.stderr, b"")
+        self.assertEqual(select.select([self.bridge.stdout.fileno()], [], [], 0.1)[0], [])
+        missing = self.command + ["--socket", str(self.path) + ".missing", "claude-state"]
+        result = subprocess.run(missing, input=json.dumps(
+            {"hook_event_name": "Stop", "session_id": "s"}).encode(),
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=3)
+        self.assertEqual(result.returncode, 0)
+        self.assertEqual(result.stdout, b"")
+        self.assertEqual(result.stderr, b"")
 
     def test_disconnect_during_partial_request(self):
         with socket.socket(socket.AF_UNIX) as client:
