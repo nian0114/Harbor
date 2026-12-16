@@ -588,6 +588,13 @@ outlive an assignment. Check the current ticket again before submitting.
 
 ### CLI lifecycle events
 
+For newly launched local CodeBuddy sessions, Harbor adds read-only hooks
+through session settings when no conflicting settings flag is present.
+The first SessionStart or UserPromptSubmit identifies the process. A Node
+wrapper must match the observed PID and birth time. A failed Stop does not
+mark a successful request. Neither idle notifications nor a working signal
+authorize automatic PTY input. Batch limit reporting remains separate.
+
 Local hooks and SSH state messages use the same v1 event names. The
 adapter declares the command, aliases, provider capabilities and supported
 batch operation. A tool match alone never authorizes input.

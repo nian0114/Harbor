@@ -2,6 +2,12 @@
 
 ## 第三阶段双端验收矩阵（未通过）
 
+### 003-R6 交互状态观察（进行中）
+
+`c7c3a6f2`、`d8dadc2e` 在 Harbor 新启动的本地 CodeBuddy 2.191.1 会话验证只读 Hook。设置 `HARBOR_TEST_CODEBUDDY_PATH="$PATH"` 和下文的 Harbor 测试程序路径后运行 `testCodeBuddyWorkspaceObservesWorkWithoutAutomaticInput`。真实 PTY 和本机回环响应下，工作状态可见，自动调度开启后输入代次不变且未领票，耗时 8.751 秒。关联回归 141 项通过。真实权限弹窗、可靠空闲和 SSH 交互 Hook 仍待验。
+
+OpenCode 1.19.3 加载最小插件时在隔离环境下等待 65 秒仍未启动，未保留插件注入。Codex 0.163.0 的临时配置没有产生可用的生命周期回调，[官方说明](https://developers.openai.com/codex/hooks/)要求用户审阅并信任非托管 Hook。两者保留现有批处理路径。
+
 ### 003-R5 工具适配与事件模型
 
 `48877f02` 集中维护命令、别名、模型参数、连接测试、Hook 与批处理操作映射。新增预设时在 `AgentCLIAdapter.swift` 声明能力，验证别名唯一、存储标识稳定及远端输入限制。新批处理协议还需要同步更新两个 Python 助手、Board 操作和测试向量。
