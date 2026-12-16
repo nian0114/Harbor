@@ -8,7 +8,29 @@ public struct CollaborationGraph: Codable, Equatable {
     public enum Policy: String, Codable, CaseIterable { case majority, unanimous, human }
     public enum Duty: String, Codable { case participant, onDemand }
     public enum Intervention: String, Codable, CaseIterable { case disagreementOrBlocked,disagreement,manual }
-    public enum Tool: String, Codable, CaseIterable { case claude, codex, kiro, agy, gemini, custom }
+    public enum Tool: String, Codable, CaseIterable {
+        case claude, codex, kiro, agy, gemini, codebuddy, qoderCN = "qoder-cn", qoder, opencode, mimocode, custom
+
+        public var commands:[String] {
+            switch self {
+            case .kiro: return ["kiro-cli"]
+            case .agy: return ["agy-cli","agy"]
+            case .custom: return []
+            default: return [rawValue]
+            }
+        }
+        var processNames:[String] {
+            switch self {
+            case .claude: return commands + ["claude.exe"]
+            case .codex: return commands + ["codex-aarch64-apple-darwin","codex-x86_64-apple-darwin"]
+            case .kiro: return commands + ["kiro"]
+            default: return commands
+            }
+        }
+        public var acceptsModelFlag:Bool {
+            [.claude,.codex,.gemini,.codebuddy,.opencode].contains(self)
+        }
+    }
     public enum Role: String, Codable, CaseIterable {
         case requirements, prd, leader, planning, frontend, backend, engine, integration, testing, adjudication, audit, discussion
     }

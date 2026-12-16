@@ -22,17 +22,10 @@ public struct AgentLaunchPlan:CustomDebugStringConvertible {
         // Unknown CLI/model capabilities preserve their default. No invented
         // cross-provider effort levels or implicit API/approval flags.
         guard configuration.effort.isEmpty else { throw AgentLaunchError.unsupportedEffort }
-        var args:[String]
-        switch tool {
-        case .claude:args=["claude"]
-        case .codex:args=["codex"]
-        case .gemini:args=["gemini"]
-        case .kiro:args=["kiro-cli","chat"]
-        case .agy:args=["agy-cli"]
-        case .custom:args=[]
-        }
+        var args=Array(tool.commands.prefix(1))
+        if tool == .kiro { args.append("chat") }
         if !configuration.modelID.isEmpty {
-            guard [.claude,.codex,.gemini].contains(tool) else { throw AgentLaunchError.unsupportedModel }
+            guard tool.acceptsModelFlag else { throw AgentLaunchError.unsupportedModel }
             args += ["--model",configuration.modelID]
         }
         args += configuration.customArguments
@@ -52,9 +45,12 @@ public struct AgentLaunchPlan:CustomDebugStringConvertible {
         if executable.hasPrefix("/") { candidates=[executable] }
         else if executable.contains("/") { candidates=[URL(fileURLWithPath:directory,isDirectory:true).appendingPathComponent(executable).path] }
         else {
-            candidates=(environment["PATH"] ?? "/usr/bin:/bin").components(separatedBy:":").map { component in
+            let directories=(environment["PATH"] ?? "/usr/bin:/bin").components(separatedBy:":").map { component in
                 let base=component.hasPrefix("/") ? component : URL(fileURLWithPath:directory,isDirectory:true).appendingPathComponent(component).path
-                return URL(fileURLWithPath:base,isDirectory:true).appendingPathComponent(executable).path
+                return URL(fileURLWithPath:base,isDirectory:true)
+            }
+            candidates=([executable] + tool.commands.dropFirst()).flatMap { command in
+                directories.map { $0.appendingPathComponent(command).path }
             }
         }
         guard let path=candidates.first(where:{ path in
