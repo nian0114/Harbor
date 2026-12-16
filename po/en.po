@@ -10901,3 +10901,78 @@ msgstr "State is out of order; reconnect or restart Claude"
 
 msgid "成员 %@ 已报告空闲。确认该成员可接收「%@」第 %d 轮任务？"
 msgstr "Member %@ reports idle. Is this member ready for “%@”, round %d?"
+
+msgid "交接工作区"
+msgstr "Hand off workspace"
+
+msgid "请先绑定接替成员的终端"
+msgstr "Bind the receiving member’s terminal first"
+
+msgid "仅任务交接"
+msgstr "Task only"
+
+msgid "共享目录 / NFS"
+msgstr "Shared directory / NFS"
+
+msgid "回滚上次交接"
+msgstr "Undo last handoff"
+
+msgid "独立目录 · 预览差异"
+msgstr "Separate directories · Preview changes"
+
+msgid "不复制任务"
+msgstr "Do not copy task"
+
+msgid "接替成员"
+msgstr "Receiving member"
+
+msgid "交接方式"
+msgstr "Handoff mode"
+
+msgid "复制任务文本"
+msgstr "Copy task text"
+
+msgid "目标目录"
+msgstr "Target directory"
+
+msgid "独立目录需要已存在的绝对路径。请暂停两端写入。快照会在本机保存文件内容。"
+msgstr "Use existing absolute paths and pause writes on both ends. File contents will be stored locally."
+
+msgid "正在校验工作区…"
+msgstr "Verifying workspace…"
+
+msgid "文件已变化，请重新预览"
+msgstr "Files changed. Preview again."
+
+msgid "请检查目录、符号链接和重名文件"
+msgstr "Check directories, symbolic links and duplicate names"
+
+msgid "目录结构冲突，请检查所选文件"
+msgstr "Directory conflict. Check selected files."
+
+msgid "交接未完成，请检查权限、快照和连接"
+msgstr "Handoff incomplete. Check permissions, snapshots and connections."
+
+msgid "工作区差异"
+msgstr "Workspace changes"
+
+msgid "冲突 · 使用来源"
+msgstr "Conflict · Use source"
+
+msgid "冲突 · 删除目标"
+msgstr "Conflict · Delete target"
+
+msgid "合并"
+msgstr "Merge"
+
+msgid "新增"
+msgstr "Add"
+
+msgid "没有文件差异"
+msgstr "No file changes"
+
+msgid "正在应用快照…"
+msgstr "Applying snapshot…"
+
+msgid "工作区已校验"
+msgstr "Workspace verified"
