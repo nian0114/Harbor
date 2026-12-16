@@ -190,7 +190,7 @@ final class SnapshotEndpoint {
         }
         for attempt in 0...1 {
             let result = try await request({ hb_sftp_download_resumable($0,path,temp.path,HB_SFTP_SKIP,token) },
-                receive:{ self.downloadResumedBytes += $0.resumed })
+                receive:{ self.downloadResumedBytes += $0.resumed; store.recordDownloadResume($0.resumed) })
             if result.ok {
                 let bytes = try await Task.detached { try Data(contentsOf:temp) }.value
                 guard size == nil || UInt64(bytes.count) == size else { throw SnapshotFailure.changed }

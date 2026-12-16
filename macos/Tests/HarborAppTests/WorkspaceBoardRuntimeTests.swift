@@ -179,7 +179,9 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
 
     func testLimitedSSHMemberTransfersWorkspaceToSeparateSSHHost() throws {
         var fixtures=[UnsafeMutableRawPointer](), objects=[String](), homes=[URL]()
+        let relay=Process(), ready=Pipe()
         defer {
+            if relay.isRunning { relay.terminate(); relay.waitUntilExit() }
             fixtures.forEach { hb_test_sshd_stop($0) }
             homes.forEach { try? FileManager.default.removeItem(at:$0) }
             objects.forEach { Vault.shared.delete($0) }
@@ -196,6 +198,37 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
             fixtures.append(fixture)
             var options=hb_ssh_opts()
             hb_test_sshd_options(fixture,&options)
+            var port=Int64(options.target.port)
+            if name=="Sender" {
+                relay.executableURL=URL(fileURLWithPath:"/usr/bin/python3")
+                relay.standardOutput=ready
+                relay.arguments=["-I","-c","""
+                import select, socket, sys, threading
+                def forward(client, interrupt):
+                    with client, socket.create_connection(("127.0.0.1",int(sys.argv[1]))) as server:
+                        received=0
+                        while True:
+                            for src in select.select([client,server],[],[])[0]:
+                                data=src.recv(16384)
+                                if not data: return
+                                (server if src is client else client).sendall(data)
+                                if src is server:
+                                    received+=len(data)
+                                    if interrupt and received>=524288: return
+                with socket.socket() as listener:
+                    listener.bind(("127.0.0.1",0))
+                    listener.listen()
+                    print(listener.getsockname()[1],flush=True)
+                    count=0
+                    while True:
+                        client,_=listener.accept()
+                        count+=1
+                        threading.Thread(target=forward,args=(client,count==2),daemon=True).start()
+                """,String(port)]
+                try relay.run()
+                port=try XCTUnwrap(Int64(String(decoding:ready.fileHandleForReading.availableData,as:UTF8.self)
+                    .trimmingCharacters(in:.whitespacesAndNewlines)))
+            }
             let key=try XCTUnwrap(hb_obj_new("key")), record=try XCTUnwrap(hb_obj_new("host")), known=try XCTUnwrap(hb_obj_new("known"))
             defer { hb_obj_free(key); hb_obj_free(record); hb_obj_free(known) }
             hb_obj_set_str(key,"name",name)
@@ -206,13 +239,15 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
             hb_obj_set_str(record,"proto","ssh")
             hb_obj_set_str(record,"address",options.target.host)
             hb_obj_set_str(record,"user",options.target.user)
-            hb_obj_set_int(record,"port",Int64(options.target.port))
+            hb_obj_set_int(record,"port",port)
             hb_obj_set_str(record,"auth","key")
             hb_obj_set_str(record,"key_id",hb_obj_id(key))
             XCTAssertEqual(hb_vault_put(Vault.shared.vault,record),HB_OK)
             let id=hb_obj_id(record).str
             objects.append(id)
-            hb_obj_set_str(known,"line",try XCTUnwrap(options.known_lines?[0]))
+            let knownLine=String(cString:try XCTUnwrap(options.known_lines?[0]))
+                .replacingOccurrences(of:"]:\(options.target.port) ",with:"]:\(port) ")
+            hb_obj_set_str(known,"line",knownLine)
             XCTAssertEqual(hb_vault_put(Vault.shared.vault,known),HB_OK)
             objects.append(hb_obj_id(known).str)
             let store=HostStore()
@@ -237,7 +272,9 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         let a=try connect(id,left),b=try connect(standby.id,right)
         let src=homes[0].appendingPathComponent("project A"),dst=homes[1].appendingPathComponent("project B")
         for folder in [src,dst] { try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:false) }
-        let payload=Data([0,10,255,42]),file="work in progress.bin"
+        var payload=Data(count:2*1024*1024)
+        payload.withUnsafeMutableBytes { buffer in arc4random_buf(buffer.baseAddress,buffer.count) }
+        let file="work in progress.bin"
         try payload.write(to:src.appendingPathComponent(file))
         try Data("private".utf8).write(to:src.appendingPathComponent(".env"))
         try Data("keep".utf8).write(to:dst.appendingPathComponent("existing"))
@@ -245,7 +282,12 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         defer { clipboard.releaseGlobally() }
         design.commandPasteboard=clipboard
         let cache=directory.appendingPathComponent("cache"), secrets=snapshotTestSecrets()
-        design.snapshotStoreFactory={ try SnapshotStore(cache,secrets:secrets) }
+        weak var currentStore:SnapshotStore?
+        design.snapshotStoreFactory={
+            let store=try SnapshotStore(cache,secrets:secrets)
+            currentStore=store
+            return store
+        }
         app.win.selectTab(owner)
         design.showDesign()
         design.change { graph in
@@ -277,14 +319,43 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         _=mode.sendAction(mode.action,to:mode.target)
         let next:NSButton=try control("snapshot-continue")
         next.performClick(nil)
+        let state:NSTextField=try control("collaboration-member-availability")
+        let deadline=Date(timeIntervalSinceNow:12)
+        while Date()<deadline && ![L("交接未完成，请检查权限、快照和连接"),L("连接已断开")].contains(state.stringValue) { pump() }
+        XCTAssertNil(currentStore)
+        XCTAssertEqual(design.editor.graph.work(work.id),work)
+        XCTAssertNil(clipboard.string(forType:.string))
+        XCTAssertTrue(a.alive && b.alive)
+        XCTAssertFalse(FileManager.default.fileExists(atPath:dst.appendingPathComponent(file).path))
+        let files=try FileManager.default.contentsOfDirectory(atPath:cache.path)
+        XCTAssertFalse(files.contains { $0.hasPrefix(".harbor-resume-") || $0.hasPrefix("stage-") })
+        let checkpoint=cache.appendingPathComponent(try XCTUnwrap(files.first { $0.hasPrefix("download-") }))
+        let encrypted=try Data(contentsOf:checkpoint)
+        XCTAssertNil(encrypted.range(of:payload.prefix(128)))
+        let prefix:Data
+        do {
+            let store=try SnapshotStore(cache,secrets:secrets)
+            prefix=try store.openFile(checkpoint)
+        }
+        XCTAssertGreaterThan(prefix.count,0)
+        XCTAssertLessThan(prefix.count,payload.count)
+        XCTAssertEqual(prefix,payload.prefix(prefix.count))
+        transfer.performClick(nil)
+        let resumedMode:NSPopUpButton=try control("snapshot-mode")
+        resumedMode.selectItem(at:0)
+        _=resumedMode.sendAction(resumedMode.action,to:resumedMode.target)
+        let resume:NSButton=try control("snapshot-continue")
+        resume.performClick(nil)
         let apply:NSButton=try control("snapshot-apply")
+        XCTAssertEqual(currentStore?.resumedDownloadBytes,UInt64(prefix.count))
+        print("SSH download resumed bytes \(prefix.count) of \(payload.count)")
+        XCTAssertFalse(FileManager.default.fileExists(atPath:checkpoint.path))
         XCTAssertEqual(design.editor.graph.work(work.id),work)
         XCTAssertFalse(FileManager.default.fileExists(atPath:dst.appendingPathComponent(file).path))
         XCTAssertNil(clipboard.string(forType:.string))
         let edit=dst.appendingPathComponent("existing")
         try Data("changed after preview".utf8).write(to:edit)
         apply.performClick(nil)
-        let state:NSTextField=try control("collaboration-member-availability")
         wait { state.stringValue==L("文件已变化，请重新预览") }
         XCTAssertEqual(design.editor.graph.work(work.id),work)
         XCTAssertNil(clipboard.string(forType:.string))
