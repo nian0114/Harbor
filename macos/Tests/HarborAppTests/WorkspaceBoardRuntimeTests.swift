@@ -29,6 +29,21 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         design.change { graph in graph.members[0].tool = .custom; graph.members[0].launch.customArguments=["/bin/cat"]; graph.members[0].launch.directory=self.directory.path }
         return (tab,design,id)
     }
+    func testPreviewShowsExactManualTaskIncludingWorkName() throws {
+        let (_,design,_)=try design()
+        let work=try XCTUnwrap(design.editor.graph.works.first)
+        let member=try XCTUnwrap(work.assignments.first?.memberID)
+        let expected=try XCTUnwrap(design.editor.graph.manualPrompt(workID:work.id,memberID:member))
+        XCTAssertTrue(expected.contains(work.name))
+        design.canvas.select(work.id)
+        pump()
+        let preview=try XCTUnwrap(descendants(design.view).first { $0.accessibilityIdentifier()=="collaboration-task-preview" } as? NSButton)
+        preview.performClick(nil)
+        wait { NSApp.windows.filter(\.isVisible).compactMap(\.contentView).flatMap(self.descendants)
+            .contains { ($0 as? NSTextField)?.stringValue == expected } }
+        NSApp.keyWindow?.cancelOperation(nil)
+    }
+
     func testScreenHintsAndManualCopyNeverWriteToPTY() throws {
         let (_,design,id)=try design()
         let work=try XCTUnwrap(design.editor.graph.works.first { $0.assignments.contains { $0.memberID == id } })

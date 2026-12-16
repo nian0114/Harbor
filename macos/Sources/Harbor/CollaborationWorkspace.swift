@@ -335,9 +335,10 @@ final class CollaborationWorkspace:NSObject {
             append(button(L("删除个人模板"),id:"collaboration-delete-prompt") { [weak self] in self?.deletePrompt(selected) })
         }
         append(button(L("预览任务说明"),id:"collaboration-task-preview") { [weak self] in
-            guard let self,let window=self.view.window as? MainWindow else { return }
+            guard let self,let window=self.view.window as? MainWindow,
+                  let prompt=self.editor.graph.manualPrompt(workID:id,memberID:memberID) else { return }
             let modal=HModal(title:L("任务说明"),icon:"clipboard",width:520)
-            modal.addBody(vWrappedLabel([self.editor.graph.goal,work.goal,chosen.prompt,work.deliverable,work.acceptance].filter { !$0.isEmpty }.joined(separator:"\n\n"),font:.systemFont(ofSize:13),token:"text"))
+            modal.addBody(vWrappedLabel(prompt,font:.systemFont(ofSize:13),token:"text"))
             modal.addFootBtn(L("关闭"),accept:false); modal.present(kind:"collaboration-preview",in:window) { _ in }
         })
     }
