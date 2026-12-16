@@ -56,7 +56,9 @@ extension CollaborationGraph.Tool {
         case .gemini: return .init(rawValue,model:true,probe:true)
         case .kiro: return .init("kiro-cli",aliases:["kiro"],arguments:["chat"])
         case .agy: return .init("agy-cli",fallback:["agy"])
-        case .qoder,.qoderCN,.mimocode: return .init(rawValue)
+        case .qoder: return .init(rawValue,fallback:["qodercli"])
+        case .qoderCN: return .init(rawValue,fallback:["qodercn","qoderclicn"])
+        case .mimocode: return .init(rawValue,fallback:["mimo"])
         case .custom: return .init()
         }
     }
