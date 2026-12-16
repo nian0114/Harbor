@@ -7,6 +7,7 @@ final class TerminalTaskDelivery {
     enum Result:Equatable { case waiting, pasted, submitted, stopped, limited, received(CollaborationEngine.Verdict) }
     private let receipt:UUID?
     private var submitted=false
+    private let remoteClaude:Bool
     private var expanded=false
     private weak var session:Session?
     private let process:UUID?
@@ -29,6 +30,7 @@ final class TerminalTaskDelivery {
             process=agent.identity
         }
         self.session=session
+        remoteClaude=remote && !session.isLocal && tool == .claude
         self.now=now
         self.expires=expires ?? now().advanced(by:.seconds(3600))
         deadline=self.expires
@@ -81,7 +83,7 @@ final class TerminalTaskDelivery {
                 }
             }
         }
-        if state==HB_INPUT_SENSITIVE && !submitted {
+        if (state==HB_INPUT_SENSITIVE || remoteClaude) && !submitted {
             if !expanded,marker=="❯",divider(row-1),divider(row+1),page.contains("paste again to expand"),
                let folded=hb_vt_get_text(vt,row,0,row,cols-1,false) {
                 defer { free(folded) }

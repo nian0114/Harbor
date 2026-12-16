@@ -1,5 +1,6 @@
 import AppKit
 import HarborNetworkTestSupport
+import HarborFrameTestSupport
 import HarborKit
 import CHarbor
 import XCTest
@@ -7,6 +8,12 @@ import XCTest
 
 final class AgentCollaborationEntryTests:AppControllerTestCase {
     func testClaudeLoopbackDelivery() throws {
+        try exerciseClaude(remote:false)
+    }
+    func testClaudeSSHLoopbackDelivery() throws {
+        try exerciseClaude(remote:true)
+    }
+    private func exerciseClaude(remote:Bool) throws {
         guard (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator:":").contains(where:{
             FileManager.default.isExecutableFile(atPath:String($0)+"/claude")
         }) else { throw XCTSkip("Claude Code unavailable") }
@@ -34,28 +41,61 @@ final class AgentCollaborationEntryTests:AppControllerTestCase {
         config.modelID="claude-sonnet-4-6"
         let env=["HOME":root.path,"PATH":ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin","CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC":"1","LANG":"en_US.UTF-8"]
         let plan=try AgentLaunchPlan.prepare(tool:.claude,configuration:config,inherited:env,profile:[.init(key:"ANTHROPIC_BASE_URL",value:server.baseURL),.init(key:"ANTHROPIC_AUTH_TOKEN",secretID:"mock")],secret:{_ in "local-fixture"})
-        let s=Session(program:plan,rows:36,cols:108,scrollback:50)
+        let s:Session
+        var fixture:UnsafeMutableRawPointer?
+        defer { if let fixture { hb_test_sshd_stop(fixture) } }
+        if remote {
+            var status:Int32=0
+            fixture=hb_test_sshd_start(&status)
+            if status==77 { throw XCTSkip("Isolated sshd unavailable") }
+            var options=hb_ssh_opts()
+            hb_test_sshd_options(try XCTUnwrap(fixture),&options)
+            options.mode=HB_SSH_MODE_SHELL
+            s=Session(sshOpts:&options,rows:36,cols:108,scrollback:50)
+        } else {
+            s=Session(program:plan,rows:36,cols:108,scrollback:50)
+        }
         leaf.session=s;leaf.term?.session=s
         defer { s.close() }
         func inspect(_ seconds:Double) {
             RunLoop.main.run(until:Date(timeIntervalSinceNow:seconds))
         }
+        if remote {
+            let connected=expectation(description:"SSH connected")
+            s.onEvent={ event in if event.type==HB_SESS_EV_CONNECTED { connected.fulfill() } }
+            s.drain()
+            wait(for:[connected],timeout:8)
+            func quote(_ argument:String)->String { "'"+argument.replacingOccurrences(of:"'",with:"'\\''")+"'" }
+            let vars=plan.environment.map { $0.key+"="+$0.value }
+            let launcher=root.appendingPathComponent("test-cli.sh")
+            let body="cd "+quote(path)+" || exit 1\nexec /usr/bin/env -i "+(vars+plan.arguments).map(quote).joined(separator:" ")+"\n"
+            try Data(body.utf8).write(to:launcher)
+            let command="exec /bin/sh "+quote(launcher.path)+"\r"
+            hb_session_write(s.sess,command,command.utf8.count)
+        }
+        let initial=hb_session_input_generation(s.sess)
         inspect(4)
         let screen=hb_vt_get_text(s.vt,0,0,35,107,false)
         defer { if let screen { free(screen) } }
         if screen.str.contains("Accessing workspace:") && screen.str.contains(path) && screen.str.contains("trust this folder") {
-            let probe=try XCTUnwrap(TerminalTaskDelivery(session:s,tool:.claude,remote:false,text:task))
+            let probe=try XCTUnwrap(TerminalTaskDelivery(session:s,tool:.claude,remote:remote,text:task))
             XCTAssertEqual(probe.advance(s),.stopped)
-            XCTAssertEqual(hb_session_input_generation(s.sess),0)
+            XCTAssertEqual(hb_session_input_generation(s.sess),initial)
             hb_session_write(s.sess,"\r",1)
             inspect(4)
         }
-        let d=try XCTUnwrap(TerminalTaskDelivery(session:s,tool:.claude,remote:false,text:task,receipt:token))
+        let d=try XCTUnwrap(TerminalTaskDelivery(session:s,tool:.claude,remote:remote,text:task,receipt:token))
         XCTAssertEqual(d.advance(s),.pasted)
         inspect(1)
         let pasted=hb_session_input_generation(s.sess)
+        let folded=hb_vt_get_text(s.vt,0,0,35,107,false)
+        defer { if let folded { free(folded) } }
+        let needsExpansion=folded.str.contains("paste again to expand")
+        if remote { XCTAssertTrue(needsExpansion) }
         var result=d.advance(s)
-        let expansion:UInt64=result == .waiting ? 1 : 0
+        let expansion:UInt64=needsExpansion ? 1 : 0
+        XCTAssertEqual(hb_session_input_generation(s.sess),pasted+1)
+        if needsExpansion { XCTAssertEqual(result,.waiting) }
         if result == .waiting {
             inspect(1)
             result=d.advance(s)
