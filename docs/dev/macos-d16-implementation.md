@@ -1,5 +1,7 @@
 # macOS ab87a43 → d16a114 增量实施
 
+Task 22 四成员联验（2026-12-16）在 `12b2369f` 和 `c568f9f8` 补充票据选择保护和[单工程交付回归](collaboration-e2e.md)。三次独立运行均从首版失败走到第三版双人通过，每次执行一次人工裁决并独立运行四项 Python 测试。真实 Claude Code 连接本机模拟模型，测试驱动本地空闲事件和人工操作，SSH 复用本机隔离会话，逐轮确认检查任务。跨物理机和真实模型自主执行仍待验证。
+
 Task 22-R6（2026-12-15）基于 `e7de7a16`，自动调度此前只在收到成员 idle notice 时领票；最后一条上游通过、票据显式释放或人工门控解除后，若没有新的 idle notice，下游可能长期停在等待。现在工作区每轮运行时观察都 level-trigger 调用 engine claim；manual 模式仍不领票，remote 成员仍不自动领票。补充 fan-in 未齐不开工与解锁后并发补位、释放不计失败并可同轮重领、自动 fan-in、重启后上游完成结果及 pending 输入恢复、delivered 未 ack 消息经新凭据 pending/notice 恢复 5 项回归。英文 `Agent collaboration` 标题在 900 点紧凑窗口把内容顶到 902 点；标题改为单行截断并降低水平压缩优先级，中英文紧凑布局均恢复不超过 900 点。修复后 160 项协作/远端/Hook/SSH 基础测试、69 项协作 AppKit 测试及三轮真实 CLI 联验通过：每轮 3 项本地交互、14 项 Claude Hook、1 项隔离 sshd 双真实 Claude 完整交付/检查退回/人工退回/重连补收，共 54 次；三轮分别约 9.0、8.9、8.9 分钟，[端到端验收](collaboration-e2e.md)记录了环境、场景与未验边界，脱敏日志为 `.cache/d16-implementation/collaboration-e2e-2026-12-15.log`。模型响应仍由本机回环服务提供，任务领取和提交由测试驱动；真实模型自主决策、跨物理机协作和远端自动输入仍未验收，远端自动输入保持关闭。
 
 Task 20-R5（2026-12-15）基于 `0069081d`，缓冲溢出或同序号冲突进入恢复后未记录最高不可靠序号：A.start seq1、B.permission seq66 失序后，B.start seq65 会错误 seek、解除 ordering gap 并开放人工指派；后续 seq100 也不提高恢复基线。现在每个 SSH 成员维护单调高水位，溢出、冲突、超窗及恢复期间观察到的事件都会抬高水位；current、unknown、retired 与重复/更早 start 只更新水位，不能改变状态。只有新实例 start 且序号严格大于水位才能清除，认证 SSH 重连仍会清除。新增 6 项回归；修复后 44 项 RemoteClaudeStateTests、534 项 HarborTests、隔离 sshd 真实 Claude 10.23 秒、10 项 Python、54 项 Meson、i18n 2167/1090 与 d16 trace 全通过，五事件 120/120 到达顺序保持通过。64 项缓冲上限、8 KiB Bloom 与远端自动派发关闭策略均未改变。协议文档与中文源串检查通过。

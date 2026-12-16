@@ -580,6 +580,9 @@ foreground process, eligibility, notice and hook state before queuing Return.
 Both writes check the PTY input generation. Intervening input or a hook event
 cancels Return. The pasted draft can remain visible, so the workspace suppresses
 duplicate automatic pastes. Only a queued Return permits a delivered receipt.
+Reading a ticket without completing it never starts a timed PTY retry. If
+multiple active tickets exist for one member, automatic notice selection
+stops until there is a unique assignment.
 Control characters in the notice body are rejected.
 The write alone does not acknowledge a board message.
 The hook never supplies an approval decision. `StopFailure.error=rate_limit` records

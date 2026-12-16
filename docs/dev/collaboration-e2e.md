@@ -44,7 +44,9 @@ Claude Hook 的 14 项使用普通 XCTest target；同样设置上述三个环�
 | 隔离 SSH | 本地执行成员 + 本机远端交付成员 + 本地检查成员 | 三轮真实 CLI 交付、检查 fail、返工证据、人工退回原因共享、最终 pass、失败计数归零 |
 | 断线与恢复 | board 助手退出、主动断开、TCP 中继中断、新 SSH 会话重建 | 原 PTY/CWD 保持，离线消息排队，重连重新 hello，按 ID 去重补收，旧凭据失效 |
 
-## 三轮结果
+## 2026-12-15 分组回归
+
+以下三轮分别运行各组测试，每组独立建工程。四成员同工程的验收另列。
 
 日志：`.cache/d16-implementation/collaboration-e2e-2026-12-15.log`。
 
@@ -55,6 +57,38 @@ Claude Hook 的 14 项使用普通 XCTest target；同样设置上述三个环�
 | 3 | 3/3 | 14/14 | 1/1 | 约 260.5 秒、204.9 秒、约 25 秒，全部通过 |
 
 每轮均从本地交互、隔离 SSH、Claude Hook 顺序执行；任一步失败会终止该轮。三轮分别覆盖同一组交互、返工、限流、断线与恢复路径。完整日志仅保存在本地缓存，未记录凭据、用户工程或终端正文。
+
+## 2026-12-16 四成员同工程交付
+
+使用 Claude Code 2.1.197、macOS arm64 Debug 和 `.cache/prd-macos-audit`。在仓库根目录执行以下命令三次，每次新建独立临时目录和 Board。每次应有两个通过的用例，包含通知轮次隔离测试。跳过不算通过。
+
+```sh
+env -u CODEBUDDY_CURRENT_MODEL_ID -u CLAUDE_PROJECT_DIR -u CLAUDE_SESSION_ID \
+  HARBOR_TEST_CLAUDE="$(command -v claude)" HARBOR_TEST_SSH_CLAUDE="$(command -v claude)" \
+  HARBOR_TEST_EXECUTABLE="$PWD/.cache/prd-macos-audit/swift/out/Products/Debug/Harbor" \
+  python3 scripts/test-macos-controllers.py --build-dir .cache/prd-macos-audit \
+  --filter CollaborationWorkflowE2ETests
+```
+
+下表用票据 UUID 前八位区分角色，耗时仅统计四成员用例。
+
+| 次数 | Board 频道 | A 首版 | B 接替 | C 终验 | 秒 | 独立测试 |
+|---:|---|---|---|---|---:|---:|
+| 1 | `6dafa186-0e28-4896-bb04-ad5207cd7a82` | 564b673b | 63dcf2f5 | 565e8e0a | 49.667 | 4/4 |
+| 2 | `4ea47534-b6e4-4bf6-9ce2-836ef89bb668` | 55880e31 | d959f871 | 1596cdc2 | 46.621 | 4/4 |
+| 3 | `e431a202-3a5c-48b9-836b-8bd3ea1b5a1e` | d656cc33 | e24f4174 | 1857709e | 46.598 | 4/4 |
+
+同一工程内三版 `normalize_path.py` 的 SHA-256 前十二位在三次运行中一致。
+
+1. A 写入 `7b28e1cc55b4`，真实 unittest 退出码为 1。C、D 退回，失败证据随返工票据交给 A。
+2. 本机服务返回结构化 429，A 进入冷却，B 同轮接替并交付 `3d2a390dc4c1`。C 的测试通过，D 检出缺少类型检查，流程等待裁决。
+3. 测试模拟用户要求对无效输入抛出 TypeError。B 交付 `ead8b436377b` 和测试文件 `824282a34665`。C 的 Board 通道断开时消息排队，重连确认后补收，重复 ack 去重。C、D 均通过，最终交付与检查都在第三轮完成，人工操作记录恰好一条。
+
+A、B、D 的三个本地 PTY 保持存活。C 在同一隔离 SSH 会话中按轮确认并启动新的 CLI。模拟服务根据真实工具结果推进脚本。测试使用真实 SessionStart 身份向 Debug Hook 补发受控 idle，等待粘贴提交时不补发。自然 idle 和权限等待由独立交互测试覆盖。上述三次耗时不能用于推算真实模型执行时间。
+
+独立回归中，`WorkspaceBoardRuntimeTests` 首次运行 24 项，23 项通过。真实派发用例 `testInteractiveWorkspaceDispatchesTicketToClaude` 已确认原进程与 hello，输入一直为 unknown，未领票，等待超时。未修改代码和超时，单独重跑 127.907 秒通过。首次未观察到 idle 的原因仍未确定。
+
+Board、Socket、远端状态和调度引擎共 102 项通过。进程观测、本地运行时和 Claude Hook 共 24 项通过，其中 Hook 14 项。隔离 SSH 会话复用用例通过，耗时 24.770 秒。Core 的 board-stdio、persistent-artifact-format、persistent-host 均通过。
 
 ## 未关闭项
 
