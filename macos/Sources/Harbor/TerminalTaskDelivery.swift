@@ -10,6 +10,7 @@ final class TerminalTaskDelivery {
     private let remoteClaude:Bool
     private let kiro:Bool
     private let codex:Bool
+    private let mimo:Bool
     private let openCode:Bool
     private var expanded=false
     private weak var session:Session?
@@ -29,14 +30,16 @@ final class TerminalTaskDelivery {
         if remote {
             process=nil
             codex = !session.isLocal && tool == .codex
-            openCode = !session.isLocal && tool == .opencode
+            mimo = !session.isLocal && tool == .mimocode
+            openCode = !session.isLocal && (tool == .opencode || tool == .mimocode)
         }
         else {
             guard let agent=session.foregroundAgentProcess,
                   tool == .custom || agent.suggestedTool == tool else { return nil }
             process=agent.identity
             codex=agent.suggestedTool == .codex
-            openCode=agent.suggestedTool == .opencode
+            mimo=agent.suggestedTool == .mimocode
+            openCode=agent.suggestedTool == .opencode || agent.suggestedTool == .mimocode
         }
         kiro=remote && !session.isLocal && tool == .kiro
         self.session=session
@@ -90,7 +93,7 @@ final class TerminalTaskDelivery {
             let group=current.foregroundProcesses
             guard let process,let agent=AgentProcessObservation.uniqueAgent(in:group),agent.identity==process,
                   let leader=group.first,
-                  codex ? (leader.pid==agent.pid || leader.name=="node") : ((openCode || agent.suggestedTool == .claude) && leader.pid==agent.pid),
+                  (codex || mimo) ? (leader.pid==agent.pid || leader.name=="node") : ((openCode || agent.suggestedTool == .claude) && leader.pid==agent.pid),
                   hb_session_raw_editor(handle,leader.pid) else { return .stopped }
         case HB_INPUT_CONNECTING,HB_INPUT_ENDED,HB_INPUT_IDLE: return .stopped
         default: break
@@ -107,12 +110,18 @@ final class TerminalTaskDelivery {
             defer { free(p) }
             return String(cString:p)
         }
+        func editorLine(_ r:Int32,_ left:Int)->String {
+            guard mimo,left>=0,cols>2*Int32(left),r>=0,r<rows,
+                  let p=hb_vt_get_text(vt,r,Int32(left),r,cols-Int32(left)-1,false) else { return lineAt(r) }
+            defer { free(p) }
+            return String(repeating:" ",count:left)+String(cString:p)
+        }
         func openFrame(_ start:Int32,_ left:Int)->Bool {
             guard left>=0,start>0,row+3<rows else { return false }
             let edge=String(repeating:" ",count:left)+"┃"
-            return lineAt(start-1)==edge && lineAt(row+1)==edge &&
-                lineAt(row+2).hasPrefix(edge+"  Build · ") &&
-                lineAt(row+3).trimmingCharacters(in:.whitespaces).hasPrefix("╹▀▀▀▀")
+            return editorLine(start-1,left)==edge && editorLine(row+1,left)==edge &&
+                editorLine(row+2,left).hasPrefix(edge+"  Build · ") &&
+                editorLine(row+3,left).trimmingCharacters(in:.whitespaces).hasPrefix("╹▀▀▀▀")
         }
         func emptyCodexEditor()->Bool {
             guard codex,col==2,let p=hb_vt_get_text(vt,row,0,row,cols-1,false) else { return false }
@@ -153,7 +162,9 @@ final class TerminalTaskDelivery {
                 let left=Int(col)-3
                 guard openFrame(row,left) else { return .stopped }
                 let edge=String(repeating:" ",count:left)+"┃"
-                guard lineAt(row).hasPrefix(edge+"  Ask anything… \"") else { return .stopped }
+                let field=editorLine(row,left)
+                guard mimo ? field==edge+"  输入消息...(输入/唤起命令)" :
+                    field.hasPrefix(edge+"  Ask anything… \"") else { return .stopped }
                 if !ready { finished=false;return .waiting }
                 guard let paste=Self.openCodePaste(text) else { return .stopped }
                 guard paste.utf8.count<=4096,hb_session_queue_notice(handle,generation,paste,paste.utf8.count) else { return .stopped }
@@ -166,7 +177,7 @@ final class TerminalTaskDelivery {
             let start=row-Int32(parts.count-1)
             guard let edge=marker,openFrame(start,edge.count-1),col>0,col<cols,
                   parts.enumerated().allSatisfy({ i,part in
-                      lineAt(start+Int32(i)).utf8.elementsEqual((edge+(part.isEmpty ? "" : "  "+part)).utf8)
+                      editorLine(start+Int32(i),edge.count-1).utf8.elementsEqual((edge+(part.isEmpty ? "" : "  "+part)).utf8)
                   }),let tail=hb_vt_get_text(vt,row,col,row,cols-1,false) else { return .stopped }
             defer { free(tail) }
             guard String(cString:tail).isEmpty,hb_session_queue_notice(handle,generation,"\r",1) else { return .stopped }
@@ -194,7 +205,13 @@ final class TerminalTaskDelivery {
         }
         if submitted,let receipt {
             let prefix="HB-"+receipt.uuidString+" "
-            let lines=page.components(separatedBy:.newlines).map { $0.trimmingCharacters(in:.whitespaces) }
+            func outputLine(_ raw:String)->String {
+                if mimo,raw.count==Int(cols)-2,raw.hasSuffix("  █") {
+                    return raw.dropLast().trimmingCharacters(in:.whitespaces)
+                }
+                return raw.trimmingCharacters(in:.whitespaces)
+            }
+            let lines=page.components(separatedBy:.newlines).map(outputLine)
             let claude=marker=="❯" && divider(row-1) && divider(row+1)
             let matches=lines.filter { $0.hasPrefix(prefix) || (claude && $0.hasPrefix("⏺ "+prefix)) ||
                 ((codex || kiro) && $0.hasPrefix("• "+prefix)) }
@@ -231,8 +248,8 @@ final class TerminalTaskDelivery {
                 }
                 if openCode {
                     let left=Int(col)-3
-                    if openFrame(row,left),lineAt(row)==String(repeating:" ",count:left)+"┃" {
-                        let recent=(0..<row-1).map { lineAt($0).trimmingCharacters(in:.whitespaces) }.filter { !$0.isEmpty }
+                    if openFrame(row,left),editorLine(row,left)==String(repeating:" ",count:left)+"┃" {
+                        let recent=(0..<row-1).map { outputLine(lineAt($0)) }.filter { !$0.isEmpty }
                         if recent.last?.hasPrefix("▣  Build · ")==true,recent.dropLast().last==line { return .received(verdict) }
                     }
                     finished=false

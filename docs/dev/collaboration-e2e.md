@@ -1,5 +1,11 @@
 # Mac 多 Agent 协作
 
+## MiMoCode 及登录条件补验
+
+MiMoCode 0.1.18 中文 Build 首页，108 × 36。经用户授权在隔离目录确认工作区和服务协议，真实 CLI 在本地与隔离 SSH 连接回环模型，通过五行正文、单次提交及 pass 回执。主请求中第一个用户文本块与预览相同，其余三个块由 CLI 添加。常规回归回放终端画面，不代为确认协议。AppKit 入口回归 14 项全部通过。
+
+CodeBuddy 选择仅信任临时文件夹后进入站点登录。Qoder 和 Qoder CN 首屏要求登录。[官方 BYOK 文档](https://docs.qoder.com/cli/custom-models.md)要求通过 /model 的 Custom 向导配置，供应商受账户与套餐限制，尚未证实支持任意回环地址。AGY 留待后续实测。下方历史表保留首次观察。
+
 ## Kiro 3.10.2 SSH 实测
 
 在已登录 Linux 主机的空临时目录确认信任。直接 PTY 探针和 Harbor 经隔离 sshd 转接远端的多行投递均获得指定编号的 pass，分别消耗 0.07 和 0.04 credits。目录已删除。常规回归仅用隔离 SSH 回放。未验证本地 Kiro。

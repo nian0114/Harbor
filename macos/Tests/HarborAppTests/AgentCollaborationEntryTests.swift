@@ -7,7 +7,9 @@ import XCTest
 @testable import Harbor
 
 final class AgentCollaborationEntryTests:AppControllerTestCase {
-    func testKiroSSHReceiptRequiresIdleEditor() throws {
+    func testKiroSSHReceiptRequiresIdleEditor() throws { try replaySSH(.kiro) }
+    func testMiMoSSHRejectsConsentAndVerifiesReceipt() throws { try replaySSH(.mimocode) }
+    private func replaySSH(_ tool:CollaborationGraph.Tool) throws {
         var status:Int32=0,options=hb_ssh_opts()
         let f=try XCTUnwrap(hb_test_sshd_start(&status))
         defer { hb_test_sshd_stop(f) }
@@ -29,7 +31,21 @@ final class AgentCollaborationEntryTests:AppControllerTestCase {
         let id=UUID(),head=String(repeating:"─",count:80)+"\r\nDefault · auto\r\n\r\n"
         let idle=head+"› \u{1b}[7m \u{1b}[0mask a question or describe a task ↵\u{1b}[3G"
         func item() throws -> TerminalTaskDelivery {
-            try XCTUnwrap(TerminalTaskDelivery(session:s,tool:.kiro,remote:true,text:"inspect\n\nsample",receipt:id))
+            try XCTUnwrap(TerminalTaskDelivery(session:s,tool:tool,remote:true,text:"inspect\n\nsample",receipt:id))
+        }
+        if tool == .mimocode {
+            let footer="\r\n┃\r\n┃  Build · Sample Fixture\r\n╹▀▀▀▀"
+            screen("┃\r\n┃  同意并继续"+footer+"\u{1b}[2;4H")
+            XCTAssertEqual(try item().advance(s),.stopped)
+            screen("┃\r\n┃  输入消息...(输入/唤起命令)"+footer+"\u{1b}[2;4H")
+            let d=try item()
+            XCTAssertEqual(d.advance(s),.pasted)
+            screen("┃\r\n┃  inspect\r\n┃\r\n┃  sample"+footer+"\u{1b}[4;10H")
+            XCTAssertEqual(d.advance(s),.submitted)
+            let result="HB-"+id.uuidString+" pass"
+            screen(result.padding(toLength:105,withPad:" ",startingAt:0)+"█\r\n▣  Build · Sample · 211ms\r\n┃\r\n┃"+footer+"\u{1b}[4;4H")
+            XCTAssertEqual(d.advance(s),.received(.pass))
+            return
         }
         screen(idle.replacingOccurrences(of:"\u{1b}[7m",with:""))
         XCTAssertEqual(try item().advance(s),.stopped)

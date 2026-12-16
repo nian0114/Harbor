@@ -12,6 +12,9 @@ CJK = re.compile(r'[\u4e00-\u9fff\u3000-\u303f\uff01-\uff5e]')
 
 # (file-glob-free exact basename, literal substring, reason)
 ALLOWLIST = [
+    ("macos/Sources/Harbor/TerminalTaskDelivery.swift", "输入消息...(输入/唤起命令)", "Match MiMoCode's literal Chinese placeholder"),
+    *[("macos/Tests/HarborAppTests/AgentCollaborationEntryTests.swift", token, "Literal MiMoCode terminal fixtures")
+      for token in ("同意并继续", "输入消息...(输入/唤起命令)")],
     *[("macos/Sources/HarborKit/AgentScreenState.swift", token, "Terminal text matching across UI locales")
       for token in ("是否允许", "是否执行", "需要权限", "请求过于频繁", "已达到速率限制", "上下文已满", "正在思考", "正在执行", "任务已完成")],
     *[("macos/Tests/HarborAppTests/WorkspaceBoardRuntimeTests.swift", token, "Literal terminal output fixtures")
