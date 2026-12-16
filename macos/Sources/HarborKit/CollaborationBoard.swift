@@ -456,47 +456,23 @@ public final class CollaborationBoard {
                                   member:CollaborationGraph.Member,next:inout AgentAvailability,
                                   limited:inout UUID?,at now:Date) -> Bool {
         if next.input == .ended, event.kind != .rateLimit { return false }
-        var changed = false
+        let before=next
+        next.input=event.kind.transition(from:before.input)
         switch event.kind {
-        case .start:
-            if next.input == .idle { next.input = .unknown; changed = true }
         case .working:
-            limited = nil
-            if next.input != .working { next.input = .working; changed = true }
-            if !next.agentVerified { next.agentVerified = true; changed = true }
-        case .toolActivity:
-            if next.input != .working { next.input = .working; changed = true }
-        case .permission:
-            if next.input != .permission { next.input = .permission; changed = true }
-        case .notification:
-            if next.input == .idle { next.input = .unknown; changed = true }
-        case .idle:
-            if next.input == .unknown { next.input = .idle; changed = true }
-        case .unknown:
-            if next.input != .unknown { next.input = .unknown; changed = true }
-        case .completed:
-            // A completion proves only the current working turn ended. It
-            // never clears a permission wait: without a turn identifier a
-            // delayed Stop from the previous turn is indistinguishable from
-            // a fresh one, so permission is released only by a newer prompt,
-            // tool activity, interrupt or session end.
-            if next.input == .working {
-                let before = next.cooldown
-                next.cooldown.successfulRequest(at:now)
-                if next.cooldown != before { changed = true }
-                next.input = .unknown; changed = true
-            }
+            limited=nil
+            next.agentVerified=true
+        case .completed where before.input == .working:
+            next.cooldown.successfulRequest(at:now)
         case .rateLimit:
             if limited != instance.id {
                 let limit = AgentRateLimitEvent(id:UUID().uuidString,at:now,source:.structured)
-                if next.cooldown.observe(limit,estimate:member.launch.estimatedCooldownSeconds) { changed = true }
+                next.cooldown.observe(limit,estimate:member.launch.estimatedCooldownSeconds)
                 limited = instance.id
             }
-            if next.input != .ended, next.input != .unknown { next.input = .unknown; changed = true }
-        case .ended:
-            if next.input != .ended { next.input = .ended; changed = true }
+        default: break
         }
-        return changed
+        return next != before
     }
     func batchLimit(ticket:UUID,credential:Credential,at now:Date,tool:CollaborationGraph.Tool,retryAfter:Int?) throws {
         lock.lock(); defer { lock.unlock() }

@@ -1,5 +1,26 @@
 import Foundation
 
+/// These raw values are part of the v1 local hook and SSH state protocols.
+public enum AgentLifecycleEvent:String,Codable,CaseIterable {
+    case start, working, toolActivity, permission, idle, notification, unknown, completed, rateLimit, ended
+
+    /// Identity, ordering, idle expiration and per-turn deduplication belong to the source.
+    func transition(from input:AgentAvailability.Input,ambiguous:Bool=false,
+                    suppressToolActivity:Bool=false) -> AgentAvailability.Input {
+        guard input != .ended else { return .ended }
+        switch self {
+        case .start,.notification: return input == .idle ? .unknown : input
+        case .working: return .working
+        case .toolActivity: return suppressToolActivity ? input : .working
+        case .permission: return .permission
+        case .idle: return !ambiguous && input == .unknown ? .idle : input
+        case .completed: return input == .working ? .unknown : input
+        case .unknown,.rateLimit: return .unknown
+        case .ended: return .ended
+        }
+    }
+}
+
 /// A preset describes capabilities, never a live process or permission to type.
 public struct AgentCLIAdapter {
     public let commands:[String]

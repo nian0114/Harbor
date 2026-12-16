@@ -70,6 +70,22 @@ final class ClaudeHookTests: XCTestCase {
             XCTAssertFalse(hook.submitPaste(paste) { XCTFail(); return true })
         }
     }
+    func testSharedLifecycleWireNamesAndInputGuards() throws {
+        let names=["start","working","toolActivity","permission","idle","notification","unknown","completed","rateLimit","ended"]
+        XCTAssertEqual(AgentLifecycleEvent.allCases.map(\.rawValue),names)
+        for event in AgentLifecycleEvent.allCases {
+            let data=try JSONEncoder().encode(event)
+            XCTAssertEqual(try JSONDecoder().decode(RemoteAgentStateEvent.Kind.self,from:data),event)
+            XCTAssertEqual(event.transition(from:.ended),.ended)
+        }
+        for event in [AgentLifecycleEvent.idle,.start,.completed,.notification] {
+            XCTAssertEqual(event.transition(from:.permission),.permission)
+        }
+        XCTAssertEqual(AgentLifecycleEvent.idle.transition(from:.unknown,ambiguous:true),.unknown)
+        XCTAssertEqual(AgentLifecycleEvent.toolActivity.transition(from:.unknown,suppressToolActivity:true),.unknown)
+        XCTAssertEqual(AgentLifecycleEvent.completed.transition(from:.working),.unknown)
+        XCTAssertEqual(AgentLifecycleEvent.idle.transition(from:.unknown),.idle)
+    }
     func testIdentityAndIdleInvalidation() throws {
         let hook = try ClaudeHook()
         let process = try XCTUnwrap(AgentProcessObservation(sessionID:UUID(),pid:41,birth:12,name:"claude"))

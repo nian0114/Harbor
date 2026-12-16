@@ -4,9 +4,7 @@ import Foundation
 /// Hook input may contain prompts, tool arguments, transcript paths and cwd;
 /// none of those fields cross the SSH board socket.
 public struct RemoteAgentStateEvent: Codable, Equatable {
-    public enum Kind: String, Codable, CaseIterable {
-        case start, working, toolActivity, permission, idle, notification, unknown, completed, rateLimit, ended
-    }
+    public typealias Kind = AgentLifecycleEvent
     public let session: String, kind: Kind, pid: Int64, start: String, name: String, sequence: Int64
     public init(session: String, kind: Kind, pid: Int64, start: String, name: String, sequence: Int64) {
         self.session = session; self.kind = kind; self.pid = pid; self.start = start; self.name = name
