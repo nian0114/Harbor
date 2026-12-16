@@ -164,6 +164,25 @@ public final class ClaudeHook {
         return AgentLaunchPlan(arguments:args,environment:plan.environment,directory:plan.directory)
     }
 
+    #if DEBUG
+    /// The identity the hook locked onto at its first SessionStart: the CLI parent process and the
+    /// session fingerprint. Hook intake accepts exactly one identity and a foreign session revokes the
+    /// hook, so anything replaying a documented event has to address this one.
+    var boundIdentity: (pid: pid_t, birth: UInt64, session: String)? {
+        lock.lock(); defer { lock.unlock() }
+        guard let parent, let session else { return nil }
+        return (parent.0, parent.1, session)
+    }
+
+    /// True between a notice paste and the Return that confirms it. Any accepted hook event in this
+    /// window revokes that Return, so an observer replaying events has to stand down while it is set.
+    var pasteInFlight: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return pasteID != nil
+    }
+
+    #endif
+
     func receive(_ event: ClaudeHookEvent, pid: pid_t, birth: UInt64) {
         lock.lock(); defer { lock.unlock() }
         if parent == nil, event.kind == .start {
