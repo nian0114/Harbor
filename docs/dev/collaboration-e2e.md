@@ -2,18 +2,22 @@
 
 ## 第三阶段双端验收矩阵（未通过）
 
+2026-12-16 增补验证（`9eef850e` 至 `0f0f698f`）。131 项单元回归通过。11 组轮换配对在各自的 Board 上完成本地开发、远端审核、双向回执与终验。这组测试使用工具标识与 Board API，未运行模型。真实本地 PTY 验证提示词随票据和进程失效，耗时 4.279 秒。四成员 Claude 工作流复跑 45.569 秒通过。
+
+隔离 sshd 回归耗时 32.739 秒。九个非 Claude 预设及自定义入口通过真实成员菜单复制命令，远端用临时同名脚本检查参数和工作目录，原 shell PID 保持不变。另在本地与隔离 SSH 中运行五个真实程序的 `--version`。复跑时给下方 SSH 控制器测试设置 `HARBOR_TEST_SSH_CLI_PATH="$PATH"`，其中应包含这五个工具。版本检查仅确认程序能启动和退出。
+
 2026-12-16 在 macOS arm64 验证 `322f2a3e`、`fe18b47e` 和 `464ff4c2`。122 项单元测试通过。启动预设用临时可执行文件验证命令、参数和 PATH 查找。SSH 单元测试在同一会话标识下依次更换全部工具，每次重新 hello、手动领票并读取任务，检查旧票失效、旧通道撤销及延迟注册被拒绝。仅 Claude 另有真实 CLI 与隔离 sshd 的联验，本次复跑 25.430 秒通过。
 
 | CLI | 本地证据 | SSH 证据 |
 |---|---|---|
 | kiro-cli chat | 启动预设 | Board 单测 |
-| codebuddy | 启动预设，核对 --model | Board 单测 |
-| agy-cli | 启动预设，核对 agy 备用命令 | Board 单测 |
-| codex | 启动预设，PATH 可见 | Board 单测 |
+| codebuddy | 2.191.1，核对 --model | 版本检查、Board 单测 |
+| agy-cli | 备用命令 agy 1.5.17 | agy 版本检查、Board 单测 |
+| codex | 0.163.0 | 版本检查、Board 单测 |
 | claude | 真实交互，空闲超时见下文 | 隔离 sshd 真实交互，逐轮确认 |
 | qoder-cn | 独立启动预设 | Board 单测 |
 | qoder | 独立启动预设 | Board 单测 |
-| opencode | 启动预设，核对 --model | Board 单测 |
+| opencode | 1.19.3，核对 --model | 版本检查、Board 单测 |
 | mimocode | 启动预设 | Board 单测 |
 | gemini | 启动预设 | Board 单测 |
 | 自定义 CLI | 字面参数与环境单测 | Board 单测 |

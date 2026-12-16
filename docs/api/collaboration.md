@@ -580,6 +580,12 @@ the Board link while keeping the SSH shell alive. A pending registration
 for the previous tool is rejected. Open a fresh link and repeat hello
 before manually assigning work to the replacement.
 
+The manual assignment prompt references one owner-confirmed ticket, work ID
+and round. Local members use the private contract and CLI flags. SSH members
+send a JSON post on stdin to the remote helper. Copying the prompt writes
+no PTY bytes and does not acknowledge any message. Already copied text may
+outlive an assignment. Check the current ticket again before submitting.
+
 For local Claude terminals Harbor sends the single-line notice inside
 bracketed paste delimiters. After 200 ms it rechecks the same attachment,
 foreground process, eligibility, notice and hook state before queuing Return.
