@@ -588,6 +588,20 @@ outlive an assignment. Check the current ticket again before submitting.
 
 ### Batch limit reporting
 
+The member inspector can copy a batch command for an owner-confirmed Codex,
+OpenCode or CodeBuddy assignment. Install `remote/harbor_batch.py` as
+`$HOME/.local/lib/harbor/harbor_batch.py` on the execution host. For SSH,
+also update `harbor_board.py` in that directory. Run the command from a
+separate shell with access to the active Board helper. It uses the CLI's
+own defaults and sends the assignment prompt to the configured provider.
+Copying alone never launches a job.
+
+CodeBuddy uses `--print --verbose --output-format stream-json`. Only a final
+`result` with `is_error=true`, subtype `error_during_execution` and a single
+explicit `429 rate_limit_exceeded` error triggers `codebuddyLimit TICKET`.
+The CLI may exit zero for this failure. Unknown 429 messages, quota errors
+and assistant text leave the ticket in place.
+
 Run `remote/harbor_batch.py` explicitly on the CLI host. Keep the member's
 Board attachment live. Use the work UUID and ticket UUID from the confirmed
 assignment. Pass the Board command as separate arguments before `--`.

@@ -2,6 +2,10 @@
 
 ## 第三阶段双端验收矩阵（未通过）
 
+2026-12-16 补充 `e26a5e3a`、`4fa9388f`。启用 `HARBOR_TEST_CODEBUDDY_PATH="$PATH"`，与下文的回环测试共用隔离环境。133 项 Swift 回归、11 项 Python Board 测试通过。CodeBuddy 2.191.1 返回 401、503、未分类 429 或额度耗尽时保留原票据，明确临时限流后候补手动接替同一轮。最终错误事件即使退出码为 0 仍可生效。
+
+SSH 回归从成员面板复制三个工具的批处理命令，测试时注入回环服务参数。复制没有写入终端，限流后不能再次复制旧票。CodeBuddy 8.176 秒、Codex 5.883 秒、OpenCode 13.384 秒，另有 Claude Hook 11.074 秒，四项全部通过。AGY 尚未确认可用的本地模拟模型端点。
+
 2026-12-16 限流专项（`02678d1c`、`a2812b88`）。仅用本机回环模型服务和隔离 sshd，未使用订阅。132 项单元与协议测试、15 项远端控制器测试通过。运行前设置 `HARBOR_TEST_CODEX_PATH="$PATH"`、`HARBOR_TEST_OPENCODE_PATH="$PATH"` 和下文的 Harbor、Claude 环境变量。未设置时相关用例会跳过。
 
 | 用例 | 实际结果 |
@@ -22,13 +26,13 @@ Codex 与 OpenCode 仅覆盖[显式批处理入口](../api/collaboration.md#batc
 | CLI | 本地证据 | SSH 证据 |
 |---|---|---|
 | kiro-cli chat | 启动预设 | Board 单测 |
-| codebuddy | 2.191.1，核对 --model | 版本检查、Board 单测 |
+| codebuddy | 2.191.1，批处理错误分类与接替 | 批处理限流 |
 | agy-cli | 备用命令 agy 1.5.17 | agy 版本检查、Board 单测 |
-| codex | 0.163.0 | 版本检查、Board 单测 |
+| codex | 0.163.0，批处理错误分类与接替 | 批处理限流 |
 | claude | 真实交互，空闲超时见下文 | 隔离 sshd 真实交互，逐轮确认 |
 | qoder-cn | 独立启动预设 | Board 单测 |
 | qoder | 独立启动预设 | Board 单测 |
-| opencode | 1.19.3，核对 --model | 版本检查、Board 单测 |
+| opencode | 1.19.3，核对 --model | 批处理限流及恢复时间 |
 | mimocode | 启动预设 | Board 单测 |
 | gemini | 启动预设 | Board 单测 |
 | 自定义 CLI | 字面参数与环境单测 | Board 单测 |
