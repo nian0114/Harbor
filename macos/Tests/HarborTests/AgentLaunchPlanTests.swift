@@ -3,6 +3,39 @@ import XCTest
 @testable import HarborKit
 
 final class AgentLaunchPlanTests:XCTestCase {
+    func testPresetsRoundTripAndResolveIndependently() throws {
+        let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let tools:[CollaborationGraph.Tool:String]=[
+            .claude:"claude",.codex:"codex",.kiro:"kiro-cli",.agy:"agy-cli",.gemini:"gemini",
+            .codebuddy:"codebuddy",.qoderCN:"qoder-cn",.qoder:"qoder",.opencode:"opencode",.mimocode:"mimocode"
+        ]
+        XCTAssertEqual(Set(tools.keys),Set(CollaborationGraph.Tool.allCases).subtracting([.custom]))
+        for name in Array(tools.values)+["agy"] {
+            try FileManager.default.createSymbolicLink(atPath:root.appendingPathComponent(name).path,withDestinationPath:"/usr/bin/true")
+        }
+        let env=["PATH":root.path]
+        for (tool,name) in tools {
+            let encoded=try JSONEncoder().encode(tool)
+            XCTAssertEqual(try JSONDecoder().decode(CollaborationGraph.Tool.self,from:encoded),tool)
+            let observation=try XCTUnwrap(AgentProcessObservation(sessionID:UUID(),pid:1,birth:1,name:name))
+            XCTAssertEqual(observation.suggestedTool,tool)
+            var configuration=config()
+            configuration.customArguments=["one argument"]
+            if tool.acceptsModelFlag { configuration.modelID="provider/model" }
+            let plan=try AgentLaunchPlan.prepare(tool:tool,configuration:configuration,inherited:env,secret:{ _ in "" })
+            var expected=[root.appendingPathComponent(name).path]
+            if tool == .kiro { expected.append("chat") }
+            if tool.acceptsModelFlag { expected += ["--model","provider/model"] }
+            XCTAssertEqual(plan.arguments,expected+configuration.customArguments)
+        }
+        try FileManager.default.removeItem(at:root.appendingPathComponent("agy-cli"))
+        let fallback=try AgentLaunchPlan.prepare(tool:.agy,configuration:config(),inherited:env,secret:{ _ in "" })
+        XCTAssertEqual(fallback.arguments,[root.appendingPathComponent("agy").path])
+        try FileManager.default.removeItem(at:root.appendingPathComponent("qoder-cn"))
+        XCTAssertThrowsError(try AgentLaunchPlan.prepare(tool:.qoderCN,configuration:config(),inherited:env,secret:{ _ in "" }))
+    }
     private func config() -> AgentLaunchConfiguration {
         var value=AgentLaunchConfiguration(); value.directory=NSTemporaryDirectory(); return value
     }
