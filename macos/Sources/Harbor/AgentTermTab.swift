@@ -56,7 +56,7 @@ final class AgentTermTab:TermTab {
         let grid=term.sessionGrid(),scrollback=Int32(Vault.shared.setting("scrollback") ?? "10000") ?? 10000
         var program = plan
         claudeHook = nil
-        if tool == .claude, let executable = hookExecutable,
+        if tool.capabilities(remote:false).integration == .claudeHooks, let executable = hookExecutable,
            let hook = try? ClaudeHook(), let configured = try? hook.configure(plan,executable:executable) {
             claudeHook = hook
             program = configured

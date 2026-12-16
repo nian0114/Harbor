@@ -16,7 +16,7 @@ public struct AgentConnectionRequest:CustomDebugStringConvertible {
     public static func prepare(tool:CollaborationGraph.Tool,configuration:AgentLaunchConfiguration,
                                inherited:[String:String],profile:[AgentLaunchConfiguration.Variable]? = nil,
                                secret:(String)throws->String) throws -> Self {
-        guard [.codex,.claude,.gemini].contains(tool) else { throw AgentConnectionFailure.unsupportedTool }
+        guard tool.capabilities(remote:false).connectionProbe else { throw AgentConnectionFailure.unsupportedTool }
         guard configuration.hostID==nil else { throw AgentConnectionFailure.remoteRequiresSSH }
         guard configuration.profileID==nil || profile != nil else { throw AgentLaunchError.missingProfile }
         let env=try configuration.environment(inherited:inherited,profile:profile ?? [],secret:secret)
