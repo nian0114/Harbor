@@ -11,22 +11,8 @@ public struct CollaborationGraph: Codable, Equatable {
     public enum Tool: String, Codable, CaseIterable {
         case claude, codex, kiro, agy, gemini, codebuddy, qoderCN = "qoder-cn", qoder, opencode, mimocode, custom
 
-        public var commands:[String] {
-            switch self {
-            case .kiro: return ["kiro-cli"]
-            case .agy: return ["agy-cli","agy"]
-            case .custom: return []
-            default: return [rawValue]
-            }
-        }
-        var processNames:[String] {
-            switch self {
-            case .claude: return commands + ["claude.exe"]
-            case .codex: return commands + ["codex-aarch64-apple-darwin","codex-x86_64-apple-darwin"]
-            case .kiro: return commands + ["kiro"]
-            default: return commands
-            }
-        }
+        public var commands:[String] { adapter.commands }
+        var processNames:[String] { commands+adapter.aliases }
         public enum Integration { case manual, claudeHooks }
         public struct Capabilities {
             public let modelFlag:Bool, connectionProbe:Bool, integration:Integration
@@ -34,14 +20,9 @@ public struct CollaborationGraph: Codable, Equatable {
             fileprivate let remote:Bool
         }
         public func capabilities(remote:Bool) -> Capabilities {
-            let probe:Bool, model:Bool
-            switch self {
-            case .claude,.codex,.gemini: probe=true; model=true
-            case .codebuddy,.opencode: probe=false; model=true
-            case .kiro,.agy,.qoder,.qoderCN,.mimocode,.custom: probe=false; model=false
-            }
-            return .init(modelFlag:model,connectionProbe:probe && !remote,
-                         integration:self == .claude ? .claudeHooks : .manual,remote:remote)
+            let preset=adapter
+            return .init(modelFlag:preset.modelFlag,connectionProbe:preset.probe && !remote,
+                         integration:preset.integration,remote:remote)
         }
         public var acceptsModelFlag:Bool { capabilities(remote:false).modelFlag }
     }
