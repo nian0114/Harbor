@@ -26,12 +26,12 @@ import Foundation
     private func load() throws -> Data {
         guard let manifest else { throw SnapshotFailure.unavailable }
         if !FileManager.default.fileExists(atPath:manifest.path) { return Data() }
-        return try Data(contentsOf:manifest)
+        return try store.openFile(manifest)
     }
 
     private func save() throws {
         guard let manifest else { throw SnapshotFailure.unavailable }
-        try JSONEncoder().encode(history).write(to:manifest,options:.atomic)
+        try store.seal(JSONEncoder().encode(history),to:manifest)
     }
 
     private func configure() async throws -> String {

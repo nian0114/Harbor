@@ -161,7 +161,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
                 let transport = try await link.open()
                 let job = try SnapshotHandoff(source:SnapshotEndpoint(root:localTree.path),
                     target:SnapshotEndpoint(root:workdir.path,host:ids[0],session:transport),
-                    store:SnapshotStore(home.appendingPathComponent("snapshots")))
+                    store:SnapshotStore(home.appendingPathComponent("snapshots"),secrets:snapshotTestSecrets()))
                 let plan = try await job.preview()
                 try await job.apply(plan)
                 XCTAssertEqual(try Data(contentsOf:workdir.appendingPathComponent("file bin")),payload)

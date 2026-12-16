@@ -1,14 +1,54 @@
 import Foundation
+import Security
+import HarborKit
 import XCTest
 @testable import Harbor
 
+func snapshotTestSecrets() -> LocalSecretStore {
+    var key: Data?
+    return LocalSecretStore(read:{ (key == nil ? errSecItemNotFound : errSecSuccess,key) },
+                            write:{ key = $0; return errSecSuccess })
+}
+
 final class SnapshotHandoffTests: XCTestCase {
+    func testEncryptedMigrationTamperingAndMissingKey() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:dir) }
+        try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+        let data = Data("old workspace contents".utf8), secrets = snapshotTestSecrets()
+        let digest = SnapshotStore.hash(data), file = dir.appendingPathComponent(digest)
+        let manifest = dir.appendingPathComponent(digest+".json")
+        let history = Data(#"{"base":{"private.txt":{"mode":420}}}"#.utf8)
+        try data.write(to:file)
+        try history.write(to:manifest)
+        do {
+            let store = try SnapshotStore(dir,secrets:secrets)
+            XCTAssertThrowsError(try SnapshotStore(dir,secrets:secrets))
+            XCTAssertEqual(try store.read(digest),data)
+            XCTAssertEqual(try store.openFile(manifest),history)
+            XCTAssertNil(try Data(contentsOf:file).range(of:data))
+            XCTAssertNil(try Data(contentsOf:manifest).range(of:Data("private.txt".utf8)))
+            XCTAssertEqual(try store.read(store.save(Data())),Data())
+        }
+        XCTAssertThrowsError(try SnapshotStore(dir,secrets:snapshotTestSecrets()))
+        let reopened = try SnapshotStore(dir,secrets:secrets)
+        XCTAssertEqual(try reopened.read(digest),data)
+        let ciphertext = try Data(contentsOf:file)
+        try ciphertext.write(to:manifest)
+        XCTAssertThrowsError(try reopened.openFile(manifest))
+        var changed = ciphertext
+        changed[changed.count-1] ^= 1
+        try changed.write(to:file)
+        XCTAssertThrowsError(try reopened.read(digest))
+        try data.write(to:file)
+        XCTAssertThrowsError(try reopened.read(digest))
+    }
     @MainActor func testOverlapSymlinksAndChangesAfterTransfer() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:root) }
         let a = root.appendingPathComponent("a"), b = root.appendingPathComponent("b")
         for url in [a,b] { try FileManager.default.createDirectory(at:url,withIntermediateDirectories:true) }
-        let store = try SnapshotStore(root.appendingPathComponent("store"))
+        let store = try SnapshotStore(root.appendingPathComponent("store"),secrets:snapshotTestSecrets())
         let source = try SnapshotEndpoint(root:a.path)
         let same = SnapshotHandoff(source:source,target:source,store:store)
         do { _ = try await same.preview(); XCTFail() } catch SnapshotFailure.unsafePath {}
@@ -31,7 +71,7 @@ final class SnapshotHandoffTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at:root) }
         let a = root.appendingPathComponent("a"), b = root.appendingPathComponent("b")
         for url in [a,b] { try FileManager.default.createDirectory(at:url,withIntermediateDirectories:true) }
-        let store = try SnapshotStore(root.appendingPathComponent("store"))
+        let store = try SnapshotStore(root.appendingPathComponent("store"),secrets:snapshotTestSecrets())
         let job = try SnapshotHandoff(source:SnapshotEndpoint(root:a.path),target:SnapshotEndpoint(root:b.path),store:store)
         func put(_ dir:URL,_ name:String,_ value:String) throws { try Data(value.utf8).write(to:dir.appendingPathComponent(name)) }
         try put(a,"x","1\n2\n")
