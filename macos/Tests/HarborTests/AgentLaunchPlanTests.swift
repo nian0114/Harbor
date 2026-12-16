@@ -3,6 +3,34 @@ import XCTest
 @testable import HarborKit
 
 final class AgentLaunchPlanTests:XCTestCase {
+    func testRemoteToolsDoNotInheritLocalProbesOrInput() {
+        for tool in CollaborationGraph.Tool.allCases {
+            let local=tool.capabilities(remote:false),remote=tool.capabilities(remote:true)
+            XCTAssertFalse(remote.automaticInput)
+            XCTAssertFalse(remote.connectionProbe)
+            XCTAssertEqual(local.automaticInput,tool == .claude)
+            XCTAssertEqual(local.connectionProbe,[.claude,.codex,.gemini].contains(tool))
+            XCTAssertEqual(local.modelFlag,[.claude,.codex,.gemini,.opencode,.codebuddy].contains(tool))
+        }
+    }
+    func testSwitchingToolsRetainsOnlyLocationAndBinding() {
+        var config=config()
+        config.hostID="remote"
+        config.modelID="old"
+        config.profileID=UUID()
+        config.variables=[.init(key:"TOKEN",secretID:"test")]
+        config.customArguments=["old-cli"]
+        let binding=CollaborationGraph.Binding(tabID:UUID(),paneID:UUID(),hostID:"remote")
+        var member=CollaborationGraph.Member(name:"test",tool:.custom,binding:binding,launch:config)
+        member.selectTool(.custom)
+        XCTAssertEqual(member.launch,config)
+        member.selectTool(.opencode)
+        var expected=AgentLaunchConfiguration()
+        expected.hostID=config.hostID
+        expected.directory=config.directory
+        XCTAssertEqual(member.launch,expected)
+        XCTAssertEqual(member.binding,binding)
+    }
     func testRemoteCommandUsesRemotePathAndQuotesLiteralArguments() throws {
         var configuration=config()
         configuration.directory="/absent/local/directory"

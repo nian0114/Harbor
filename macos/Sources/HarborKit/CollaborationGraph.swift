@@ -27,9 +27,23 @@ public struct CollaborationGraph: Codable, Equatable {
             default: return commands
             }
         }
-        public var acceptsModelFlag:Bool {
-            [.claude,.codex,.gemini,.codebuddy,.opencode].contains(self)
+        public enum Integration { case manual, claudeHooks }
+        public struct Capabilities {
+            public let modelFlag:Bool, connectionProbe:Bool, integration:Integration
+            public var automaticInput:Bool { integration == .claudeHooks && !remote }
+            fileprivate let remote:Bool
         }
+        public func capabilities(remote:Bool) -> Capabilities {
+            let probe:Bool, model:Bool
+            switch self {
+            case .claude,.codex,.gemini: probe=true; model=true
+            case .codebuddy,.opencode: probe=false; model=true
+            case .kiro,.agy,.qoder,.qoderCN,.mimocode,.custom: probe=false; model=false
+            }
+            return .init(modelFlag:model,connectionProbe:probe && !remote,
+                         integration:self == .claude ? .claudeHooks : .manual,remote:remote)
+        }
+        public var acceptsModelFlag:Bool { capabilities(remote:false).modelFlag }
     }
     public enum Role: String, Codable, CaseIterable {
         case requirements, prd, leader, planning, frontend, backend, engine, integration, testing, adjudication, audit, discussion
@@ -46,6 +60,16 @@ public struct CollaborationGraph: Codable, Equatable {
     public struct Member: Codable, Equatable {
         public var id:UUID,name:String,tool:Tool,binding:Binding?
         public var launch: AgentLaunchConfiguration
+        public var capabilities:Tool.Capabilities { tool.capabilities(remote:binding?.hostID != nil) }
+        public mutating func selectTool(_ next:Tool) {
+            guard tool != next else { return }
+            tool=next
+            // Never carry provider-specific environment or executable flags into another CLI.
+            let previous=launch
+            launch = .init()
+            launch.directory=previous.directory
+            launch.hostID=previous.hostID
+        }
         public init(id:UUID = UUID(),name:String,tool:Tool = .codex,binding:Binding? = nil,launch:AgentLaunchConfiguration = .init()) {
             self.id=id; self.name=name; self.tool=tool; self.binding=binding; self.launch=launch
         }

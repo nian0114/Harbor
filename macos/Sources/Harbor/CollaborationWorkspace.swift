@@ -415,26 +415,33 @@ final class CollaborationWorkspace:NSObject {
             }
             self.change { if let i=$0.members.firstIndex(where:{ $0.id == id }) { $0.members[i].name=name } }
         }
-        popup(L("运行工具"),items:Graph.Tool.allCases.map(\.rawValue),index:Graph.Tool.allCases.firstIndex(of:member.tool) ?? 0,id:"collaboration-member-tool") { [weak self] index in self?.change { if let i=$0.members.firstIndex(where:{ $0.id == id }) { $0.members[i].tool=Graph.Tool.allCases[index] } } }
-        connectionFields(member)
+        popup(L("运行工具"),items:Graph.Tool.allCases.map(\.rawValue),index:Graph.Tool.allCases.firstIndex(of:member.tool) ?? 0,id:"collaboration-member-tool") { [weak self] index in self?.change { if let i=$0.members.firstIndex(where:{ $0.id == id }) { $0.members[i].selectTool(Graph.Tool.allCases[index]) } } }
+        let remote=member.binding?.hostID != nil
+        if !remote { connectionFields(member) }
         let choices=sessionChoices()
         popup(L("从已有 Tab 加入"),items:[L("尚未绑定")]+choices.map { $0.1 },index:choices.firstIndex(where:{ $0.0 == member.binding }).map { $0+1 } ?? 0,id:"collaboration-member-binding") { [weak self] index in
             guard let self else { return }; let binding=index == 0 ? nil : choices[index-1].0
             let name=binding.flatMap(self.boundName)
             self.change { graph in if let i=graph.members.firstIndex(where:{ $0.id == id }) { graph.members[i].binding=binding; if let name { graph.members[i].name=name } } }
         }
-        field(L("工作目录（下次启动生效）"),value:member.launch.directory,id:"collaboration-member-directory") { [weak self] value in self?.change { if let i=$0.members.firstIndex(where:{ $0.id == id }) { $0.members[i].launch.directory=value } } }
-        field(L("自定义模型 ID（留空沿用 CLI）"),value:member.launch.modelID,id:"collaboration-member-model") { [weak self] value in self?.change { if let i=$0.members.firstIndex(where:{ $0.id == id }) { $0.members[i].launch.modelID=value } } }
-        append(button(L("编辑成员环境变量"),id:"collaboration-member-environment") { [weak self] in
-            guard let self,let window=self.view.window as? MainWindow else { return }
-            AgentEnvironmentEditor.present(member.launch.variables,in:window) { [weak self] variables in
-                guard let self else { throw CollaborationError.storage }
-                try self.applyGraph { graph in
-                    guard let i=graph.members.firstIndex(where:{ $0.id == id }) else { throw CollaborationError.invalidGraph }
-                    graph.members[i].launch.variables=variables
+        if !remote {
+            field(L("工作目录（下次启动生效）"),value:member.launch.directory,id:"collaboration-member-directory") { [weak self] value in self?.change { if let i=$0.members.firstIndex(where:{ $0.id == id }) { $0.members[i].launch.directory=value } } }
+        }
+        if member.capabilities.modelFlag || !member.launch.modelID.isEmpty {
+            field(L("自定义模型 ID（留空沿用 CLI）"),value:member.launch.modelID,id:"collaboration-member-model") { [weak self] value in self?.change { if let i=$0.members.firstIndex(where:{ $0.id == id }) { $0.members[i].launch.modelID=value } } }
+        }
+        if !remote {
+            append(button(L("编辑成员环境变量"),id:"collaboration-member-environment") { [weak self] in
+                guard let self,let window=self.view.window as? MainWindow else { return }
+                AgentEnvironmentEditor.present(member.launch.variables,in:window) { [weak self] variables in
+                    guard let self else { throw CollaborationError.storage }
+                    try self.applyGraph { graph in
+                        guard let i=graph.members.firstIndex(where:{ $0.id == id }) else { throw CollaborationError.invalidGraph }
+                        graph.members[i].launch.variables=variables
+                    }
                 }
-            }
-        })
+            })
+        }
         if member.tool == .custom {
             field(L("自定义命令（可执行文件）"),value:member.launch.customArguments.first ?? "",id:"collaboration-member-command") { [weak self] value in
                 self?.change { graph in if let i=graph.members.firstIndex(where:{ $0.id == id }) { graph.members[i].launch.customArguments=[value]+graph.members[i].launch.customArguments.dropFirst() } }
@@ -498,7 +505,7 @@ final class CollaborationWorkspace:NSObject {
             }
             manualTask=task
             append(task)
-            if binding.hostID != nil, member.tool == .claude {
+            if remote, member.capabilities.integration == .claudeHooks {
                 let launch=button(L("复制 Claude 启动命令"),id:"collaboration-ssh-claude") { [weak self] in
                     guard let self, self.selectedMember == id, !self.closed else { return }
                     self.synchronizeLocalRuntime()
@@ -534,7 +541,7 @@ final class CollaborationWorkspace:NSObject {
                 };processDeclarationButton=identify;append(identify)
             }
             append(button(L("查看协作约束"),id:"collaboration-communication-contract") { [weak self] in self?.showCommunicationContract(id) })
-            if member.tool == .claude {
+            if member.capabilities.automaticInput {
                 append(button(L("投递下一条"),id:"collaboration-deliver-next") { [weak self] in
                     guard let self, self.selectedMember == id, !self.closed else { return }
                     do {
@@ -608,7 +615,7 @@ final class CollaborationWorkspace:NSObject {
 
     @discardableResult private func deliverNotice(_ id:UUID,manual:Bool) throws -> Bool {
         guard !closed, let attachment=localRuntime.attachments[id],
-              let member=editor.graph.members.first(where:{ $0.id == id }), member.tool == .claude,
+              let member=editor.graph.members.first(where:{ $0.id == id }), member.capabilities.automaticInput,
               member.binding == attachment.binding,
               let leaf=boundLeaf(attachment.binding) as? AgentTermTab, leaf.memberID == id,
               leaf.channel == editor.graph.id, let hook=leaf.claudeHook,
@@ -695,7 +702,7 @@ final class CollaborationWorkspace:NSObject {
             let active = Set(localRuntime.attachments.values.map(\.directory))
             sentNotices = sentNotices.filter { active.contains($0.key) }
             var idleMembers = [UUID]()
-            for member in editor.graph.members where member.tool == .claude {
+            for member in editor.graph.members where member.capabilities.automaticInput {
                 guard let binding = member.binding, let leaf = boundLeaf(binding) as? AgentTermTab,
                       leaf.channel == editor.graph.id, leaf.memberID == member.id,
                       let observation = observations[member.id], let session = leaf.session,
@@ -936,16 +943,20 @@ final class CollaborationWorkspace:NSObject {
                 modal.present(kind:"agent-profile-delete",in:window) { [weak self] accepted in if accepted { self?.rebuildInspector() } }
             })
         }
-        let models=selected?.models ?? [],custom = !member.launch.modelID.isEmpty && !models.contains { $0.id == member.launch.modelID }
-        let modelTitles=[L("沿用 CLI 当前模型")]+models.map { $0.name+" · "+$0.id }+(custom ? [member.launch.modelID] : [])
-        let modelIndex=models.firstIndex(where:{ $0.id == member.launch.modelID }).map { $0+1 } ?? (custom ? modelTitles.count-1 : 0)
-        popup(L("模型"),items:modelTitles,index:modelIndex,id:"collaboration-member-model-choice") { [weak self] index in
-            guard index <= models.count else { return }
-            self?.change { graph in if let i=graph.members.firstIndex(where:{ $0.id == id }) { graph.members[i].launch.modelID=index == 0 ? "" : models[index-1].id } }
+        if member.capabilities.modelFlag {
+            let models=selected?.models ?? [],custom = !member.launch.modelID.isEmpty && !models.contains { $0.id == member.launch.modelID }
+            let modelTitles=[L("沿用 CLI 当前模型")]+models.map { $0.name+" · "+$0.id }+(custom ? [member.launch.modelID] : [])
+            let modelIndex=models.firstIndex(where:{ $0.id == member.launch.modelID }).map { $0+1 } ?? (custom ? modelTitles.count-1 : 0)
+            popup(L("模型"),items:modelTitles,index:modelIndex,id:"collaboration-member-model-choice") { [weak self] index in
+                guard index <= models.count else { return }
+                self?.change { graph in if let i=graph.members.firstIndex(where:{ $0.id == id }) { graph.members[i].launch.modelID=index == 0 ? "" : models[index-1].id } }
+            }
+            if !models.isEmpty { caption(L("候选由用户配置，未经当前连接验证")) }
         }
-        if !models.isEmpty { caption(L("候选由用户配置，未经当前连接验证")) }
         append(button(L("预览生效环境"),id:"collaboration-environment-preview") { [weak self] in self?.previewEnvironment(member,profile:selected) })
-        append(button(L("测试当前连接"),id:"collaboration-connection-test") { [weak self] in self?.testConnection(id) })
+        if member.capabilities.connectionProbe {
+            append(button(L("测试当前连接"),id:"collaboration-connection-test") { [weak self] in self?.testConnection(id) })
+        }
         if !member.launch.modelID.isEmpty {
             do { _=try member.launch.environment(inherited:ProcessInfo.processInfo.environment,profile:selected?.variables ?? [],secret:{ _ in "<Vault>" }) }
             catch CollaborationError.modelConflict { caption(L("模型参数与环境变量或额外参数冲突，请选择一种来源")) }
