@@ -113,13 +113,47 @@ import HarborKit
         return try SnapshotEndpoint(root:path,active:member.valid)
     }
 
+    func presentRecovery() async {
+        let receiver = source
+        do {
+            let store = try await makeStore()
+            let host = receiver.host.map { $0+"#"+receiver.endpoint } ?? ""
+            let records = try SnapshotHandoff.recoveries(store:store,host:host)
+            guard receiver.valid() else { throw SnapshotFailure.disconnected }
+            guard !records.isEmpty else { status(L("没有可恢复的交接记录")); return }
+            let dialog = HModal(title:L("恢复工作区"),width:540)
+            destination.setAccessibilityIdentifier("snapshot-history")
+            for (index,record) in records.enumerated() {
+                let time = record.date.formatted(date:.numeric,time:.standard)
+                destination.addItem(withTitle:"\(index+1) · "+time+" · "+record.origin+" → "+record.root)
+            }
+            dialog.addBody(formLabeledGroup(receiver.name,input:formField(destination)))
+            dialog.addFootBtn(L("取消"),accept:false)
+            dialog.addFootBtn(L("继续"),style:.primary,accept:true,id:"snapshot-continue")
+            dialog.present(kind:"workspace-recovery",in:window) { [self] accepted in
+                guard accepted, records.indices.contains(destination.indexOfSelectedItem) else { return }
+                let record = records[destination.indexOfSelectedItem]
+                status(L("正在校验工作区…"))
+                Task {
+                    do {
+                        let target = try await self.endpoint(receiver,record.root)
+                        let job = SnapshotHandoff(recovery:record,target:target,store:store)
+                        let plan = try await job.preview()
+                        guard receiver.valid() else { throw SnapshotFailure.disconnected }
+                        self.preview(job,plan,receiver,true)
+                    } catch { self.report(error) }
+                }
+            }
+        } catch { report(error) }
+    }
+
     private func prepare(_ member: Member) async {
         status(L("正在校验工作区…"))
         do {
             let store = try await makeStore()
             let left = try await endpoint(source,from.stringValue)
             let right = try await endpoint(member,to.stringValue)
-            let job = SnapshotHandoff(source:left,target:right,store:store)
+            let job = SnapshotHandoff(source:left,target:right,store:store,sourceName:source.name)
             let undo = mode.indexOfSelectedItem == 3
             let plan = try await job.preview(undo:undo)
             guard source.valid(), member.valid() else { throw SnapshotFailure.disconnected }
@@ -164,7 +198,8 @@ import HarborKit
             stack.addArrangedSubview(NSStackView(views:[inspect,check]))
         }
         stack.setFrameSize(stack.fittingSize)
-        modal.addBody(vWrappedLabel(source.name+"  →  "+member.name+"\n"+job.target.root,font:.systemFont(ofSize:13),token:"text"))
+        let origin = job.recovery?.origin ?? source.name
+        modal.addBody(vWrappedLabel(origin+"  →  "+member.name+"\n"+job.target.root,font:.systemFont(ofSize:13),token:"text"))
         if let first = paths.first {
             modal.addBody(scroll)
             modal.addBody(review.title)
