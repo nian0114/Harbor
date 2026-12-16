@@ -45,7 +45,8 @@ final class SnapshotEndpoint {
     private let active: () -> Bool
     let root, identity: String
     private(set) var canonical = ""
-    private static var pending = [ObjectIdentifier:[UInt32:(FsRes)->Void]]()
+    private static var pending = [ObjectIdentifier:[UInt32:(FsRes,hb_sftp_result?)->Void]]()
+    private(set) var resumedBytes: UInt64 = 0
 
     init(root: String, host: String = "", session: Session? = nil, active: @escaping () -> Bool = { true }) throws {
         guard root.hasPrefix("/"), root != "/", root.dropFirst().components(separatedBy:"/").allSatisfy(SnapshotFilter.valid),
@@ -64,13 +65,14 @@ final class SnapshotEndpoint {
             if pending[key]?.isEmpty == true { pending[key] = nil }
             var value = RemoteFs.res(result,cwd:nil)
             if result.skipped { value.ok = false }
-            cb(value)
+            cb(value,result)
         }
         return true
     }
 
     @MainActor private func request(_ remote: (OpaquePointer)->UInt32,
-                                    _ fallback: (@escaping (FsRes)->Void)->Void = { $0(FsRes()) }) async throws -> FsRes {
+                                    _ fallback: (@escaping (FsRes)->Void)->Void = { $0(FsRes()) },
+                                    receive: @escaping (hb_sftp_result)->Void = { _ in }) async throws -> FsRes {
         guard active() else { throw SnapshotFailure.disconnected }
         guard let session else { return await withCheckedContinuation { c in fallback { c.resume(returning:$0) } } }
         guard session.alive, let pointer = session.sess else { throw SnapshotFailure.disconnected }
@@ -80,11 +82,15 @@ final class SnapshotEndpoint {
             let timer = Timer.scheduledTimer(withTimeInterval:0.5,repeats:true) { timer in
                 if !session.alive || session.sess != pointer {
                     timer.invalidate()
-                    Self.pending[key]?.removeValue(forKey:req)?(FsRes())
+                    Self.pending[key]?.removeValue(forKey:req)?(FsRes(),nil)
                 }
             }
-            Self.pending[key,default:[:]][req] = { result in
+            Self.pending[key,default:[:]][req] = { result,native in
                 timer.invalidate()
+                if let native {
+                    self.resumedBytes += native.resumed
+                    receive(native)
+                }
                 c.resume(returning:result)
             }
         }
@@ -107,7 +113,7 @@ final class SnapshotEndpoint {
         }
     }
 
-    @MainActor func read(_ path: String, store: SnapshotStore) async throws -> Data {
+    @MainActor func read(_ path: String, store: SnapshotStore, size: UInt64? = nil) async throws -> Data {
         if session == nil {
             return try await Task.detached {
                 let fd = open(path,O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
@@ -117,6 +123,14 @@ final class SnapshotEndpoint {
                 guard fstat(fd,&st) == 0, st.st_mode & S_IFMT == S_IFREG else { throw SnapshotFailure.unsafePath }
                 return try file.readToEnd() ?? Data()
             }.value
+        }
+        if let size, size <= 256*1024 {
+            var bytes = Data()
+            let r = try await request({ hb_sftp_read($0,path,UInt32(max(1,size))) },receive:{ result in
+                if let buffer = result.data { bytes = Data(bytes:buffer,count:result.data_len) }
+            })
+            guard r.ok, bytes.count == size else { throw SnapshotFailure.changed }
+            return bytes
         }
         let temp = store.root.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:temp) }
@@ -137,7 +151,7 @@ final class SnapshotEndpoint {
         let path = root+"/.harborignore"
         guard let e = try await stat(path) else { return [] }
         guard !e.isLink, !e.isDir, e.size < 65536,
-              let text = String(data:try await read(path,store:store),encoding:.utf8) else { throw SnapshotFailure.unsafePath }
+              let text = String(data:try await read(path,store:store,size:e.size),encoding:.utf8) else { throw SnapshotFailure.unsafePath }
         return text.components(separatedBy:.newlines).map { $0.trimmingCharacters(in:CharacterSet.whitespaces.union(CharacterSet(charactersIn:"/"))) }
             .filter { !$0.isEmpty && !$0.hasPrefix("#") }
     }
@@ -162,7 +176,7 @@ final class SnapshotEndpoint {
                     queue.append(path)
                 } else {
                     guard item.mode & 0o170000 == 0o100000 else { throw SnapshotFailure.unsafePath }
-                    let bytes = try await read(root+"/"+path,store:store)
+                    let bytes = try await read(root+"/"+path,store:store,size:item.size)
                     guard bytes.count == item.size else { throw SnapshotFailure.changed }
                     let key = try await Task.detached { try store.save(bytes) }.value
                     tree[path] = .init(digest:key,mode:mode)
@@ -181,7 +195,7 @@ final class SnapshotEndpoint {
             guard current?.isLink != true, current?.isDir == old?.directory,
                   current.map({ $0.mode & 0o777 }) == old?.mode else { throw SnapshotFailure.changed }
             if let digest = old?.digest {
-                let bytes = try await read(path,store:store)
+                let bytes = try await read(path,store:store,size:current?.size)
                 guard SnapshotStore.hash(bytes) == digest else { throw SnapshotFailure.changed }
             }
         }
@@ -192,17 +206,25 @@ final class SnapshotEndpoint {
         }
         if let old, old.directory != new.directory { throw SnapshotFailure.conflict }
         if let key = new.digest {
-            let temp = (path as NSString).deletingLastPathComponent+"/.harbor-"+UUID().uuidString
+            let token = store.transferID(identity,path,key)
+            let temp = (path as NSString).deletingLastPathComponent+"/.harbor-"+(session == nil ? UUID().uuidString : token)
             let data = try await Task.detached { try store.read(key) }.value
             if session == nil { try await Task.detached { try data.write(to:URL(fileURLWithPath:temp),options:.withoutOverwriting) }.value }
             else {
-                let source = store.root.appendingPathComponent(UUID().uuidString)
+                let source = store.root.appendingPathComponent("stage-"+token)
                 defer { try? FileManager.default.removeItem(at:source) }
                 try await Task.detached { try data.write(to:source,options:.withoutOverwriting) }.value
-                guard try await request({ hb_sftp_upload($0,source.path,temp,HB_SFTP_SKIP) }).ok else { throw SnapshotFailure.unavailable }
+                if let staged = try await stat(temp) {
+                    guard !staged.isLink, !staged.isDir, staged.size == data.count,
+                          try await read(temp,store:store,size:staged.size) == data else { throw SnapshotFailure.changed }
+                } else {
+                    guard try await request({ hb_sftp_upload_resumable($0,source.path,temp,HB_SFTP_SKIP,token) }).ok else {
+                        throw SnapshotFailure.unavailable
+                    }
+                }
             }
             do {
-                guard try await read(temp,store:store) == data,
+                guard try await read(temp,store:store,size:UInt64(data.count)) == data,
                       try await request({ hb_sftp_chmod($0,temp,new.mode) },{ local.chmod(temp,mode:new.mode,$0) }).ok else { throw SnapshotFailure.damaged }
                 try await verify()
                 guard try await request({ hb_sftp_rename($0,temp,path,old != nil) },{ local.rename(temp,path,overwrite:old != nil,$0) }).ok else { throw SnapshotFailure.changed }

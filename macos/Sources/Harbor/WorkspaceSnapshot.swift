@@ -99,7 +99,8 @@ final class SnapshotStore {
         }
         for name in files {
             let orphan = name.count == 64 && name.allSatisfy { $0.isHexDigit } && !live.contains(name)
-            guard orphan || UUID(uuidString:name) != nil else { continue }
+            let staging = name.hasPrefix("stage-") && name.count == 70 && name.dropFirst(6).allSatisfy { $0.isHexDigit }
+            guard orphan || staging || UUID(uuidString:name) != nil else { continue }
             let file = root.appendingPathComponent(name)
             guard try file.resourceValues(forKeys:[.isRegularFileKey]).isRegularFile == true else { continue }
             try FileManager.default.removeItem(at:file)
@@ -138,6 +139,10 @@ final class SnapshotStore {
     func url(_ digest: String) throws -> URL {
         guard digest.utf8.count == 64, digest.allSatisfy({ $0.isHexDigit }) else { throw SnapshotFailure.damaged }
         return root.appendingPathComponent(digest)
+    }
+    func transferID(_ identity: String, _ path: String, _ digest: String) -> String {
+        let data = Data([identity,path,digest].joined(separator:"\0").utf8)
+        return HMAC<SHA256>.authenticationCode(for:data,using:key).map { String(format:"%02x",$0) }.joined()
     }
     func read(_ digest: String) throws -> Data {
         let bytes = try openFile(url(digest))
