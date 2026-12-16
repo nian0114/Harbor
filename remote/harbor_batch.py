@@ -2,6 +2,7 @@
 import email.utils
 import json
 import math
+import re
 import subprocess
 import sys
 import time
@@ -32,6 +33,14 @@ def opencode_limit(event):
     return []
 
 
+def codebuddy_limit(event):
+    errors = event.get("errors")
+    return (event.get("type") == "result" and event.get("subtype") == "error_during_execution"
+            and event.get("is_error") is True
+            and isinstance(errors, list) and len(errors) == 1 and isinstance(errors[0], str)
+            and re.fullmatch(r"429 rate_limit_exceeded(?: \([0-9a-f-]+/[0-9a-f-]+\))?", errors[0]) is not None)
+
+
 def run(tool, work, ticket, board, args):
     task = subprocess.run([*board, "task", str(work)], stdout=subprocess.PIPE, timeout=10)
     reply = json.loads(task.stdout)
@@ -43,7 +52,9 @@ def run(tool, work, ticket, board, args):
     limited = False
     started = False
     retry = []
-    prefix = {"codex": ["codex", "exec", "--json"], "opencode": ["opencode", "run", "--format", "json"]}[tool]
+    prefix = {"codex": ["codex", "exec", "--json"],
+              "codebuddy": ["codebuddy", "--print", "--verbose", "--output-format", "stream-json"],
+              "opencode": ["opencode", "run", "--format", "json"]}[tool]
     with subprocess.Popen([*prefix, *args], stdout=subprocess.PIPE) as child:
         for line in child.stdout:
             sys.stdout.buffer.write(line)
@@ -57,6 +68,10 @@ def run(tool, work, ticket, board, args):
             if not isinstance(event, dict):
                 continue
             kind = event.get("type")
+            if tool == "codebuddy":
+                if kind == "result":
+                    limited = codebuddy_limit(event)
+                continue
             if tool == "opencode":
                 if kind == "error":
                     retry = opencode_limit(event)
@@ -70,7 +85,8 @@ def run(tool, work, ticket, board, args):
                            error.get("message") == "exceeded retry limit, last status: 429 Too Many Requests")
                 started = False
         status = child.wait()
-    if limited and status > 0:
+    # CodeBuddy 2.191.1 exits zero even for an error result.
+    if limited and (status > 0 or (tool == "codebuddy" and status == 0)):
         try:
             subprocess.run([*board, tool+"Limit", str(ticket), *retry], check=True,
                            stdout=subprocess.DEVNULL, timeout=10)

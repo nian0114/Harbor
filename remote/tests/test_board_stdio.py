@@ -16,9 +16,19 @@ import uuid
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import harbor_board as board
+import harbor_batch as batch
 
 
 class BoardStdioTests(unittest.TestCase):
+    def test_codebuddy_rate_limit_requires_final_error(self):
+        final = dict(type="result", subtype="error_during_execution", is_error=True,
+                     errors=["429 rate_limit_exceeded (abc123/abcd-1234)"])
+        self.assertTrue(batch.codebuddy_limit(final))
+        for change in [dict(type="assistant"), dict(is_error=False), dict(subtype="success"),
+                       dict(errors=["429 insufficient_quota"]), dict(errors=["429"]),
+                       dict(errors=["quoted example: 429 rate_limit_exceeded"])]:
+            self.assertFalse(batch.codebuddy_limit({**final, **change}))
+
     def setUp(self):
         home = tempfile.TemporaryDirectory(dir="/tmp")
         self.addCleanup(home.cleanup)
