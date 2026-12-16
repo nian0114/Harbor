@@ -11,6 +11,23 @@ func snapshotTestSecrets() -> LocalSecretStore {
 }
 
 final class SnapshotHandoffTests: XCTestCase {
+    func testBlockProtocolRejectsInvalidRangesDuplicateBlocksAndWrongHash() throws {
+        let base = Data(repeating:0,count:SnapshotDelta.block+1)
+        let unchanged = SnapshotStore.hash(base)
+        var updated = base
+        updated[SnapshotDelta.block] = 1
+        let hash = SnapshotStore.hash(updated)
+        let tail = "1:AQ=="
+        let reconstructed = try SnapshotDelta.decode([tail,hash],base:base)
+        XCTAssertEqual(reconstructed.0,updated)
+        XCTAssertEqual(reconstructed.1,1)
+        XCTAssertEqual(try SnapshotDelta.decode([unchanged],base:base).1,0)
+        for invalid in [[],[tail,unchanged],[tail,tail,hash],["-1:AQ==",hash],
+                        ["2:AQ==",hash],["1:!!!",hash],["1:AQE=",hash],["0:AQ==",hash]] {
+            XCTAssertThrowsError(try SnapshotDelta.decode(invalid,base:base))
+        }
+    }
+
     func testEncryptedMigrationTamperingAndMissingKey() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:dir) }

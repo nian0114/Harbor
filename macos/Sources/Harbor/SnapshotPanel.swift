@@ -17,6 +17,7 @@ import HarborKit
     let tasks: [(String,String)]
     let pasteboard: NSPasteboard
     let mode = NSPopUpButton()
+    let delta = NSButton(checkboxWithTitle:L("分块传输（在远端临时运行 Python 3）"),target:nil,action:nil)
     let status: (String) -> Void
     var connections: [SnapshotConnection] = []
 
@@ -47,6 +48,9 @@ import HarborKit
         dialog.addBody(formLabeledGroup(L("复制任务文本"),input:formField(task)))
         dialog.addBody(formLabeledGroup(source.name,input:formField(from)))
         dialog.addBody(formLabeledGroup(L("目标目录"),input:formField(to)))
+        if source.host != nil || targets.contains(where:{ $0.host != nil }) {
+            dialog.addBody(delta)
+        }
         dialog.addBody(vWrappedLabel(L("独立目录需要已存在的绝对路径。请暂停两端写入。快照会在本机保存文件内容。"),font:.systemFont(ofSize:12),token:"text2"))
         dialog.addFootBtn(L("取消"),accept:false)
         dialog.addFootBtn(L("继续"),style:.primary,accept:true,id:"snapshot-continue")
@@ -81,6 +85,7 @@ import HarborKit
         from.isEnabled = [0,3].contains(mode.indexOfSelectedItem)
         to.isEnabled = from.isEnabled
         task.isEnabled = mode.indexOfSelectedItem != 3
+        delta.isEnabled = from.isEnabled && (source.host != nil || targets[destination.indexOfSelectedItem].host != nil)
         if mode.indexOfSelectedItem == 2 && !tasks.isEmpty && task.indexOfSelectedItem == 0 { task.selectItem(at:1) }
     }
 
@@ -90,7 +95,9 @@ import HarborKit
             let link = SnapshotConnection(host:host,endpoint:member.endpoint,window:window)
             connections.append(link)
             let session = try await link.open()
-            return try SnapshotEndpoint(root:path,host:host+"#"+member.endpoint,session:session,active:member.valid)
+            let endpoint = try SnapshotEndpoint(root:path,host:host+"#"+member.endpoint,session:session,active:member.valid)
+            endpoint.useDelta = delta.isEnabled && delta.state == .on
+            return endpoint
         }
         return try SnapshotEndpoint(root:path,active:member.valid)
     }
