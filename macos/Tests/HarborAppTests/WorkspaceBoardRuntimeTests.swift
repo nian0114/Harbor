@@ -244,6 +244,14 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
     }
 
     func testLimitedSSHMemberTransfersWorkspaceToSeparateSSHHost() throws {
+        try runSSHScenario(dispatch:false)
+    }
+
+    func testAuthorizedSSHDispatchPastesAndSubmitsOnce() throws {
+        try runSSHScenario(dispatch:true)
+    }
+
+    private func runSSHScenario(dispatch:Bool) throws {
         var fixtures=[UnsafeMutableRawPointer](), objects=[String](), homes=[URL]()
         var relays=[Process]()
         defer {
@@ -348,6 +356,63 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
             return try XCTUnwrap(leaf.session)
         }
         let a=try connect(id,left),b=try connect(standby.id,right)
+        if dispatch {
+            let file=homes[0].appendingPathComponent("delivery")
+            let script=homes[0].appendingPathComponent("receiver.py")
+            try Data(#"""
+            import os, tty, sys
+            tty.setraw(0)
+            os.write(1,b'\033[2J\033[H\033[?2004h'+ '› '.encode())
+            data=b''
+            while not data.endswith(b'\033[201~'):
+                data+=os.read(0,1)
+            os.write(1,data[6:-6].replace(b'\n',b'\r\n'))
+            received=data+os.read(0,1)
+            with open(sys.argv[1]+'.part','wb') as f:
+                f.write(received)
+            os.replace(sys.argv[1]+'.part',sys.argv[1])
+            """#.utf8).write(to:script)
+            let line="/usr/bin/python3 "+script.path+" "+file.path+"\n"
+            hb_session_write(a.sess,line,line.utf8.count)
+            let gen=hb_session_input_generation(a.sess)
+            app.win.selectTab(owner)
+            design.showDesign()
+            let prerequisite=CollaborationGraph.Work(name:"Prerequisite",kind:.execution)
+            design.change { graph in
+                graph.goal=""
+                graph.works.append(prerequisite)
+                try graph.connect(.init(from:prerequisite.id,to:graph.works[0].id))
+                graph.works[0].name="inspect"
+                graph.works[0].goal="test"
+                graph.works[0].acceptance=""
+                graph.works[0].deliverable=""
+                for i in graph.works[0].assignments.indices { graph.works[0].assignments[i].prompt="" }
+            }
+            design.canvas.onSelectMember?(id)
+            wait { design.screenStates[id] == .prompt }
+            let mode=try XCTUnwrap(descendants(design.view).first { $0.accessibilityIdentifier()=="collaboration-dispatch-mode" } as? NSSegmentedControl)
+            XCTAssertEqual(mode.selectedSegment,0)
+            mode.selectedSegment=1
+            _=mode.sendAction(mode.action,to:mode.target)
+            let work=design.editor.graph.works[0]
+            let button=try XCTUnwrap(descendants(design.view).first { $0.accessibilityIdentifier()=="collaboration-send-"+work.id.uuidString } as? NSButton)
+            button.performClick(nil)
+            pump()
+            XCTAssertEqual(hb_session_input_generation(a.sess),gen)
+            let confirm=try XCTUnwrap(NSApp.windows.filter(\.isVisible).compactMap(\.contentView).flatMap(descendants)
+                .first { $0.accessibilityIdentifier()=="collaboration-confirm-send" } as? NSButton)
+            confirm.performClick(nil)
+            pump()
+            design.synchronizeLocalRuntime()
+            XCTAssertEqual(hb_session_input_generation(a.sess),gen)
+            let run=try XCTUnwrap(design.board.snapshot.engine.runs[prerequisite.id])
+            try design.board.workAction(kind:.approve,work:prerequisite,run:run,reason:"Accepted",at:Date())
+            wait { FileManager.default.fileExists(atPath:file.path) }
+            XCTAssertEqual(try Data(contentsOf:file),Data("\u{1b}[200~inspect\n\ntest\u{1b}[201~\r".utf8))
+            design.synchronizeLocalRuntime()
+            XCTAssertEqual(hb_session_input_generation(a.sess),gen+2)
+            return
+        }
         let src=homes[0].appendingPathComponent("project A"),dst=homes[1].appendingPathComponent("project B")
         for folder in [src,dst] { try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:false) }
         var payload=Data(count:2*1024*1024)
@@ -507,6 +572,46 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         XCTAssertEqual(other,hb_session_input_generation(b.sess))
         XCTAssertFalse(a.alive)
         XCTAssertTrue(b.alive)
+    }
+
+    func testDispatchChecksPromptEchoAndInputGeneration() throws {
+        let (_,design,id)=try design()
+        let tab=try design.launchLocalMember(id)
+        let session=try XCTUnwrap(tab.ws.focusedLeaf?.session)
+        let prompt="\u{1b}[2J\u{1b}[H\u{1b}[?2004h› "
+        func display(_ text:String) { hb_vt_feed(session.vt,text,text.utf8.count) }
+        func delivery() throws -> TerminalTaskDelivery {
+            try XCTUnwrap(TerminalTaskDelivery(session:session,tool:.custom,remote:true,text:"inspect"))
+        }
+        pump()
+        XCTAssertNil(TerminalTaskDelivery(session:session,tool:.custom,remote:false,text:"inspect"))
+        XCTAssertNil(TerminalTaskDelivery(session:session,tool:.custom,remote:true,text:"bad\rinput"))
+        for invalid in ["draft","\r\nAllow this action?\r\n› ","\r\nHTTP 429\r\n› "] {
+            display(prompt+invalid)
+            XCTAssertEqual(try delivery().advance(session),.stopped)
+        }
+        display(prompt)
+        let first=try delivery()
+        XCTAssertEqual(first.advance(session),.pasted)
+        pump()
+        display(prompt+"inspect")
+        XCTAssertEqual(first.advance(session),.submitted)
+        XCTAssertEqual(first.advance(session),.stopped)
+        pump()
+        display(prompt)
+        let second=try delivery()
+        XCTAssertEqual(second.advance(session),.pasted)
+        pump()
+        display(prompt+"inspect")
+        hb_session_write(session.sess,"x",1)
+        XCTAssertEqual(second.advance(session),.stopped)
+        pump()
+        display(prompt)
+        let third=try delivery()
+        XCTAssertEqual(third.advance(session),.pasted)
+        pump()
+        display(prompt+"wrong")
+        XCTAssertEqual(third.advance(session),.stopped)
     }
 
     func testReadOnlyScreenRecognition() {

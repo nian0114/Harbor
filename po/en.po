@@ -11039,3 +11039,33 @@ msgstr "Resume screen monitoring"
 
 msgid "监控状态更新失败"
 msgstr "Could not update monitoring status"
+
+msgid "人工派发"
+msgstr "Manual dispatch"
+
+msgid "自动派发"
+msgstr "Auto dispatch"
+
+msgid "派发任务 · %@"
+msgstr "Dispatch · %@"
+
+msgid "已停止，请核对终端"
+msgstr "Stopped. Check the terminal."
+
+msgid "无法确认终端或任务已派发"
+msgstr "Terminal unverified or task already dispatched"
+
+msgid "确认自动派发"
+msgstr "Confirm auto dispatch"
+
+msgid "粘贴并提交"
+msgstr "Paste and submit"
+
+msgid "已粘贴，等待核对回显"
+msgstr "Pasted. Checking the terminal echo."
+
+msgid "已提交，等待成员反馈"
+msgstr "Submitted. Waiting for feedback."
+
+msgid "已排队，等待上游通过"
+msgstr "Queued until prerequisites pass"
