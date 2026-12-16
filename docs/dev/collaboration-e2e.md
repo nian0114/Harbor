@@ -1,5 +1,7 @@
 # Mac 多 Agent 协作 L1
 
+2026-12-16，Mac 9f4b4572、ed9b23c1。SnapshotHandoffTests、Collaboration、WorkspaceBoardRuntimeTests、SftpFs 共 46 项通过。在本机隔离 sshd 上建立第二个独立 SSH 终端，原 Shell 的 PID、工作目录和输入计数保持不变。两个本地 PTY 模拟 429，确认前修改工作导致旧确认失效，重新确认后仅选中工作的成员发生变化，任务文本进入隔离剪贴板，两个 PTY 都未被写入。未测试真实订阅限流和两台独立物理服务器。
+
 2026-12-16，Mac f64799c2、18780e3e。SnapshotHandoffTests、Collaboration、WorkspaceBoardRuntimeTests、SftpFs 共 45 项通过。覆盖插入和删除、CRLF、末行无换行、Unicode 字节保真、多段冲突及切换文件。AppKit 交接窗测试在两个本机临时目录中选取第一段来源、保留第二段目标，校验写入与回滚。隔离 sshd 文件交接回归通过，未在两台独立主机间演练逐段合并。
 
 2026-12-16，Mac 651fd724、3a50e3e5。选择 SnapshotHandoffTests、Collaboration、WorkspaceBoardRuntimeTests、SftpFs，共 41 项通过。本机隔离 sshd 预置 64 KiB 加密下载断点，验证前缀复用、错误前缀重读及清理。320 KiB 同尺寸文件改动一个字节，分块下载返回 32 KiB 文件内容，反向上传补丁为 1 字节。该次 SSH 命令与应用数据合计下载 46,038 字节，上传含校验 9,089 字节，包含命令、JSON、Base64 和摘要，未计 SSH 封装、SFTP 元数据及其他会话流量。未测真实跨机断网续传。
