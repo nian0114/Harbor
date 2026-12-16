@@ -295,15 +295,15 @@ Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper �
 | 2882ba5 | Markdown 胶囊和阅读抽屉 | FR-22 | 预览、Raw、置顶 | Markdown 抽屉 | MarkdownPreviewTests | 真实 PTY 通过 | 验证通过 |
 | 2882ba5 | Markdown 路径读取 | FR-22 | 本地与 SFTP | 路径直达 | MarkdownDocumentTests | 真实 SSH 读取通过 | 验证通过 |
 | 2882ba5 | 多成员工作画布 | FR-23 | 依赖图和检查节点 | 四场景 | CollaborationCanvasTests | 两档缩放下交叉线选择、删除与撤销通过。8 节点反向依赖图 2× 截图复核通过，4 条纵线独立可选，同排水平段无重叠 | 验证通过 |
-| 2882ba5 | 多 PTY 任务运行 | FR-23 | 本地任务通知与 SSH Board 通道 | 模拟调度 | WorkspaceBoardRuntimeTests、CollaborationBoardTests、CollaborationCanvasTests | 2026-12-15 三轮真实 Claude 联验：每轮本地 3 项交互、14 项 Hook、1 项隔离 sshd 双 CLI；覆盖人工票据、权限等待、429 接替、远端三轮交付、检查退回、人工退回、断线/补收/去重。远端 CLI 自动派发仍待验 | 实现中 |
-| 2bffc4b | 岗位与 Prompt | FR-23 | 成员配置和预览 | 岗位模板 | CollaborationGraphTests、ClaudeHookTests | Claude Code 2.1.197 打印模式及交互模式均收到岗位模板，交互式 task 返回当前票据和对应提示词，真实模型自主运行待验 | 已实现待验证 |
-| 2bffc4b | CLI 输出契约 | FR-23 | board 回执和 Claude hooks | Q8 | CollaborationBoardTests、ClaudeHookTests | 2026-12-15 三轮各 14 项 Claude Hook 联验通过，覆盖 Stop、429、交互空闲、输入失效、权限等待、双成员收发、离线补收与人工退回；模型自主调度待验 | 已实现待验证 |
+| 2882ba5 | 多 PTY 任务运行 | FR-23 | 本地与 SSH 只读绑定 | 人工交接 | WorkspaceBoardRuntimeTests | 两个隔离 sshd 模拟限流转交、传输双向中断、源端断开后回滚通过 | 验证通过 |
+| 2bffc4b | 岗位与 Prompt | FR-23 | 预览和复制共用任务文本 | 岗位模板 | CollaborationGraphTests、WorkspaceBoardRuntimeTests | 预览含工作名称，复制不含终端输出，转交保留分工和岗位 | 验证通过 |
+| 2bffc4b | CLI 输出契约 | FR-23 | L1 页面提示与人工确认 | 状态识别 | WorkspaceBoardRuntimeTests | 模拟状态识别、暂停恢复、断线、无输入无自动票据通过，提示不作为交付凭据 | 验证通过 |
 | 24abaa7 | 服务条款与人工确认 | FR-23 | 未知输入状态保护、成员栏权限提醒 | Q9 | AgentCollaborationEntryTests、WorkspaceBoardRuntimeTests、ClaudeHookTests、CollaborationEngineTests | 2026-12-14 Mac 工作区内真实 Claude Code 与本机模拟模型触发写文件权限等待，自动派发开启时无新增输入、无票据、无写入，红锁、无障碍提示和菜单跳回原 PTY 通过。11 项工作区和 22 项调度回归通过，含手动默认值与讨论轮次上限 | 验证通过 |
-| 24abaa7 | 按需成员与调度 | FR-23 | 备用成员、level-trigger 调度、冷却 | Q10 | CollaborationEngineTests、CollaborationBoardTests、ClaudeHookTests、WorkspaceBoardRuntimeTests | 2026-12-15 fan-in 未齐不开工、最后上游解锁补位、release 不计失败并同轮重领、重启后结果/pending 恢复及 delivered-unacked 恢复 5 项回归通过；双真实 Claude 429 接替和三轮端到端复验通过。稳定性、真实模型自主交付与远端自动派发待验 | 已实现待验证 |
+| 24abaa7 | 按需成员与调度 | FR-23 | 人工邀请、退回和接替 | 人工确认 | CollaborationRunControlsTests、CollaborationEngineTests、WorkspaceBoardRuntimeTests | 人工裁决、返工、独立分支和指定成员转交通过 | 验证通过 |
 | 3ec6c3d | 画布主题和停靠设置 | FR-23 | 协作画布抽屉 | 主题切换 | CollaborationCanvasTests | 6 套主题 × 900/1440 点窗口的 12 张 Retina 截图复核通过。画布与设置窗不重叠，滚动后关闭按钮位置保持 | 验证通过 |
 | 3ec6c3d | 缩放与成员拖移删除 | FR-23 | 画布交互 | 滚轮与拖动 | CollaborationCanvasTests、CollaborationViewportTests | Mac AppKit 窗口滚轮锚点、按需成员拖移与 Option 复制、同成员跨工作悬停删除及撤销通过 | 验证通过 |
 | aff152c | 隐藏运行中监控文字 | FR-23 | 终端底栏 | 状态栏降噪 | terminal-monitor-noise.log | AppKit 退出状态回归通过 | 验证通过 |
-| aff152c | 活跃 CLI 协作入口 | FR-23 | 本机前台进程判断 | 条件入口 | AgentCollaborationEntryTests、CollaborationCanvasTests | 隔离 sshd 主动断开 board、助手异常退出后原 PTY 重连、离线补收、重复回执与重投去重通过。仅助手重启时 Shell PID 和含空格工作目录保持。TCP 中断后新会话重新 hello 和补收通过。模拟轮询前替换存活会话，旧 hello 命令未覆盖剪贴板。SSH CLI 身份待验 | 实现中 |
+| aff152c | 活跃 CLI 协作入口 | FR-23 | 本地进程提示与 SSH 手动绑定 | 条件入口 | AgentCollaborationEntryTests、AgentLaunchPlanTests | 前台与多候选替身回归通过，九款 CLI 本机和 SSH 版本命令通过，详见[验收范围](collaboration-e2e.md) | 验证通过 |
 | 7510300 | 独立桌面与 RAIL | FR-07 | RemoteAppWindows | 规格 | RemoteAppLiveTests | 三应用、600 秒通过 | 验证通过 |
 | 7510300 | L1 至 L3 降级 | FR-07 | 发布引导与桌面回退 | 规格 | RemoteAppFallbackTests | Helper 目录待 Windows 联验 | 实现中 |
 | 2353640 | 键鼠透传与激活 | FR-07 | RemoteAppCanvasView | 键盘透传 | RemoteAppLiveTests | 计算器键鼠通过 | 验证通过 |
