@@ -7,6 +7,15 @@ import XCTest
 @testable import Harbor
 
 final class AgentCollaborationEntryTests:AppControllerTestCase {
+    func testOpenCodePasteNeverEmitsWhitespaceEvents() throws {
+        let begin="\u{1b}[200~",end="\u{1b}[201~"
+        XCTAssertEqual(TerminalTaskDelivery.openCodePaste("a\n\nb\nc"),begin+"a\n"+end+begin+"\nb"+end+begin+"\nc"+end)
+        for text in [""," ","\n","a\n\n\nb","a\n \nb","a\n"] {
+            XCTAssertNil(TerminalTaskDelivery.openCodePaste(text))
+        }
+    }
+    func testOpenCodeLocalDelivery() throws { try exerciseCLI(.opencode,remote:false) }
+    func testOpenCodeSSHDelivery() throws { try exerciseCLI(.opencode,remote:true) }
     func testClaudeLoopbackDelivery() throws {
         try exerciseCLI(.claude,remote:false)
     }
@@ -39,7 +48,8 @@ final class AgentCollaborationEntryTests:AppControllerTestCase {
             #"{"type":"response.output_item.done","item":{"type":"message","id":"msg_local","role":"assistant","content":[{"type":"output_text","text":"\#(reply)"}]}}"#,
             #"{"type":"response.completed","response":{"id":"resp_local","status":"completed"}}"#
         ].map { "data: "+$0+"\n\n" }.joined()
-        let server=try LoopbackHTTPServer { _ in .init(headers:["Content-Type":"text/event-stream"],body:Data((tool == .codex ? codexStream : stream).utf8)) }
+        let chat=["data: {\"id\":\"chatcmpl-f\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"sample\",\"choices\":[{\"index\":0,\"delta\":{\"role\":\"assistant\",\"content\":\"\(reply)\"},\"finish_reason\":null}]}","data: {\"id\":\"chatcmpl-f\",\"object\":\"chat.completion.chunk\",\"created\":1,\"model\":\"sample\",\"choices\":[{\"index\":0,\"delta\":{},\"finish_reason\":\"stop\"}]}","data: [DONE]",""].joined(separator:"\n\n")
+        let server=try LoopbackHTTPServer { _ in .init(headers:["Content-Type":"text/event-stream"],body:Data((tool == .codex ? codexStream : tool == .opencode ? chat : stream).utf8)) }
         defer { server.stop() }
         let folder=root.appendingPathComponent("fixture")
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
@@ -52,7 +62,20 @@ final class AgentCollaborationEntryTests:AppControllerTestCase {
         config.modelID="claude-sonnet-4-6"
         let env=["HOME":root.path,"PATH":ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin","CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC":"1","LANG":"en_US.UTF-8"]
         let plan:AgentLaunchPlan
-        if tool == .codex {
+        if tool == .opencode {
+            var env=env
+            env["OPENCODE_DISABLE_MODELS_FETCH"]="1"
+            env["OPENCODE_DISABLE_AUTOUPDATE"]="1"
+            env["OPENCODE_DISABLE_DEFAULT_PLUGINS"]="1"
+            config.modelID=""
+            let name=tool.rawValue
+            let cfg=root.appendingPathComponent(".config/"+name)
+            try FileManager.default.createDirectory(at:cfg,withIntermediateDirectories:true)
+            let model:[String:Any]=["model":"fixture/sample","small_model":"fixture/sample","provider":["fixture":["name":"Fixture","npm":"@ai-sdk/openai-compatible","options":["baseURL":server.baseURL+"/v1","apiKey":"fixture"],"models":["sample":["name":"Sample"]]]]]
+            try JSONSerialization.data(withJSONObject:model).write(to:cfg.appendingPathComponent(name+".json"))
+            config.customArguments=["-m","fixture/sample"]
+            plan=try AgentLaunchPlan.prepare(tool:tool,configuration:config,inherited:env,secret:{_ in ""})
+        } else if tool == .codex {
             let settings="""
             model_provider = "fixture"
             check_for_update_on_startup = false
@@ -105,7 +128,7 @@ final class AgentCollaborationEntryTests:AppControllerTestCase {
             hb_session_write(s.sess,command,command.utf8.count)
         }
         let initial=hb_session_input_generation(s.sess)
-        inspect(tool == .codex ? 8 : 4)
+        inspect(tool == .claude ? 4 : 8)
         let screen=hb_vt_get_text(s.vt,0,0,35,107,false)
         defer { if let screen { free(screen) } }
         if screen.str.contains("Accessing workspace:") && screen.str.contains(path) && screen.str.contains("trust this folder") {
@@ -143,13 +166,15 @@ final class AgentCollaborationEntryTests:AppControllerTestCase {
                format["name"] as? String=="codex_output_schema",
                (format["schema"] as? [String:Any])?["required"] as? [String]==["title"],
                (json["tools"] as? [Any])?.isEmpty==true { return nil }
-            guard tool == .codex || json["context_management"] != nil else { return nil }
+            if tool == .opencode && json["tools"] == nil && messages.count==3 && json["tool_choice"] == nil { return nil }
+            guard tool != .claude || json["context_management"] != nil else { return nil }
             if let text=last["content"] as? String { return text }
             return (last["content"] as? [[String:Any]])?.compactMap { $0["text"] as? String }.joined(separator:"\n")
         }
         XCTAssertEqual(pasted,beforePaste+1)
         XCTAssertEqual(inputs.filter { $0.contains(token.uuidString) }.count,1)
         XCTAssertTrue(inputs.contains { $0.components(separatedBy:task).count==2 })
+        if tool == .opencode { XCTAssertTrue(inputs.contains(task)) }
         XCTAssertEqual(d.advance(s),.received(.pass))
         XCTAssertEqual(d.advance(s),.stopped)
         XCTAssertEqual(hb_session_input_generation(s.sess),pasted+expansion+1)

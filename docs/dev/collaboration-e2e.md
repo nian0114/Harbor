@@ -1,5 +1,21 @@
 # Mac 多 Agent 协作
 
+## 2026-12-17 七款 CLI 的 L2 复测
+
+macOS AppKit，36 × 108 PTY，临时 HOME 和空工作目录。隔离 sshd 在本机运行。七款 CLI 各跑本地和 SSH 一次，首次观察均未发生自动输入。Kiro 额外等到 12 秒确认登录提示。以下六款仍缺交互验收证据。
+
+| CLI | 本地和 SSH 观察 | 多行投递与回执 |
+|---|---|---|
+| Kiro | 登录询问，无括号粘贴 | 外部条件阻塞 |
+| CodeBuddy | 工作区信任，无括号粘贴 | 外部条件阻塞 |
+| AGY | Google OAuth 或云项目选择 | 外部条件阻塞 |
+| Qoder CN | 登录选择 | 外部条件阻塞 |
+| Qoder | 登录选择 | 外部条件阻塞 |
+| MiMoCode | 目录信任。临时空目录另测可见折叠粘贴，本地复测出现服务协议和隐私政策，未代为接受 | 外部条件阻塞 |
+| OpenCode 1.19.3 | Build 首页，临时 OpenAI 兼容回环模型 | 本地和 SSH 均通过 |
+
+OpenCode 整段粘贴五行会折叠，单独粘贴换行曾引入系统剪贴板内容并进入本机模拟服务。正式实现拒绝空白片段。回归用例核验主请求与预览正文完全一致，一次入队、一次回车、一次 pass。仅覆盖初始 Build 输入框，未验证后续轮次、真实订阅或物理跨机。
+
 ## Codex CLI 0.163.0 本地与隔离 SSH
 
 真实 Codex 使用临时 HOME、CODEX_HOME、空工作区和本机 Responses 模拟服务。AppKit 用例 `testCodexLoopbackDelivery` 和 `testCodexSSHLoopbackDelivery` 均验证五行正文、一次粘贴、一次回车和一次 pass 回执。Codex 还会发送标题请求，统计主请求时仅排除工具列表为空且结构化输出只要求 title 的请求。测试不使用真实订阅，不涉及物理跨机或长期运行。
