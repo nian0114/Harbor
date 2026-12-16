@@ -47,6 +47,7 @@ final class SnapshotEndpoint {
     private(set) var canonical = ""
     private static var pending = [ObjectIdentifier:[UInt32:(FsRes,hb_sftp_result?)->Void]]()
     private(set) var resumedBytes: UInt64 = 0
+    private(set) var downloadResumedBytes: UInt64 = 0
 
     init(root: String, host: String = "", session: Session? = nil, active: @escaping () -> Bool = { true }) throws {
         guard root.hasPrefix("/"), root != "/", root.dropFirst().components(separatedBy:"/").allSatisfy(SnapshotFilter.valid),
@@ -132,11 +133,47 @@ final class SnapshotEndpoint {
             guard r.ok, bytes.count == size else { throw SnapshotFailure.changed }
             return bytes
         }
-        let temp = store.root.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at:temp) }
-        let result = try await request { hb_sftp_download($0,path,temp.path,HB_SFTP_SKIP) }
-        guard result.ok else { throw SnapshotFailure.unavailable }
-        return try await Task.detached { try Data(contentsOf:temp) }.value
+        let token = store.transferID(identity,path,"download-\(size ?? 0)")
+        let temp = store.root.appendingPathComponent("stage-"+token)
+        let saved = store.root.appendingPathComponent("download-"+token)
+        // Core derives its private partial path from the two exact transfer paths.
+        let id = SnapshotStore.hash(Data([token,path,temp.path,"D"].joined(separator:"\0").utf8))
+        let partial = store.root.appendingPathComponent(".harbor-resume-"+id)
+        let files = FileManager.default
+        defer {
+            try? files.removeItem(at:temp)
+            try? files.removeItem(at:partial)
+        }
+        if files.fileExists(atPath:saved.path) {
+            try await Task.detached {
+                let prefix = try store.openFile(saved)
+                guard FileManager.default.createFile(atPath:partial.path,contents:prefix,attributes:[.posixPermissions:0o600])
+                else { throw SnapshotFailure.unavailable }
+            }.value
+        }
+        for attempt in 0...1 {
+            let result = try await request({ hb_sftp_download_resumable($0,path,temp.path,HB_SFTP_SKIP,token) },
+                receive:{ self.downloadResumedBytes += $0.resumed })
+            if result.ok {
+                let bytes = try await Task.detached { try Data(contentsOf:temp) }.value
+                guard size == nil || UInt64(bytes.count) == size else { throw SnapshotFailure.changed }
+                try? files.removeItem(at:saved)
+                return bytes
+            }
+            if attempt == 0 && result.status == Int32(HB_SFTP_ERR_RESUME_MISMATCH.rawValue) {
+                try? files.removeItem(at:saved)
+                try files.removeItem(at:partial)
+                continue
+            }
+            if files.fileExists(atPath:partial.path) {
+                try await Task.detached {
+                    let prefix = try Data(contentsOf:partial)
+                    if !prefix.isEmpty { try store.seal(prefix,to:saved) }
+                }.value
+            }
+            throw SnapshotFailure.unavailable
+        }
+        throw SnapshotFailure.changed
     }
 
     @MainActor func rules(store: SnapshotStore) async throws -> [String] {
