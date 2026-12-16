@@ -251,7 +251,11 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         try runSSHScenario(dispatch:true)
     }
 
-    private func runSSHScenario(dispatch:Bool) throws {
+    func testOptionalSSHReceiptAdvancesOneRound() throws {
+        try runSSHScenario(dispatch:true,receipt:true)
+    }
+
+    private func runSSHScenario(dispatch:Bool,receipt:Bool=false) throws {
         var fixtures=[UnsafeMutableRawPointer](), objects=[String](), homes=[URL]()
         var relays=[Process]()
         defer {
@@ -371,6 +375,10 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
             with open(sys.argv[1]+'.part','wb') as f:
                 f.write(received)
             os.replace(sys.argv[1]+'.part',sys.argv[1])
+            token=data[6:-6].split(b'\n')[-1]
+            if token.startswith(b'HB-'):
+                os.write(1,b'\r\n'+token+b' pass\r\n'+'› '.encode())
+                os.read(0,1)
             """#.utf8).write(to:script)
             let line="/usr/bin/python3 "+script.path+" "+file.path+"\n"
             hb_session_write(a.sess,line,line.utf8.count)
@@ -394,6 +402,9 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
             XCTAssertEqual(mode.selectedSegment,0)
             mode.selectedSegment=1
             _=mode.sendAction(mode.action,to:mode.target)
+            let check=try XCTUnwrap(descendants(design.view).first { $0.accessibilityIdentifier()=="collaboration-receipt" } as? NSButton)
+            XCTAssertEqual(check.state,.off)
+            if receipt { check.performClick(nil) }
             let work=design.editor.graph.works[0]
             let button=try XCTUnwrap(descendants(design.view).first { $0.accessibilityIdentifier()=="collaboration-send-"+work.id.uuidString } as? NSButton)
             button.performClick(nil)
@@ -408,7 +419,18 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
             let run=try XCTUnwrap(design.board.snapshot.engine.runs[prerequisite.id])
             try design.board.workAction(kind:.approve,work:prerequisite,run:run,reason:"Accepted",at:Date())
             wait { FileManager.default.fileExists(atPath:file.path) }
-            XCTAssertEqual(try Data(contentsOf:file),Data("\u{1b}[200~inspect\n\ntest\u{1b}[201~\r".utf8))
+            if receipt {
+                let bytes=try String(contentsOf:file,encoding:.utf8)
+                let suffix=try XCTUnwrap(bytes.components(separatedBy:"\nHB-").last)
+                let token=try XCTUnwrap(UUID(uuidString:String(suffix.prefix(36))))
+                wait { design.board.snapshot.engine.runs[work.id]?.results.count == 1 }
+                let result=try XCTUnwrap(design.board.snapshot.engine.runs[work.id]?.results.first)
+                XCTAssertEqual(result.messageID,token)
+                XCTAssertEqual(result.verdict,.pass)
+                XCTAssertEqual(result.memberID,id)
+            } else {
+                XCTAssertEqual(try Data(contentsOf:file),Data("\u{1b}[200~inspect\n\ntest\u{1b}[201~\r".utf8))
+            }
             design.synchronizeLocalRuntime()
             XCTAssertEqual(hb_session_input_generation(a.sess),gen+2)
             return
@@ -572,6 +594,40 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         XCTAssertEqual(other,hb_session_input_generation(b.sess))
         XCTAssertFalse(a.alive)
         XCTAssertTrue(b.alive)
+    }
+
+    func testReceiptRejectsOtherIDsConflictsPermissionAndManualInput() throws {
+        let (_,design,id)=try design()
+        let tab=try design.launchLocalMember(id)
+        let session=try XCTUnwrap(tab.ws.focusedLeaf?.session)
+        let token=UUID(),line="HB-"+token.uuidString+" pass"
+        func screen(_ text:String) {
+            let bytes="\u{1b}[2J\u{1b}[H\u{1b}[?2004h"+text
+            hb_vt_feed(session.vt,bytes,bytes.utf8.count)
+        }
+        func submitted() throws -> TerminalTaskDelivery {
+            pump()
+            let item=try XCTUnwrap(TerminalTaskDelivery(session:session,tool:.custom,remote:true,text:"inspect",receipt:token))
+            screen("› ")
+            XCTAssertEqual(item.advance(session),.pasted)
+            pump()
+            screen("› inspect")
+            XCTAssertEqual(item.advance(session),.submitted)
+            pump()
+            return item
+        }
+        let item=try submitted()
+        screen("HB-"+UUID().uuidString+" pass\r\n› ")
+        XCTAssertEqual(item.advance(session),.waiting)
+        screen(line+"\r\n"+line+"\r\n› ")
+        XCTAssertEqual(item.advance(session),.stopped)
+        let permission=try submitted()
+        screen("Allow this action?\r\n"+line+"\r\n› ")
+        XCTAssertEqual(permission.advance(session),.stopped)
+        let manual=try submitted()
+        screen(line+"\r\n› ")
+        hb_session_write(session.sess,"x",1)
+        XCTAssertEqual(manual.advance(session),.stopped)
     }
 
     func testDispatchChecksPromptEchoAndInputGeneration() throws {

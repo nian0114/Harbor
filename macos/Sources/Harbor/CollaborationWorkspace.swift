@@ -51,6 +51,7 @@ final class CollaborationWorkspace:NSObject {
     private weak var memberAvailability:NSTextField?
     private var takeoverButtons = [HBtn]()
     private var automaticMembers=Set<UUID>()
+    private var receiptMembers=Set<UUID>()
     private var deliveryStatus=[UUID:String]()
     private var pendingDelivery=[UUID:()->Void]()
     private var sentTasks=Set<String>()
@@ -539,6 +540,17 @@ final class CollaborationWorkspace:NSObject {
                 self.rebuildInspector()
             }
             append(mode)
+            if automaticMembers.contains(id) {
+                let check=NSButton(checkboxWithTitle:L("按屏幕回执推进工作"),target:self,action:#selector(controlAction(_:)))
+                check.setAccessibilityIdentifier("collaboration-receipt")
+                check.state=receiptMembers.contains(id) ? .on : .off
+                check.isEnabled=pendingDelivery[id]==nil
+                actions[ObjectIdentifier(check)]={ [weak self,weak check] in
+                    if check?.state == .on { self?.receiptMembers.insert(id) }
+                    else { self?.receiptMembers.remove(id) }
+                }
+                append(check)
+            }
             if let message=deliveryStatus[id] { caption(message) }
         }
         for work in editor.graph.works where work.assignments.contains(where:{ $0.memberID == id }) {
@@ -592,18 +604,27 @@ final class CollaborationWorkspace:NSObject {
     }
     private func stopDelivery(_ id:UUID) {
         automaticMembers.remove(id)
+        receiptMembers.remove(id)
         if pendingDelivery.removeValue(forKey:id) != nil { deliveryStatus[id]=L("已停止，请核对终端") }
     }
     private func confirmDelivery(_ member:Graph.Member,_ work:Graph.Work) {
         let id=member.id,graph=editor.graph
         guard let window=view.window,let binding=member.binding,let leaf=boundLeaf(binding),
-              let session=leaf.session,let text=graph.manualPrompt(workID:work.id,memberID:id),
+              let session=leaf.session,var text=graph.manualPrompt(workID:work.id,memberID:id),
               let run=board.snapshot.engine.runs[work.id] else { return }
-        let key=[graph.id.uuidString,id.uuidString,work.id.uuidString,String(run.round)].joined(separator:"/")
+        let receipt=receiptMembers.contains(id) ? UUID() : nil
+        if let receipt {
+            guard work.assignments.contains(where:{ $0.memberID==id && $0.duty == .participant }) else {
+                deliveryStatus[id]=L("按需成员请使用人工判定");rebuildInspector();return
+            }
+            text+="\n\n"+L("最终回复末行只写以下编号、一个空格和结果。")+"\n"
+            text+=L("结果为 pass、fail 或 blocked。")+"\nHB-"+receipt.uuidString
+        }
+        let key=[graph.id.uuidString,id.uuidString,work.id.uuidString,String(run.round),String(run.discussionRound)].joined(separator:"/")
         let endpoint=(leaf as? SSHTab)?.conn.verifiedEndpointIdentity
         let remote=leaf is SSHTab
         guard !sentTasks.contains(key),!remote || endpoint?.isEmpty==false,
-              let delivery=TerminalTaskDelivery(session:session,tool:member.tool,remote:remote,text:text) else {
+              let delivery=TerminalTaskDelivery(session:session,tool:member.tool,remote:remote,text:text,receipt:receipt) else {
             deliveryStatus[id]=L("无法确认终端或任务已派发")
             rebuildInspector();return
         }
@@ -626,7 +647,9 @@ final class CollaborationWorkspace:NSObject {
                 let current=self.boundLeaf(binding)
                 var result=TerminalTaskDelivery.Result.stopped
                 if let session,current?.session === session,self.editor.graph==graph,
-                   snapshot.engine.runs[work.id]==run,run.phase == .waiting || run.phase == .running,
+                   let latest=snapshot.engine.runs[work.id],latest.round==run.round,latest.discussionRound==run.discussionRound,
+                   latest.phase == .waiting || latest.phase == .running,
+                   !latest.results.contains(where:{ $0.memberID==id }),
                    !snapshot.engine.runs.values.contains(where:{ $0.tickets.contains { $0.memberID==id } }),
                    snapshot.availability[id]?.paused != true,
                    (current as? SSHTab)?.conn.hostId == binding.hostID,
@@ -642,8 +665,16 @@ final class CollaborationWorkspace:NSObject {
                 case .pasted:
                     self.sentTasks.insert(key)
                     self.deliveryStatus[id]=L("已粘贴，等待核对回显")
-                case .submitted,.stopped:
+                case .received(let verdict):
                     self.pendingDelivery[id]=nil
+                    guard let receipt else { return }
+                    do {
+                        try self.board.recordTerminalResult(graph:graph,workID:work.id,round:run.round,member:id,receipt:receipt,verdict:verdict)
+                        self.deliveryStatus[id]=String(format:L("已登记回执 · %@"),verdict.rawValue)
+                        self.refresh()
+                    } catch { self.deliveryStatus[id]=L("已停止，请核对终端") }
+                case .submitted,.stopped:
+                    if result == .stopped || receipt==nil { self.pendingDelivery[id]=nil }
                     self.deliveryStatus[id]=result == .submitted ? L("已提交，等待成员反馈") : L("已停止，请核对终端")
                 }
                 if self.selectedMember==id { self.rebuildInspector() }
