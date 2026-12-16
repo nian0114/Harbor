@@ -11,6 +11,31 @@ func snapshotTestSecrets() -> LocalSecretStore {
 }
 
 final class SnapshotHandoffTests: XCTestCase {
+    func testLineMergePreservesIndependentInsertDeleteAndExactBytes() throws {
+        let base = Data("one\r\ntwo\r\nthree\r\nfour".utf8)
+        let source = Data("one\r\nnew\r\ntwo\r\nthree\r\nfour".utf8)
+        let target = Data("one\r\ntwo\r\nfour".utf8)
+        let merged = try XCTUnwrap(SnapshotText(base:base,source:source,target:target))
+        XCTAssertFalse(merged.regions.contains { $0.conflict })
+        XCTAssertEqual(merged.resolved(usingSource:[]),Data("one\r\nnew\r\ntwo\r\nfour".utf8))
+        let composed = Data("\u{e9}\n".utf8), decomposed = Data("e\u{301}\n".utf8)
+        XCTAssertEqual(SnapshotText(base:composed,source:decomposed,target:composed)?.resolved(usingSource:[]),decomposed)
+        XCTAssertNil(SnapshotText(base:base,source:Data([0]),target:target))
+    }
+
+    func testOverlapsAreResolvedIndependently() throws {
+        let base = Data("start\nA\nmiddle\nB\nend\n".utf8)
+        let left = Data("start\nL\nmiddle\nX\nend\nadded\n".utf8)
+        let right = Data("start\nR\nmiddle\nY\nend\n".utf8)
+        let result = try XCTUnwrap(SnapshotText(base:base,source:left,target:right))
+        XCTAssertEqual(result.regions.filter { $0.conflict }.count,2)
+        XCTAssertEqual(result.resolved(usingSource:[0]),Data("start\nL\nmiddle\nY\nend\nadded\n".utf8))
+        let insertions = try XCTUnwrap(SnapshotText(base:Data(),source:left,target:right))
+        XCTAssertEqual(insertions.regions.map(\.conflict),[true])
+        XCTAssertEqual(insertions.resolved(usingSource:[]),right)
+        XCTAssertEqual(insertions.resolved(usingSource:[0]),left)
+    }
+
     func testBlockProtocolRejectsInvalidRangesDuplicateBlocksAndWrongHash() throws {
         let base = Data(repeating:0,count:SnapshotDelta.block+1)
         let unchanged = SnapshotStore.hash(base)

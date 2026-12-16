@@ -160,31 +160,19 @@ final class SnapshotStore {
         return id
     }
 
-    // Only combine independent edits at unchanged line positions. Ambiguous edits need a decision.
     func merge(_ base: SnapshotEntry, _ incoming: SnapshotEntry, _ current: SnapshotEntry) throws -> SnapshotEntry? {
         guard let a = base.digest, let b = incoming.digest, let c = current.digest else { return nil }
+        guard incoming.mode == current.mode || incoming.mode == base.mode || current.mode == base.mode else { return nil }
         let mode = incoming.mode == base.mode ? current.mode : incoming.mode
         if a == b || a == c || b == c { return .init(digest:a == b ? c : b,mode:mode) }
-        var lines = [[Substring]]()
-        for key in [a,b,c] {
-            let data = try read(key)
-            guard data.count <= 1024*1024, !data.contains(0), let text = String(data:data,encoding:.utf8) else { return nil }
-            lines.append(text.split(separator:"\n",omittingEmptySubsequences:false))
-        }
-        guard lines.allSatisfy({ $0.count == lines[0].count }) else { return nil }
-        var result = lines[0]
-        for i in result.indices {
-            let old = result[i], left = lines[1][i], right = lines[2][i]
-            if old.utf8.elementsEqual(left.utf8) { result[i] = right }
-            else if old.utf8.elementsEqual(right.utf8) || left.utf8.elementsEqual(right.utf8) { result[i] = left }
-            else { return nil }
-        }
-        return .init(digest:try save(Data(result.joined(separator:"\n").utf8)),mode:mode)
+        guard let text = try SnapshotText(base:read(a),source:read(b),target:read(c)),
+              !text.regions.contains(where:{ $0.conflict }) else { return nil }
+        return .init(digest:try save(text.resolved(usingSource:[])),mode:mode)
     }
 }
 
 struct SnapshotPlan {
-    let source, target: SnapshotTree
+    let base, source, target: SnapshotTree
     var proposed: SnapshotTree
     var conflicts = Set<String>()
     var merged = Set<String>()
@@ -193,6 +181,7 @@ struct SnapshotPlan {
     }
 
     init(base: SnapshotTree, source: SnapshotTree, target: SnapshotTree, store: SnapshotStore) throws {
+        self.base = base
         self.source = source
         self.target = target
         proposed = target
