@@ -196,8 +196,10 @@ final class SnapshotEndpoint {
             let data = try await Task.detached { try store.read(key) }.value
             if session == nil { try await Task.detached { try data.write(to:URL(fileURLWithPath:temp),options:.withoutOverwriting) }.value }
             else {
-                let source = try store.url(key).path
-                guard try await request({ hb_sftp_upload($0,source,temp,HB_SFTP_SKIP) }).ok else { throw SnapshotFailure.unavailable }
+                let source = store.root.appendingPathComponent(UUID().uuidString)
+                defer { try? FileManager.default.removeItem(at:source) }
+                try await Task.detached { try data.write(to:source,options:.withoutOverwriting) }.value
+                guard try await request({ hb_sftp_upload($0,source.path,temp,HB_SFTP_SKIP) }).ok else { throw SnapshotFailure.unavailable }
             }
             do {
                 guard try await read(temp,store:store) == data,

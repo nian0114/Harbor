@@ -1,5 +1,7 @@
 import Foundation
 import CryptoKit
+import HarborKit
+import Security
 import Darwin
 
 enum SnapshotFailure: Error {
@@ -34,11 +36,78 @@ struct SnapshotFilter {
 }
 
 /// Private content-addressed blobs. Manifests never contain paths to arbitrary local files.
-struct SnapshotStore {
+final class SnapshotStore {
     let root: URL
-    init(_ root: URL) throws {
+    private let key: SymmetricKey
+    private let lock: Int32
+    private static let version = Data("HBS1".utf8)
+
+    init(_ root: URL, secrets: LocalSecretStore? = nil) throws {
         self.root = root
         try FileManager.default.createDirectory(at:root,withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
+        let fd = open(root.path,O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard fd >= 0 else { throw SnapshotFailure.unsafePath }
+        guard flock(fd,LOCK_EX | LOCK_NB) == 0, fchmod(fd,0o700) == 0 else {
+            close(fd)
+            throw SnapshotFailure.unavailable
+        }
+        lock = fd
+        let marker = root.appendingPathComponent(".sealed")
+        let started = root.appendingPathComponent(".migrating")
+        let initialized = FileManager.default.fileExists(atPath:marker.path)
+        let migrating = FileManager.default.fileExists(atPath:started.path)
+        let secret = secrets ?? LocalSecretStore(service:"Harbor.workspace-snapshots.v1",
+            account:Self.hash(Data(root.resolvingSymlinksInPath().path.utf8)))
+        do {
+            let (status,stored) = secret.read()
+            if status == errSecItemNotFound && !initialized && !migrating {
+                let generated = SymmetricKey(size:.bits256)
+                try secret.save(generated.withUnsafeBytes { Data($0) })
+                key = generated
+            } else {
+                guard status == errSecSuccess, let stored, stored.count == 32 else { throw SnapshotFailure.unavailable }
+                key = SymmetricKey(data:stored)
+            }
+        } catch { close(fd); throw error }
+        if initialized {
+            guard try openFile(marker) == Self.version else { throw SnapshotFailure.damaged }
+        } else {
+            if migrating {
+                guard try openFile(started) == Self.version else { throw SnapshotFailure.damaged }
+            } else { try seal(Self.version,to:started) }
+            try migrate()
+            try seal(Self.version,to:marker)
+        }
+        if FileManager.default.fileExists(atPath:started.path) { try FileManager.default.removeItem(at:started) }
+    }
+
+    deinit { close(lock) }
+
+    private func migrate() throws {
+        for name in try FileManager.default.contentsOfDirectory(atPath:root.path) {
+            let file = root.appendingPathComponent(name)
+            let id = file.deletingPathExtension().lastPathComponent
+            guard id.count == 64, id.allSatisfy({ $0.isHexDigit }), name == id || name == id+".json" else { continue }
+            guard try file.resourceValues(forKeys:[.isRegularFileKey]).isRegularFile == true else { throw SnapshotFailure.unsafePath }
+            let bytes = try Data(contentsOf:file)
+            if name == id && Self.hash(bytes) == id { try seal(bytes,to:file) }
+            else if name != id && bytes.first == 123 {
+                _ = try JSONDecoder().decode(SnapshotHandoff.History.self,from:bytes)
+                try seal(bytes,to:file)
+            } else { _ = try openFile(file) }
+        }
+    }
+
+    func seal(_ data: Data,to file: URL) throws {
+        let box = try AES.GCM.seal(data,using:key,authenticating:Data(file.lastPathComponent.utf8))
+        guard let payload = box.combined else { throw SnapshotFailure.damaged }
+        try (Self.version + payload).write(to:file,options:.atomic)
+    }
+    func openFile(_ file: URL) throws -> Data {
+        let bytes = try Data(contentsOf:file)
+        guard bytes.starts(with:Self.version) else { throw SnapshotFailure.damaged }
+        let box = try AES.GCM.SealedBox(combined:bytes.dropFirst(Self.version.count))
+        return try AES.GCM.open(box,using:key,authenticating:Data(file.lastPathComponent.utf8))
     }
     static func hash(_ bytes: Data) -> String {
         SHA256.hash(data:bytes).map { String(format:"%02x",$0) }.joined()
@@ -48,13 +117,14 @@ struct SnapshotStore {
         return root.appendingPathComponent(digest)
     }
     func read(_ digest: String) throws -> Data {
-        let bytes = try Data(contentsOf:url(digest))
+        let bytes = try openFile(url(digest))
         guard Self.hash(bytes) == digest else { throw SnapshotFailure.damaged }
         return bytes
     }
     func save(_ bytes: Data) throws -> String {
         let id = Self.hash(bytes), file = try url(id)
-        if !FileManager.default.fileExists(atPath:file.path) { try bytes.write(to:file,options:.atomic) }
+        if FileManager.default.fileExists(atPath:file.path) { _ = try read(id) }
+        else { try seal(bytes,to:file) }
         return id
     }
 
