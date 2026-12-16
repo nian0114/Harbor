@@ -21,7 +21,7 @@
 | FR-07 远程桌面与 RemoteApp | 8 | 5 | 1 | 2 | 完善分级回退和无缝窗口管理，联验 Windows Helper 应用目录、跨屏、Dock 和 RDP 协议能力 |
 | FR-10 日志 | 1 | 1 | 0 | 0 | 本轮已通过 |
 | FR-22 Markdown 阅读 | 2 | 2 | 0 | 0 | 本轮已通过 |
-| FR-23 多 Agent 协作 | 10 | 10 | 0 | 0 | L1 人工协作通过，实测范围见下文 |
+| FR-23 多 Agent 协作 | 10 | 10 | 0 | 0 | L1 人工协作通过。L2 及跨机剩余验收因环境限制标记为 pending，环境就绪后恢复 |
 | FR-24 会话恢复 | 4 | 2 | 2 | 0 | 跨屏验证最近关闭与退出策略，实测 Windows 会话惰性重连 |
 | FR-25 跨协议文件拖放 | 5 | 2 | 2 | 1 | 完善 Helper 落盘和拖出，验证 Windows 目录往返与 VNC 跨机拖放 |
 | **合计** | **30** | **22** | **5** | **3** | **8 项尚未通过验收** |
@@ -792,7 +792,7 @@ Mac 默认使用 L1 人工派发。已绑定成员可选择 L2 自动派发。�
 
 L2 独立验收。Claude Code 2.1.197、Codex CLI 0.163.0、OpenCode 1.19.3 和 MiMoCode 0.1.18 已在本地及本机隔离 SSH 连接模拟模型，验证多行投递和屏幕回执。后两款限初始 Build 页面。CodeBuddy 2.191.3 使用本机已登录环境通过本地及本机隔离 SSH 实测。Qoder CN、Qoder 仍待登录后验收。
 
-补验进度见[协作记录](dev/collaboration-e2e.md)。Kiro 3.10.2、AGY 英文 accept-edits 模式已通过真实 SSH 多行派发与回执，本地待验。
+补验进度见[协作记录](dev/collaboration-e2e.md)。Kiro 3.10.2、AGY 英文 accept-edits 模式已通过真实 SSH 多行派发与回执。当前 12/18 个交互组合通过，剩余 6 个组合及真实限流、跨机工作现场交接标记为 **pending**，环境就绪后继续。
 
 首批兼容范围包括 Kiro CLI、CodeBuddy、AGY、Codex、Claude Code、Qoder CN、Qoder、OpenCode 和 MiMoCode。新工具可经自定义成员接入。本地前台进程用于提示协作入口；SSH 由用户绑定实际终端，屏幕文本不能证明进程身份。
 
