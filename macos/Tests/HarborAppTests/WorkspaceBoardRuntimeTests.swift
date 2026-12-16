@@ -1,6 +1,7 @@
 import AppKit
 import Darwin
 import HarborNetworkTestSupport
+import HarborFrameTestSupport
 @testable import HarborKit
 import CHarbor
 import XCTest
@@ -173,6 +174,138 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         XCTAssertEqual(design.editor.graph.works.filter { $0.id != work.id },original.works.filter { $0.id != work.id })
         XCTAssertEqual(hb_session_input_generation(a.sess),before)
         XCTAssertEqual(hb_session_input_generation(b.sess),other)
+        XCTAssertTrue(a.alive && b.alive)
+    }
+
+    func testLimitedSSHMemberTransfersWorkspaceToSeparateSSHHost() throws {
+        var fixtures=[UnsafeMutableRawPointer](), objects=[String](), homes=[URL]()
+        defer {
+            fixtures.forEach { hb_test_sshd_stop($0) }
+            homes.forEach { try? FileManager.default.removeItem(at:$0) }
+            objects.forEach { Vault.shared.delete($0) }
+        }
+        func host(_ name:String) throws -> HostRec {
+            let home=URL(fileURLWithPath:"/tmp/hb-board-"+UUID().uuidString)
+            try FileManager.default.createDirectory(at:home,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
+            homes.append(home)
+            var code:Int32=0
+            guard let fixture=hb_test_sshd_start_home(&code,home.path) else {
+                if code==77 { throw XCTSkip("Isolated sshd unavailable") }
+                throw NSError(domain:"sshd",code:Int(code))
+            }
+            fixtures.append(fixture)
+            var options=hb_ssh_opts()
+            hb_test_sshd_options(fixture,&options)
+            let key=try XCTUnwrap(hb_obj_new("key")), record=try XCTUnwrap(hb_obj_new("host")), known=try XCTUnwrap(hb_obj_new("known"))
+            defer { hb_obj_free(key); hb_obj_free(record); hb_obj_free(known) }
+            hb_obj_set_str(key,"name",name)
+            hb_obj_set_str(key,"kind","ed25519")
+            XCTAssertEqual(hb_vault_create_key(Vault.shared.vault,key,options.target.privkey,nil),HB_OK)
+            objects.append(hb_obj_id(key).str)
+            hb_obj_set_str(record,"name",name)
+            hb_obj_set_str(record,"proto","ssh")
+            hb_obj_set_str(record,"address",options.target.host)
+            hb_obj_set_str(record,"user",options.target.user)
+            hb_obj_set_int(record,"port",Int64(options.target.port))
+            hb_obj_set_str(record,"auth","key")
+            hb_obj_set_str(record,"key_id",hb_obj_id(key))
+            XCTAssertEqual(hb_vault_put(Vault.shared.vault,record),HB_OK)
+            let id=hb_obj_id(record).str
+            objects.append(id)
+            hb_obj_set_str(known,"line",try XCTUnwrap(options.known_lines?[0]))
+            XCTAssertEqual(hb_vault_put(Vault.shared.vault,known),HB_OK)
+            objects.append(hb_obj_id(known).str)
+            let store=HostStore()
+            store.reload()
+            return try XCTUnwrap(store.hosts.first { $0.id==id })
+        }
+        let left=try host("Sender"),right=try host("Receiver")
+        XCTAssertNotEqual(left.port,right.port)
+        let (owner,design,id)=try design()
+        let standby=CollaborationGraph.Member(name:"Standby")
+        design.change { $0.members.append(standby) }
+        func connect(_ id:UUID,_ host:HostRec) throws -> Session {
+            app.win.selectTab(owner)
+            design.showDesign()
+            let tab=try design.launchSSHMember(id,host:host)
+            let leaf=try XCTUnwrap(tab.ws.focusedLeaf as? SSHTab)
+            let deadline=Date(timeIntervalSinceNow:12)
+            while (leaf.onboarding != nil || leaf.conn.verifiedEndpointIdentity.isEmpty),Date()<deadline { pump() }
+            XCTAssertFalse(leaf.conn.verifiedEndpointIdentity.isEmpty)
+            return try XCTUnwrap(leaf.session)
+        }
+        let a=try connect(id,left),b=try connect(standby.id,right)
+        let src=homes[0].appendingPathComponent("project A"),dst=homes[1].appendingPathComponent("project B")
+        for folder in [src,dst] { try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:false) }
+        let payload=Data([0,10,255,42]),file="work in progress.bin"
+        try payload.write(to:src.appendingPathComponent(file))
+        try Data("private".utf8).write(to:src.appendingPathComponent(".env"))
+        try Data("keep".utf8).write(to:dst.appendingPathComponent("existing"))
+        let clipboard=NSPasteboard.withUniqueName()
+        defer { clipboard.releaseGlobally() }
+        design.commandPasteboard=clipboard
+        let cache=directory.appendingPathComponent("cache"), secrets=snapshotTestSecrets()
+        design.snapshotStoreFactory={ try SnapshotStore(cache,secrets:secrets) }
+        app.win.selectTab(owner)
+        design.showDesign()
+        design.change { graph in
+            for i in graph.members.indices {
+                if graph.members[i].id==id { graph.members[i].launch.directory=src.path }
+                if graph.members[i].id==standby.id { graph.members[i].launch.directory=dst.path }
+            }
+        }
+        design.canvas.onSelectMember?(id)
+        let work=try XCTUnwrap(design.editor.graph.works.first { $0.assignments.contains { $0.memberID==id } })
+        let text=design.editor.graph.manualPrompt(workID:work.id,memberID:id)
+        let line="printf '429 Too Many Requests\\n'\n"
+        hb_session_write(a.sess,line,line.utf8.count)
+        let before=hb_session_input_generation(a.sess),other=hb_session_input_generation(b.sess)
+        wait { design.screenStates[id] == .limited }
+        func control<T:NSControl>(_ name:String) throws -> T {
+            let deadline=Date(timeIntervalSinceNow:12)
+            repeat {
+                pump()
+                if let view=NSApp.windows.filter(\.isVisible).compactMap(\.contentView).flatMap(descendants)
+                    .first(where:{ $0.accessibilityIdentifier()==name }) as? T { return view }
+            } while Date()<deadline
+            throw NSError(domain:name,code:1)
+        }
+        let transfer:NSButton=try control("collaboration-transfer-"+work.id.uuidString)
+        transfer.performClick(nil)
+        let mode:NSPopUpButton=try control("snapshot-mode")
+        mode.selectItem(at:0)
+        _=mode.sendAction(mode.action,to:mode.target)
+        let next:NSButton=try control("snapshot-continue")
+        next.performClick(nil)
+        let apply:NSButton=try control("snapshot-apply")
+        XCTAssertEqual(design.editor.graph.work(work.id),work)
+        XCTAssertFalse(FileManager.default.fileExists(atPath:dst.appendingPathComponent(file).path))
+        XCTAssertNil(clipboard.string(forType:.string))
+        let edit=dst.appendingPathComponent("existing")
+        try Data("changed after preview".utf8).write(to:edit)
+        apply.performClick(nil)
+        let state:NSTextField=try control("collaboration-member-availability")
+        wait { state.stringValue==L("文件已变化，请重新预览") }
+        XCTAssertEqual(design.editor.graph.work(work.id),work)
+        XCTAssertNil(clipboard.string(forType:.string))
+        XCTAssertFalse(FileManager.default.fileExists(atPath:dst.appendingPathComponent(file).path))
+        XCTAssertEqual(try String(contentsOf:edit),"changed after preview")
+        transfer.performClick(nil)
+        let retryMode:NSPopUpButton=try control("snapshot-mode")
+        retryMode.selectItem(at:0)
+        _=retryMode.sendAction(retryMode.action,to:retryMode.target)
+        let retryNext:NSButton=try control("snapshot-continue")
+        retryNext.performClick(nil)
+        let retryApply:NSButton=try control("snapshot-apply")
+        retryApply.performClick(nil)
+        wait { design.editor.graph.work(work.id)?.assignments.contains { $0.memberID==standby.id } == true }
+        XCTAssertEqual(try Data(contentsOf:dst.appendingPathComponent(file)),payload)
+        XCTAssertEqual(try Data(contentsOf:src.appendingPathComponent(file)),payload)
+        XCTAssertFalse(FileManager.default.fileExists(atPath:dst.appendingPathComponent(".env").path))
+        XCTAssertEqual(try String(contentsOf:edit),"changed after preview")
+        XCTAssertEqual(clipboard.string(forType:.string),text)
+        XCTAssertEqual(before,hb_session_input_generation(a.sess))
+        XCTAssertEqual(other,hb_session_input_generation(b.sess))
         XCTAssertTrue(a.alive && b.alive)
     }
 
