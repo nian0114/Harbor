@@ -9,6 +9,7 @@ final class TerminalTaskDelivery {
     private var submitted=false
     private let remoteClaude:Bool
     private let codex:Bool
+    private let openCode:Bool
     private var expanded=false
     private weak var session:Session?
     private let process:UUID?
@@ -24,12 +25,17 @@ final class TerminalTaskDelivery {
           expires:ContinuousClock.Instant?=nil,now:@escaping ()->ContinuousClock.Instant = { .now }) {
         guard session.alive,!text.isEmpty,text.utf8.count<=4084,
               text.unicodeScalars.allSatisfy({ $0=="\n" || !CharacterSet.controlCharacters.contains($0) }) else { return nil }
-        if remote { process=nil;codex = !session.isLocal && tool == .codex }
+        if remote {
+            process=nil
+            codex = !session.isLocal && tool == .codex
+            openCode = !session.isLocal && tool == .opencode
+        }
         else {
             guard let agent=session.foregroundAgentProcess,
                   tool == .custom || agent.suggestedTool == tool else { return nil }
             process=agent.identity
             codex=agent.suggestedTool == .codex
+            openCode=agent.suggestedTool == .opencode
         }
         self.session=session
         remoteClaude=remote && !session.isLocal && tool == .claude
@@ -39,6 +45,28 @@ final class TerminalTaskDelivery {
         self.receipt=receipt
         self.text=text
         generation=hb_session_input_generation(session.sess)
+    }
+
+    // OpenCode folds three-line pastes. A whitespace-only paste can import the clipboard.
+    static func openCodePaste(_ text:String)->String? {
+        var chunks=[String]()
+        var pending=""
+        for (i,line) in text.components(separatedBy:"\n").enumerated() {
+            if i>0 { pending+="\n" }
+            guard !line.trimmingCharacters(in:.whitespaces).isEmpty else {
+                if !line.isEmpty { return nil }
+                continue
+            }
+            if pending=="\n\n",let last=chunks.last,!last.contains("\n") {
+                chunks[chunks.count-1]+="\n"
+                pending="\n"
+            }
+            guard pending.count<=1 else { return nil }
+            chunks.append(pending+line)
+            pending=""
+        }
+        guard !chunks.isEmpty,pending.isEmpty,chunks.joined().utf8.elementsEqual(text.utf8) else { return nil }
+        return chunks.map { "\u{1b}[200~"+$0+"\u{1b}[201~" }.joined()
     }
 
     func stillBound(to current:Session)->Bool {
@@ -60,7 +88,7 @@ final class TerminalTaskDelivery {
             let group=current.foregroundProcesses
             guard let process,let agent=AgentProcessObservation.uniqueAgent(in:group),agent.identity==process,
                   let leader=group.first,
-                  codex ? (leader.pid==agent.pid || leader.name=="node") : (agent.suggestedTool == .claude && leader.pid==agent.pid),
+                  codex ? (leader.pid==agent.pid || leader.name=="node") : ((openCode || agent.suggestedTool == .claude) && leader.pid==agent.pid),
                   hb_session_raw_editor(handle,leader.pid) else { return .stopped }
         case HB_INPUT_CONNECTING,HB_INPUT_ENDED,HB_INPUT_IDLE: return .stopped
         default: break
@@ -72,6 +100,18 @@ final class TerminalTaskDelivery {
               let screen=hb_vt_get_text(vt,0,0,rows-1,cols-1,false) else { return .stopped }
         defer { free(screen) }
         let page=String(cString:screen)
+        func lineAt(_ r:Int32)->String {
+            guard r>=0,r<rows,let p=hb_vt_get_text(vt,r,0,r,cols-1,false) else { return "" }
+            defer { free(p) }
+            return String(cString:p)
+        }
+        func openFrame(_ start:Int32,_ left:Int)->Bool {
+            guard left>=0,start>0,row+3<rows else { return false }
+            let edge=String(repeating:" ",count:left)+"┃"
+            return lineAt(start-1)==edge && lineAt(row+1)==edge &&
+                lineAt(row+2).hasPrefix(edge+"  Build · ") &&
+                lineAt(row+3).trimmingCharacters(in:.whitespaces).hasPrefix("╹▀▀▀▀")
+        }
         func emptyCodexEditor()->Bool {
             guard codex,col==2,let p=hb_vt_get_text(vt,row,0,row,cols-1,false) else { return false }
             defer { free(p) }
@@ -98,6 +138,32 @@ final class TerminalTaskDelivery {
                 default: break
                 }
             }
+        }
+        if openCode && !submitted {
+            let parts=text.components(separatedBy:"\n")
+            if marker==nil {
+                let left=Int(col)-3
+                guard openFrame(row,left) else { return .stopped }
+                let edge=String(repeating:" ",count:left)+"┃"
+                guard lineAt(row).hasPrefix(edge+"  Ask anything… \"") else { return .stopped }
+                if !ready { finished=false;return .waiting }
+                guard let paste=Self.openCodePaste(text) else { return .stopped }
+                guard paste.utf8.count<=4096,hb_session_queue_notice(handle,generation,paste,paste.utf8.count) else { return .stopped }
+                marker=edge
+                deadline=min(expires,now().advanced(by:.seconds(5)))
+                generation &+= 1
+                finished=false
+                return .pasted
+            }
+            let start=row-Int32(parts.count-1)
+            guard let edge=marker,openFrame(start,edge.count-1),col>0,col<cols,
+                  parts.enumerated().allSatisfy({ i,part in
+                      lineAt(start+Int32(i)).utf8.elementsEqual((edge+(part.isEmpty ? "" : "  "+part)).utf8)
+                  }),let tail=hb_vt_get_text(vt,row,col,row,cols-1,false) else { return .stopped }
+            defer { free(tail) }
+            guard String(cString:tail).isEmpty,hb_session_queue_notice(handle,generation,"\r",1) else { return .stopped }
+            if receipt != nil { generation &+= 1;submitted=true;finished=false;deadline=expires }
+            return .submitted
         }
         if !codex && (state==HB_INPUT_SENSITIVE || remoteClaude) && !submitted {
             if !expanded,marker=="❯",divider(row-1),divider(row+1),page.contains("paste again to expand"),
@@ -146,6 +212,15 @@ final class TerminalTaskDelivery {
                 if codex && !line.hasPrefix("• ") { return .stopped }
                 let value=line.dropFirst(prefix.count+((decorated || codex) ? 2 : 0))
                 guard let verdict=CollaborationEngine.Verdict(rawValue:String(value)) else { return .stopped }
+                if openCode {
+                    let left=Int(col)-3
+                    if openFrame(row,left),lineAt(row)==String(repeating:" ",count:left)+"┃" {
+                        let recent=(0..<row-1).map { lineAt($0).trimmingCharacters(in:.whitespaces) }.filter { !$0.isEmpty }
+                        if recent.last?.hasPrefix("▣  Build · ")==true,recent.dropLast().last==line { return .received(verdict) }
+                    }
+                    finished=false
+                    return .waiting
+                }
                 if row>0,col==2,let recent=hb_vt_get_text(vt,0,0,row,cols-1,false) {
                     defer { free(recent) }
                     let visible=String(cString:recent).components(separatedBy:.newlines)
