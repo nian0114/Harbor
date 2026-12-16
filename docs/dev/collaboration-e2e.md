@@ -1,5 +1,9 @@
 # Mac 多 Agent 协作 L1
 
+2026-12-16，Mac `60acff4e`。SnapshotHandoffTests、Collaboration、WorkspaceBoardRuntimeTests、SftpFs 共 47 项通过，0 跳过。新增 `testLimitedSSHMemberTransfersWorkspaceToSeparateSSHHost` 在同一台 Mac 启动两个独立 sshd，使用不同端口、主机记录、主目录和 SSH 终端，耗时 11.145 秒。
+
+源终端模拟 429 后从成员面板选择独立目录转交。预览后修改目标文件，首次应用被拒绝，任务、剪贴板和待写文件均未变化。重新预览并确认后，目标收到带空格文件名的二进制文件，目标端新增修改保留，源文件未变，`.env` 未复制。任务归属和隔离剪贴板内容正确，两个终端保持连接且输入计数不变。未覆盖两台物理服务器、真实订阅限流或广域网故障。
+
 2026-12-16，Mac 9f4b4572、ed9b23c1。SnapshotHandoffTests、Collaboration、WorkspaceBoardRuntimeTests、SftpFs 共 46 项通过。在本机隔离 sshd 上建立第二个独立 SSH 终端，原 Shell 的 PID、工作目录和输入计数保持不变。两个本地 PTY 模拟 429，确认前修改工作导致旧确认失效，重新确认后仅选中工作的成员发生变化，任务文本进入隔离剪贴板，两个 PTY 都未被写入。未测试真实订阅限流和两台独立物理服务器。
 
 2026-12-16，Mac f64799c2、18780e3e。SnapshotHandoffTests、Collaboration、WorkspaceBoardRuntimeTests、SftpFs 共 45 项通过。覆盖插入和删除、CRLF、末行无换行、Unicode 字节保真、多段冲突及切换文件。AppKit 交接窗测试在两个本机临时目录中选取第一段来源、保留第二段目标，校验写入与回滚。隔离 sshd 文件交接回归通过，未在两台独立主机间演练逐段合并。
