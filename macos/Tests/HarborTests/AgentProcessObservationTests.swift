@@ -2,6 +2,17 @@ import XCTest
 @testable import HarborKit
 
 final class AgentProcessObservationTests:XCTestCase {
+    func testPackagedTUIProcessNamesDoNotIdentifyGenericRuntimes() throws {
+        let session=UUID()
+        let observations=try ["node","opencode.exe",".mimocode","runtime-info-darwin-arm64"].enumerated().map {
+            try XCTUnwrap(AgentProcessObservation(sessionID:session,pid:Int64($0.offset+1),birth:1,name:$0.element))
+        }
+        XCTAssertNil(observations[0].suggestedTool)
+        XCTAssertNil(observations[3].suggestedTool)
+        XCTAssertEqual(observations[1].suggestedTool,.opencode)
+        XCTAssertEqual(AgentProcessObservation.uniqueAgent(in:[observations[0],observations[2]])?.suggestedTool,.mimocode)
+        XCTAssertNil(AgentProcessObservation.uniqueAgent(in:observations))
+    }
     func testWrapperChildrenResolveOnlyOneUnambiguousAgentInstance() throws {
         let session=UUID(),wrapper=AgentProcessObservation(sessionID:session,pid:100,birth:1,name:"node")!
         let cli=AgentProcessObservation(sessionID:session,pid:101,birth:2,name:"codex")!
