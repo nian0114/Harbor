@@ -128,7 +128,7 @@ import HarborKit
         }
     }
 
-    private func preview(_ job: SnapshotHandoff,_ original: SnapshotPlan,_ member: Member,_ undo: Bool) {
+    func preview(_ job: SnapshotHandoff,_ original: SnapshotPlan,_ member: Member,_ undo: Bool) {
         let modal = HModal(title:undo ? L("回滚上次交接") : L("工作区差异"),width:640)
         let stack = VFlippedStack()
         stack.orientation = .vertical
@@ -137,9 +137,10 @@ import HarborKit
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
         scroll.documentView = stack
-        scroll.heightAnchor.constraint(equalToConstant:280).isActive = true
-        var choices = [String:NSButton]()
-        for path in original.paths {
+        scroll.heightAnchor.constraint(equalToConstant:132).isActive = true
+        let review = SnapshotReview(plan:original,store:job.store)
+        let paths = original.paths
+        for path in paths {
             let conflict = original.conflicts.contains(path)
             let action = conflict ? (original.source[path] == nil ? L("冲突 · 删除目标") : L("冲突 · 使用来源")) : original.merged.contains(path) ? L("合并") :
                 original.proposed[path] == nil ? L("删除") : original.target[path] == nil ? L("新增") : L("修改")
@@ -147,26 +148,28 @@ import HarborKit
             check.state = conflict ? .off : .on
             check.isEnabled = !undo
             check.toolTip = path
-            choices[path] = check
-            stack.addArrangedSubview(check)
+            review.checks[path] = check
+            let inspect = HBtn(L("查看差异"),style:.ghost,sm:true)
+            inspect.onTap = { [weak review] in review?.show(path) }
+            stack.addArrangedSubview(NSStackView(views:[inspect,check]))
         }
         stack.setFrameSize(stack.fittingSize)
         modal.addBody(vWrappedLabel(source.name+"  →  "+member.name+"\n"+job.target.root,font:.systemFont(ofSize:13),token:"text"))
-        if choices.isEmpty { modal.addBody(vWrappedLabel(L("没有文件差异"),font:.systemFont(ofSize:13),token:"text2")) }
-        else { modal.addBody(scroll) }
+        if let first = paths.first {
+            modal.addBody(scroll)
+            modal.addBody(review.title)
+            modal.addBody(review.controls)
+            modal.addBody(review.scroll)
+            review.show(first)
+        } else { modal.addBody(vWrappedLabel(L("没有文件差异"),font:.systemFont(ofSize:13),token:"text2")) }
         modal.addFootBtn(L("取消"),accept:false)
         modal.addFootBtn(L("应用"),style:.primary,accept:true,id:"snapshot-apply")
         modal.present(kind:"workspace-snapshot",in:window) { [self] accepted in
             guard accepted else { status(""); return }
-            var plan = original
-            for (path,button) in choices {
-                if button.state != .on { plan.proposed[path] = original.target[path] }
-                else if original.conflicts.contains(path) { plan.proposed[path] = original.source[path] }
-            }
-            plan.conflicts.removeAll()
             status(L("正在应用快照…"))
             Task {
                 do {
+                    let plan = try review.selection()
                     try await job.apply(plan)
                     self.status(L("工作区已校验"))
                     if !undo { self.finish(member) }

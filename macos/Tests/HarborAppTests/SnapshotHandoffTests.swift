@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 import Security
 import HarborKit
 import XCTest
@@ -11,6 +12,37 @@ func snapshotTestSecrets() -> LocalSecretStore {
 }
 
 final class SnapshotHandoffTests: XCTestCase {
+    @MainActor func testReviewKeepsBlockChoicesWhenSwitchingFiles() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:dir) }
+        let store = try SnapshotStore(dir,secrets:snapshotTestSecrets())
+        func entry(_ value:String) throws -> SnapshotEntry {
+            try SnapshotEntry(digest:store.save(Data(value.utf8)),mode:0o644)
+        }
+        let plan = try SnapshotPlan(base:["a":entry("a\nb\nc\n")],
+            source:["a":entry("1\nb\n3\n"),"new":entry("added\n")],
+            target:["a":entry("one\nb\nthree\n")],store:store)
+        let review = SnapshotReview(plan:plan,store:store)
+        for path in plan.paths { review.checks[path] = NSButton(checkboxWithTitle:path,target:nil,action:nil) }
+        review.show("a")
+        XCTAssertEqual(review.selector.numberOfItems,2)
+        XCTAssertTrue(review.text.string.contains("one"))
+        XCTAssertEqual(try review.selection().proposed["a"],plan.target["a"])
+        review.combine.performClick(nil)
+        review.useSource.performClick(nil)
+        review.selector.selectItem(at:1)
+        _ = review.selector.sendAction(review.selector.action,to:review.selector.target)
+        XCTAssertEqual(review.useSource.state,.off)
+        XCTAssertTrue(review.text.string.contains("three"))
+        review.show("new")
+        XCTAssertTrue(review.text.string.contains("added"))
+        review.show("a")
+        XCTAssertEqual(review.useSource.state,.on)
+        let selected = try review.selection()
+        XCTAssertTrue(selected.conflicts.isEmpty)
+        XCTAssertEqual(selected.proposed["a"],try entry("1\nb\nthree\n"))
+    }
+
     func testLineMergePreservesIndependentInsertDeleteAndExactBytes() throws {
         let base = Data("one\r\ntwo\r\nthree\r\nfour".utf8)
         let source = Data("one\r\nnew\r\ntwo\r\nthree\r\nfour".utf8)
