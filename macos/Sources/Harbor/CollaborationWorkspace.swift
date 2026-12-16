@@ -49,6 +49,7 @@ final class CollaborationWorkspace:NSObject {
     private var closed=false
     private(set) var screenStates:[UUID:AgentScreenState]=[:]
     private weak var memberAvailability:NSTextField?
+    private var takeoverButtons = [HBtn]()
     var commandPasteboard:NSPasteboard = .general
     private(set) var editor:CollaborationEditor
     init(owner:WsTab,directory:URL? = nil) throws {
@@ -217,6 +218,7 @@ final class CollaborationWorkspace:NSObject {
     }
     private func clearInspector() {
         memberAvailability=nil
+        takeoverButtons.removeAll()
         actions=[:]; delegates=[]
         for child in inspectorBody.arrangedSubviews { inspectorBody.removeArrangedSubview(child); child.removeFromSuperview() }
     }
@@ -384,18 +386,25 @@ final class CollaborationWorkspace:NSObject {
         }
         modal.present(kind:"collaboration-prompt-delete",in:window) { [weak self] accepted in if accepted { self?.rebuildInspector() } }
     }
-    @MainActor private func handoff(_ id: UUID, label: NSTextField) {
+    @MainActor private func handoff(_ id: UUID, label: NSTextField, work: Graph.Work? = nil) {
         guard let window = view.window else { return }
+        let initial = editor.graph
         func item(_ member: Graph.Member) -> SnapshotPanel.Member? {
             guard let binding = member.binding, let leaf = boundLeaf(binding), let session = leaf.session,
                   session.alive, (leaf as? SSHTab)?.conn.hostId == binding.hostID,
                   !(leaf is SSHTab && binding.hostID == nil) else { return nil }
             let endpoint = (leaf as? SSHTab)?.conn.verifiedEndpointIdentity ?? ""
+            guard binding.hostID == nil || !endpoint.isEmpty else { return nil }
+            let identity = session.inputIdentity
             return .init(name:member.name,directory:member.launch.directory,host:binding.hostID,endpoint:endpoint,
                          valid:{ [weak self,weak session] in
                 guard let self, !self.closed, let session, session.alive,
                       self.editor.graph.members.first(where:{ $0.id == member.id })?.binding == binding,
-                      self.boundLeaf(binding)?.session === session else { return false }
+                      self.boundLeaf(binding)?.session === session,session.inputIdentity == identity else { return false }
+                if let work {
+                    guard self.editor.graph.id == initial.id, self.editor.graph.goal == initial.goal,
+                          self.editor.graph.work(work.id) == work else { return false }
+                }
                 return (self.boundLeaf(binding) as? SSHTab)?.conn.verifiedEndpointIdentity ?? "" == endpoint
             },focus:{ [weak self] in self?.focusMemberTerminal(member.id,binding) })
         }
@@ -403,12 +412,31 @@ final class CollaborationWorkspace:NSObject {
         guard let current = members.first(where:{ $0.id == id }), let source = item(current) else {
             label.stringValue = L("连接已断开"); return
         }
-        let targets = members.filter { $0.id != id }.compactMap(item)
-        let tasks = editor.graph.works.compactMap { work -> (String,String)? in
+        let candidates = members.compactMap { member -> (UUID,SnapshotPanel.Member)? in
+            guard member.id != id, member.binding != current.binding,
+                  work?.assignments.contains(where:{ $0.memberID == member.id }) != true,
+                  let target=item(member) else { return nil }
+            return (member.id,target)
+        }
+        let tasks = (work.map { [$0] } ?? editor.graph.works).compactMap { work -> (String,String)? in
             guard let text = editor.graph.manualPrompt(workID:work.id,memberID:id) else { return nil }
             return (work.name,text)
         }
-        SnapshotPanel(source:source,targets:targets,window:window,tasks:tasks,pasteboard:commandPasteboard) { [weak label] text in label?.stringValue = text }.present()
+        let panel=SnapshotPanel(source:source,targets:candidates.map { $0.1 },window:window,tasks:tasks,pasteboard:commandPasteboard) { [weak label] text in label?.stringValue = text }
+        if let work {
+            guard tasks.count == 1,source.valid() else { label.stringValue=L("任务已变化，未转交"); return }
+            panel.reassign = { [weak self] index in
+                guard let self,candidates.indices.contains(index),source.valid(),candidates[index].1.valid() else { throw CollaborationError.invalidGraph }
+                let replacement=candidates[index].0
+                try self.applyGraph { graph in
+                    guard let w=graph.works.firstIndex(where:{ $0 == work }),
+                          let a=work.assignments.firstIndex(where:{ $0.memberID == id }) else { throw CollaborationError.invalidGraph }
+                    graph.works[w].assignments[a].memberID=replacement
+                    if work.leaderID == id { graph.works[w].leaderID=replacement }
+                }
+            }
+        }
+        panel.present()
     }
     private func memberFields(_ member:Graph.Member) {
         let id=member.id
@@ -481,6 +509,15 @@ final class CollaborationWorkspace:NSObject {
         let availability=vWrappedLabel("",font:.systemFont(ofSize:12),token:"text2");availability.setAccessibilityIdentifier("collaboration-member-availability");memberAvailability=availability;append(availability)
         updateCommunicationStatus()
         for work in editor.graph.works where work.assignments.contains(where:{ $0.memberID == id }) {
+            let transfer=button(String(format:L("转交任务 · %@"),work.name),id:"collaboration-transfer-"+work.id.uuidString) { [weak self] in
+                Task { @MainActor in
+                    guard let self,self.selectedMember == id,let label=self.memberAvailability else { return }
+                    self.handoff(id,label:label,work:work)
+                }
+            }
+            transfer.isHidden=screenStates[id] != .limited
+            takeoverButtons.append(transfer)
+            append(transfer)
             append(button(String(format:L("复制任务 · %@"),work.name),id:"collaboration-copy-"+work.id.uuidString) { [weak self] in
                 guard let self,!self.closed,self.selectedMember==id,
                       let text=self.editor.graph.manualPrompt(workID:work.id,memberID:id),!text.isEmpty else { return }
@@ -548,6 +585,7 @@ final class CollaborationWorkspace:NSObject {
         updateMemberChips()
         if let id=selectedMember {
             memberAvailability?.stringValue=screenStates[id]?.displayText ?? L("计划成员 · 尚未绑定终端")
+            for button in takeoverButtons { button.isHidden=screenStates[id] != .limited }
         }
     }
     private func connectionFields(_ member:Graph.Member) {

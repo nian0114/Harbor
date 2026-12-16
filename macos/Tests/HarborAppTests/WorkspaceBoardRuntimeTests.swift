@@ -112,6 +112,70 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         XCTAssertEqual(try String(contentsOf:right),"R\nb\nY\n")
     }
 
+    func testLimitedMemberTransfersOnlySelectedWorkAfterConfirmation() throws {
+        let (owner,design,id)=try design()
+        let standby=CollaborationGraph.Member(name:"Standby",tool:.custom)
+        design.change { graph in
+            var next=standby
+            next.launch.customArguments=["/bin/cat"]
+            next.launch.directory=self.directory.path
+            graph.members.append(next)
+        }
+        let source=try design.launchLocalMember(id)
+        let target=try design.launchLocalMember(standby.id)
+        let a=try XCTUnwrap(source.ws.focusedLeaf?.session)
+        let b=try XCTUnwrap(target.ws.focusedLeaf?.session)
+        let original=design.editor.graph
+        let work=try XCTUnwrap(original.works.first { $0.assignments.contains { $0.memberID == id } })
+        let clipboard=NSPasteboard.withUniqueName()
+        defer { clipboard.releaseGlobally() }
+        design.commandPasteboard=clipboard
+        app.win.selectTab(owner)
+        design.showDesign()
+        design.canvas.onSelectMember?(id)
+        let line="429 Too Many Requests\n"
+        hb_session_write(a.sess,line,line.utf8.count)
+        let before=hb_session_input_generation(a.sess), other=hb_session_input_generation(b.sess)
+        wait { design.screenStates[id] == .limited }
+        let transfer=try XCTUnwrap(descendants(design.view).first { $0.accessibilityIdentifier()=="collaboration-transfer-"+work.id.uuidString } as? NSButton)
+        XCTAssertFalse(transfer.isHidden)
+        transfer.performClick(nil)
+        func confirm() -> NSButton? {
+            NSApp.windows.filter(\.isVisible).compactMap(\.contentView).flatMap(descendants)
+                .first { $0.accessibilityIdentifier()=="snapshot-continue" } as? NSButton
+        }
+        wait { confirm() != nil }
+        XCTAssertEqual(design.editor.graph.work(work.id),work)
+        XCTAssertNil(clipboard.string(forType:.string))
+        design.change { graph in
+            guard let index=graph.works.firstIndex(where:{ $0.id==work.id }) else { return }
+            graph.works[index].goal="updated during transfer"
+        }
+        try XCTUnwrap(confirm()).performClick(nil)
+        wait { confirm() == nil }
+        XCTAssertEqual(design.editor.graph.work(work.id)?.assignments,work.assignments)
+        XCTAssertNil(clipboard.string(forType:.string))
+        design.change { graph in
+            guard let index=graph.works.firstIndex(where:{ $0.id==work.id }) else { return }
+            graph.works[index].goal=work.goal
+        }
+        let retry=try XCTUnwrap(descendants(design.view).first { $0.accessibilityIdentifier()=="collaboration-transfer-"+work.id.uuidString } as? NSButton)
+        retry.performClick(nil)
+        wait { confirm() != nil }
+        try XCTUnwrap(confirm()).performClick(nil)
+        var expected=work
+        let i=try XCTUnwrap(work.assignments.firstIndex { $0.memberID==id })
+        expected.assignments[i].memberID=standby.id
+        if work.leaderID==id { expected.leaderID=standby.id }
+        wait { design.editor.graph.work(work.id)==expected }
+        XCTAssertEqual(design.board.snapshot.engine.graph.work(work.id),expected)
+        XCTAssertEqual(clipboard.string(forType:.string),original.manualPrompt(workID:work.id,memberID:id))
+        XCTAssertEqual(design.editor.graph.works.filter { $0.id != work.id },original.works.filter { $0.id != work.id })
+        XCTAssertEqual(hb_session_input_generation(a.sess),before)
+        XCTAssertEqual(hb_session_input_generation(b.sess),other)
+        XCTAssertTrue(a.alive && b.alive)
+    }
+
     func testReadOnlyScreenRecognition() {
         for (text,state) in [("Allow this action?",AgentScreenState.permission),("Esc to interrupt",.working),
                             ("›",.prompt),("请求过于频繁",.limited),("上下文已满",.contextFull),

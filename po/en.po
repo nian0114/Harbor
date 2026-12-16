@@ -10980,6 +10980,15 @@ msgstr "Workspace verified"
 msgid "新建 SSH 终端"
 msgstr "New SSH terminal"
 
+msgid "转交任务"
+msgstr "Transfer task"
+
+msgid "转交任务 · %@"
+msgstr "Transfer task · %@"
+
+msgid "任务已变化，未转交"
+msgstr "Task changed. Transfer cancelled."
+
 msgid "没有可用的 SSH 主机"
 msgstr "No SSH hosts available"
 

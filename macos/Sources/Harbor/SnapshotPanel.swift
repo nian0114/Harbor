@@ -20,6 +20,7 @@ import HarborKit
     let delta = NSButton(checkboxWithTitle:L("分块传输（在远端临时运行 Python 3）"),target:nil,action:nil)
     let status: (String) -> Void
     var connections: [SnapshotConnection] = []
+    var reassign: ((Int) throws -> Void)?
 
     init(source: Member, targets: [Member], window: NSWindow, tasks: [(String,String)], pasteboard: NSPasteboard, status: @escaping (String)->Void) {
         self.source = source
@@ -32,12 +33,18 @@ import HarborKit
 
     func present() {
         guard !targets.isEmpty else { status(L("请先绑定接替成员的终端")); return }
-        let dialog = HModal(title:L("交接工作区"),width:540)
+        let dialog = HModal(title:reassign == nil ? L("交接工作区") : L("转交任务"),width:540)
+        if reassign != nil, let work=tasks.first {
+            dialog.addBody(vWrappedLabel(source.name+" · "+work.0,font:.systemFont(ofSize:13),token:"text"))
+        }
         for (i,member) in targets.enumerated() { destination.addItem(withTitle:"\(i+1) · "+member.name) }
         destination.target = self
         destination.action = #selector(selectTarget)
         from.stringValue = source.directory
         mode.addItems(withTitles:[L("独立目录 · 预览差异"),L("共享目录 / NFS"),L("仅任务交接"),L("回滚上次交接")])
+        if reassign != nil { mode.removeItem(at:3) }
+        mode.setAccessibilityIdentifier("snapshot-mode")
+        destination.setAccessibilityIdentifier("snapshot-destination")
         mode.target = self
         mode.action = #selector(updatePaths)
         task.addItem(withTitle:L("不复制任务"))
@@ -53,7 +60,7 @@ import HarborKit
         }
         dialog.addBody(vWrappedLabel(L("独立目录需要已存在的绝对路径。请暂停两端写入。快照会在本机保存文件内容。"),font:.systemFont(ofSize:12),token:"text2"))
         dialog.addFootBtn(L("取消"),accept:false)
-        dialog.addFootBtn(L("继续"),style:.primary,accept:true,id:"snapshot-continue")
+        dialog.addFootBtn(reassign == nil ? L("继续") : L("转交任务"),style:.primary,accept:true,id:"snapshot-continue")
         dialog.present(kind:"workspace-handoff",in:window) { [self] accepted in
             guard accepted else { return }
             let target = targets[destination.indexOfSelectedItem]
@@ -64,13 +71,13 @@ import HarborKit
     }
 
     private func finish(_ member: Member) {
-        guard member.valid() else { status(L("连接已断开")); return }
+        guard source.valid(),member.valid() else { status(L("连接已断开")); return }
+        do { try reassign?(destination.indexOfSelectedItem) }
+        catch { status(L("任务已变化，未转交")); return }
         let index = task.indexOfSelectedItem
         if index > 0 {
             pasteboard.clearContents()
-            guard pasteboard.setString(tasks[index-1].1,forType:.string) else {
-                status(L("复制失败")); return
-            }
+            if !pasteboard.setString(tasks[index-1].1,forType:.string) { status(L("复制失败")) }
         }
         member.focus()
     }
@@ -78,7 +85,7 @@ import HarborKit
     @objc private func selectTarget() {
         let member = targets[destination.indexOfSelectedItem]
         to.stringValue = member.directory
-        mode.selectItem(at:member.host == source.host && !member.directory.isEmpty && member.directory == source.directory ? 1 : 0)
+        mode.selectItem(at:reassign != nil ? 2 : (member.host == source.host && !member.directory.isEmpty && member.directory == source.directory ? 1 : 0))
         updatePaths()
     }
     @objc private func updatePaths() {
