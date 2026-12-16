@@ -13,9 +13,12 @@ final class TerminalTaskDelivery {
     private var generation:UInt64
     private var marker:String?
     private var finished=false
-    private var deadline=Double.infinity
+    private let now:()->ContinuousClock.Instant
+    let expires:ContinuousClock.Instant
+    private var deadline:ContinuousClock.Instant
 
-    init?(session:Session,tool:CollaborationGraph.Tool,remote:Bool,text:String,receipt:UUID?=nil) {
+    init?(session:Session,tool:CollaborationGraph.Tool,remote:Bool,text:String,receipt:UUID?=nil,
+          expires:ContinuousClock.Instant?=nil,now:@escaping ()->ContinuousClock.Instant = { .now }) {
         guard session.alive,!text.isEmpty,text.utf8.count<=4084,
               text.unicodeScalars.allSatisfy({ $0=="\n" || !CharacterSet.controlCharacters.contains($0) }) else { return nil }
         if remote { process=nil }
@@ -25,19 +28,22 @@ final class TerminalTaskDelivery {
             process=agent.identity
         }
         self.session=session
+        self.now=now
+        self.expires=expires ?? now().advanced(by:.seconds(3600))
+        deadline=self.expires
         self.receipt=receipt
         self.text=text
         generation=hb_session_input_generation(session.sess)
     }
 
     func stillBound(to current:Session)->Bool {
-        session === current && current.alive && hb_session_input_generation(current.sess)==generation &&
+        now()<expires && session === current && current.alive && hb_session_input_generation(current.sess)==generation &&
             (process == nil || current.foregroundAgentProcess?.identity == process)
     }
     func advance(_ current:Session,ready:Bool=true) -> Result {
         guard !finished else { return .stopped }
         finished=true
-        guard ProcessInfo.processInfo.systemUptime<deadline,session === current,current.alive,
+        guard now()<deadline,session === current,current.alive,
               process == nil || current.foregroundAgentProcess?.identity == process,
               let vt=current.vt,let handle=current.sess else { return .stopped }
         hb_vt_lock(vt)
@@ -105,7 +111,7 @@ final class TerminalTaskDelivery {
             if !ready { finished=false;return .waiting }
             guard queue("\u{1b}[200~"+text+"\u{1b}[201~") else { return .stopped }
             self.marker=prompt
-            deadline=ProcessInfo.processInfo.systemUptime+5
+            deadline=min(expires,now().advanced(by:.seconds(5)))
             generation &+= 1
             finished=false
             return .pasted
@@ -125,7 +131,7 @@ final class TerminalTaskDelivery {
             generation &+= 1
             submitted=true
             finished=false
-            deadline=ProcessInfo.processInfo.systemUptime+3600
+            deadline=expires
         }
         return .submitted
     }

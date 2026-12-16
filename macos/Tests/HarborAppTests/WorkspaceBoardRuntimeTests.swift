@@ -725,6 +725,35 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         XCTAssertEqual(manual.advance(session),.stopped)
     }
 
+    func testQueuedAndPastedTasksExpireWithoutFurtherInput() throws {
+        let (_,design,id)=try design()
+        let tab=try design.launchLocalMember(id)
+        let session=try XCTUnwrap(tab.ws.focusedLeaf?.session)
+        let start=ContinuousClock.now
+        var instant=start
+        func task() throws -> TerminalTaskDelivery {
+            try XCTUnwrap(TerminalTaskDelivery(session:session,tool:.custom,remote:true,text:"inspect",now:{ instant }))
+        }
+        let prompt="\u{1b}[2J\u{1b}[H\u{1b}[?2004h› "
+        pump()
+        hb_vt_feed(session.vt,prompt,prompt.utf8.count)
+        let generation=hb_session_input_generation(session.sess)
+        let queued=try task(),pasted=try task()
+        XCTAssertEqual(queued.advance(session,ready:false),.waiting)
+        instant=start.advanced(by:.seconds(3600))
+        XCTAssertFalse(queued.stillBound(to:session))
+        XCTAssertEqual(queued.advance(session),.stopped)
+        XCTAssertEqual(hb_session_input_generation(session.sess),generation)
+        instant=start.advanced(by:.seconds(3599))
+        XCTAssertEqual(pasted.advance(session),.pasted)
+        pump()
+        let echo=prompt+"inspect"
+        hb_vt_feed(session.vt,echo,echo.utf8.count)
+        instant=start.advanced(by:.seconds(3600))
+        XCTAssertEqual(pasted.advance(session),.stopped)
+        XCTAssertEqual(hb_session_input_generation(session.sess),generation+1)
+    }
+
     func testDispatchChecksPromptEchoAndInputGeneration() throws {
         let (_,design,id)=try design()
         let tab=try design.launchLocalMember(id)

@@ -649,7 +649,7 @@ final class CollaborationWorkspace:NSObject {
                 guard let target=other.binding,target != binding,let tab=boundLeaf(target),
                       let alternate=tab.session,alternate !== session,
                       let task=TerminalTaskDelivery(session:alternate,tool:other.tool,remote:tab is SSHTab,
-                        text:text.replacingOccurrences(of:receipt.uuidString,with:token.uuidString),receipt:token) else { continue }
+                        text:text.replacingOccurrences(of:receipt.uuidString,with:token.uuidString),receipt:token,expires:delivery.expires) else { continue }
                 let address=(tab as? SSHTab)?.conn.verifiedEndpointIdentity
                 guard !(tab is SSHTab) || address?.isEmpty==false else { continue }
                 choices.append((other,address,task,token))
@@ -685,7 +685,7 @@ final class CollaborationWorkspace:NSObject {
                     let nextID=UUID()
                     guard latest.round==run.round+1,latest.repairMessageIDs?.isEmpty==false,
                           let oldID=receipt,let next=TerminalTaskDelivery(session:session,tool:member.tool,remote:remote,
-                          text:text.replacingOccurrences(of:oldID.uuidString,with:nextID.uuidString),receipt:nextID) else {
+                          text:text.replacingOccurrences(of:oldID.uuidString,with:nextID.uuidString),receipt:nextID,expires:delivery.expires) else {
                         self.stopDelivery(id)
                         self.rebuildInspector()
                         return
