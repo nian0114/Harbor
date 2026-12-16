@@ -1,5 +1,7 @@
 # Mac 多 Agent 协作 L1
 
+2026-12-16，Mac 651fd724、3a50e3e5。选择 SnapshotHandoffTests、Collaboration、WorkspaceBoardRuntimeTests、SftpFs，共 41 项通过。本机隔离 sshd 预置 64 KiB 加密下载断点，验证前缀复用、错误前缀重读及清理。320 KiB 同尺寸文件改动一个字节，分块下载返回 32 KiB 文件内容，反向上传补丁为 1 字节。该次 SSH 命令与应用数据合计下载 46,038 字节，上传含校验 9,089 字节，包含命令、JSON、Base64 和摘要，未计 SSH 封装、SFTP 元数据及其他会话流量。未测真实跨机断网续传。
+
 2026-12-16，Mac 6e573d59。控制器筛选 Collaboration 和 WorkspaceBoardRuntimeTests 共 36 项通过，包括隔离 sshd、权限提示、模拟 429、复制任务和 PTY 输入计数。另有 68 项 Swift 回归通过。未逐款联验真实订阅。
 
 以下涉及自动化的内容均为已下线的历史方案，不作为当前接口或验收要求。
