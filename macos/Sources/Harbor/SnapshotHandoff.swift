@@ -51,6 +51,8 @@ import Foundation
         restoring = undo
         beforeScan = try load()
         history = beforeScan.isEmpty ? History() : try JSONDecoder().decode(History.self,from:beforeScan)
+        target.known = history.base
+        source.known = history.base
         let current = try await target.scan(store:store,filter:filter)
         if undo {
             guard let restore = history.undo else { throw SnapshotFailure.unavailable }

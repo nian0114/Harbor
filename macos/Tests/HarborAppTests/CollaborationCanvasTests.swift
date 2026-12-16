@@ -199,6 +199,29 @@ final class CollaborationCanvasTests:AppControllerTestCase {
                 XCTAssertEqual(job.target.downloadResumedBytes,65536)
                 XCTAssertFalse(FileManager.default.fileExists(atPath:saved.path))
                 XCTAssertEqual(try Data(contentsOf:workdir.appendingPathComponent("file bin")),payload)
+                XCTAssertFalse(job.target.useDelta)
+                job.target.useDelta = true
+                let basis = try job.store.save(large)
+                var modified = large
+                modified[120000] = 0
+                try modified.write(to:workdir.appendingPathComponent("large"))
+                let changed = try await job.target.read(largePath,store:job.store,size:UInt64(large.count),basis:basis)
+                XCTAssertEqual(changed,modified)
+                XCTAssertEqual(job.target.deltaReadBytes,32768)
+                XCTAssertEqual(job.target.deltaReusedBytes,large.count-32768)
+                let downloadCost = job.target.deltaChannelBytes
+                XCTAssertLessThan(downloadCost,large.count)
+                let previous = try SnapshotEntry(digest:job.store.save(modified),mode:try XCTUnwrap(plan.source["large"]?.mode))
+                try await job.target.write("large",old:previous,new:plan.source["large"],store:job.store)
+                XCTAssertEqual(job.target.deltaSentBytes,1)
+                let uploadCost = job.target.deltaChannelBytes-downloadCost
+                XCTAssertLessThan(uploadCost,large.count)
+                print("Snapshot delta channel bytes download=\(downloadCost) uploadWithVerification=\(uploadCost)")
+                XCTAssertEqual(try Data(contentsOf:workdir.appendingPathComponent("large")),large)
+                let other = try job.store.save(Data(repeating:1,count:large.count))
+                let fallback = try await job.target.read(largePath,store:job.store,size:UInt64(large.count),basis:other)
+                XCTAssertEqual(fallback,large)
+                XCTAssertEqual(job.target.deltaReadBytes,32768)
                 let undo = try await job.preview(undo:true)
                 try await job.apply(undo)
                 XCTAssertFalse(FileManager.default.fileExists(atPath:workdir.appendingPathComponent("file bin").path))
