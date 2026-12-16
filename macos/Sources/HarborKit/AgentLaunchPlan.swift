@@ -6,6 +6,7 @@ public enum AgentLaunchError:Error,Equatable {
 
 /// Resolved only for an explicit launch, never encoded into graph/board/history.
 public struct AgentLaunchPlan:CustomDebugStringConvertible {
+    public let tool:CollaborationGraph.Tool
     public let arguments:[String],environment:[String:String],directory:String
     public var debugDescription:String { "AgentLaunchPlan(resolved, environment redacted)" }
     public static func terminalEnvironment(_ inherited:[String:String]) -> [String:String] {
@@ -44,7 +45,7 @@ public struct AgentLaunchPlan:CustomDebugStringConvertible {
             return FileManager.default.fileExists(atPath:path,isDirectory:&directory) && !directory.boolValue && FileManager.default.isExecutableFile(atPath:path)
         }) else { throw AgentLaunchError.missingExecutable }
         args[0]=path
-        return .init(arguments:args,environment:environment,directory:directory)
+        return .init(tool:tool,arguments:args,environment:environment,directory:directory)
     }
 
     public static func remoteCommand(tool:CollaborationGraph.Tool,configuration:AgentLaunchConfiguration) throws -> String {
