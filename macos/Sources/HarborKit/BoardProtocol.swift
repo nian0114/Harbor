@@ -59,14 +59,13 @@ public final class BoardRPC {
                 request = try JSONDecoder().decode(BoardRPCRequest.self,from:data)
                 if request.operation == .state { throw CollaborationError.unauthorized }
             }
-            guard request.version == 1, request.retryAfter == nil || request.operation == .opencodeLimit else { throw CollaborationError.invalidMessage }
+            guard request.version == 1, request.retryAfter == nil || request.operation.batchTool?.adapter.retryTiming == true else { throw CollaborationError.invalidMessage }
             var result = BoardRPCReply(ok:true),mutated = false
             switch request.operation {
             case .hello: try board.hello(request.credential); mutated = true
             case .codexLimit,.opencodeLimit,.codebuddyLimit:
                 guard let ticket=request.id else { throw CollaborationError.invalidMessage }
-                let tool:CollaborationGraph.Tool = request.operation == .codexLimit ? .codex :
-                    (request.operation == .opencodeLimit ? .opencode : .codebuddy)
+                guard let tool=request.operation.batchTool else { throw CollaborationError.invalidMessage }
                 try board.batchLimit(ticket:ticket,credential:request.credential,at:Date(),
                                      tool:tool,retryAfter:request.retryAfter)
                 mutated=true
@@ -125,7 +124,7 @@ private struct SSHBoardRequest:Decodable {
     func request(for credential:CollaborationBoard.Credential) throws -> BoardRPCRequest {
         guard version == 1,
               (post != nil) == (operation == .post),
-              (id != nil) == [.task,.read,.ack,.codexLimit,.opencodeLimit,.codebuddyLimit].contains(operation),
+              (id != nil) == operation.requiresID,
               (state != nil) == (operation == .state),
               after == nil || operation == .list || operation == .pending else {
             throw CollaborationError.invalidMessage

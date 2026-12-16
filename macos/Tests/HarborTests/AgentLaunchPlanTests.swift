@@ -3,6 +3,23 @@ import XCTest
 @testable import HarborKit
 
 final class AgentLaunchPlanTests:XCTestCase {
+    func testAdapterLookupIsUnambiguousAndPreservesWireOperations() throws {
+        var names=Set<String>(),operations=Set<String>()
+        for tool in CollaborationGraph.Tool.allCases {
+            for name in tool.processNames { XCTAssertTrue(names.insert(name.lowercased()).inserted,name) }
+            XCTAssertEqual(tool.adapter.supportsBatch,[.codex,.opencode,.codebuddy].contains(tool))
+            if let operation=tool.adapter.batchOperation {
+                XCTAssertTrue(operations.insert(operation.rawValue).inserted)
+                XCTAssertEqual(operation.batchTool,tool)
+                XCTAssertTrue(operation.requiresID)
+                XCTAssertEqual(operation.rawValue,tool.rawValue+"Limit")
+                XCTAssertEqual(tool.adapter.retryTiming,tool == .opencode)
+            }
+        }
+        XCTAssertNil(BoardRPCRequest.Operation.state.batchTool)
+        XCTAssertFalse(BoardRPCRequest.Operation.hello.requiresID)
+        XCTAssertFalse(CollaborationGraph.Tool.custom.capabilities(remote:false).automaticInput)
+    }
     func testRemoteToolsDoNotInheritLocalProbesOrInput() {
         for tool in CollaborationGraph.Tool.allCases {
             let local=tool.capabilities(remote:false),remote=tool.capabilities(remote:true)

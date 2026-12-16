@@ -516,7 +516,7 @@ final class CollaborationWorkspace:NSObject {
             }
             copyAssignment=prompt
             append(prompt)
-            if [.codex,.opencode,.codebuddy].contains(member.tool) {
+            if member.tool.adapter.supportsBatch {
                 let batch=button(L("复制批处理任务命令"),id:"collaboration-copy-batch") { [weak self] in
                     guard let self,self.selectedMember == id else { return }
                     self.synchronizeLocalRuntime()
@@ -544,7 +544,7 @@ final class CollaborationWorkspace:NSObject {
                 append(button(L("复制远端启动命令"),id:"collaboration-ssh-launch") { [weak self] in
                     guard let self, self.selectedMember == id, self.currentRemote(id,binding) != nil,
                           let current=self.editor.graph.members.first(where:{ $0.id == id }),
-                          current.tool != .claude else { return }
+                          current.capabilities.integration != .claudeHooks else { return }
                     do {
                         let command=try AgentLaunchPlan.remoteCommand(tool:current.tool,configuration:current.launch)
                         self.commandPasteboard.clearContents()
@@ -799,7 +799,7 @@ final class CollaborationWorkspace:NSObject {
     }
 
     private func remoteClaudeCommand(_ id:UUID,_ binding:Graph.Binding) -> String? {
-        guard binding.hostID != nil, editor.graph.members.contains(where:{ $0.id == id && $0.tool == .claude && $0.binding == binding }),
+        guard binding.hostID != nil, editor.graph.members.contains(where:{ $0.id == id && $0.capabilities.integration == .claudeHooks && $0.binding == binding }),
               let command=memberCommand(id,binding), let link=currentRemoteLink(id,binding),
               let ticket=board.snapshot.engine.runs.values.lazy.flatMap(\.tickets).first(where:{
                   $0.memberID == id && $0.processIdentity == link.sessionID && $0.ownerConfirmed == true
@@ -838,7 +838,7 @@ final class CollaborationWorkspace:NSObject {
         """
         guard batch else { return prompt }
         guard let tool=editor.graph.members.first(where:{ $0.id == id })?.tool,
-              [.codex,.opencode,.codebuddy].contains(tool) else { return nil }
+              tool.adapter.supportsBatch else { return nil }
         let quoted=prompt.replacingOccurrences(of:"\n",with:" ").replacingOccurrences(of:"'",with:"'\\''")
         return "python3 -I \"$HOME/.local/lib/harbor/harbor_batch.py\" \(tool.rawValue) \(work) \(ticket.id) \(command) -- '\(quoted)'"
     }

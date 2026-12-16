@@ -54,8 +54,10 @@ public struct AgentLaunchPlan:CustomDebugStringConvertible {
             throw AgentLaunchError.invalidArguments
         }
         let command=args.map { "'" + $0.replacingOccurrences(of:"'",with:"'\\''") + "'" }.joined(separator:" ")
-        if tool == .agy {
-            return "if command -v agy-cli >/dev/null 2>&1; then "+command+"; else 'agy'"+command.dropFirst("'agy-cli'".count)+"; fi"
+        if tool.commands.count > 1 {
+            let fallback=tool.commands[1]
+            let suffix=args.dropFirst().map { " '" + $0.replacingOccurrences(of:"'",with:"'\\''") + "'" }.joined()
+            return "if command -v "+args[0]+" >/dev/null 2>&1; then "+command+"; else '"+fallback+"'"+suffix+"; fi"
         }
         return command
     }
@@ -65,7 +67,7 @@ public struct AgentLaunchPlan:CustomDebugStringConvertible {
         // cross-provider effort levels or implicit API/approval flags.
         guard configuration.effort.isEmpty else { throw AgentLaunchError.unsupportedEffort }
         var args=Array(tool.commands.prefix(1))
-        if tool == .kiro { args.append("chat") }
+        args += tool.adapter.initialArguments
         if !configuration.modelID.isEmpty {
             guard tool.acceptsModelFlag else { throw AgentLaunchError.unsupportedModel }
             args += ["--model",configuration.modelID]
