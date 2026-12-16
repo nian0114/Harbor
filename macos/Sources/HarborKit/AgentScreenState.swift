@@ -2,7 +2,7 @@ import Foundation
 
 /// Advisory only. Never persist the screen or convert a hint into input authority.
 public enum AgentScreenState:Equatable {
-    case disconnected, unknown, working, permission, prompt, limited, contextFull, completed
+    case disconnected, paused, unknown, working, permission, prompt, limited, contextFull, completed
 
     public static func detect(_ text:String) -> Self {
         let rows=text.suffix(8192).split(whereSeparator: \.isNewline).map {

@@ -512,6 +512,17 @@ final class CollaborationWorkspace:NSObject {
         caption(member.binding == nil ? L("计划成员 · 尚未绑定终端") : L("复用原终端进程；配置修改下次启动生效"))
         let availability=vWrappedLabel("",font:.systemFont(ofSize:12),token:"text2");availability.setAccessibilityIdentifier("collaboration-member-availability");memberAvailability=availability;append(availability)
         updateCommunicationStatus()
+        if member.binding != nil {
+            let paused=board.snapshot.availability[id]?.paused == true
+            append(button(paused ? L("恢复屏幕监控") : L("暂停屏幕监控"),id:"collaboration-monitor-toggle") { [weak self] in
+                guard let self,!self.closed,self.selectedMember == id else { return }
+                do {
+                    try self.board.setPaused(member:member,paused:!paused,at:Date())
+                    self.synchronizeLocalRuntime()
+                    self.rebuildInspector()
+                } catch { self.memberAvailability?.stringValue=L("监控状态更新失败") }
+            })
+        }
         for work in editor.graph.works where work.assignments.contains(where:{ $0.memberID == id }) {
             let transfer=button(String(format:L("转交任务 · %@"),work.name),id:"collaboration-transfer-"+work.id.uuidString) { [weak self] in
                 Task { @MainActor in
@@ -557,11 +568,13 @@ final class CollaborationWorkspace:NSObject {
     func synchronizeLocalRuntime() {
         guard !closed else { return }
         var next:[UUID:AgentScreenState]=[:]
+        let availability=board.snapshot.availability
         for member in editor.graph.members {
             guard let binding=member.binding else { continue }
             next[member.id] = .disconnected
             guard let leaf=boundLeaf(binding),let session=leaf.session,session.alive,
                   (leaf as? SSHTab)?.conn.hostId == binding.hostID else { continue }
+            if availability[member.id]?.paused == true { next[member.id] = .paused; continue }
             var rows:Int32=0,cols:Int32=0
             hb_vt_size(session.vt,&rows,&cols)
             next[member.id] = .unknown

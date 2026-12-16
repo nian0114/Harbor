@@ -44,6 +44,30 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         NSApp.keyWindow?.cancelOperation(nil)
     }
 
+    func testPauseSkipsScreenHintsUntilExplicitResume() throws {
+        let (_,design,id)=try design()
+        let source=try design.launchLocalMember(id)
+        let session=try XCTUnwrap(source.ws.focusedLeaf?.session)
+        design.canvas.onSelectMember?(id)
+        func toggle() throws {
+            let control=try XCTUnwrap(descendants(design.view).first { $0.accessibilityIdentifier()=="collaboration-monitor-toggle" } as? NSButton)
+            control.performClick(nil)
+            pump()
+        }
+        try toggle()
+        XCTAssertEqual(design.screenStates[id],.paused)
+        let line="429 Too Many Requests\n"
+        hb_session_write(session.sess,line,line.utf8.count)
+        let generation=hb_session_input_generation(session.sess)
+        pump()
+        design.synchronizeLocalRuntime()
+        XCTAssertEqual(design.screenStates[id],.paused)
+        try toggle()
+        wait { design.screenStates[id] == .limited }
+        XCTAssertEqual(generation,hb_session_input_generation(session.sess))
+        XCTAssertTrue(design.board.snapshot.engine.runs.values.allSatisfy { $0.tickets.isEmpty })
+    }
+
     func testScreenHintsAndManualCopyNeverWriteToPTY() throws {
         let (_,design,id)=try design()
         let work=try XCTUnwrap(design.editor.graph.works.first { $0.assignments.contains { $0.memberID == id } })
