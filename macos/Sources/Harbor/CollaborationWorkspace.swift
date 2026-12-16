@@ -699,6 +699,11 @@ final class CollaborationWorkspace:NSObject {
             // for the real group leader only; input stays unverified either way.
             var candidate=member.tool == .custom ? processes.first : AgentProcessObservation.uniqueAgent(in:processes)
             if member.tool != .custom,candidate?.suggestedTool != member.tool { candidate=nil }
+            if member.tool == .codebuddy,processes.allSatisfy({ $0.suggestedTool == nil }),
+               let tab=leaf as? AgentTermTab,tab.memberID == member.id,tab.channel == editor.graph.id,
+               let hook=tab.claudeHook,hook.tool == member.tool {
+                candidate=processes.first { hook.sample($0,inputGeneration:hb_session_input_generation(session.sess)) != nil }
+            }
             let ambiguous=member.tool != .custom && processes.filter { $0.suggestedTool != nil }.count > 1
             if let claude=leaf as? AgentTermTab { claude.claudeHook?.setAmbiguity(ambiguous) }
             if candidate == nil,let prior=localRuntime.attachments[member.id],prior.binding == binding,
@@ -725,11 +730,11 @@ final class CollaborationWorkspace:NSObject {
             let active = Set(localRuntime.attachments.values.map(\.directory))
             sentNotices = sentNotices.filter { active.contains($0.key) }
             var idleMembers = [UUID]()
-            for member in editor.graph.members where member.capabilities.automaticInput {
+            for member in editor.graph.members where member.binding?.hostID == nil && member.tool.adapter.observesLocalHooks {
                 guard let binding = member.binding, let leaf = boundLeaf(binding) as? AgentTermTab,
                       leaf.channel == editor.graph.id, leaf.memberID == member.id,
                       let observation = observations[member.id], let session = leaf.session,
-                      let hook = leaf.claudeHook, var state = board.snapshot.availability[member.id],
+                      let hook = leaf.claudeHook, hook.tool == member.tool, var state = board.snapshot.availability[member.id],
                       state.processIdentity == observation.identity else { continue }
                 let signal = hook.sample(observation,inputGeneration:hb_session_input_generation(session.sess))
                 let input = signal?.input ?? .unknown
@@ -744,7 +749,7 @@ final class CollaborationWorkspace:NSObject {
                     state.agentVerified = signal != nil
                     try board.updateAvailability(member:member.id,state,at:Date())
                 }
-                if input == .idle { idleMembers.append(member.id) }
+                if member.capabilities.automaticInput && input == .idle { idleMembers.append(member.id) }
             }
             // Ready work must be level-triggered: waiting for one member's idle
             // edge can leave downstream unlocks and human gates permanently stale.
