@@ -22,7 +22,18 @@ final class RemoteAppFallbackController {
         self.schedule = schedule; self.isCurrent = isCurrent; self.fallback = fallback
     }
     func receive(_ event: hb_rd_event) {
-        guard !scheduled, !cancelled else { return }
+        guard !cancelled else { return }
+        // A launch result supersedes a queued readiness failure, even behind a sheet.
+        if event.type == HB_RD_EV_RAIL {
+            switch event.code {
+            case Int32(HB_RD_RAIL_READY.rawValue), Int32(HB_RD_RAIL_APP_STARTED.rawValue), Int32(HB_RD_RAIL_EXEC_FAILED.rawValue):
+                awaitingReadiness = false
+                if scheduled { cancel() }
+                return
+            default: break
+            }
+        }
+        guard !scheduled else { return }
         let reason: RemoteAppFallbackReason
         switch event.type {
         case HB_RD_EV_CONNECTED:
@@ -44,9 +55,6 @@ final class RemoteAppFallbackController {
                 awaitingReadiness = false
                 guard let text = event.text, let reported = RemoteAppFallbackReason(rawValue:String(cString:text)) else { return }
                 reason = reported
-            case Int32(HB_RD_RAIL_READY.rawValue), Int32(HB_RD_RAIL_APP_STARTED.rawValue), Int32(HB_RD_RAIL_EXEC_FAILED.rawValue):
-                awaitingReadiness = false
-                return
             default: return
             }
         default: return
