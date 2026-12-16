@@ -790,9 +790,9 @@ Mac 默认使用 L1 人工派发。已绑定成员可选择 L2 自动派发。�
 
 开启回执后，用户可在派发确认框额外授权一次检查退回重投，或为单人工作指定一次限流接替。两项默认均关闭。返工复用原终端，接替只向用户指定的已绑定终端发送原任务，使用新回执编号。保留原终端，不自动切换账号、启动 CLI、审批权限或传输文件。授权不跨工作区重启。
 
-L2 独立验收。Claude Code 2.1.197、Codex CLI 0.163.0、OpenCode 1.19.3 和 MiMoCode 0.1.18 已在本地及本机隔离 SSH 连接模拟模型，验证多行投递和屏幕回执。后两款限初始 Build 页面。CodeBuddy 2.191.3 使用本机已登录环境通过本地及本机隔离 SSH 实测。Qoder CN、Qoder、AGY 仍待登录后验收。
+L2 独立验收。Claude Code 2.1.197、Codex CLI 0.163.0、OpenCode 1.19.3 和 MiMoCode 0.1.18 已在本地及本机隔离 SSH 连接模拟模型，验证多行投递和屏幕回执。后两款限初始 Build 页面。CodeBuddy 2.191.3 使用本机已登录环境通过本地及本机隔离 SSH 实测。Qoder CN、Qoder 仍待登录后验收。
 
-补验进度见[协作记录](dev/collaboration-e2e.md)。Kiro 3.10.2 已通过真实 SSH 多行派发与回执，本地待验。
+补验进度见[协作记录](dev/collaboration-e2e.md)。Kiro 3.10.2、AGY 英文 accept-edits 模式已通过真实 SSH 多行派发与回执，本地待验。
 
 首批兼容范围包括 Kiro CLI、CodeBuddy、AGY、Codex、Claude Code、Qoder CN、Qoder、OpenCode 和 MiMoCode。新工具可经自定义成员接入。本地前台进程用于提示协作入口；SSH 由用户绑定实际终端，屏幕文本不能证明进程身份。
 

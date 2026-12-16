@@ -8,6 +8,7 @@ final class TerminalTaskDelivery {
     private let receipt:UUID?
     private var submitted=false
     private let remoteClaude:Bool
+    private let agy:Bool
     private let buddy:Bool
     private let kiro:Bool
     private let codex:Bool
@@ -44,6 +45,7 @@ final class TerminalTaskDelivery {
             mimo=agent.suggestedTool == .mimocode
             openCode=agent.suggestedTool == .opencode || agent.suggestedTool == .mimocode
         }
+        agy=remote && !session.isLocal && tool == .agy
         kiro=remote && !session.isLocal && tool == .kiro
         self.session=session
         remoteClaude=remote && !session.isLocal && tool == .claude
@@ -149,6 +151,11 @@ final class TerminalTaskDelivery {
                 lineAt(row)=="›  ask a question or describe a task ↵" &&
                 hb_vt_get_cell(vt,row,col,&cursor) && cursor.attrs & UInt16(HB_ATTR_REVERSE) != 0
         }
+        func agyReady()->Bool {
+            let footer=lineAt(row+2)
+            return col==2 && divider(row-1) && divider(row+1) &&
+                footer.hasPrefix("? for shortcuts") && footer.contains("accept-edits · ")
+        }
         if !submitted {
             guard ready || marker==nil else { return .stopped }
             if let receipt,page.contains("HB-"+receipt.uuidString+" ") { return .stopped }
@@ -177,6 +184,21 @@ final class TerminalTaskDelivery {
                     finished=false
                     return .pasted
                 }
+            }
+        }
+        if agy && !submitted {
+            if marker==nil {
+                guard agyReady() else { return .stopped }
+                if lineAt(row) != ">" {
+                    guard lineAt(row)=="> Accept-edits mode: file edits auto-approved (shift+tab to cycle)" else { return .stopped }
+                    for i in 2..<lineAt(row).count {
+                        var cell=hb_cell()
+                        guard hb_vt_get_cell(vt,row,Int32(i),&cell),cell.fg.type==HB_COLOR_INDEXED,cell.fg.idx==8 else { return .stopped }
+                    }
+                }
+            } else {
+                let start=row-Int32(text.filter { $0=="\n" }.count)
+                guard divider(start-1),divider(row+1),lineAt(row+2).contains("accept-edits · ") else { return .stopped }
             }
         }
         if openCode && !submitted {
@@ -261,6 +283,14 @@ final class TerminalTaskDelivery {
                 if buddy && !line.hasPrefix("● ") { return .stopped }
                 let value=line.dropFirst(prefix.count+((buddy || decorated || codex || kiro) ? 2 : 0))
                 guard let verdict=CollaborationEngine.Verdict(rawValue:String(value)) else { return .stopped }
+                if agy {
+                    if agyReady(),lineAt(row)==">" {
+                        let recent=(0..<(row-1)).map { outputLine(lineAt($0)) }.filter { !$0.isEmpty }
+                        if recent.last==line { return .received(verdict) }
+                    }
+                    finished=false
+                    return .waiting
+                }
                 if buddy {
                     if col==2,lineAt(row)==">",divider(row-1),divider(row+1),lineAt(row+2).contains("← for agents") {
                         let recent=(0..<(row-1)).map { outputLine(lineAt($0)) }.filter { !$0.isEmpty }
@@ -320,8 +350,8 @@ final class TerminalTaskDelivery {
             let raw=String(cString:line)
             if codex && !emptyCodexEditor() { return .stopped }
             if kiro && !emptyKiroEditor() { return .stopped }
-            let prompt=(codex || kiro) ? "›" : raw=="❯\u{a0}" ? "❯" : raw
-            guard ["❯","›"].contains(prompt),col==2 else { return .stopped }
+            let prompt=agy ? ">" : (codex || kiro) ? "›" : raw=="❯\u{a0}" ? "❯" : raw
+            guard agy || ["❯","›"].contains(prompt),col==2 else { return .stopped }
             if !ready { finished=false;return .waiting }
             guard queue("\u{1b}[200~"+text+"\u{1b}[201~") else { return .stopped }
             self.marker=prompt
@@ -340,15 +370,15 @@ final class TerminalTaskDelivery {
         defer { free(edit) }
         let echoed=String(cString:edit)
         if echoed.hasSuffix("\n"+marker) || echoed==marker { finished=false; return .waiting }
-        let formattedEdit=(buddy || codex || kiro || (marker=="❯" && divider(start-1) && divider(row+1))) &&
+        let formattedEdit=(agy || buddy || codex || kiro || (marker=="❯" && divider(start-1) && divider(row+1))) &&
             text.components(separatedBy:"\n").enumerated().allSatisfy { index,part in
                 let r=start+Int32(index)
                 guard let p=hb_vt_get_text(vt,r,0,r,cols-1,false) else { return false }
                 defer { free(p) }
-                let expected=index==0 ? (buddy ? "> " : (codex || kiro) ? "› " : "❯\u{a0}")+part : (part.isEmpty ? "" : "  "+part)
+                let expected=index==0 ? (agy || buddy ? "> " : (codex || kiro) ? "› " : "❯\u{a0}")+part : (part.isEmpty ? "" : "  "+part)
                 return String(cString:p).utf8.elementsEqual(expected.utf8)
             }
-        guard formattedEdit || (!buddy && !codex && !kiro && echoed.utf8.elementsEqual((marker+" "+text).utf8)),queue("\r") else { return .stopped }
+        guard formattedEdit || (!agy && !buddy && !codex && !kiro && echoed.utf8.elementsEqual((marker+" "+text).utf8)),queue("\r") else { return .stopped }
         if receipt != nil {
             generation &+= 1
             submitted=true
