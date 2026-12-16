@@ -218,9 +218,9 @@ final class SnapshotEndpoint {
                     guard !staged.isLink, !staged.isDir, staged.size == data.count,
                           try await read(temp,store:store,size:staged.size) == data else { throw SnapshotFailure.changed }
                 } else {
-                    guard try await request({ hb_sftp_upload_resumable($0,source.path,temp,HB_SFTP_SKIP,token) }).ok else {
-                        throw SnapshotFailure.unavailable
-                    }
+                    let upload = try await request({ hb_sftp_upload_resumable($0,source.path,temp,HB_SFTP_SKIP,token) })
+                    if upload.status == Int32(HB_SFTP_ERR_RESUME_MISMATCH.rawValue) { throw SnapshotFailure.resumeMismatch }
+                    guard upload.ok else { throw SnapshotFailure.unavailable }
                 }
             }
             do {

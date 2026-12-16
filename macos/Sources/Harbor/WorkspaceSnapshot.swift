@@ -5,7 +5,7 @@ import Security
 import Darwin
 
 enum SnapshotFailure: Error {
-    case unsafePath, changed, disconnected, conflict, damaged, unavailable
+    case unsafePath, changed, disconnected, conflict, damaged, unavailable, resumeMismatch
 }
 
 struct SnapshotEntry: Codable, Equatable {

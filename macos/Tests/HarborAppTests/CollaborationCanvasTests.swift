@@ -170,6 +170,15 @@ final class CollaborationCanvasTests:AppControllerTestCase {
                 let remote = workdir.path+"/.harbor-"+token
                 let checkpoint = SnapshotStore.hash(Data([token,staging,remote,"U"].joined(separator:"\0").utf8))
                 let partial = workdir.appendingPathComponent(".harbor-resume-"+checkpoint)
+                let mismatch = Data(repeating:0x55,count:65536)
+                try mismatch.write(to:partial)
+                try FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:partial.path)
+                do {
+                    try await job.target.write("large",old:nil,new:plan.source["large"],store:job.store)
+                    XCTFail("An invalid prefix must stop the upload")
+                } catch SnapshotFailure.resumeMismatch {}
+                XCTAssertEqual(try Data(contentsOf:partial),mismatch)
+                XCTAssertFalse(FileManager.default.fileExists(atPath:workdir.appendingPathComponent("large").path))
                 try large.prefix(65536).write(to:partial)
                 try FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:partial.path)
                 try await job.apply(plan)

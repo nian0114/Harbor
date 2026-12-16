@@ -113,6 +113,7 @@ import HarborKit
     private func report(_ error: Error) {
         switch error {
         case SnapshotFailure.changed: status(L("文件已变化，请重新预览"))
+        case SnapshotFailure.resumeMismatch: status(L("续传内容不一致，已保留远端断点和目标文件"))
         case SnapshotFailure.unsafePath: status(L("请检查目录、符号链接和重名文件"))
         case SnapshotFailure.conflict: status(L("目录结构冲突，请检查所选文件"))
         case SnapshotFailure.disconnected: status(L("连接已断开"))
