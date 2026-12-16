@@ -7,6 +7,44 @@ import XCTest
 @testable import Harbor
 
 final class AgentCollaborationEntryTests:AppControllerTestCase {
+    func testKiroSSHReceiptRequiresIdleEditor() throws {
+        var status:Int32=0,options=hb_ssh_opts()
+        let f=try XCTUnwrap(hb_test_sshd_start(&status))
+        defer { hb_test_sshd_stop(f) }
+        hb_test_sshd_options(f,&options)
+        options.mode=HB_SSH_MODE_SHELL
+        let s=Session(sshOpts:&options,rows:36,cols:108,scrollback:50)
+        leaf.session=s;leaf.term?.session=s
+        defer { s.close() }
+        let connected=expectation(description:"SSH")
+        s.onEvent={ event in if event.type==HB_SESS_EV_CONNECTED { connected.fulfill() } }
+        s.drain();wait(for:[connected],timeout:8)
+        let cmd="exec /bin/cat\r"
+        hb_session_write(s.sess,cmd,cmd.utf8.count)
+        func screen(_ value:String) {
+            RunLoop.main.run(until:Date(timeIntervalSinceNow:0.25))
+            let frame="\u{1b}[2J\u{1b}[H\u{1b}[?2004h"+value
+            hb_vt_feed(s.vt,frame,frame.utf8.count)
+        }
+        let id=UUID(),head=String(repeating:"─",count:80)+"\r\nDefault · auto\r\n\r\n"
+        let idle=head+"› \u{1b}[7m \u{1b}[0mask a question or describe a task ↵\u{1b}[3G"
+        func item() throws -> TerminalTaskDelivery {
+            try XCTUnwrap(TerminalTaskDelivery(session:s,tool:.kiro,remote:true,text:"inspect\n\nsample",receipt:id))
+        }
+        screen(idle.replacingOccurrences(of:"\u{1b}[7m",with:""))
+        XCTAssertEqual(try item().advance(s),.stopped)
+        screen(idle)
+        let d=try item()
+        XCTAssertEqual(d.advance(s),.pasted)
+        screen(head+"› inspect\r\n\r\n  sample")
+        XCTAssertEqual(d.advance(s),.submitted)
+        let answer="• HB-"+id.uuidString+" pass\r\n"
+        screen(answer+idle)
+        XCTAssertEqual(d.advance(s),.waiting)
+        screen(answer+"▸ Credits: turn 0.04 • session 0.04 | Time: 7s\r\n"+idle)
+        XCTAssertEqual(d.advance(s),.received(.pass))
+        XCTAssertEqual(d.advance(s),.stopped)
+    }
     func testOpenCodePasteNeverEmitsWhitespaceEvents() throws {
         let begin="\u{1b}[200~",end="\u{1b}[201~"
         XCTAssertEqual(TerminalTaskDelivery.openCodePaste("a\n\nb\nc"),begin+"a\n"+end+begin+"\nb"+end+begin+"\nc"+end)

@@ -8,6 +8,7 @@ final class TerminalTaskDelivery {
     private let receipt:UUID?
     private var submitted=false
     private let remoteClaude:Bool
+    private let kiro:Bool
     private let codex:Bool
     private let openCode:Bool
     private var expanded=false
@@ -37,6 +38,7 @@ final class TerminalTaskDelivery {
             codex=agent.suggestedTool == .codex
             openCode=agent.suggestedTool == .opencode
         }
+        kiro=remote && !session.isLocal && tool == .kiro
         self.session=session
         remoteClaude=remote && !session.isLocal && tool == .claude
         self.now=now
@@ -129,6 +131,12 @@ final class TerminalTaskDelivery {
             let line=String(cString:p)
             return line.count>=20 && line.allSatisfy { $0=="─" }
         }
+        func emptyKiroEditor()->Bool {
+            var cursor=hb_cell()
+            return kiro && col==2 && divider(row-3) && lineAt(row-2).hasPrefix("Default · ") &&
+                lineAt(row)=="›  ask a question or describe a task ↵" &&
+                hb_vt_get_cell(vt,row,col,&cursor) && cursor.attrs & UInt16(HB_ATTR_REVERSE) != 0
+        }
         if !submitted {
             guard ready || marker==nil else { return .stopped }
             if let receipt,page.contains("HB-"+receipt.uuidString+" ") { return .stopped }
@@ -189,7 +197,7 @@ final class TerminalTaskDelivery {
             let lines=page.components(separatedBy:.newlines).map { $0.trimmingCharacters(in:.whitespaces) }
             let claude=marker=="❯" && divider(row-1) && divider(row+1)
             let matches=lines.filter { $0.hasPrefix(prefix) || (claude && $0.hasPrefix("⏺ "+prefix)) ||
-                (codex && $0.hasPrefix("• "+prefix)) }
+                ((codex || kiro) && $0.hasPrefix("• "+prefix)) }
             guard matches.count<=1,ready else { return .stopped }
             if matches.isEmpty,row>0,col==2,let last=hb_vt_get_text(vt,row-1,0,row,cols-1,false) {
                 defer { free(last) }
@@ -209,9 +217,18 @@ final class TerminalTaskDelivery {
                     }
                 }
                 let decorated=claude && line.hasPrefix("⏺ ")
-                if codex && !line.hasPrefix("• ") { return .stopped }
-                let value=line.dropFirst(prefix.count+((decorated || codex) ? 2 : 0))
+                if (codex || kiro) && !line.hasPrefix("• ") { return .stopped }
+                let value=line.dropFirst(prefix.count+((decorated || codex || kiro) ? 2 : 0))
                 guard let verdict=CollaborationEngine.Verdict(rawValue:String(value)) else { return .stopped }
+                if kiro {
+                    if emptyKiroEditor() {
+                        let output=(0..<(row-3)).map { lineAt($0).trimmingCharacters(in:.whitespaces) }.filter { !$0.isEmpty }
+                        if output.last?.hasPrefix("▸ Credits: turn ")==true,output.last?.contains("| Time: ")==true,
+                           output.dropLast().last==line { return .received(verdict) }
+                    }
+                    finished=false
+                    return .waiting
+                }
                 if openCode {
                     let left=Int(col)-3
                     if openFrame(row,left),lineAt(row)==String(repeating:" ",count:left)+"┃" {
@@ -251,7 +268,8 @@ final class TerminalTaskDelivery {
             defer { free(line) }
             let raw=String(cString:line)
             if codex && !emptyCodexEditor() { return .stopped }
-            let prompt=codex ? "›" : raw=="❯\u{a0}" ? "❯" : raw
+            if kiro && !emptyKiroEditor() { return .stopped }
+            let prompt=(codex || kiro) ? "›" : raw=="❯\u{a0}" ? "❯" : raw
             guard ["❯","›"].contains(prompt),col==2 else { return .stopped }
             if !ready { finished=false;return .waiting }
             guard queue("\u{1b}[200~"+text+"\u{1b}[201~") else { return .stopped }
@@ -271,15 +289,15 @@ final class TerminalTaskDelivery {
         defer { free(edit) }
         let echoed=String(cString:edit)
         if echoed.hasSuffix("\n"+marker) || echoed==marker { finished=false; return .waiting }
-        let formattedEdit=(codex || (marker=="❯" && divider(start-1) && divider(row+1))) &&
+        let formattedEdit=(codex || kiro || (marker=="❯" && divider(start-1) && divider(row+1))) &&
             text.components(separatedBy:"\n").enumerated().allSatisfy { index,part in
                 let r=start+Int32(index)
                 guard let p=hb_vt_get_text(vt,r,0,r,cols-1,false) else { return false }
                 defer { free(p) }
-                let expected=index==0 ? (codex ? "› " : "❯\u{a0}")+part : (part.isEmpty ? "" : "  "+part)
+                let expected=index==0 ? ((codex || kiro) ? "› " : "❯\u{a0}")+part : (part.isEmpty ? "" : "  "+part)
                 return String(cString:p).utf8.elementsEqual(expected.utf8)
             }
-        guard formattedEdit || (!codex && echoed.utf8.elementsEqual((marker+" "+text).utf8)),queue("\r") else { return .stopped }
+        guard formattedEdit || (!codex && !kiro && echoed.utf8.elementsEqual((marker+" "+text).utf8)),queue("\r") else { return .stopped }
         if receipt != nil {
             generation &+= 1
             submitted=true
