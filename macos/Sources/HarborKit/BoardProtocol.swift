@@ -28,7 +28,8 @@ public struct BoardTaskContext:Codable {
     public internal(set) var ownerRepairReason:String?
 }
 public struct BoardRPCRequest:Codable {
-    public enum Operation:String,Codable { case hello,status,list,pending,read,ack,post,task,state,codexLimit }
+    public enum Operation:String,Codable { case hello,status,list,pending,read,ack,post,task,state,codexLimit,opencodeLimit }
+    public var retryAfter:Int?
     public var version = 1
     public var operation:Operation,credential:CollaborationBoard.Credential
     public var post:BoardPost?,id:UUID?,after:UUID?
@@ -58,13 +59,14 @@ public final class BoardRPC {
                 request = try JSONDecoder().decode(BoardRPCRequest.self,from:data)
                 if request.operation == .state { throw CollaborationError.unauthorized }
             }
-            guard request.version == 1 else { throw CollaborationError.invalidMessage }
+            guard request.version == 1, request.retryAfter == nil || request.operation == .opencodeLimit else { throw CollaborationError.invalidMessage }
             var result = BoardRPCReply(ok:true),mutated = false
             switch request.operation {
             case .hello: try board.hello(request.credential); mutated = true
-            case .codexLimit:
+            case .codexLimit,.opencodeLimit:
                 guard let ticket=request.id else { throw CollaborationError.invalidMessage }
-                try board.codexLimit(ticket:ticket,credential:request.credential,at:Date())
+                try board.batchLimit(ticket:ticket,credential:request.credential,at:Date(),
+                                     tool:request.operation == .codexLimit ? .codex : .opencode,retryAfter:request.retryAfter)
                 mutated=true
             case .status: result.status = try board.status(request.credential)
             case .task:
@@ -112,6 +114,7 @@ public final class BoardRPC {
 
 private struct SSHBoardRequest:Decodable {
     let version:Int
+    let retryAfter:Int?
     let operation:BoardRPCRequest.Operation
     let id,after:UUID?
     let post:BoardPost?
@@ -120,13 +123,14 @@ private struct SSHBoardRequest:Decodable {
     func request(for credential:CollaborationBoard.Credential) throws -> BoardRPCRequest {
         guard version == 1,
               (post != nil) == (operation == .post),
-              (id != nil) == [.task,.read,.ack,.codexLimit].contains(operation),
+              (id != nil) == [.task,.read,.ack,.codexLimit,.opencodeLimit].contains(operation),
               (state != nil) == (operation == .state),
               after == nil || operation == .list || operation == .pending else {
             throw CollaborationError.invalidMessage
         }
         var request = BoardRPCRequest(operation:operation,credential:credential)
         request.id = id
+        request.retryAfter = retryAfter
         request.post = post
         request.after = after
         request.state = state

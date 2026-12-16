@@ -30,7 +30,7 @@ final class BoardSocketTests:XCTestCase {
         let ticket=try claim(owner)
         XCTAssertNotEqual(invoke(["codexLimit",ticket.id.uuidString],h:h,member:1).0,0)
         let script=URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("remote/harbor_codex.py")
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("remote/harbor_batch.py")
         for (status,code) in [(401,"invalid_api_key"),(503,"server_error"),(429,"insufficient_quota"),(429,"rate_limit_exceeded")] {
             let server=try LoopbackHTTPServer { _ in
                 .init(status:status,json:"{\"error\":{\"message\":\"Harbor test\",\"type\":\"\(code)\",\"code\":\"\(code)\"}}",headers:["Retry-After":"1"])
@@ -40,7 +40,7 @@ final class BoardSocketTests:XCTestCase {
             child.currentDirectoryURL=h.root
             child.environment=["PATH":path,"HOME":h.root.path,"CODEX_HOME":h.root.path]
             child.executableURL=URL(fileURLWithPath:"/usr/bin/python3")
-            child.arguments=["-I",script.path,ticket.workID.uuidString,ticket.id.uuidString,app,"board",
+            child.arguments=["-I",script.path,"codex",ticket.workID.uuidString,ticket.id.uuidString,app,"board",
                              "--socket",h.path,"--credential",h.files[0].path,"--","--skip-git-repo-check",
                              "-c","model_provider=\"fixture\"","-c",
                              "model_providers.fixture={name=\"fixture\",base_url=\"\(server.baseURL)/v1\",wire_api=\"responses\",request_max_retries=0,stream_max_retries=0}",
