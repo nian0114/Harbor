@@ -10977,6 +10977,30 @@ msgstr "Applying snapshot…"
 msgid "工作区已校验"
 msgstr "Workspace verified"
 
+msgid "查看差异"
+msgstr "View diff"
+
+msgid "此段使用来源"
+msgstr "Use source for this block"
+
+msgid "逐段合并"
+msgstr "Merge by block"
+
+msgid "冲突 %d · 基线第 %d 行"
+msgstr "Conflict %d · Base line %d"
+
+msgid "二进制或大型差异，仅显示摘要"
+msgstr "Summary only for binary files or large changes"
+
+msgid "读取快照失败"
+msgstr "Could not read snapshot"
+
+msgid "来源版本"
+msgstr "Source version"
+
+msgid "目标版本"
+msgstr "Target version"
+
 msgid "分块传输（在远端临时运行 Python 3）"
 msgstr "Block transfer (runs Python 3 temporarily on the remote host)"
 

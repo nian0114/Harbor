@@ -78,6 +78,40 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         XCTAssertEqual(clipboard.string(forType:.string),"inspect")
     }
 
+    @MainActor func testWorkspaceDiffSheetAppliesSelectedBlockAndRollsBack() async throws {
+        let a = directory.appendingPathComponent("a"), b = directory.appendingPathComponent("b")
+        for dir in [a,b] { try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:false) }
+        let left = a.appendingPathComponent("file"), right = b.appendingPathComponent("file")
+        let job = try SnapshotHandoff(source:SnapshotEndpoint(root:a.path),target:SnapshotEndpoint(root:b.path),
+            store:SnapshotStore(directory.appendingPathComponent("store"),secrets:snapshotTestSecrets()))
+        try Data("a\nb\nc\n".utf8).write(to:left)
+        try await job.apply(job.preview())
+        try Data("L\nb\nX\n".utf8).write(to:left)
+        try Data("R\nb\nY\n".utf8).write(to:right)
+        let clipboard = NSPasteboard.withUniqueName()
+        defer { clipboard.releaseGlobally() }
+        let finished = expectation(description:"handoff")
+        let source = SnapshotPanel.Member(name:"A",directory:a.path,host:nil,endpoint:"",valid:{ true },focus:{ XCTFail() })
+        let target = SnapshotPanel.Member(name:"B",directory:b.path,host:nil,endpoint:"",valid:{ true },focus:{ finished.fulfill() })
+        let panel = SnapshotPanel(source:source,targets:[target],window:app.win,tasks:[],pasteboard:clipboard,status:{ _ in })
+        panel.preview(job,try await job.preview(),target,false)
+        try await Task.sleep(nanoseconds:300_000_000)
+        let views = NSApp.windows.compactMap(\.contentView).flatMap(descendants)
+        let diff = try XCTUnwrap(views.first { $0.accessibilityIdentifier() == "snapshot-diff" } as? NSTextView)
+        XCTAssertGreaterThan(diff.visibleRect.width,200)
+        XCTAssertTrue(diff.string.contains("L"))
+        for id in ["snapshot-combine","snapshot-source","snapshot-apply"] {
+            let button = try XCTUnwrap(views.first { $0.accessibilityIdentifier() == id } as? NSButton)
+            XCTAssertFalse(button.isHiddenOrHasHiddenAncestor)
+            XCTAssertGreaterThan(button.visibleRect.width,10)
+            button.performClick(nil)
+        }
+        await fulfillment(of:[finished],timeout:4)
+        XCTAssertEqual(try String(contentsOf:right),"L\nb\nY\n")
+        try await job.apply(job.preview(undo:true))
+        XCTAssertEqual(try String(contentsOf:right),"R\nb\nY\n")
+    }
+
     func testReadOnlyScreenRecognition() {
         for (text,state) in [("Allow this action?",AgentScreenState.permission),("Esc to interrupt",.working),
                             ("›",.prompt),("请求过于频繁",.limited),("上下文已满",.contextFull),
