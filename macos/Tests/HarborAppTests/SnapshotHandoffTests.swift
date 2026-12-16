@@ -12,6 +12,50 @@ func snapshotTestSecrets() -> LocalSecretStore {
 }
 
 final class SnapshotHandoffTests: XCTestCase {
+    @MainActor func testRetryAfterPartialWritePreservesOriginalRollbackAcrossReopen() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let a = root.appendingPathComponent("a"), b = root.appendingPathComponent("b")
+        for dir in [a,b] { try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true) }
+        let cache = root.appendingPathComponent("store"), secrets = snapshotTestSecrets()
+        let source = try SnapshotEndpoint(root:a.path)
+        let target = try SnapshotEndpoint(root:b.path)
+        let deleted = b.appendingPathComponent("deleted"), first = b.appendingPathComponent("first")
+        let last = b.appendingPathComponent("last"), unrelated = b.appendingPathComponent("notes")
+        try Data("original".utf8).write(to:a.appendingPathComponent("deleted"))
+        do {
+            let job = try SnapshotHandoff(source:source,target:target,store:SnapshotStore(cache,secrets:secrets))
+            try await job.apply(job.preview())
+        }
+        try FileManager.default.removeItem(at:a.appendingPathComponent("deleted"))
+        try Data("one".utf8).write(to:a.appendingPathComponent("first"))
+        try Data("two".utf8).write(to:a.appendingPathComponent("last"))
+        do {
+            let interrupted = try SnapshotEndpoint(root:b.path,active:{ !FileManager.default.fileExists(atPath:first.path) })
+            let job = try SnapshotHandoff(source:source,target:interrupted,store:SnapshotStore(cache,secrets:secrets))
+            do { try await job.apply(job.preview()); XCTFail() } catch SnapshotFailure.disconnected {}
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath:deleted.path))
+        XCTAssertEqual(try Data(contentsOf:first),Data("one".utf8))
+        XCTAssertFalse(FileManager.default.fileExists(atPath:last.path))
+        try Data("keep".utf8).write(to:unrelated)
+        do {
+            let retry = try SnapshotHandoff(source:source,target:target,store:SnapshotStore(cache,secrets:secrets))
+            let pending = try await retry.preview()
+            XCTAssertEqual(pending.paths,["last"])
+            try await retry.apply(pending)
+            XCTAssertEqual(try Data(contentsOf:last),Data("two".utf8))
+        }
+        let restore = try SnapshotHandoff(source:source,target:target,store:SnapshotStore(cache,secrets:secrets))
+        let undo = try await restore.preview(undo:true)
+        XCTAssertEqual(undo.paths,["deleted","first","last"])
+        try await restore.apply(undo)
+        XCTAssertEqual(try Data(contentsOf:deleted),Data("original".utf8))
+        XCTAssertEqual(try Data(contentsOf:unrelated),Data("keep".utf8))
+        XCTAssertFalse(FileManager.default.fileExists(atPath:first.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath:last.path))
+    }
+
     @MainActor func testReviewKeepsBlockChoicesWhenSwitchingFiles() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:dir) }

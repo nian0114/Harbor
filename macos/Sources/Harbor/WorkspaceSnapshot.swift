@@ -95,7 +95,7 @@ final class SnapshotStore {
             let file = root.appendingPathComponent(name)
             let history = try JSONDecoder().decode(SnapshotHandoff.History.self,from:openFile(file))
             live.formUnion(history.base.values.compactMap { $0.digest })
-            if let undo = history.undo {
+            for case let undo? in [history.undo,history.pending] {
                 for tree in [undo.before,undo.after,undo.previous] {
                     live.formUnion(tree.values.compactMap { $0.digest })
                 }
