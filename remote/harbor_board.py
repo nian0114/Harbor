@@ -347,11 +347,11 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--socket", required=True)
     parser.add_argument("operation", choices=("hello", "status", "task", "list", "pending", "read", "ack", "post",
-                                              "claude-settings", "claude-prompt", "claude-state"))
+                                              "claude-settings", "claude-prompt", "claude-state", "codexLimit"))
     parser.add_argument("id", nargs="?", type=uuid.UUID)
     parser.add_argument("--after", type=uuid.UUID)
     args = parser.parse_args()
-    if (args.id is not None) != (args.operation in ("task", "read", "ack", "claude-settings", "claude-prompt")):
+    if (args.id is not None) != (args.operation in ("task", "read", "ack", "claude-settings", "claude-prompt", "codexLimit")):
         parser.error("expected one UUID for task, read, ack or Claude hooks only")
     if args.after and args.operation not in ("list", "pending"):
         parser.error("--after requires list or pending")
