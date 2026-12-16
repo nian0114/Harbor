@@ -58,6 +58,26 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         wait { design.screenStates[id] == .disconnected }
     }
 
+    @MainActor func testTaskOnlyHandoffCopiesSelectedTaskAndFocusesTarget() throws {
+        let clipboard = NSPasteboard.withUniqueName()
+        defer { clipboard.releaseGlobally() }
+        var focused = false
+        let source = SnapshotPanel.Member(name:"A",directory:"",host:nil,endpoint:"",valid:{ true },focus:{ XCTFail() })
+        let target = SnapshotPanel.Member(name:"B",directory:"",host:nil,endpoint:"",valid:{ true },focus:{ focused = true })
+        let panel = SnapshotPanel(source:source,targets:[target],window:app.win,tasks:[("One","inspect")],
+                                  pasteboard:clipboard,status:{ _ in XCTFail() })
+        panel.present()
+        pump()
+        panel.mode.selectItem(at:2)
+        _ = panel.mode.sendAction(panel.mode.action,to:panel.mode.target)
+        XCTAssertFalse(panel.to.isEnabled)
+        let button = try XCTUnwrap(NSApp.windows.compactMap(\.contentView).flatMap(descendants)
+            .first { $0.accessibilityIdentifier() == "snapshot-continue" } as? NSButton)
+        button.performClick(nil)
+        wait { focused }
+        XCTAssertEqual(clipboard.string(forType:.string),"inspect")
+    }
+
     func testReadOnlyScreenRecognition() {
         for (text,state) in [("Allow this action?",AgentScreenState.permission),("Esc to interrupt",.working),
                             ("›",.prompt),("请求过于频繁",.limited),("上下文已满",.contextFull),

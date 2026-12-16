@@ -384,6 +384,32 @@ final class CollaborationWorkspace:NSObject {
         }
         modal.present(kind:"collaboration-prompt-delete",in:window) { [weak self] accepted in if accepted { self?.rebuildInspector() } }
     }
+    @MainActor private func handoff(_ id: UUID, label: NSTextField) {
+        guard let window = view.window else { return }
+        func item(_ member: Graph.Member) -> SnapshotPanel.Member? {
+            guard let binding = member.binding, let leaf = boundLeaf(binding), let session = leaf.session,
+                  session.alive, (leaf as? SSHTab)?.conn.hostId == binding.hostID,
+                  !(leaf is SSHTab && binding.hostID == nil) else { return nil }
+            let endpoint = (leaf as? SSHTab)?.conn.verifiedEndpointIdentity ?? ""
+            return .init(name:member.name,directory:member.launch.directory,host:binding.hostID,endpoint:endpoint,
+                         valid:{ [weak self,weak session] in
+                guard let self, !self.closed, let session, session.alive,
+                      self.editor.graph.members.first(where:{ $0.id == member.id })?.binding == binding,
+                      self.boundLeaf(binding)?.session === session else { return false }
+                return (self.boundLeaf(binding) as? SSHTab)?.conn.verifiedEndpointIdentity ?? "" == endpoint
+            },focus:{ [weak self] in self?.focusMemberTerminal(member.id,binding) })
+        }
+        let members = editor.graph.members
+        guard let current = members.first(where:{ $0.id == id }), let source = item(current) else {
+            label.stringValue = L("连接已断开"); return
+        }
+        let targets = members.filter { $0.id != id }.compactMap(item)
+        let tasks = editor.graph.works.compactMap { work -> (String,String)? in
+            guard let text = editor.graph.manualPrompt(workID:work.id,memberID:id) else { return nil }
+            return (work.name,text)
+        }
+        SnapshotPanel(source:source,targets:targets,window:window,tasks:tasks,pasteboard:commandPasteboard) { [weak label] text in label?.stringValue = text }.present()
+    }
     private func memberFields(_ member:Graph.Member) {
         let id=member.id
         append(button(L("继续新建"),id:"collaboration-continue-new") { [weak self] in self?.addMember() })
@@ -459,6 +485,13 @@ final class CollaborationWorkspace:NSObject {
                 self.commandPasteboard.setString(text,forType:.string)
             })
             append(button(work.name,id:"collaboration-member-work-"+work.id.uuidString) { [weak self] in self?.canvas.select(work.id) })
+        }
+        if member.binding != nil {
+            let label = vWrappedLabel("",font:.systemFont(ofSize:12),token:"text2")
+            append(button(L("交接工作区"),id:"collaboration-handoff") { [weak self] in
+                Task { @MainActor in self?.handoff(id,label:label) }
+            })
+            append(label)
         }
         append(button(L("移出成员池（保留终端）"),id:"collaboration-remove-member") { [weak self] in self?.change { try $0.removeMember(id) }; self?.canvas.select(nil) })
     }

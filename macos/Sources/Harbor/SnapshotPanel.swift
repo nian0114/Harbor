@@ -1,0 +1,168 @@
+import AppKit
+import HarborKit
+
+@MainActor final class SnapshotPanel: NSObject {
+    struct Member {
+        let name, directory: String
+        let host: String?
+        let endpoint: String
+        let valid: () -> Bool
+        let focus: () -> Void
+    }
+    let source: Member, targets: [Member]
+    let window: NSWindow
+    let destination = NSPopUpButton()
+    let from = NSTextField(), to = NSTextField()
+    let task = NSPopUpButton()
+    let tasks: [(String,String)]
+    let pasteboard: NSPasteboard
+    let mode = NSPopUpButton()
+    let status: (String) -> Void
+    var connections: [SnapshotConnection] = []
+
+    init(source: Member, targets: [Member], window: NSWindow, tasks: [(String,String)], pasteboard: NSPasteboard, status: @escaping (String)->Void) {
+        self.source = source
+        self.targets = targets
+        self.window = window
+        self.tasks = tasks
+        self.pasteboard = pasteboard
+        self.status = status
+    }
+
+    func present() {
+        guard !targets.isEmpty else { status(L("请先绑定接替成员的终端")); return }
+        let dialog = HModal(title:L("交接工作区"),width:540)
+        for (i,member) in targets.enumerated() { destination.addItem(withTitle:"\(i+1) · "+member.name) }
+        destination.target = self
+        destination.action = #selector(selectTarget)
+        from.stringValue = source.directory
+        mode.addItems(withTitles:[L("独立目录 · 预览差异"),L("共享目录 / NFS"),L("仅任务交接"),L("回滚上次交接")])
+        mode.target = self
+        mode.action = #selector(updatePaths)
+        task.addItem(withTitle:L("不复制任务"))
+        for (i,work) in tasks.enumerated() { task.addItem(withTitle:"\(i+1) · "+work.0) }
+        selectTarget()
+        dialog.addBody(formLabeledGroup(L("接替成员"),input:formField(destination)))
+        dialog.addBody(formLabeledGroup(L("交接方式"),input:formField(mode)))
+        dialog.addBody(formLabeledGroup(L("复制任务文本"),input:formField(task)))
+        dialog.addBody(formLabeledGroup(source.name,input:formField(from)))
+        dialog.addBody(formLabeledGroup(L("目标目录"),input:formField(to)))
+        dialog.addBody(vWrappedLabel(L("独立目录需要已存在的绝对路径。请暂停两端写入。快照会在本机保存文件内容。"),font:.systemFont(ofSize:12),token:"text2"))
+        dialog.addFootBtn(L("取消"),accept:false)
+        dialog.addFootBtn(L("继续"),style:.primary,accept:true,id:"snapshot-continue")
+        dialog.present(kind:"workspace-handoff",in:window) { [self] accepted in
+            guard accepted else { return }
+            let target = targets[destination.indexOfSelectedItem]
+            guard source.valid(), target.valid() else { status(L("连接已断开")); return }
+            if mode.indexOfSelectedItem == 1 || mode.indexOfSelectedItem == 2 { finish(target); return }
+            Task { await self.prepare(target) }
+        }
+    }
+
+    private func finish(_ member: Member) {
+        guard member.valid() else { status(L("连接已断开")); return }
+        let index = task.indexOfSelectedItem
+        if index > 0 {
+            pasteboard.clearContents()
+            guard pasteboard.setString(tasks[index-1].1,forType:.string) else {
+                status(L("复制失败")); return
+            }
+        }
+        member.focus()
+    }
+
+    @objc private func selectTarget() {
+        let member = targets[destination.indexOfSelectedItem]
+        to.stringValue = member.directory
+        mode.selectItem(at:member.host == source.host && !member.directory.isEmpty && member.directory == source.directory ? 1 : 0)
+        updatePaths()
+    }
+    @objc private func updatePaths() {
+        from.isEnabled = [0,3].contains(mode.indexOfSelectedItem)
+        to.isEnabled = from.isEnabled
+        task.isEnabled = mode.indexOfSelectedItem != 3
+        if mode.indexOfSelectedItem == 2 && !tasks.isEmpty && task.indexOfSelectedItem == 0 { task.selectItem(at:1) }
+    }
+
+    private func endpoint(_ member: Member, _ path: String) async throws -> SnapshotEndpoint {
+        guard member.valid() else { throw SnapshotFailure.disconnected }
+        if let host = member.host {
+            let link = SnapshotConnection(host:host,endpoint:member.endpoint,window:window)
+            connections.append(link)
+            let session = try await link.open()
+            return try SnapshotEndpoint(root:path,host:host+"#"+member.endpoint,session:session,active:member.valid)
+        }
+        return try SnapshotEndpoint(root:path,active:member.valid)
+    }
+
+    private func prepare(_ member: Member) async {
+        status(L("正在校验工作区…"))
+        do {
+            let store = try SnapshotStore(Vault.shared.dataDir.appendingPathComponent("workspace-snapshots"))
+            let left = try await endpoint(source,from.stringValue)
+            let right = try await endpoint(member,to.stringValue)
+            let job = SnapshotHandoff(source:left,target:right,store:store)
+            let undo = mode.indexOfSelectedItem == 3
+            let plan = try await job.preview(undo:undo)
+            guard source.valid(), member.valid() else { throw SnapshotFailure.disconnected }
+            preview(job,plan,member,undo)
+        } catch { report(error) }
+    }
+
+    private func report(_ error: Error) {
+        switch error {
+        case SnapshotFailure.changed: status(L("文件已变化，请重新预览"))
+        case SnapshotFailure.unsafePath: status(L("请检查目录、符号链接和重名文件"))
+        case SnapshotFailure.conflict: status(L("目录结构冲突，请检查所选文件"))
+        case SnapshotFailure.disconnected: status(L("连接已断开"))
+        default: status(L("交接未完成，请检查权限、快照和连接"))
+        }
+    }
+
+    private func preview(_ job: SnapshotHandoff,_ original: SnapshotPlan,_ member: Member,_ undo: Bool) {
+        let modal = HModal(title:undo ? L("回滚上次交接") : L("工作区差异"),width:640)
+        let stack = VFlippedStack()
+        stack.orientation = .vertical
+        stack.alignment = .leading
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = true
+        scroll.documentView = stack
+        scroll.heightAnchor.constraint(equalToConstant:280).isActive = true
+        var choices = [String:NSButton]()
+        for path in original.paths {
+            let conflict = original.conflicts.contains(path)
+            let action = conflict ? (original.source[path] == nil ? L("冲突 · 删除目标") : L("冲突 · 使用来源")) : original.merged.contains(path) ? L("合并") :
+                original.proposed[path] == nil ? L("删除") : original.target[path] == nil ? L("新增") : L("修改")
+            let check = NSButton(checkboxWithTitle:action+"   "+path,target:nil,action:nil)
+            check.state = conflict ? .off : .on
+            check.isEnabled = !undo
+            check.toolTip = path
+            choices[path] = check
+            stack.addArrangedSubview(check)
+        }
+        stack.setFrameSize(stack.fittingSize)
+        modal.addBody(vWrappedLabel(source.name+"  →  "+member.name+"\n"+job.target.root,font:.systemFont(ofSize:13),token:"text"))
+        if choices.isEmpty { modal.addBody(vWrappedLabel(L("没有文件差异"),font:.systemFont(ofSize:13),token:"text2")) }
+        else { modal.addBody(scroll) }
+        modal.addFootBtn(L("取消"),accept:false)
+        modal.addFootBtn(L("应用"),style:.primary,accept:true,id:"snapshot-apply")
+        modal.present(kind:"workspace-snapshot",in:window) { [self] accepted in
+            guard accepted else { status(""); return }
+            var plan = original
+            for (path,button) in choices {
+                if button.state != .on { plan.proposed[path] = original.target[path] }
+                else if original.conflicts.contains(path) { plan.proposed[path] = original.source[path] }
+            }
+            plan.conflicts.removeAll()
+            status(L("正在应用快照…"))
+            Task {
+                do {
+                    try await job.apply(plan)
+                    self.status(L("工作区已校验"))
+                    if !undo { self.finish(member) }
+                } catch { self.report(error) }
+            }
+        }
+    }
+}
