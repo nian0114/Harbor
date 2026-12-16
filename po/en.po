@@ -11084,3 +11084,9 @@ msgstr "Use pass, fail or blocked."
 
 msgid "已登记回执 · %@"
 msgstr "Receipt recorded · %@"
+
+msgid "检查退回后在原终端重投一次"
+msgstr "Resend once to this terminal if review fails"
+
+msgid "已交付，等待检查退回"
+msgstr "Delivered. Watching for a review failure."
