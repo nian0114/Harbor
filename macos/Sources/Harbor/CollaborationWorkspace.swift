@@ -466,6 +466,9 @@ final class CollaborationWorkspace:NSObject {
             }
         })
         if member.binding == nil {
+            append(button(L("新建 SSH 终端"),id:"collaboration-member-ssh") { [weak self] in
+                self?.chooseSSHHost(id)
+            })
             append(button(L("启动本地成员"),id:"collaboration-member-launch") { [weak self] in
                 guard let self else { return }; do { _=try self.launchLocalMember(id) } catch { terminalInputFeedback(error.agentLaunchMessage,in:self.view) }
             })
@@ -650,6 +653,48 @@ final class CollaborationWorkspace:NSObject {
                   leaf.channel == editor.graph.id,leaf.memberID == member.id else { continue }
             leaf.configure(member)
         }
+    }
+    private func chooseSSHHost(_ id:UUID) {
+        guard let window=view.window else { return }
+        let store=HostStore()
+        store.reload()
+        let hosts=store.hosts.filter { $0.proto == "ssh" }.sorted { $0.label < $1.label }
+        guard !hosts.isEmpty else { terminalInputFeedback(L("没有可用的 SSH 主机"),in:view); return }
+        let modal=HModal(title:L("新建 SSH 终端"),width:480)
+        let picker=NSPopUpButton()
+        picker.setAccessibilityIdentifier("collaboration-ssh-host")
+        for (i,host) in hosts.enumerated() {
+            picker.addItem(withTitle:"\(i+1) · \(host.label) · \(host.user)@\(host.address):\(host.port)")
+        }
+        modal.addBody(formLabeledGroup(L("SSH 主机"),input:formField(picker)))
+        modal.addFootBtn(L("取消"),accept:false)
+        modal.addFootBtn(L("连接"),style:.primary,accept:true,id:"collaboration-ssh-connect")
+        modal.present(kind:"collaboration-ssh",in:window) { [weak self] accepted in
+            guard accepted,let self,hosts.indices.contains(picker.indexOfSelectedItem) else { return }
+            let host=hosts[picker.indexOfSelectedItem]
+            do { try self.launchSSHMember(id,host:host) } catch { self.feedback() }
+        }
+    }
+    @discardableResult func launchSSHMember(_ id:UUID,host:HostRec) throws -> WsTab {
+        let store=HostStore()
+        store.reload()
+        guard !closed,let window=view.window as? MainWindow,
+              store.hosts.contains(where:{ $0.id == host.id && $0.proto == "ssh" && $0.address == host.address &&
+                  $0.user == host.user && $0.port == host.port }) else { throw CollaborationError.invalidGraph }
+        let leaf=SSHTab(hostId:host.id,quickTarget:nil,window:window,title:host.label)
+        leaf.conn.useStandardSSH()
+        leaf.suppressStartupSnippet=true
+        let tab=WsTab(leaf:leaf)
+        try applyGraph { graph in
+            guard let i=graph.members.firstIndex(where:{ $0.id == id }),graph.members[i].binding == nil
+                else { throw CollaborationError.invalidGraph }
+            graph.members[i].binding = .init(tabID:tab.id,paneID:leaf.wsLeafId,hostID:host.id)
+            graph.members[i].launch.directory = ""
+        }
+        window.appendTransferredTab(tab)
+        tab.ws.layoutNow()
+        leaf.startSession()
+        return tab
     }
     @discardableResult func launchLocalMember(_ id:UUID) throws -> WsTab {
         guard let window=view.window as? MainWindow,let member=editor.graph.members.first(where:{ $0.id == id }),member.binding == nil else { throw AgentLaunchError.invalidArguments }

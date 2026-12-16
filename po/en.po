@@ -10977,6 +10977,15 @@ msgstr "Applying snapshot…"
 msgid "工作区已校验"
 msgstr "Workspace verified"
 
+msgid "新建 SSH 终端"
+msgstr "New SSH terminal"
+
+msgid "没有可用的 SSH 主机"
+msgstr "No SSH hosts available"
+
+msgid "SSH 主机"
+msgstr "SSH host"
+
 msgid "查看差异"
 msgstr "View diff"
 
