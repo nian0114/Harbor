@@ -56,6 +56,7 @@ final class CollaborationWorkspace:NSObject {
     private weak var pendingCopy:HBtn?
     private weak var manualTask:HBtn?
     private weak var copyAssignment:HBtn?
+    private weak var copyBatch:HBtn?
     var commandPasteboard:NSPasteboard = .general
     private let deliveryMode = NSSegmentedControl(labels:[L("手动投递"),L("自动投递")],trackingMode:.selectOne,target:nil,action:nil)
     private var processDeclarations:[UUID:AgentProcessDeclaration]=[:]
@@ -515,6 +516,18 @@ final class CollaborationWorkspace:NSObject {
             }
             copyAssignment=prompt
             append(prompt)
+            if [.codex,.opencode,.codebuddy].contains(member.tool) {
+                let batch=button(L("复制批处理任务命令"),id:"collaboration-copy-batch") { [weak self] in
+                    guard let self,self.selectedMember == id else { return }
+                    self.synchronizeLocalRuntime()
+                    guard let text=self.assignmentPrompt(id,binding,batch:true) else { return }
+                    self.commandPasteboard.clearContents()
+                    self.commandPasteboard.setString(text,forType:.string)
+                }
+                batch.toolTip=L("在任务主机上使用已安装的 harbor_batch.py 和 CLI 默认配置，执行时会向模型发送任务提示词。")
+                copyBatch=batch
+                append(batch)
+            }
             if remote, member.capabilities.integration == .claudeHooks {
                 let launch=button(L("复制 Claude 启动命令"),id:"collaboration-ssh-claude") { [weak self] in
                     guard let self, self.selectedMember == id, !self.closed else { return }
@@ -794,7 +807,7 @@ final class CollaborationWorkspace:NSObject {
         return "(settings=$(\(command) claude-settings \(ticket.workID.uuidString)) && claude --settings \"$settings\")"
     }
 
-    func assignmentPrompt(_ id:UUID,_ binding:Graph.Binding) -> String? {
+    func assignmentPrompt(_ id:UUID,_ binding:Graph.Binding,batch:Bool=false) -> String? {
         guard let command=memberCommand(id,binding) else { return nil }
         let snapshot=board.snapshot
         guard let state=snapshot.availability[id],let process=state.processIdentity,
@@ -814,7 +827,7 @@ final class CollaborationWorkspace:NSObject {
             guard let attachment=localRuntime.attachments[id] else { return nil }
             submission="Follow the post syntax in \(attachment.contract.path) using \(command) post"
         }
-        return """
+        let prompt="""
         Read the current Harbor assignment using this command:
         \(command) task \(work)
         Stop if the reply fails or the current ticket differs from \(ticket.id) in round \(ticket.round). Respect approvals. Only perform the assigned work.
@@ -823,6 +836,11 @@ final class CollaborationWorkspace:NSObject {
         \(submission)
         Verify ok and check for stale results. Retry an uncertain submission only with the same message ID and content.
         """
+        guard batch else { return prompt }
+        guard let tool=editor.graph.members.first(where:{ $0.id == id })?.tool,
+              [.codex,.opencode,.codebuddy].contains(tool) else { return nil }
+        let quoted=prompt.replacingOccurrences(of:"\n",with:" ").replacingOccurrences(of:"'",with:"'\\''")
+        return "python3 -I \"$HOME/.local/lib/harbor/harbor_batch.py\" \(tool.rawValue) \(work) \(ticket.id) \(command) -- '\(quoted)'"
     }
 
     func pendingCommand(_ id:UUID,_ binding:Graph.Binding) -> String? {
@@ -898,6 +916,7 @@ final class CollaborationWorkspace:NSObject {
         let assigned=board.snapshot.engine.runs.values.contains { $0.tickets.contains { $0.memberID == id } }
         manualTask?.title=assigned ? L("复制任务读取命令") : L("手动指派任务…")
         copyAssignment?.isEnabled=assigned && editor.graph.members.first(where:{ $0.id == id })?.binding.flatMap { assignmentPrompt(id,$0) } != nil
+        copyBatch?.isEnabled=copyAssignment?.isEnabled == true
         manualTask?.isEnabled=state?.remoteOrderingGap != true && (assigned || state?.input == .unknown || state?.input == .idle) && state?.cooldown.active(at:Date()) == false &&
             editor.graph.members.first { $0.id == id }?.binding.flatMap { memberCommand(id,$0) } != nil
         memberPauseButton?.title=state?.paused == true ? L("恢复成员") : L("暂停成员")

@@ -10001,6 +10001,12 @@ msgstr "Copy Remote Launch Command"
 msgid "复制任务提示词"
 msgstr "Copy Task Prompt"
 
+msgid "复制批处理任务命令"
+msgstr "Copy Batch Task Command"
+
+msgid "在任务主机上使用已安装的 harbor_batch.py 和 CLI 默认配置，执行时会向模型发送任务提示词。"
+msgstr "Uses harbor_batch.py and the CLI defaults on the task host. Running the command sends the task prompt to the model."
+
 msgid "用于远端新会话。提交 Harbor task 会将当前任务和返工摘要发送给模型服务。"
 msgstr "For a new remote session. Submitting Harbor task sends the current assignment and rework summary to the model provider."
 

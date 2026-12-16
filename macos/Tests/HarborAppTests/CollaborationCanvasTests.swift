@@ -374,23 +374,34 @@ final class CollaborationCanvasTests:AppControllerTestCase {
                 .init(status:429,json:#"{"error":{"type":"rate_limit_exceeded","message":"rate_limit_exceeded"}}"#,headers:["Retry-After":"1"])
             }
             defer { server.stop() }
-            try FileManager.default.copyItem(at:repo.appendingPathComponent("remote/harbor_batch.py"),to:home.appendingPathComponent("run.py"))
+            try FileManager.default.copyItem(at:repo.appendingPathComponent("remote/harbor_batch.py"),to:helper.deletingLastPathComponent().appendingPathComponent("harbor_batch.py"))
+            let pasteboard=NSPasteboard.withUniqueName()
+            defer { pasteboard.releaseGlobally() }
+            design.commandPasteboard=pasteboard
+            design.synchronizeLocalRuntime(); pump()
+            let generation=hb_session_input_generation(ssh.session?.sess)
+            try press("collaboration-copy-batch",design)
+            let command=try XCTUnwrap(pasteboard.string(forType:.string))
+            XCTAssertEqual(generation,hb_session_input_generation(ssh.session?.sess))
+            XCTAssertTrue(command.contains(firstTicket.id.uuidString))
+            let split=try XCTUnwrap(command.range(of:" -- '"))
+            let prefix=command[..<split.lowerBound],prompt=command[split.upperBound...]
             let path=batchPath.replacingOccurrences(of:"'",with:"'\\''")
             let codexRunner="""
             export PATH='\(path)' CODEX_HOME="$HOME"
-            python3 -I "$HOME/run.py" codex \(work.id) \(firstTicket.id) \(client) -- --skip-git-repo-check \
+            \(prefix) -- --skip-git-repo-check \
               -c 'model_provider="fixture"' -c 'model_providers.fixture={name="fixture",base_url="\(server.baseURL)/v1",wire_api="responses",request_max_retries=0,stream_max_retries=0}' \
-              -m gpt-5 "Say ok" </dev/null >/dev/null
+              -m gpt-5 '\(prompt) </dev/null >/dev/null
             """
             let openRunner="""
             export PATH='\(path)' OPENCODE_DISABLE_MODELS_FETCH=true OPENCODE_DISABLE_AUTOUPDATE=true
             export OPENCODE_CONFIG_CONTENT='{"enabled_providers":["fixture"],"provider":{"fixture":{"npm":"@ai-sdk/openai-compatible","name":"Fixture","options":{"baseURL":"\(server.baseURL)/v1","apiKey":"local-fixture"},"models":{"model":{"name":"model"}}}}}'
-            python3 -I "$HOME/run.py" opencode \(work.id) \(firstTicket.id) \(client) -- --model fixture/model "Say ok" </dev/null >/dev/null
+            \(prefix) -- --model fixture/model '\(prompt) </dev/null >/dev/null
             """
             let buddyRunner="""
             export PATH='\(path)' CODEBUDDY_BASE_URL='\(server.baseURL)' CODEBUDDY_API_KEY=local-fixture
             export CODEBUDDY_DISABLE_NONESSENTIAL_TRAFFIC=1 HTTPS_PROXY=http://127.0.0.1:1 HTTP_PROXY=http://127.0.0.1:1 NO_PROXY=127.0.0.1
-            python3 -I "$HOME/run.py" codebuddy \(work.id) \(firstTicket.id) \(client) -- "Say ok" </dev/null >/dev/null
+            \(prefix) -- '\(prompt) </dev/null >/dev/null
             """
             let script=selected == .codebuddy ? buddyRunner : (openCode ? openRunner : codexRunner)
             try script.write(to:home.appendingPathComponent("batch.sh"),atomically:true,encoding:.utf8)
@@ -409,6 +420,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
             }
             XCTAssertEqual(status.input,.unknown)
             XCTAssertTrue(design.board.snapshot.engine.runs[work.id]?.tickets.isEmpty == true)
+            XCTAssertNil(design.assignmentPrompt(member.id,try XCTUnwrap(member.binding),batch:true))
             XCTAssertEqual(try shellState("after-codex"),initialShell)
             return
         }
