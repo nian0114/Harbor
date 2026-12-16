@@ -128,6 +128,55 @@ final class CollaborationBoardTests:XCTestCase {
         XCTAssertEqual(task.deliveryTargets,[.init(workID:review.id,memberIDs:[ids[1]]),.init(workID:audit.id,memberIDs:[ids[2]])])
         XCTAssertFalse(String(decoding:try JSONEncoder().encode(task),as:UTF8.self).contains("Private reviewer draft"))
     }
+    func testMixedLocalAndRemoteManualDeliveryAcrossAllTools() throws {
+        let tools=CollaborationGraph.Tool.allCases
+        for (index,tool) in tools.enumerated() {
+            var (graph,_,board,_)=try fixture()
+            defer { board.close() }
+            let author=graph.members[0].id,reviewer=graph.members[1].id
+            let binding=CollaborationGraph.Binding(tabID:UUID(),paneID:UUID(),hostID:"ssh")
+            graph.members[0].tool=tool
+            graph.members[1].tool=tools[(index+1)%tools.count]
+            graph.members[1].binding=binding
+            graph.works[0].assignments=[.init(memberID:author)]
+            var review=CollaborationGraph.Work(name:"Review",kind:.review)
+            review.reworkTarget=graph.works[0].id
+            review.assignments=[.init(memberID:reviewer)]
+            graph.works.append(review)
+            graph.edges=[.init(from:graph.works[0].id,to:review.id)]
+            try board.updateGraph(graph)
+            let local=try board.register(member:author,process:UUID())
+            var state=AgentAvailability()
+            state.connected=true
+            state.processIdentity=local.processIdentity
+            try board.updateAvailability(member:author,state,at:now)
+            try board.hello(local)
+            let remote=try board.registerSSH(member:reviewer,binding:binding,process:UUID(),tool:graph.members[1].tool)
+            try board.hello(remote)
+            let offer=try XCTUnwrap(board.manualOffer(member:author,process:local.processIdentity,at:now))
+            let ticket=try board.confirmManual(offer,at:now)
+            var post=BoardPost(channel:graph.id,workID:ticket.workID,round:ticket.round,kind:.deliver,summary:"Ready")
+            post.ticketID=ticket.id
+            post.audience = .members
+            post.recipients=[reviewer]
+            try board.post(post,credential:local,at:now)
+            let pending=try board.messages(remote)
+            XCTAssertEqual(pending.map(\.id),[post.id])
+            try board.acknowledge(post.id,credential:remote)
+            let check=try XCTUnwrap(board.manualOffer(member:reviewer,process:remote.processIdentity,at:now))
+            let reviewed=try board.confirmManual(check,at:now)
+            let task=try board.task(review.id,credential:remote)
+            XCTAssertEqual(task.upstreamMessageIDs,[post.id])
+            var result=BoardPost(channel:graph.id,workID:review.id,round:reviewed.round,kind:.check,summary:"Verified")
+            result.ticketID=reviewed.id
+            result.result = .pass
+            result.audience = .members
+            result.recipients=[author]
+            try board.post(result,credential:remote,at:now)
+            try board.acknowledge(result.id,credential:local)
+            XCTAssertEqual(board.snapshot.engine.runs[review.id]?.phase,.passed)
+        }
+    }
     func testRemoteReviewDraftReturnsEvidenceToExecution() throws {
         var (graph,_,board,credentials)=try fixture()
         defer { board.close() }
