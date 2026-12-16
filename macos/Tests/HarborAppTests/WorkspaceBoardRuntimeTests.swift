@@ -287,6 +287,8 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         var payload=Data(count:2*1024*1024)
         payload.withUnsafeMutableBytes { buffer in arc4random_buf(buffer.baseAddress,buffer.count) }
         let file="work in progress.bin"
+        let first="first.txt"
+        try Data("first".utf8).write(to:src.appendingPathComponent(first))
         try payload.write(to:src.appendingPathComponent(file))
         try Data("private".utf8).write(to:src.appendingPathComponent(".env"))
         try Data("keep".utf8).write(to:dst.appendingPathComponent("existing"))
@@ -386,6 +388,7 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         XCTAssertNil(clipboard.string(forType:.string))
         XCTAssertFalse(FileManager.default.fileExists(atPath:dst.appendingPathComponent(file).path))
         let staged=try FileManager.default.contentsOfDirectory(atPath:dst.path)
+        XCTAssertEqual(try String(contentsOf:dst.appendingPathComponent(first)),"first")
         let partial=dst.appendingPathComponent(try XCTUnwrap(staged.first { $0.hasPrefix(".harbor-resume-") }))
         let sent=try Data(contentsOf:partial)
         XCTAssertGreaterThan(sent.count,0)
@@ -398,10 +401,12 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         let finalNext:NSButton=try control("snapshot-continue")
         finalNext.performClick(nil)
         let finalApply:NSButton=try control("snapshot-apply")
-        let finalStore=try XCTUnwrap(currentStore)
-        finalApply.performClick(nil)
-        wait { design.editor.graph.work(work.id)?.assignments.contains { $0.memberID==standby.id } == true }
-        XCTAssertEqual(finalStore.resumedUploadBytes,UInt64(sent.count))
+        do {
+            let finalStore=try XCTUnwrap(currentStore)
+            finalApply.performClick(nil)
+            wait { design.editor.graph.work(work.id)?.assignments.contains { $0.memberID==standby.id } == true }
+            XCTAssertEqual(finalStore.resumedUploadBytes,UInt64(sent.count))
+        }
         XCTAssertFalse(FileManager.default.fileExists(atPath:partial.path))
         print("SSH upload resumed bytes \(sent.count) of \(payload.count)")
         XCTAssertEqual(try Data(contentsOf:dst.appendingPathComponent(file)),payload)
@@ -409,6 +414,24 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath:dst.appendingPathComponent(".env").path))
         XCTAssertEqual(try String(contentsOf:edit),"changed after preview")
         XCTAssertEqual(clipboard.string(forType:.string),text)
+        app.win.selectTab(owner)
+        design.showDesign()
+        design.canvas.onSelectMember?(id)
+        let handoff:NSButton=try control("collaboration-handoff")
+        handoff.performClick(nil)
+        let rollback:NSPopUpButton=try control("snapshot-mode")
+        rollback.selectItem(at:3)
+        _=rollback.sendAction(rollback.action,to:rollback.target)
+        let rollbackNext:NSButton=try control("snapshot-continue")
+        rollbackNext.performClick(nil)
+        let rollbackApply:NSButton=try control("snapshot-apply")
+        rollbackApply.performClick(nil)
+        wait { currentStore == nil }
+        XCTAssertFalse(FileManager.default.fileExists(atPath:dst.appendingPathComponent(first).path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath:dst.appendingPathComponent(file).path))
+        XCTAssertEqual(try String(contentsOf:edit),"changed after preview")
+        XCTAssertEqual(try Data(contentsOf:src.appendingPathComponent(file)),payload)
+        XCTAssertTrue(design.editor.graph.work(work.id)?.assignments.contains { $0.memberID == standby.id } == true)
         XCTAssertEqual(before,hb_session_input_generation(a.sess))
         XCTAssertEqual(other,hb_session_input_generation(b.sess))
         XCTAssertTrue(a.alive && b.alive)

@@ -4,9 +4,24 @@ import Foundation
     struct History: Codable {
         var base = SnapshotTree()
         var undo: Restore?
+        var pending: Restore?
     }
     struct Restore: Codable {
         let before, after, previous: SnapshotTree
+
+        var paths: Set<String> {
+            Set(before.keys).union(after.keys).filter { before[$0] != after[$0] }
+        }
+
+        // A retry starts with a fresh scan. Carry forward only writes still visible
+        // on the target, leaving unrelated changes made between attempts intact.
+        func originalTarget(_ current: SnapshotTree) -> SnapshotTree {
+            var original = current
+            for path in paths where current[path] == after[path] {
+                original[path] = before[path]
+            }
+            return original
+        }
     }
     private static var writing = Set<String>()
     let source, target: SnapshotEndpoint
@@ -55,9 +70,9 @@ import Foundation
         source.known = history.base
         let current = try await target.scan(store:store,filter:filter)
         if undo {
-            guard let restore = history.undo else { throw SnapshotFailure.unavailable }
+            guard let restore = history.pending ?? history.undo else { throw SnapshotFailure.unavailable }
             var desired = current
-            for path in Set(restore.before.keys).union(restore.after.keys) where restore.before[path] != restore.after[path] {
+            for path in restore.paths {
                 guard current[path] == restore.after[path] || current[path] == restore.before[path] else { throw SnapshotFailure.changed }
                 desired[path] = restore.before[path]
             }
@@ -83,8 +98,9 @@ import Foundation
             guard try await source.scan(store:store,filter:filter) == plan.source else { throw SnapshotFailure.changed }
         }
         guard try await target.scan(store:store,filter:filter) == plan.target else { throw SnapshotFailure.changed }
-        if !restoring && !plan.paths.isEmpty {
-            history.undo = Restore(before:plan.target,after:plan.proposed,previous:history.base)
+        if !restoring && (!plan.paths.isEmpty || history.pending != nil) {
+            let original = history.pending?.originalTarget(plan.target) ?? plan.target
+            history.pending = Restore(before:original,after:plan.proposed,previous:history.base)
             try save()
         }
         let removed = plan.paths.filter { plan.proposed[$0] == nil }.sorted(by:>)
@@ -97,15 +113,17 @@ import Foundation
             try await target.write(path,old:plan.target[path],new:plan.proposed[path],store:store)
         }
         guard try await target.scan(store:store,filter:filter) == plan.proposed else { throw SnapshotFailure.changed }
-        if restoring, let restore = history.undo {
+        if restoring, let restore = history.pending ?? history.undo {
             history.base = restore.previous
-            history.undo = nil
+            if history.pending == nil { history.undo = nil }
         } else {
+            if let pending = history.pending, !pending.paths.isEmpty { history.undo = pending }
             // Only identical files form a common ancestor. Keep the previous ancestor for divergent copies.
             for path in Set(history.base.keys).union(plan.source.keys) where plan.source[path] == plan.proposed[path] {
                 history.base[path] = plan.source[path]
             }
         }
+        history.pending = nil
         try save()
     }
 }
