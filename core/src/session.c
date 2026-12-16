@@ -1657,6 +1657,30 @@ bool hb_session_foreground_processes(hb_session *s,hb_session_process_info *out,
     memcpy(out,values,used*sizeof *out);*count=used;return true;
 }
 
+bool hb_session_raw_editor(hb_session *s,int64_t pid)
+{
+    if (!s || !s->vt || pid <= 0) return false;
+    hb_vt_lock(s->vt);
+    pthread_mutex_lock(&s->mu);
+    bool ok = false;
+    if (s->tr.fd == pty_fd_op && !s->exited && !s->want_close && s->input_connected &&
+        s->reply_kind != HB__REPLY_PROMPT) {
+        int fd = hb_pty_fd(s->tr.ctx);
+        struct termios settings;
+        if (tcgetpgrp(fd) == pid && tcgetattr(fd, &settings) == 0 &&
+            !(settings.c_lflag & (ECHO | ICANON))) {
+            int row, col;
+            hb_vt_cursor(s->vt, &row, &col, NULL, NULL, NULL);
+            char *text = hb_vt_get_text(s->vt, row, 0, row, col, true);
+            ok = text && !text_secret_prompt(text);
+            free(text);
+        }
+    }
+    pthread_mutex_unlock(&s->mu);
+    hb_vt_unlock(s->vt);
+    return ok;
+}
+
 hb_input_snapshot hb_session_input_state(hb_session *s)
 {
     hb_input_snapshot snapshot = { .state = HB_INPUT_ENDED };

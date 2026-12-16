@@ -852,6 +852,9 @@ static void test_input_context(void)
     const char *secret = "read -s -p 'Password: ' value\n";
     hb_session_write(s, secret, strlen(secret));
     CHECK(wait_input(s, HB_INPUT_SENSITIVE));
+    hb_session_process_info reader = {0};
+    CHECK(hb_session_foreground_process(s, &reader));
+    CHECK(!hb_session_raw_editor(s, reader.pid));
     CHECK(hb_session_input_prefix(s) == NULL);
     hb_session_write(s, "secret-value\n", 13);
     CHECK(wait_input(s, HB_INPUT_IDLE));

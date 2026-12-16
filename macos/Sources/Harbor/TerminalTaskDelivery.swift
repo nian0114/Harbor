@@ -7,6 +7,7 @@ final class TerminalTaskDelivery {
     enum Result:Equatable { case waiting, pasted, submitted, stopped, limited, received(CollaborationEngine.Verdict) }
     private let receipt:UUID?
     private var submitted=false
+    private var expanded=false
     private weak var session:Session?
     private let process:UUID?
     private let text:String
@@ -49,8 +50,12 @@ final class TerminalTaskDelivery {
         hb_vt_lock(vt)
         defer { hb_vt_unlock(vt) }
         guard hb_session_input_generation(handle)==generation,hb_vt_bracketed_paste(vt) else { return .stopped }
-        switch hb_session_input_state(handle).state {
-        case HB_INPUT_SENSITIVE,HB_INPUT_CONNECTING,HB_INPUT_ENDED,HB_INPUT_IDLE: return .stopped
+        let state=hb_session_input_state(handle).state
+        switch state {
+        case HB_INPUT_SENSITIVE:
+            guard let process,let agent=current.foregroundAgentProcess,agent.identity==process,
+                  agent.suggestedTool == .claude,hb_session_raw_editor(handle,agent.pid) else { return .stopped }
+        case HB_INPUT_CONNECTING,HB_INPUT_ENDED,HB_INPUT_IDLE: return .stopped
         default: break
         }
         var rows:Int32=0,cols:Int32=0,row:Int32=0,col:Int32=0
@@ -60,10 +65,46 @@ final class TerminalTaskDelivery {
               let screen=hb_vt_get_text(vt,0,0,rows-1,cols-1,false) else { return .stopped }
         defer { free(screen) }
         let page=String(cString:screen)
+        func divider(_ r:Int32)->Bool {
+            guard r>=0,r<rows,let p=hb_vt_get_text(vt,r,0,r,cols-1,false) else { return false }
+            defer { free(p) }
+            let line=String(cString:p)
+            return line.count>=20 && line.allSatisfy { $0=="─" }
+        }
+        if !submitted {
+            guard ready || marker==nil else { return .stopped }
+            if let receipt,page.contains("HB-"+receipt.uuidString+" ") { return .stopped }
+            for line in page.split(whereSeparator: \.isNewline) {
+                switch AgentScreenState.detect(String(line)) {
+                case .limited,.permission,.contextFull,.working: return .stopped
+                default: break
+                }
+            }
+        }
+        if state==HB_INPUT_SENSITIVE && !submitted {
+            if !expanded,marker=="❯",divider(row-1),divider(row+1),page.contains("paste again to expand"),
+               let folded=hb_vt_get_text(vt,row,0,row,cols-1,false) {
+                defer { free(folded) }
+                let label=String(cString:folded)
+                let count=text.filter { $0=="\n" }.count
+                let prefix="❯\u{a0}[Pasted text #",suffix=" +\(count) lines]"
+                guard label.hasPrefix(prefix),label.hasSuffix(suffix),label.count==Int(col),
+                      Int(label.dropFirst(prefix.count).dropLast(suffix.count)) != nil else { return .stopped }
+                let paste="\u{1b}[200~"+text+"\u{1b}[201~"
+                guard hb_session_queue_notice(handle,generation,paste,paste.utf8.count) else { return .stopped }
+                expanded=true
+                generation &+= 1
+                finished=false
+                return .waiting
+            }
+            let first=row-(marker==nil ? 0 : Int32(text.filter { $0=="\n" }.count))
+            guard divider(first-1),divider(row+1) else { return .stopped }
+        }
         if submitted,let receipt {
             let prefix="HB-"+receipt.uuidString+" "
             let lines=page.components(separatedBy:.newlines).map { $0.trimmingCharacters(in:.whitespaces) }
-            let matches=lines.filter { $0.hasPrefix(prefix) }
+            let claude=marker=="❯" && divider(row-1) && divider(row+1)
+            let matches=lines.filter { $0.hasPrefix(prefix) || (claude && $0.hasPrefix("⏺ "+prefix)) }
             guard matches.count<=1,ready else { return .stopped }
             if matches.isEmpty,row>0,col==2,let last=hb_vt_get_text(vt,row-1,0,row,cols-1,false) {
                 defer { free(last) }
@@ -82,23 +123,24 @@ final class TerminalTaskDelivery {
                     default: break
                     }
                 }
-                guard let verdict=CollaborationEngine.Verdict(rawValue:String(line.dropFirst(prefix.count))) else { return .stopped }
+                let decorated=claude && line.hasPrefix("⏺ ")
+                let value=line.dropFirst(prefix.count+(decorated ? 2 : 0))
+                guard let verdict=CollaborationEngine.Verdict(rawValue:String(value)) else { return .stopped }
                 if row>0,col==2,let recent=hb_vt_get_text(vt,0,0,row,cols-1,false) {
                     defer { free(recent) }
                     let visible=String(cString:recent).components(separatedBy:.newlines)
                         .map { $0.trimmingCharacters(in:.whitespaces) }.filter { !$0.isEmpty }
-                    if visible.last==marker,visible.dropLast().last==line { return .received(verdict) }
+                    if decorated,visible.last==marker {
+                        var output=visible.dropLast(2)
+                        if let last=output.last,last.hasPrefix("✻ "),last.contains(" for "),last.hasSuffix("s") {
+                            output=output.dropLast()
+                        }
+                        if output.last==line { return .received(verdict) }
+                    } else if visible.last==marker,visible.dropLast().last==line { return .received(verdict) }
                 }
             }
             finished=false
             return .waiting
-        }
-        if let receipt,page.contains("HB-"+receipt.uuidString+" ") { return .stopped }
-        for line in page.split(whereSeparator: \.isNewline) {
-            switch AgentScreenState.detect(String(line)) {
-            case .limited,.permission,.contextFull,.working: return .stopped
-            default: break
-            }
         }
         func queue(_ value:String)->Bool {
             hb_session_queue_notice(handle,generation,value,value.utf8.count)
@@ -106,7 +148,8 @@ final class TerminalTaskDelivery {
         guard let marker else {
             guard let line=hb_vt_get_text(vt,row,0,row,cols-1,false) else { return .stopped }
             defer { free(line) }
-            let prompt=String(cString:line)
+            let raw=String(cString:line)
+            let prompt=raw=="❯\u{a0}" ? "❯" : raw
             guard ["❯","›"].contains(prompt),col==2 else { return .stopped }
             if !ready { finished=false;return .waiting }
             guard queue("\u{1b}[200~"+text+"\u{1b}[201~") else { return .stopped }
@@ -126,7 +169,15 @@ final class TerminalTaskDelivery {
         defer { free(edit) }
         let echoed=String(cString:edit)
         if echoed.hasSuffix("\n"+marker) || echoed==marker { finished=false; return .waiting }
-        guard echoed.utf8.elementsEqual((marker+" "+text).utf8),queue("\r") else { return .stopped }
+        let claudeEdit=marker=="❯" && divider(start-1) && divider(row+1) &&
+            text.components(separatedBy:"\n").enumerated().allSatisfy { index,part in
+                let r=start+Int32(index)
+                guard let p=hb_vt_get_text(vt,r,0,r,cols-1,false) else { return false }
+                defer { free(p) }
+                let expected=index==0 ? "❯\u{a0}"+part : (part.isEmpty ? "" : "  "+part)
+                return String(cString:p).utf8.elementsEqual(expected.utf8)
+            }
+        guard claudeEdit || echoed.utf8.elementsEqual((marker+" "+text).utf8),queue("\r") else { return .stopped }
         if receipt != nil {
             generation &+= 1
             submitted=true
