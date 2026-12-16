@@ -137,10 +137,11 @@ public final class SSHBoardChannel {
     private let rpc:BoardRPC
     private let credential:CollaborationBoard.Credential
 
-    public init(board:CollaborationBoard,member:UUID,binding:CollaborationGraph.Binding,process:UUID) throws {
+    public init(board:CollaborationBoard,member:UUID,binding:CollaborationGraph.Binding,process:UUID,
+                tool:CollaborationGraph.Tool? = nil) throws {
         self.board = board
         rpc = BoardRPC(board:board)
-        credential = try board.registerSSH(member:member,binding:binding,process:process)
+        credential = try board.registerSSH(member:member,binding:binding,process:process,tool:tool)
     }
 
     public func handle(_ payload:Data) -> Data {

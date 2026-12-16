@@ -646,6 +646,33 @@ final class CollaborationBoardTests:XCTestCase {
         XCTAssertEqual(board.snapshot.engine.runs[graph.works[0].id]?.tickets,tickets)
         XCTAssertTrue(try board.advanceAutomaticSchedule(at:now).isEmpty)
     }
+    func testRemoteToolSwitchRequiresNewChannelAndManualOffer() throws {
+        var (graph,_,board,_) = try fixture()
+        defer { board.close() }
+        let member=graph.members[0].id, session=UUID()
+        let binding=CollaborationGraph.Binding(tabID:UUID(),paneID:UUID(),hostID:"remote")
+        graph.members[0].binding=binding
+        graph.works[0].assignments=[.init(memberID:member)]
+        try board.setAutomatic(true)
+        var previous:(CollaborationGraph.Tool,CollaborationBoard.Credential)?
+        for tool in CollaborationGraph.Tool.allCases {
+            graph.members[0].tool=tool
+            try board.updateGraph(graph)
+            if let (old,credential)=previous {
+                XCTAssertThrowsError(try board.hello(credential))
+                XCTAssertThrowsError(try board.registerSSH(member:member,binding:binding,process:session,tool:old))
+                XCTAssertNil(board.snapshot.availability[member]?.processIdentity)
+                XCTAssertTrue(board.snapshot.engine.runs.values.allSatisfy { $0.tickets.isEmpty })
+            }
+            let credential=try board.registerSSH(member:member,binding:binding,process:session,tool:tool)
+            _ = try board.hello(credential)
+            XCTAssertTrue(try board.advanceAutomaticSchedule(at:now).isEmpty)
+            let offer=try XCTUnwrap(board.manualOffer(member:member,process:session,at:now))
+            let ticket=try board.confirmManual(offer,at:now)
+            XCTAssertEqual(try board.task(ticket.workID,credential:credential).ticket?.id,ticket.id)
+            previous=(tool,credential)
+        }
+    }
     func testAutomaticScheduleNeverIssuesTicketsToRemoteMembers() throws {
         var (graph,_,board,_) = try fixture()
         defer { board.close() }
