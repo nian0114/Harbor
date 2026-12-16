@@ -37,6 +37,8 @@ struct SnapshotFilter {
 
 /// Private content-addressed blobs. Manifests never contain paths to arbitrary local files.
 final class SnapshotStore {
+    private(set) var resumedDownloadBytes: UInt64 = 0
+    @MainActor func recordDownloadResume(_ count: UInt64) { resumedDownloadBytes += count }
     let root: URL
     private let key: SymmetricKey
     private let lock: Int32
