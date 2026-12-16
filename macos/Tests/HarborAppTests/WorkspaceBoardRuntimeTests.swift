@@ -74,6 +74,33 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         wait { design.screenStates[id] == .disconnected }
     }
 
+    @MainActor func testSharedDirectoryTransferNeedsConfirmationAndSkipsSnapshot() throws {
+        let clipboard=NSPasteboard.withUniqueName()
+        defer { clipboard.releaseGlobally() }
+        clipboard.setString("original",forType:.string)
+        var events=[String]()
+        let source=SnapshotPanel.Member(name:"A",directory:directory.path,host:nil,endpoint:"",valid:{ true },focus:{ XCTFail() })
+        let target=SnapshotPanel.Member(name:"B",directory:directory.path,host:nil,endpoint:"",valid:{ true },focus:{ events.append("focus") })
+        for accept in [false,true] {
+            let panel=SnapshotPanel(source:source,targets:[target],window:app.win,tasks:[("Task","inspect")],
+                                    pasteboard:clipboard,status:{ _ in XCTFail() })
+            panel.makeStore={ XCTFail(); throw SnapshotFailure.unavailable }
+            panel.reassign={ index in XCTAssertEqual(index,0); events.append("assign") }
+            panel.present()
+            pump()
+            panel.mode.selectItem(at:1)
+            _=panel.mode.sendAction(panel.mode.action,to:panel.mode.target)
+            XCTAssertFalse(panel.to.isEnabled)
+            XCTAssertFalse(panel.delta.isEnabled)
+            let key=accept ? "\r" : "\u{1b}"
+            let button=try XCTUnwrap(panel.mode.window?.contentView.flatMap { descendants($0).compactMap { $0 as? NSButton }.first { $0.keyEquivalent==key } })
+            button.performClick(nil)
+            wait { panel.mode.window?.isVisible != true }
+            XCTAssertEqual(events,accept ? ["assign","focus"] : [])
+            XCTAssertEqual(clipboard.string(forType:.string),accept ? "inspect" : "original")
+        }
+    }
+
     @MainActor func testTaskOnlyHandoffCopiesSelectedTaskAndFocusesTarget() throws {
         let clipboard = NSPasteboard.withUniqueName()
         defer { clipboard.releaseGlobally() }
