@@ -79,9 +79,32 @@ final class SnapshotStore {
             try seal(Self.version,to:marker)
         }
         if FileManager.default.fileExists(atPath:started.path) { try FileManager.default.removeItem(at:started) }
+        try collect()
     }
 
     deinit { close(lock) }
+
+    private func collect() throws {
+        let files = try FileManager.default.contentsOfDirectory(atPath:root.path)
+        var live = Set<String>()
+        for name in files where name.hasSuffix(".json") {
+            let file = root.appendingPathComponent(name)
+            let history = try JSONDecoder().decode(SnapshotHandoff.History.self,from:openFile(file))
+            live.formUnion(history.base.values.compactMap { $0.digest })
+            if let undo = history.undo {
+                for tree in [undo.before,undo.after,undo.previous] {
+                    live.formUnion(tree.values.compactMap { $0.digest })
+                }
+            }
+        }
+        for name in files {
+            let orphan = name.count == 64 && name.allSatisfy { $0.isHexDigit } && !live.contains(name)
+            guard orphan || UUID(uuidString:name) != nil else { continue }
+            let file = root.appendingPathComponent(name)
+            guard try file.resourceValues(forKeys:[.isRegularFileKey]).isRegularFile == true else { continue }
+            try FileManager.default.removeItem(at:file)
+        }
+    }
 
     private func migrate() throws {
         for name in try FileManager.default.contentsOfDirectory(atPath:root.path) {
