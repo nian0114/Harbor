@@ -45,6 +45,7 @@ public struct AgentCLIAdapter {
         self.retryTiming=retryTiming
     }
     public var supportsBatch:Bool { batchOperation != nil }
+    public var observesLocalHooks:Bool { integration == .claudeHooks || batchOperation == .codebuddyLimit }
 }
 
 extension CollaborationGraph.Tool {

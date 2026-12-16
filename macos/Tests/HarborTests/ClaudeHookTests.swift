@@ -4,6 +4,70 @@ import HarborNetworkTestSupport
 @testable import HarborKit
 
 final class ClaudeHookTests: XCTestCase {
+    func testCodeBuddyObservationDoesNotEnableAutomaticInput() throws {
+        let hook=try ClaudeHook(tool:.codebuddy)
+        let process=try XCTUnwrap(AgentProcessObservation(sessionID:UUID(),pid:41,birth:12,name:"node"))
+        func send(_ kind:AgentLifecycleEvent) { hook.receive(.init(session:"s",kind:kind),pid:41,birth:12) }
+        send(.working)
+        send(.start)
+        XCTAssertEqual(hook.sample(process,inputGeneration:0)?.input,.working)
+        send(.permission)
+        send(.completed)
+        send(.idle)
+        XCTAssertEqual(hook.sample(process,inputGeneration:0)?.input,.permission)
+        send(.unknown)
+        send(.idle)
+        XCTAssertEqual(hook.sample(process,inputGeneration:0)?.input,.unknown)
+        XCTAssertNil(hook.beginPaste(generation:0) { XCTFail();return true })
+        let failed=try ClaudeHookEvent.parse(Data(#"{"hook_event_name":"Stop","session_id":"s","stop_reason":"failed"}"#.utf8))
+        XCTAssertEqual(failed.kind,.unknown)
+    }
+
+    func testCodeBuddyLiveHook() throws {
+        let env=ProcessInfo.processInfo.environment
+        guard let app=env["HARBOR_TEST_EXECUTABLE"],let path=env["HARBOR_TEST_CODEBUDDY_PATH"] else {
+            throw XCTSkip("Set the CodeBuddy test path and Harbor executable")
+        }
+        let home=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:home,withIntermediateDirectories:false)
+        defer { try? FileManager.default.removeItem(at:home) }
+        let server=try LoopbackHTTPServer { _ in
+            .init(status:429,headers:["Content-Type":"application/json"],body:Data(#"{"error":{"message":"rate_limit_exceeded"}}"#.utf8),delay:1)
+        }
+        defer { server.stop() }
+        var launch=AgentLaunchConfiguration()
+        launch.directory=home.path
+        launch.customArguments=["--print","Say ok"]
+        let plan=try AgentLaunchPlan.prepare(tool:.codebuddy,configuration:launch,inherited:[
+            "HOME":home.path,"PATH":path,"CODEBUDDY_BASE_URL":server.baseURL,"CODEBUDDY_API_KEY":"fixture",
+            "CODEBUDDY_DISABLE_NONESSENTIAL_TRAFFIC":"1","HTTP_PROXY":"http://127.0.0.1:1",
+            "HTTPS_PROXY":"http://127.0.0.1:1","NO_PROXY":"127.0.0.1"],secret:{ _ in "" })
+        let hook=try ClaudeHook(tool:.codebuddy)
+        let actual=try hook.configure(plan,executable:app)
+        let child=Process()
+        child.executableURL=URL(fileURLWithPath:actual.arguments[0])
+        child.arguments=Array(actual.arguments.dropFirst())
+        child.environment=actual.environment
+        child.currentDirectoryURL=home
+        child.standardInput=FileHandle.nullDevice
+        child.standardOutput=FileHandle.nullDevice
+        try child.run()
+        defer { if child.isRunning { child.terminate() }; child.waitUntilExit() }
+        var seen=false
+        let end=Date(timeIntervalSinceNow:15)
+        while child.isRunning && Date()<end {
+            if let bound=hook.boundIdentity,let process=AgentProcessObservation(sessionID:UUID(),pid:Int64(child.processIdentifier),birth:bound.birth,name:"node") {
+                let state=hook.sample(process,inputGeneration:0)
+                if state?.input == .working { seen=true }
+                XCTAssertNotEqual(state?.input,.idle)
+                XCTAssertNil(state?.completedAt)
+            }
+            usleep(20_000)
+        }
+        XCTAssertTrue(seen)
+        XCTAssertFalse(child.isRunning)
+        XCTAssertFalse(server.requests.isEmpty)
+    }
     func testMinimalEvents() throws {
         let data = Data(#"{"hook_event_name":"StopFailure","error":"rate_limit","session_id":"private","error_details":"sensitive","prompt":"secret"}"#.utf8)
         let event = try ClaudeHookEvent.parse(data)

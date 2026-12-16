@@ -13,6 +13,7 @@ struct ClaudeHookEvent: Codable {
             let session_id: String
             let hook_event_name: String
             let notification_type: String?
+            let stop_reason: String?
             let error: String?
             let agent_id: String?
         }
@@ -33,7 +34,7 @@ struct ClaudeHookEvent: Codable {
             default: kind = .notification
             }
         case "StopFailure": kind = input.error == "rate_limit" ? .rateLimit : .unknown
-        case "Stop": kind = .completed
+        case "Stop": kind = input.stop_reason == "failed" ? .unknown : .completed
         case "Interrupt": kind = .unknown
         case "SessionEnd": kind = .ended
         default: throw CollaborationError.invalidMessage
@@ -43,6 +44,7 @@ struct ClaudeHookEvent: Codable {
 }
 
 public final class ClaudeHook {
+    public let tool:CollaborationGraph.Tool
     private let socket = BoardSocket()
     private let directory: String
     private let lock = NSLock()
@@ -60,7 +62,7 @@ public final class ClaudeHook {
 
     public func beginPaste(generation:UInt64, queue:()->Bool) -> UUID? {
         lock.lock(); defer { lock.unlock() }
-        guard !failed, input == .idle, self.generation == generation,
+        guard tool == .claude,!failed, input == .idle, self.generation == generation,
               ProcessInfo.processInfo.systemUptime < idleUntil, queue() else { return nil }
         input = .unknown
         let id=UUID()
@@ -112,7 +114,9 @@ public final class ClaudeHook {
         }
     }
 
-    public init() throws {
+    public init(tool:CollaborationGraph.Tool = .claude) throws {
+        guard tool == .claude || tool == .codebuddy else { throw AgentLaunchError.invalidArguments }
+        self.tool=tool
         directory = "/tmp/harbor-hook-" + UUID().uuidString
         guard mkdir(directory,0o700) == 0 else { throw CollaborationError.storage }
         do {
@@ -140,7 +144,8 @@ public final class ClaudeHook {
     public func sample(_ observation: AgentProcessObservation, inputGeneration: UInt64)
         -> (input: AgentAvailability.Input, limit: AgentRateLimitEvent?, completedAt: Date?)? {
         lock.lock(); defer { lock.unlock() }
-        guard !failed, let parent, observation.suggestedTool == .claude,
+        guard !failed, let parent, !observation.isShell,
+              observation.suggestedTool == tool || (tool == .codebuddy && observation.name == "node"),
               observation.pid == Int64(parent.0), observation.birth == parent.1 else { return nil }
         if input == .idle && (generation != inputGeneration || ProcessInfo.processInfo.systemUptime >= idleUntil) {
             input = .unknown
@@ -155,8 +160,9 @@ public final class ClaudeHook {
         else { throw AgentLaunchError.invalidArguments }
         let command = "exec '" + executable.replacingOccurrences(of:"'",with:"'\\''") + "' claude-hook " + directory + "/events"
         let handler: [String:Any] = ["type":"command","command":command,"timeout":3]
-        let events = ["SessionStart","UserPromptSubmit","PreToolUse","PostToolUse","PermissionRequest",
-                      "Notification","Stop","StopFailure","SessionEnd"]
+        var events = ["SessionStart","UserPromptSubmit","PreToolUse","PostToolUse","PermissionRequest",
+                      "Notification","Stop","SessionEnd"]
+        if tool == .claude { events.append("StopFailure") }
         let hooks = Dictionary(uniqueKeysWithValues:events.map { ($0,[["hooks":[handler]]]) })
         let data = try JSONSerialization.data(withJSONObject:["hooks":hooks])
         var args = plan.arguments
@@ -185,7 +191,7 @@ public final class ClaudeHook {
 
     func receive(_ event: ClaudeHookEvent, pid: pid_t, birth: UInt64) {
         lock.lock(); defer { lock.unlock() }
-        if parent == nil, event.kind == .start {
+        if parent == nil, event.kind == .start || (tool == .codebuddy && event.kind == .working) {
             parent = (pid,birth)
             session = event.session
         }
@@ -201,6 +207,7 @@ public final class ClaudeHook {
             }
         }
         guard input != .ended else { return }
+        if tool != .claude && event.kind == .idle { return }
         if event.kind == .working { limitedThisTurn = false }
         if event.kind == .completed && input == .working { completedAt = Date() }
         let next=event.kind.transition(from:input,ambiguous:ambiguous,suppressToolActivity:limitedThisTurn)
