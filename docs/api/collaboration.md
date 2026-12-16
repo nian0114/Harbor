@@ -574,6 +574,12 @@ Unrelated notifications invalidate idle readiness but preserve active work
 and pending permission requests, even if a delayed idle notification follows.
 Harbor omits the unsupported `Interrupt` key from generated settings because
 Claude Code 2.1.197 stops interactive startup to report invalid hook keys.
+An SSH Board link belongs to the selected member tool as well as the SSH
+session and endpoint. Changing tools revokes outstanding tickets and closes
+the Board link while keeping the SSH shell alive. A pending registration
+for the previous tool is rejected. Open a fresh link and repeat hello
+before manually assigning work to the replacement.
+
 For local Claude terminals Harbor sends the single-line notice inside
 bracketed paste delimiters. After 200 ms it rechecks the same attachment,
 foreground process, eligibility, notice and hook state before queuing Return.
