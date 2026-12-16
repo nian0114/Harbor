@@ -588,7 +588,10 @@ public final class CollaborationBoard {
         if !status.contractAcknowledged {
             return manual || !alreadySent.contains(.introduction) ? .introduction : nil
         }
-        var ticket = state.engine.runs.values.lazy.flatMap(\.tickets).first { $0.memberID == member }
+        // Never choose an arbitrary assignment if the one-ticket invariant is violated.
+        let active = state.engine.runs.values.lazy.flatMap(\.tickets).filter { $0.memberID == member }.prefix(2)
+        guard active.count <= 1 else { return nil }
+        var ticket = active.first
         if ticket == nil {
             var engine = state.engine
             ticket = try engine.claim(availability:state.availability,at:now,only:member).first
