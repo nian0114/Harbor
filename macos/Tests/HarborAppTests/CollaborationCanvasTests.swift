@@ -93,7 +93,14 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         relay.executableURL=URL(fileURLWithPath:"/usr/bin/python3")
         relay.standardInput=control; relay.standardOutput=relayReady
         relay.arguments=["-I","-c","""
-        import select, socket, sys
+        import select, socket, sys, threading
+        def forward(client):
+            with client, socket.create_connection(("127.0.0.1",int(sys.argv[1]))) as server:
+                while True:
+                    for src in select.select([client,server],[],[])[0]:
+                        data=src.recv(65536)
+                        if not data: return
+                        (server if src is client else client).sendall(data)
         with socket.socket() as listener:
             listener.bind(("127.0.0.1",0))
             listener.listen()
@@ -103,7 +110,10 @@ final class CollaborationCanvasTests:AppControllerTestCase {
                     break
                 with listener.accept()[0] as client, socket.create_connection(("127.0.0.1",int(sys.argv[1]))) as server:
                     while True:
-                        src=select.select([sys.stdin,client,server],[],[])[0][0]
+                        src=select.select([sys.stdin,client,server,listener],[],[])[0][0]
+                        if src is listener:
+                            threading.Thread(target=forward,args=(listener.accept()[0],),daemon=True).start()
+                            continue
                         if src is sys.stdin:
                             if not sys.stdin.readline():
                                 sys.exit()
@@ -136,6 +146,34 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         let identity=try XCTUnwrap(ssh.session?.inputIdentity); _=source.rename("Already renamed SSH tab")
         let workdir = home.appendingPathComponent("working tree")
         try FileManager.default.createDirectory(at:workdir,withIntermediateDirectories:false)
+        let localTree = home.appendingPathComponent("local tree")
+        try FileManager.default.createDirectory(at:localTree,withIntermediateDirectories:false)
+        let payload = Data([0,1,2,3,255])
+        try payload.write(to:localTree.appendingPathComponent("file bin"))
+        let session = try XCTUnwrap(ssh.session)
+        let initialGeneration = hb_session_input_generation(session.sess)
+        var finished = false
+        Task { @MainActor in
+            defer { finished = true }
+            do {
+                let link = SnapshotConnection(host:ids[0],endpoint:ssh.conn.verifiedEndpointIdentity,window:self.window)
+                defer { withExtendedLifetime(link) {} }
+                let transport = try await link.open()
+                let job = try SnapshotHandoff(source:SnapshotEndpoint(root:localTree.path),
+                    target:SnapshotEndpoint(root:workdir.path,host:ids[0],session:transport),
+                    store:SnapshotStore(home.appendingPathComponent("snapshots")))
+                let plan = try await job.preview()
+                try await job.apply(plan)
+                XCTAssertEqual(try Data(contentsOf:workdir.appendingPathComponent("file bin")),payload)
+                let undo = try await job.preview(undo:true)
+                try await job.apply(undo)
+                XCTAssertFalse(FileManager.default.fileExists(atPath:workdir.appendingPathComponent("file bin").path))
+            } catch { XCTFail("Snapshot SFTP: \(error)") }
+        }
+        let untilSnapshot = Date(timeIntervalSinceNow:15)
+        while !finished,Date() < untilSnapshot { pump() }
+        XCTAssertTrue(finished)
+        XCTAssertEqual(initialGeneration,hb_session_input_generation(session.sess))
         func shellState(_ name:String) throws -> String {
             let path = home.appendingPathComponent(name)
             let command = "printf '%s\\n%s\\n' \"$$\" \"$PWD\" > \"$HOME/\(name)\"\n"
