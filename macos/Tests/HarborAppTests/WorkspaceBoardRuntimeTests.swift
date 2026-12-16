@@ -257,6 +257,53 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         XCTAssertTrue(design.board.snapshot.availability[primary]?.cooldown.active(at:Date()) == true)
     }
 
+    func testCodeBuddyWorkspaceObservesWorkWithoutAutomaticInput() throws {
+        guard let path=ProcessInfo.processInfo.environment["HARBOR_TEST_CODEBUDDY_PATH"] else {
+            throw XCTSkip("Set HARBOR_TEST_CODEBUDDY_PATH")
+        }
+        let (_,design,id)=try design()
+        let server=try LoopbackHTTPServer { _ in
+            .init(status:429,headers:["Content-Type":"application/json"],
+                  body:Data(#"{"error":{"message":"rate_limit_exceeded"}}"#.utf8),delay:1)
+        }
+        defer { server.stop() }
+        let launcher=directory.appendingPathComponent("codebuddy")
+        let script="""
+        #!/bin/sh
+        exec /usr/bin/env -i HOME='\(directory.path)' TERM=xterm-256color SHELL=/bin/bash \
+          PATH='\(path.replacingOccurrences(of:"'",with:"'\\''"))' CODEBUDDY_BASE_URL='\(server.baseURL)' \
+          CODEBUDDY_API_KEY=fixture CODEBUDDY_DISABLE_NONESSENTIAL_TRAFFIC=1 \
+          HTTP_PROXY=http://127.0.0.1:1 HTTPS_PROXY=http://127.0.0.1:1 NO_PROXY=127.0.0.1 codebuddy "$@"
+        """
+        try script.write(to:launcher,atomically:true,encoding:.utf8)
+        try FileManager.default.setAttributes([.posixPermissions:0o700],ofItemAtPath:launcher.path)
+        design.change { graph in
+            graph.members[0].selectTool(.codebuddy)
+            graph.members[0].launch.directory=self.directory.path
+            graph.members[0].launch.variables=[.init(key:"PATH",value:self.directory.path)]
+            graph.members[0].launch.customArguments=["Say ok"]
+        }
+        let source=try design.launchLocalMember(id)
+        defer { source.kill() }
+        let leaf=try XCTUnwrap(source.ws.focusedLeaf as? AgentTermTab)
+        let session=try XCTUnwrap(leaf.session)
+        let generation=hb_session_input_generation(session.sess)
+        try design.board.setAutomatic(true)
+        var working=false
+        let deadline=Date(timeIntervalSinceNow:16)
+        while Date()<deadline,session.alive {
+            pump()
+            design.synchronizeLocalRuntime()
+            let state=design.board.snapshot.availability[id]
+            if state?.input == .working && state?.agentVerified == true { working=true }
+            XCTAssertNotEqual(state?.input,.idle)
+            if working && !server.requests.isEmpty && state?.input == .unknown { break }
+        }
+        XCTAssertTrue(working,"Foreground: \(session.foregroundProcesses.map(\.name))")
+        XCTAssertFalse(server.requests.isEmpty)
+        XCTAssertEqual(hb_session_input_generation(session.sess),generation)
+        XCTAssertTrue(design.board.snapshot.engine.runs.values.allSatisfy { $0.tickets.isEmpty })
+    }
     func testInteractiveWorkspaceDispatchesTicketToClaude() throws {
         guard let cli=ProcessInfo.processInfo.environment["HARBOR_TEST_CLAUDE"] else {
             throw XCTSkip("Set HARBOR_TEST_CLAUDE to the installed executable")
