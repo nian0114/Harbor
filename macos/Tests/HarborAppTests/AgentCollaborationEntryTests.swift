@@ -7,6 +7,7 @@ import XCTest
 @testable import Harbor
 
 final class AgentCollaborationEntryTests:AppControllerTestCase {
+    func testCodeBuddySSHDeliveryChecksEditorAndReceipt() throws { try replaySSH(.codebuddy) }
     func testKiroSSHReceiptRequiresIdleEditor() throws { try replaySSH(.kiro) }
     func testMiMoSSHRejectsConsentAndVerifiesReceipt() throws { try replaySSH(.mimocode) }
     private func replaySSH(_ tool:CollaborationGraph.Tool) throws {
@@ -32,6 +33,29 @@ final class AgentCollaborationEntryTests:AppControllerTestCase {
         let idle=head+"› \u{1b}[7m \u{1b}[0mask a question or describe a task ↵\u{1b}[3G"
         func item() throws -> TerminalTaskDelivery {
             try XCTUnwrap(TerminalTaskDelivery(session:s,tool:tool,remote:true,text:"inspect\n\nsample",receipt:id))
+        }
+        if tool == .codebuddy {
+            let bar=String(repeating:"─",count:80)
+            func frame(_ edit:String)->String {
+                bar+"\r\n"+edit+"\u{1b}[7m \u{1b}[0m\r\n"+bar+"\r\nsample · ← for agents\u{1b}[2A"
+            }
+            let idle=frame("> ")+"\u{1b}[3G"
+            screen(frame("> draft")+"\u{1b}[3G")
+            XCTAssertEqual(try item().advance(s),.stopped)
+            screen(idle)
+            let folded=try item()
+            XCTAssertEqual(folded.advance(s),.pasted)
+            screen(frame("> [Pasted text #1: 3 lines]")+"\u{1b}[28G")
+            XCTAssertEqual(folded.advance(s),.stopped)
+            screen(idle)
+            let delivery=try item()
+            XCTAssertEqual(delivery.advance(s),.pasted)
+            screen(frame("> inspect\r\n\r\n  sample")+"\u{1b}[9G")
+            XCTAssertEqual(delivery.advance(s),.submitted)
+            screen("● HB-"+id.uuidString+" pass\r\n✔ Worked for 3s\r\n"+idle)
+            XCTAssertEqual(delivery.advance(s),.received(.pass))
+            XCTAssertEqual(delivery.advance(s),.stopped)
+            return
         }
         if tool == .mimocode {
             let footer="\r\n┃\r\n┃  Build · Sample Fixture\r\n╹▀▀▀▀"
