@@ -1,3 +1,9 @@
+# Mac 多 Agent 协作 L1
+
+Mac 协作仅支持 L1。绑定本地或 SSH 终端后，每 0.75 秒观察当前 VT 页面，分析末尾最多 8192 个字符中的最近 12 个非空行。只在内存中保留状态，误判不会导致输入。成员详情的复制操作仅写入任务文本到剪贴板，用户自行粘贴提交。
+
+以下涉及自动化的内容均为已下线的历史方案，不作为当前接口或验收要求。
+
 # Collaboration design and runtime contract
 
 ## One-time manual assignment

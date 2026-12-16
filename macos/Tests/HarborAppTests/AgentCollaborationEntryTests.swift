@@ -73,9 +73,9 @@ final class AgentCollaborationEntryTests:AppControllerTestCase {
         tab.ws.collaborationChanged(); XCTAssertFalse(try entry().isHidden); try entry().performClick(nil)
         let design=try XCTUnwrap(tab.collaboration),member=try XCTUnwrap(design.editor.graph.members.first { $0.binding?.paneID == leaf.wsLeafId })
         design.synchronizeLocalRuntime()
-        XCTAssertEqual(design.localRuntime.attachments[member.id]?.processIdentity,child.identity)
-        XCTAssertFalse(design.board.snapshot.availability[member.id]?.agentVerified ?? true)
-        XCTAssertFalse(design.board.snapshot.availability[member.id]?.contractAcknowledged ?? true)
+        XCTAssertNotNil(design.screenStates[member.id])
+        XCTAssertFalse(design.board.snapshot.availability[member.id]?.agentVerified ?? false)
+        XCTAssertFalse(design.board.snapshot.availability[member.id]?.contractAcknowledged ?? false)
         design.close(); session.free_(); leaf.session=nil; leaf.term?.session=nil
         let ambiguous=try fixture(wrapped:true,duplicate:true)
         XCTAssertEqual(ambiguous.foregroundProcesses.filter { $0.suggestedTool != nil }.count,2)

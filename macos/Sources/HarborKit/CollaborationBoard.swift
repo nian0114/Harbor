@@ -252,7 +252,7 @@ public final class CollaborationBoard {
         guard now.timeIntervalSince1970.isFinite else { throw CollaborationError.invalidMessage }
         let memberID = try authenticate(credential)
         guard let member = state.engine.graph.members.first(where:{ $0.id == memberID }),
-              member.capabilities.integration == .claudeHooks, let binding = member.binding, binding.hostID != nil else {
+              member.tool == .claude, let binding = member.binding, binding.hostID != nil else {
             throw CollaborationError.unauthorized
         }
         try event.validate()
@@ -477,7 +477,7 @@ public final class CollaborationBoard {
     func batchLimit(ticket:UUID,credential:Credential,at now:Date,tool:CollaborationGraph.Tool,retryAfter:Int?) throws {
         lock.lock(); defer { lock.unlock() }
         let member=try authenticate(credential)
-        guard tool.adapter.supportsBatch, retryAfter == nil || tool.adapter.retryTiming,
+        guard tool.adapter.legacyBatchOperationAvailable, retryAfter == nil || tool.adapter.retryTiming,
               retryAfter.map({ (1...31_536_000).contains($0) }) ?? true,
               state.engine.graph.members.contains(where:{ $0.id == member && $0.tool == tool }),
               let status=state.availability[member],status.connected,status.contractAcknowledged,

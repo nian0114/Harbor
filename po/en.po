@@ -5653,6 +5653,27 @@ msgstr "Busy"
 msgid "敏感输入"
 msgstr "Sensitive input"
 
+msgid "复制任务 · %@"
+msgstr "Copy Task · %@"
+
+msgid "等待输入"
+msgstr "Waiting for input"
+
+msgid "终端已断开"
+msgstr "Terminal disconnected"
+
+msgid "正在处理"
+msgstr "Working"
+
+msgid "请求受限"
+msgstr "Rate limited"
+
+msgid "上下文已满"
+msgstr "Context full"
+
+msgid "任务已完成"
+msgstr "Task completed"
+
 msgid "状态未知"
 msgstr "Unknown state"
 

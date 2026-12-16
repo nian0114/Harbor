@@ -32,7 +32,6 @@ final class CollaborationWorkspace:NSObject {
     weak var owner:WsTab?
     let view:NSView
     let board:CollaborationBoard
-    let localRuntime:BoardLocalRuntime
     let canvas:CollaborationCanvas
     private var editors:[Graph.Scenario:CollaborationEditor]
     private let scenes=NSSegmentedControl(labels:Graph.Scenario.allCases.map(\.localizedTitle),trackingMode:.selectOne,target:nil,action:nil)
@@ -46,32 +45,19 @@ final class CollaborationWorkspace:NSObject {
     private var roleDrafts:[String:[String:Graph.Assignment]]=[:]
     private var metadataObserver:NSObjectProtocol?
     private var goalDelegate:CollaborationEditDelegate?
-    private var runtimeTimer:Timer?,communicationStatus:NSTextField?
-    private var runtimeFailure=false,closed=false
-    private var sentNotices:[URL:Set<CollaborationBoard.Notice>] = [:]
-    private var remoteLinks:[UUID:SSHBoardLink] = [:]
-    private weak var remoteToggle:HBtn?
-    private weak var remoteCopy:HBtn?
-    private weak var remoteClaudeCopy:HBtn?
-    private weak var pendingCopy:HBtn?
-    private weak var manualTask:HBtn?
-    private weak var copyAssignment:HBtn?
-    private weak var copyBatch:HBtn?
+    private var runtimeTimer:Timer?
+    private var closed=false
+    private(set) var screenStates:[UUID:AgentScreenState]=[:]
+    private weak var memberAvailability:NSTextField?
     var commandPasteboard:NSPasteboard = .general
-    private let deliveryMode = NSSegmentedControl(labels:[L("手动投递"),L("自动投递")],trackingMode:.selectOne,target:nil,action:nil)
-    private var processDeclarations:[UUID:AgentProcessDeclaration]=[:]
-    private var processDeclarationButton:HBtn?
-    private var runControls:CollaborationRunControls?,memberPauseButton:HBtn?,memberAvailability:NSTextField?
     private(set) var editor:CollaborationEditor
-    private let helperExecutable:URL?
-    init(owner:WsTab,directory:URL? = nil,helperExecutable:URL? = nil) throws {
-        self.helperExecutable=helperExecutable
+    init(owner:WsTab,directory:URL? = nil) throws {
         self.owner=owner
         let initial=try Graph.preset(.discussion,id:owner.id,label:{ $0.localizedTitle },prompt:{ $0.defaultPrompt },goal:{ $0.defaultGoal })
         let board=try CollaborationBoard(directory:directory ?? Vault.shared.dataDir.appendingPathComponent("collaboration/"+owner.id.uuidString.lowercased()),initialGraph:initial)
+        if board.snapshot.automatic { try board.setAutomatic(false) }
         let edit=try CollaborationEditor(board.snapshot.engine.graph)
         self.board=board; editor=edit; editors=[edit.graph.scenario:edit]
-        localRuntime=BoardLocalRuntime(board:board,executable:helperExecutable ?? URL(fileURLWithPath:CommandLine.arguments[0]))
         canvas=CollaborationCanvas(editor:edit); view=CollaborationSurface(frame:.zero)
         super.init(); build()
         canvas.apply={ [weak self] change in self?.change(change) }
@@ -81,13 +67,12 @@ final class CollaborationWorkspace:NSObject {
         canvas.onError={ [weak self] _ in self?.feedback() }
         (view as? CollaborationSurface)?.onCancel={ [weak canvas] in canvas?.cancelOperation(nil) }
         metadataObserver=NotificationCenter.default.addObserver(forName:SessionLayoutEvents.notification,object:nil,queue:.main) { [weak self] _ in self?.syncMemberNames() }
-        localRuntime.didMutate={ [weak self] in DispatchQueue.main.async { [weak self] in self?.updateCommunicationStatus() } }
         let timer=Timer(timeInterval:0.75,repeats:true) { [weak self] _ in self?.synchronizeLocalRuntime() }
         runtimeTimer=timer; RunLoop.main.add(timer,forMode:.common)
         refresh()
     }
-    deinit { runtimeTimer?.invalidate(); stopRemoteLinks(); localRuntime.stop(); if let metadataObserver { NotificationCenter.default.removeObserver(metadataObserver) }; board.close() }
-    func close() { closed=true; runtimeTimer?.invalidate(); runtimeTimer=nil; processDeclarations=[:];stopRemoteLinks();localRuntime.stop(); board.close(); view.removeFromSuperview() }
+    deinit { runtimeTimer?.invalidate(); if let metadataObserver { NotificationCenter.default.removeObserver(metadataObserver) }; board.close() }
+    func close() { closed=true; runtimeTimer?.invalidate(); runtimeTimer=nil;  board.close(); view.removeFromSuperview() }
     func showDesign() { view.isHidden=false; view.layoutSubtreeIfNeeded(); canvas.fit(); canvas.updateReturnMotion(); view.window?.makeFirstResponder(canvas) }
     func showTerminal() { view.isHidden=true; canvas.updateReturnMotion(); if let owner { SessionRestoration.activateReopened(owner) }; view.window?.makeFirstResponder(owner?.ws.focusedLeaf?.term) }
     func adoptAgentCandidates(_ candidates:[UUID:Graph.Tool]) {
@@ -124,11 +109,7 @@ final class CollaborationWorkspace:NSObject {
         scenes.target=self; scenes.action=#selector(sceneChanged); scenes.controlSize = .small; scenes.setAccessibilityIdentifier("collaboration-scenes")
         terminalButton.setAccessibilityIdentifier("collaboration-terminal"); terminalButton.onTap={ [weak self] in self?.showTerminal() }
         terminalButton.constrainToContent()
-        deliveryMode.target=self; deliveryMode.action = #selector(deliveryChanged)
-        deliveryMode.selectedSegment=board.snapshot.automatic ? 1 : 0
-        deliveryMode.controlSize = .small
-        deliveryMode.setAccessibilityIdentifier("collaboration-delivery-mode")
-        let top=NSStackView(views:[title,NSView(),scenes,deliveryMode,terminalButton]); top.spacing=6
+        let top=NSStackView(views:[title,NSView(),scenes,terminalButton]); top.spacing=6
         goal.target=self; goal.action=#selector(goalChanged); goal.setAccessibilityIdentifier("collaboration-goal")
         goalDelegate=CollaborationEditDelegate { [weak self] value in self?.change { $0.goal=value } }; goal.delegate=goalDelegate
         let goalBox=formField(goal,placeholder:L("输入协作目标与约束"))
@@ -216,7 +197,7 @@ final class CollaborationWorkspace:NSObject {
             chip.setAccessibilityIdentifier("collaboration-member-"+member.id.uuidString); chip.onTap={ [weak self] in self?.showMember(member.id) }
             if let binding=member.binding {
                 chip.onPermissionRequest={ [weak self] in
-                    guard let self, self.board.snapshot.availability[member.id]?.input == .permission else { return }
+                    guard let self, self.screenStates[member.id] == .permission else { return }
                     self.focusMemberTerminal(member.id,binding)
                 }
             }
@@ -235,7 +216,7 @@ final class CollaborationWorkspace:NSObject {
         }
     }
     private func clearInspector() {
-        communicationStatus=nil;processDeclarationButton=nil;runControls=nil;memberPauseButton=nil;memberAvailability=nil
+        memberAvailability=nil
         actions=[:]; delegates=[]
         for child in inspectorBody.arrangedSubviews { inspectorBody.removeArrangedSubview(child); child.removeFromSuperview() }
     }
@@ -278,8 +259,6 @@ final class CollaborationWorkspace:NSObject {
     private func workFields(_ work:Graph.Work) {
         let id=work.id
         field(L("工作名称"),value:work.name,id:"collaboration-work-name") { [weak self] value in self?.editWork(id) { $0.name=value } }
-        let controls=CollaborationRunControls(board:board,workID:id,active:{ [weak self] in self?.closed==false && self?.selectedWork==id },changed:{ [weak self] in self?.updateCommunicationStatus();self?.canvas.needsDisplay=true })
-        runControls=controls;append(controls.view)
         popup(L("处理方式"),items:Graph.WorkKind.allCases.map(\.localizedTitle),index:Graph.WorkKind.allCases.firstIndex(of:work.kind) ?? 0,id:"collaboration-work-kind") { [weak self] index in self?.editWork(id) { w in w.kind=Graph.WorkKind.allCases[index]; if w.kind != .review { for i in w.assignments.indices { w.assignments[i].duty = .participant } } } }
         field(L("工作目标"),value:work.goal,id:"collaboration-work-goal",multiline:true) { [weak self] value in self?.editWork(id) { $0.goal=value } }
         field(L("交付物"),value:work.deliverable,id:"collaboration-deliverable") { [weak self] value in self?.editWork(id) { $0.deliverable=value } }
@@ -471,111 +450,14 @@ final class CollaborationWorkspace:NSObject {
         }
         caption(member.binding == nil ? L("计划成员 · 尚未绑定终端") : L("复用原终端进程；配置修改下次启动生效"))
         let availability=vWrappedLabel("",font:.systemFont(ofSize:12),token:"text2");availability.setAccessibilityIdentifier("collaboration-member-availability");memberAvailability=availability;append(availability)
-        let pause=button(L("暂停成员"),id:"collaboration-member-pause") {};memberPauseButton=pause
-        pause.onTap={ [weak self,weak pause] in
-            guard let self,let pause,!self.closed,self.selectedMember==id,self.memberPauseButton === pause else { return }
-            do { try self.board.setPaused(member:member,paused:!(self.board.snapshot.availability[id]?.paused ?? false),at:Date());self.updateCommunicationStatus() }
-            catch { self.feedback() }
-        };append(pause)
-        communicationStatus=vWrappedLabel("",font:.systemFont(ofSize:12),token:"text2")
-        if let communicationStatus { communicationStatus.setAccessibilityIdentifier("collaboration-communication-status"); append(communicationStatus) }
-        if let binding=member.binding, binding.hostID != nil {
-            let toggle=button(L("连接远端对讲机"),id:"collaboration-ssh-board") { [weak self] in
-                self?.toggleRemote(id,binding)
-            }
-            let copy=button(L("复制远端 hello 命令"),id:"collaboration-ssh-copy") { [weak self] in
-                guard let self, self.selectedMember == id,
-                      let command=self.currentRemoteLink(id,binding)?.command else { return }
-                self.commandPasteboard.clearContents()
-                self.commandPasteboard.setString(command+" hello",forType:.string)
-            }
-            append(toggle); append(copy)
-            remoteToggle=toggle; remoteCopy=copy
-        }
-        if let binding=member.binding {
-            let copy=button(L("复制待收消息命令"),id:"collaboration-copy-pending") { [weak self] in
-                guard let self, self.selectedMember == id, !self.closed else { return }
-                self.synchronizeLocalRuntime()
-                guard let command=self.pendingCommand(id,binding) else { return }
-                self.commandPasteboard.clearContents()
-                self.commandPasteboard.setString(command,forType:.string)
-            }
-            pendingCopy=copy
-            append(copy)
-            let task=button(L("手动指派任务…"),id:"collaboration-manual-task") { [weak self] in
-                self?.offerTask(id,binding)
-            }
-            manualTask=task
-            append(task)
-            let prompt=button(L("复制任务提示词"),id:"collaboration-copy-assignment") { [weak self] in
-                guard let self,self.selectedMember == id else { return }
-                self.synchronizeLocalRuntime()
-                guard let text=self.assignmentPrompt(id,binding) else { return }
+        updateCommunicationStatus()
+        for work in editor.graph.works where work.assignments.contains(where:{ $0.memberID == id }) {
+            append(button(String(format:L("复制任务 · %@"),work.name),id:"collaboration-copy-"+work.id.uuidString) { [weak self] in
+                guard let self,!self.closed,self.selectedMember==id,
+                      let text=self.editor.graph.manualPrompt(workID:work.id,memberID:id),!text.isEmpty else { return }
                 self.commandPasteboard.clearContents()
                 self.commandPasteboard.setString(text,forType:.string)
-            }
-            copyAssignment=prompt
-            append(prompt)
-            if member.tool.adapter.supportsBatch {
-                let batch=button(L("复制批处理任务命令"),id:"collaboration-copy-batch") { [weak self] in
-                    guard let self,self.selectedMember == id else { return }
-                    self.synchronizeLocalRuntime()
-                    guard let text=self.assignmentPrompt(id,binding,batch:true) else { return }
-                    self.commandPasteboard.clearContents()
-                    self.commandPasteboard.setString(text,forType:.string)
-                }
-                batch.toolTip=L("在任务主机上使用已安装的 harbor_batch.py 和 CLI 默认配置，执行时会向模型发送任务提示词。")
-                copyBatch=batch
-                append(batch)
-            }
-            if remote, member.capabilities.integration == .claudeHooks {
-                let launch=button(L("复制 Claude 启动命令"),id:"collaboration-ssh-claude") { [weak self] in
-                    guard let self, self.selectedMember == id, !self.closed else { return }
-                    self.synchronizeLocalRuntime()
-                    guard let command=self.remoteClaudeCommand(id,binding) else { return }
-                    self.commandPasteboard.clearContents()
-                    self.commandPasteboard.setString(command,forType:.string)
-                }
-                launch.toolTip=L("用于远端新会话。提交 Harbor task 会将当前任务和返工摘要发送给模型服务。")
-                launch.setAccessibilityHelp(launch.toolTip)
-                remoteClaudeCopy=launch
-                append(launch)
-            } else if binding.hostID != nil {
-                append(button(L("复制远端启动命令"),id:"collaboration-ssh-launch") { [weak self] in
-                    guard let self, self.selectedMember == id, self.currentRemote(id,binding) != nil,
-                          let current=self.editor.graph.members.first(where:{ $0.id == id }),
-                          current.capabilities.integration != .claudeHooks else { return }
-                    do {
-                        let command=try AgentLaunchPlan.remoteCommand(tool:current.tool,configuration:current.launch)
-                        self.commandPasteboard.clearContents()
-                        self.commandPasteboard.setString(command,forType:.string)
-                    } catch { terminalInputFeedback(error.agentLaunchMessage,in:self.view) }
-                })
-            }
-        }
-        updateCommunicationStatus()
-        if member.binding?.hostID == nil,member.binding != nil {
-            if member.tool != .custom {
-                let declared=processDeclarations[id] != nil
-                let identify=button(declared ? L("撤销手动工具确认") : L("手动指定当前工具"),id:"collaboration-process-declaration") { [weak self] in
-                    guard let self,self.selectedMember==id else { return }
-                    if self.processDeclarations[id] != nil { self.processDeclarations[id]=nil;self.synchronizeLocalRuntime();self.rebuildInspector() }
-                    else { self.showProcessDeclaration(id) }
-                };processDeclarationButton=identify;append(identify)
-            }
-            append(button(L("查看协作约束"),id:"collaboration-communication-contract") { [weak self] in self?.showCommunicationContract(id) })
-            if member.capabilities.automaticInput {
-                append(button(L("投递下一条"),id:"collaboration-deliver-next") { [weak self] in
-                    guard let self, self.selectedMember == id, !self.closed else { return }
-                    do {
-                        if try !self.deliverNotice(id,manual:true) {
-                            terminalInputFeedback(L("暂无待投递内容或成员尚未确认空闲"),in:self.view)
-                        }
-                    } catch { self.feedback() }
-                })
-            }
-        }
-        for work in editor.graph.works where work.assignments.contains(where:{ $0.memberID == id }) {
+            })
             append(button(work.name,id:"collaboration-member-work-"+work.id.uuidString) { [weak self] in self?.canvas.select(work.id) })
         }
         append(button(L("移出成员池（保留终端）"),id:"collaboration-remove-member") { [weak self] in self?.change { try $0.removeMember(id) }; self?.canvas.select(nil) })
@@ -592,310 +474,25 @@ final class CollaborationWorkspace:NSObject {
     private func boundLeaf(_ binding:Graph.Binding) -> TermTab? {
         boundTab(binding)?.ws.pages[binding.paneID]
     }
-    private func stopRemoteLinks() {
-        remoteLinks.values.forEach { $0.close() }
-        remoteLinks.removeAll()
-    }
-
-    private func currentRemote(_ id:UUID,_ binding:Graph.Binding) -> (Session,String)? {
-        guard !closed, editor.graph.members.first(where:{ $0.id == id })?.binding == binding,
-              let leaf=boundLeaf(binding) as? SSHTab, binding.hostID == leaf.conn.hostId,
-              let session=leaf.session, session.alive, !leaf.conn.verifiedEndpointIdentity.isEmpty else { return nil }
-        return (session,leaf.conn.verifiedEndpointIdentity)
-    }
-
-    private func currentRemoteLink(_ id:UUID,_ binding:Graph.Binding) -> SSHBoardLink? {
-        guard let link=remoteLinks[id], link.binding == binding,
-              editor.graph.members.first(where:{ $0.id == id })?.tool == link.tool,
-              let (session,endpoint)=currentRemote(id,binding),
-              link.sessionID == session.inputIdentity, link.endpoint == endpoint else { return nil }
-        return link
-    }
-
-    private func toggleRemote(_ id:UUID,_ binding:Graph.Binding) {
-        guard selectedMember == id, !closed else { return }
-        defer { updateCommunicationStatus() }
-        if let old=remoteLinks.removeValue(forKey:id), old.state != .closed {
-            old.close()
-            return
-        }
-        guard let (session,endpoint)=currentRemote(id,binding),
-              let tool=editor.graph.members.first(where:{ $0.id == id })?.tool else { feedback(); return }
-        let fd=hb_ssh_board_open(session.sess)
-        guard fd >= 0 else {
-            terminalInputFeedback(L("当前 SSH 会话无法打开远端对讲机"),in:view)
-            return
-        }
-        remoteLinks[id]=SSHBoardLink(fd:fd,board:board,member:id,binding:binding,
-                                     sessionID:session.inputIdentity,endpoint:endpoint,tool:tool)
-    }
-
-    @objc private func deliveryChanged() {
-        guard !closed else { return }
-        do { try board.setAutomatic(deliveryMode.selectedSegment == 1) }
-        catch { deliveryMode.selectedSegment = board.snapshot.automatic ? 1 : 0; feedback() }
-    }
-
-    @discardableResult private func deliverNotice(_ id:UUID,manual:Bool) throws -> Bool {
-        guard !closed, let attachment=localRuntime.attachments[id],
-              let member=editor.graph.members.first(where:{ $0.id == id }), member.capabilities.automaticInput,
-              member.binding == attachment.binding,
-              let leaf=boundLeaf(attachment.binding) as? AgentTermTab, leaf.memberID == id,
-              leaf.channel == editor.graph.id, let hook=leaf.claudeHook,
-              let session=leaf.session, session.alive, let observation=session.foregroundAgentProcess,
-              observation.identity == attachment.processIdentity else { return false }
-        let generation=hb_session_input_generation(session.sess)
-        guard hook.sample(observation,inputGeneration:generation)?.input == .idle,
-              let notice=try board.notice(member:id,process:observation.identity,manual:manual,
-                                          alreadySent:sentNotices[attachment.directory] ?? [],at:Date()) else { return false }
-        guard let line = attachment.claudeNoticeLine(notice), session === leaf.session, session.alive,
-              session.foregroundAgentProcess == observation,
-              hb_session_input_generation(session.sess) == generation,
-              hook.sample(observation,inputGeneration:generation)?.input == .idle else { return false }
-        // Claude may consume Return as part of the paste if both arrive in one PTY read.
-        guard line.last == "\r", let paste=hook.beginPaste(generation:generation,queue:{
-            line.withCString { hb_session_queue_notice(session.sess,generation,$0,line.utf8.count-1) }
-        }) else { return false }
-        sentNotices[attachment.directory,default:[]].insert(notice)
-        // An unfinished ticket is not proof of a missed paste. Never retry PTY input on a timer.
-        DispatchQueue.main.asyncAfter(deadline:.now()+0.2) { [weak self,weak leaf,weak session] in
-            guard let self,!self.closed,let leaf,let session,session.alive,leaf.session === session,
-                  leaf.claudeHook === hook,self.boundLeaf(attachment.binding) === leaf,
-                  self.localRuntime.attachments[id] == attachment,
-                  session.foregroundAgentProcess == observation else { return }
-            guard self.board.submitNotice(notice,member:id,process:observation.identity,manual:manual,at:Date(),queue:{
-                hook.submitPaste(paste,queue:{
-                    hb_session_queue_notice(session.sess,generation &+ 1,"\r",1)
-                })
-            }) else { return }
-            if case .message(let message)=notice {
-                do { try self.board.delivered(message,to:id) } catch { self.runtimeFailure=true }
-            }
-        }
-        return true
-    }
-
     func synchronizeLocalRuntime() {
         guard !closed else { return }
-        for (id,link) in remoteLinks {
-            guard currentRemoteLink(id,link.binding) === link else {
-                link.close()
-                remoteLinks[id]=nil
-                continue
-            }
-        }
-        var observations:[UUID:AgentProcessObservation]=[:]
-        var retained:[UUID:AgentProcessObservation]=[:]
-        processDeclarations=processDeclarations.filter { id,_ in editor.graph.members.contains { $0.id==id } }
+        var next:[UUID:AgentScreenState]=[:]
         for member in editor.graph.members {
-            guard let binding=member.binding,binding.hostID == nil else { processDeclarations[member.id]=nil;continue }
-            let leaf=boundLeaf(binding)
-            guard let session=leaf?.session else {
-                if let claude=leaf as? AgentTermTab { claude.claudeHook?.setAmbiguity(false) }
-                processDeclarations[member.id]=nil;continue
-            }
-            let processes=session.foregroundProcesses
-            // Custom programs have no official adapter. Prepare their channel
-            // for the real group leader only; input stays unverified either way.
-            var candidate=member.tool == .custom ? processes.first : AgentProcessObservation.uniqueAgent(in:processes)
-            if member.tool != .custom,candidate?.suggestedTool != member.tool { candidate=nil }
-            if member.tool == .codebuddy,processes.allSatisfy({ $0.suggestedTool == nil }),
-               let tab=leaf as? AgentTermTab,tab.memberID == member.id,tab.channel == editor.graph.id,
-               let hook=tab.claudeHook,hook.tool == member.tool {
-                candidate=processes.first { hook.sample($0,inputGeneration:hb_session_input_generation(session.sess)) != nil }
-            }
-            let ambiguous=member.tool != .custom && processes.filter { $0.suggestedTool != nil }.count > 1
-            if let claude=leaf as? AgentTermTab { claude.claudeHook?.setAmbiguity(ambiguous) }
-            if candidate == nil,let prior=localRuntime.attachments[member.id],prior.binding == binding,
-               let original=AgentProcessObservation.existingAgent(in:processes,identity:prior.processIdentity),
-               original.suggestedTool == member.tool {
-                retained[member.id]=original
-                continue
-            }
-            if candidate != nil { processDeclarations[member.id]=nil }
-            else if let declaration=processDeclarations[member.id],declaration.matches(member:member,processes:processes) { candidate=declaration.observation }
-            else { processDeclarations[member.id]=nil }
-            guard let observation=candidate else { continue }
-            observations[member.id]=observation
+            guard let binding=member.binding else { continue }
+            next[member.id] = .disconnected
+            guard let leaf=boundLeaf(binding),let session=leaf.session,session.alive,
+                  (leaf as? SSHTab)?.conn.hostId == binding.hostID else { continue }
+            var rows:Int32=0,cols:Int32=0
+            hb_vt_size(session.vt,&rows,&cols)
+            next[member.id] = .unknown
+            guard rows>0,cols>0,let text=hb_vt_get_text(session.vt,0,0,rows-1,cols-1,false) else { continue }
+            defer { free(text) }
+            next[member.id]=AgentScreenState.detect(String(cString:text))
         }
-        do {
-            // A transient second CLI must not revoke the original's hello or permit PTY input.
-            try localRuntime.synchronize(observations.merging(retained) { current,_ in current })
-            for (id,original) in retained {
-                guard var state=board.snapshot.availability[id],state.processIdentity == original.identity,
-                      state.input == .idle else { continue }
-                state.input = .unknown
-                try board.updateAvailability(member:id,state,at:Date())
-            }
-            let active = Set(localRuntime.attachments.values.map(\.directory))
-            sentNotices = sentNotices.filter { active.contains($0.key) }
-            var idleMembers = [UUID]()
-            for member in editor.graph.members where member.binding?.hostID == nil && member.tool.adapter.observesLocalHooks {
-                guard let binding = member.binding, let leaf = boundLeaf(binding) as? AgentTermTab,
-                      leaf.channel == editor.graph.id, leaf.memberID == member.id,
-                      let observation = observations[member.id], let session = leaf.session,
-                      let hook = leaf.claudeHook, hook.tool == member.tool, var state = board.snapshot.availability[member.id],
-                      state.processIdentity == observation.identity else { continue }
-                let signal = hook.sample(observation,inputGeneration:hb_session_input_generation(session.sess))
-                let input = signal?.input ?? .unknown
-                if let limit = signal?.limit, limit.at >= (state.cooldown.last429At ?? .distantPast) {
-                    try board.rateLimit(member:member.id,event:limit)
-                }
-                if let completed = signal?.completedAt {
-                    try board.completedTurn(member:member.id,process:observation.identity,at:completed)
-                }
-                if state.input != input || state.agentVerified != (signal != nil) {
-                    state.input = input
-                    state.agentVerified = signal != nil
-                    try board.updateAvailability(member:member.id,state,at:Date())
-                }
-                if member.capabilities.automaticInput && input == .idle { idleMembers.append(member.id) }
-            }
-            // Ready work must be level-triggered: waiting for one member's idle
-            // edge can leave downstream unlocks and human gates permanently stale.
-            try board.advanceAutomaticSchedule(at:Date())
-            // A later member's 429 can free a slot for an earlier idle member.
-            if board.snapshot.automatic {
-                for id in idleMembers { try deliverNotice(id,manual:false) }
-            }
-            runtimeFailure=false
-        }
-        catch { runtimeFailure=true }
-        updateCommunicationStatus()
+        if screenStates != next { screenStates=next; updateCommunicationStatus() }
     }
-    /// Re-read both binding and OS observations at acceptance time. A sheet or
-    /// retained action cannot confirm a replacement process using old metadata.
-    func declareLocalProcess(_ declaration:AgentProcessDeclaration) throws {
-        guard !closed,let member=editor.graph.members.first(where:{ $0.id==declaration.memberID }),
-              let binding=member.binding,let session=boundLeaf(binding)?.session,
-              declaration.matches(member:member,processes:session.foregroundProcesses) else { throw CollaborationError.invalidConfiguration }
-        processDeclarations[member.id]=declaration;synchronizeLocalRuntime()
-    }
-    private func showProcessDeclaration(_ id:UUID) {
-        guard let window=view.window as? MainWindow,let member=editor.graph.members.first(where:{ $0.id==id }),
-              let binding=member.binding,let session=boundLeaf(binding)?.session,
-              let declaration=AgentProcessDeclaration(member:member,processes:session.foregroundProcesses) else {
-            terminalInputFeedback(L("请让一个未识别的非 Shell 本地工具回到前台，再手动指定；不能确认远端或多个候选进程。"),in:view);return
-        }
-        let modal=HModal(title:L("确认当前工具"),width:520)
-        modal.addBody(vWrappedLabel(String(format:L("将前台进程 %@（PID %lld）确认为 %@。"),declaration.observation.name,declaration.observation.pid,member.tool.rawValue),font:.systemFont(ofSize:13),token:"text"))
-        modal.addBody(vWrappedLabel(L("只为当前进程准备对讲机契约；不会验证官方程序、标为空闲、发送输入或启动任务。进程或绑定变化后需要重新确认。"),font:.systemFont(ofSize:12),token:"text2"))
-        let errorLabel=vWrappedLabel("",font:.systemFont(ofSize:12),token:"red");modal.addBody(errorLabel)
-        modal.addFootBtn(L("取消"),accept:false);modal.addFootBtn(L("确认"),style:.primary,accept:true,id:"collaboration-process-confirm")
-        modal.permitsDismissal={ [weak self,weak modal] accepted in
-            guard accepted else { return true }
-            do { guard let self else { return false };try self.declareLocalProcess(declaration);return true }
-            catch { errorLabel.stringValue=L("进程或工具绑定已变化，请关闭后重新确认。");modal?.refitToContent();return false }
-        }
-        modal.present(kind:"collaboration-process-declaration",in:window) { [weak self] accepted in if accepted { self?.rebuildInspector() } }
-    }
-    private func memberCommand(_ id:UUID,_ binding:Graph.Binding) -> String? {
-        let snapshot=board.snapshot
-        guard !closed, editor.graph.members.first(where:{ $0.id == id })?.binding == binding,
-              let state=snapshot.availability[id], state.connected, state.contractAcknowledged,
-              !state.paused else { return nil }
-        if binding.hostID != nil {
-            guard let link=currentRemoteLink(id,binding), state.processIdentity == link.sessionID else { return nil }
-            return link.command
-        }
-        guard let attachment=localRuntime.attachments[id], attachment.binding == binding,
-              attachment.processIdentity == state.processIdentity else { return nil }
-        return attachment.command
-    }
-
-    private func remoteClaudeCommand(_ id:UUID,_ binding:Graph.Binding) -> String? {
-        guard binding.hostID != nil, editor.graph.members.contains(where:{ $0.id == id && $0.capabilities.integration == .claudeHooks && $0.binding == binding }),
-              let command=memberCommand(id,binding), let link=currentRemoteLink(id,binding),
-              let ticket=board.snapshot.engine.runs.values.lazy.flatMap(\.tickets).first(where:{
-                  $0.memberID == id && $0.processIdentity == link.sessionID && $0.ownerConfirmed == true
-              }) else { return nil }
-        return "(settings=$(\(command) claude-settings \(ticket.workID.uuidString)) && claude --settings \"$settings\")"
-    }
-
-    func assignmentPrompt(_ id:UUID,_ binding:Graph.Binding,batch:Bool=false) -> String? {
-        guard let command=memberCommand(id,binding) else { return nil }
-        let snapshot=board.snapshot
-        guard let state=snapshot.availability[id],let process=state.processIdentity,
-              state.remoteOrderingGap != true,!state.cooldown.active(at:Date()),
-              state.input == .unknown || state.input == .idle else { return nil }
-        let tickets=snapshot.engine.runs.values.flatMap(\.tickets).filter { $0.memberID == id }
-        guard tickets.count == 1,let ticket=tickets.first,ticket.processIdentity == process,
-              ticket.ownerConfirmed == true else { return nil }
-        let work=ticket.workID.uuidString
-        let submission:String
-        if binding.hostID != nil {
-            submission="""
-            Send one JSON object on stdin to \(command) post
-            Include id (fresh UUID), channel \(editor.graph.id), workID, round, ticketID, kind, summary, evidence (array), blocker (boolean), audience and recipients (UUID array). Use audience "members" for explicit recipients or "work" for the current work.
-            """
-        } else {
-            guard let attachment=localRuntime.attachments[id] else { return nil }
-            submission="Follow the post syntax in \(attachment.contract.path) using \(command) post"
-        }
-        let prompt="""
-        Read the current Harbor assignment using this command:
-        \(command) task \(work)
-        Stop if the reply fails or the current ticket differs from \(ticket.id) in round \(ticket.round). Respect approvals. Only perform the assigned work.
-        For each pendingInputIDs entry run \(command) read MESSAGE_UUID and after processing run \(command) ack MESSAGE_UUID.
-        Verify the current ticket again before posting. Use the assigned role, deliveryTargets or repairTarget. Report deliver, check or verdict as assigned, including result and evidence for reviews. Never include secrets.
-        \(submission)
-        Verify ok and check for stale results. Retry an uncertain submission only with the same message ID and content.
-        """
-        guard batch else { return prompt }
-        guard let tool=editor.graph.members.first(where:{ $0.id == id })?.tool,
-              tool.adapter.supportsBatch else { return nil }
-        let quoted=prompt.replacingOccurrences(of:"\n",with:" ").replacingOccurrences(of:"'",with:"'\\''")
-        return "python3 -I \"$HOME/.local/lib/harbor/harbor_batch.py\" \(tool.rawValue) \(work) \(ticket.id) \(command) -- '\(quoted)'"
-    }
-
-    func pendingCommand(_ id:UUID,_ binding:Graph.Binding) -> String? {
-        guard board.snapshot.messages.contains(where:{ $0.deliveries[id].map { $0 != .acknowledged } == true }),
-              let command=memberCommand(id,binding) else { return nil }
-        return command+" pending"
-    }
-
-    private func offerTask(_ id:UUID,_ binding:Graph.Binding) {
-        guard !closed, selectedMember == id, let window=view.window as? MainWindow else { return }
-        synchronizeLocalRuntime()
-        guard let command=memberCommand(id,binding), let state=board.snapshot.availability[id],
-              let process=state.processIdentity, let member=editor.graph.members.first(where:{ $0.id == id }) else { return }
-        let pasteboard=commandPasteboard
-        func copy(_ work:UUID) {
-            pasteboard.clearContents()
-            pasteboard.setString(command+" task "+work.uuidString,forType:.string)
-        }
-        if let ticket=board.snapshot.engine.runs.values.flatMap(\.tickets).first(where:{ $0.memberID == id && $0.processIdentity == process }) {
-            copy(ticket.workID)
-            return
-        }
-        guard let offer=try? board.manualOffer(member:id,process:process,at:Date()),let work=offer.ticket.instructions?.work else {
-            terminalInputFeedback(L("当前没有可手动指派的任务"),in:view)
-            return
-        }
-        let modal=HModal(title:L("确认本次指派"),width:480)
-        let message=state.input == .idle
-            ? String(format:L("成员 %@ 已报告空闲。确认该成员可接收「%@」第 %d 轮任务？"),member.name,work.name,offer.ticket.round)
-            : String(format:L("成员 %@ 的输入状态未知。确认该成员可接收「%@」第 %d 轮任务？"),member.name,work.name,offer.ticket.round)
-        modal.addBody(vWrappedLabel(message,font:.systemFont(ofSize:13),token:"text"))
-        modal.addFootBtn(L("取消"),accept:false)
-        modal.addFootBtn(L("指派并复制读取命令"),style:.primary,accept:true,id:"collaboration-confirm-task")
-        modal.present(kind:"collaboration-manual-task",in:window) { [weak self] accepted in
-            guard accepted, let self, !self.closed, self.selectedMember == id else { return }
-            self.synchronizeLocalRuntime()
-            guard self.memberCommand(id,binding) == command,
-                  self.editor.graph.members.first(where:{ $0.id == id }) == member,
-                  let ticket=try? self.board.confirmManual(offer,at:Date()) else {
-                terminalInputFeedback(L("任务或成员状态已变化，请重新确认"),in:self.view)
-                return
-            }
-            copy(ticket.workID)
-            self.updateCommunicationStatus()
-            self.canvas.needsDisplay=true
-        }
-    }
-
     private func updateMemberChips() {
-        let states=board.snapshot.availability, now=Date()
+        let states=screenStates
         let waiting=permissionMembers(states)
         let icon=waiting.isEmpty ? "user" : "lock"
         if libraryButton?.icon != icon {
@@ -908,69 +505,14 @@ final class CollaborationWorkspace:NSObject {
             libraryButton?.setAccessibilityHelp(help)
         }
         for case let chip as CollaborationMemberChip in members.arrangedSubviews {
-            chip.updateStatus(states[chip.memberID],at:now)
+            chip.updateScreen(states[chip.memberID])
         }
     }
     private func updateCommunicationStatus() {
         updateMemberChips()
-        runControls?.update()
-        guard !closed,let id=selectedMember,let label=communicationStatus else { return }
-        processDeclarationButton?.title=processDeclarations[id] == nil ? L("手动指定当前工具") : L("撤销手动工具确认")
-        let state=board.snapshot.availability[id]
-        pendingCopy?.isEnabled=editor.graph.members.first { $0.id == id }?.binding.flatMap { pendingCommand(id,$0) } != nil
-        let assigned=board.snapshot.engine.runs.values.contains { $0.tickets.contains { $0.memberID == id } }
-        manualTask?.title=assigned ? L("复制任务读取命令") : L("手动指派任务…")
-        copyAssignment?.isEnabled=assigned && editor.graph.members.first(where:{ $0.id == id })?.binding.flatMap { assignmentPrompt(id,$0) } != nil
-        copyBatch?.isEnabled=copyAssignment?.isEnabled == true
-        manualTask?.isEnabled=state?.remoteOrderingGap != true && (assigned || state?.input == .unknown || state?.input == .idle) && state?.cooldown.active(at:Date()) == false &&
-            editor.graph.members.first { $0.id == id }?.binding.flatMap { memberCommand(id,$0) } != nil
-        memberPauseButton?.title=state?.paused == true ? L("恢复成员") : L("暂停成员")
-        memberAvailability?.stringValue=CollaborationMemberAvailability.text(state,at:Date())
-        if runtimeFailure { label.stringValue=L("对讲机 · 本地通道不可用") }
-        else if let binding=editor.graph.members.first(where:{ $0.id == id })?.binding, binding.hostID != nil {
-            let link=currentRemoteLink(id,binding)
-            let connection=link?.state
-            remoteToggle?.title=connection == nil || connection == .closed ? L("连接远端对讲机") : L("断开远端对讲机")
-            remoteCopy?.isEnabled=link?.command != nil
-            remoteClaudeCopy?.isEnabled=remoteClaudeCommand(id,binding) != nil
-            switch connection {
-            case nil: label.stringValue=L("对讲机 · 远端通道待接入")
-            case .connecting: label.stringValue=L("对讲机 · 正在连接远端助手")
-            case .closed: label.stringValue=L("对讲机 · 通道已关闭，请检查远端助手")
-            case .ready:
-                if state?.contractAcknowledged != true { label.stringValue=L("对讲机 · 契约待确认") }
-                else if state?.remoteOrderingGap == true { label.stringValue=L("对讲机 · 远端状态乱序，请重连或重新启动 Claude") }
-                else if state?.agentVerified != true { label.stringValue=L("对讲机 · 契约已确认，输入状态待验证") }
-                else {
-                    switch state?.input {
-                    case .idle: label.stringValue=L("对讲机 · 契约已确认，远端已空闲（不自动输入）")
-                    case .working: label.stringValue=L("对讲机 · 契约已确认，远端工作中")
-                    case .permission: label.stringValue=L("对讲机 · 契约已确认，远端等待权限确认")
-                    case .ended: label.stringValue=L("对讲机 · 契约已确认，远端进程已退出")
-                    default: label.stringValue=L("对讲机 · 契约已确认，远端输入状态待确认")
-                    }
-                }
-            }
+        if let id=selectedMember {
+            memberAvailability?.stringValue=screenStates[id]?.displayText ?? L("计划成员 · 尚未绑定终端")
         }
-        else if localRuntime.attachments[id] == nil { label.stringValue=state?.input == .ended ? L("对讲机 · 连接中断") : L("对讲机 · 等待本地进程") }
-        else if state?.contractAcknowledged == true && state?.agentVerified == true {
-            label.stringValue = L("对讲机 · 契约已确认")
-        } else { label.stringValue=state?.contractAcknowledged == true ? L("对讲机 · 契约已确认，输入状态待验证") : L("对讲机 · 契约待确认") }
-    }
-    private func showCommunicationContract(_ id:UUID) {
-        synchronizeLocalRuntime()
-        guard let window=view.window as? MainWindow else { return }
-        guard let attachment=localRuntime.attachments[id] else { terminalInputFeedback(L("请先启动本地成员；普通 Shell 不会初始化对讲机"),in:view); return }
-        let modal=HModal(title:L("查看协作约束"),width:620)
-        modal.addBody(vWrappedLabel(L("契约版本 1；初始化回执仅确认通信，不代表 Agent 空闲或可以接收任务。"),font:.systemFont(ofSize:12),token:"text2"))
-        modal.addBody(vWrappedLabel(attachment.contractText,font:.monospacedSystemFont(ofSize:12,weight:.regular),token:"text"))
-        let copy=HBtn(L("复制初始化说明"),style:.gray)
-        copy.onTap={ [weak self] in
-            self?.synchronizeLocalRuntime()
-            guard self?.localRuntime.attachments[id] == attachment else { return }
-            NSPasteboard.general.clearContents(); NSPasteboard.general.setString(attachment.introduction,forType:.string)
-        }
-        modal.addBody(copy); modal.addFootBtn(L("关闭"),accept:false); modal.present(kind:"collaboration-contract",in:window) { _ in }
     }
     private func connectionFields(_ member:Graph.Member) {
         let id=member.id,library=try? AgentTermTab.library.read(),profiles=library?.profiles.filter { $0.tool == member.tool } ?? []
@@ -1020,28 +562,11 @@ final class CollaborationWorkspace:NSObject {
             if !models.isEmpty { caption(L("候选由用户配置，未经当前连接验证")) }
         }
         append(button(L("预览生效环境"),id:"collaboration-environment-preview") { [weak self] in self?.previewEnvironment(member,profile:selected) })
-        if member.capabilities.connectionProbe {
-            append(button(L("测试当前连接"),id:"collaboration-connection-test") { [weak self] in self?.testConnection(id) })
-        }
         if !member.launch.modelID.isEmpty {
             do { _=try member.launch.environment(inherited:ProcessInfo.processInfo.environment,profile:selected?.variables ?? [],secret:{ _ in "<Vault>" }) }
             catch CollaborationError.modelConflict { caption(L("模型参数与环境变量或额外参数冲突，请选择一种来源")) }
             catch {}
         }
-    }
-    private func testConnection(_ memberID:UUID) {
-        guard let window=view.window as? MainWindow else { return }
-        let modal=HModal(title:L("测试当前连接"),width:620)
-        let test=AgentConnectionTestView(prepare:{ [weak self] in
-            guard let self,let member=self.editor.graph.members.first(where:{ $0.id==memberID }) else { throw CollaborationError.invalidConfiguration }
-            let profile=member.launch.profileID != nil ? try AgentTermTab.library.read().profile(member.launch.profileID,tool:member.tool) : nil
-            let request=try AgentConnectionRequest.prepare(tool:member.tool,configuration:member.launch,inherited:AgentTermTab.inheritedEnvironment,profile:profile?.variables,secret:AgentTermTab.credential)
-            return (request,{ [weak self] in
-                guard self?.editor.graph.members.first(where:{ $0.id==memberID })?.launch==member.launch else { return false }
-                return member.launch.profileID==nil || (try? AgentTermTab.library.read().profile(member.launch.profileID,tool:member.tool))==profile
-            })
-        },onResize:{ [weak modal] in modal?.refitToContent() })
-        modal.addBody(test.view);modal.addFootBtn(L("关闭"),accept:false);modal.present(kind:"agent-connection-test",in:window) { _ in test.cancel() }
     }
     private func previewEnvironment(_ member:Graph.Member,profile:AgentConnectionProfile?) {
         guard let window=view.window as? MainWindow else { return }
@@ -1097,7 +622,6 @@ final class CollaborationWorkspace:NSObject {
         guard let window=view.window as? MainWindow,let member=editor.graph.members.first(where:{ $0.id == id }),member.binding == nil else { throw AgentLaunchError.invalidArguments }
         let plan=try AgentTermTab.plan(tool:member.tool,configuration:member.launch)
         let leaf=AgentTermTab(channel:editor.graph.id,member:member),tab=WsTab(leaf:leaf)
-        if let helperExecutable { leaf.hookExecutable=helperExecutable.path }
         var next=editor.graph
         guard let i=next.members.firstIndex(where:{ $0.id == id }) else { throw CollaborationError.invalidGraph }
         next.members[i].binding = .init(tabID:tab.id,paneID:leaf.wsLeafId)
@@ -1109,15 +633,15 @@ final class CollaborationWorkspace:NSObject {
         let member=Graph.Member(name:L("新成员")); change { $0.members.append(member) }
         if editor.graph.members.contains(where:{ $0.id == member.id }) { showMember(member.id) }
     }
-    private func permissionMembers(_ states:[UUID:AgentAvailability]) -> [Graph.Member] {
+    private func permissionMembers(_ states:[UUID:AgentScreenState]) -> [Graph.Member] {
         editor.graph.members.filter { member in
             guard member.binding != nil, let state=states[member.id] else { return false }
-            return state.connected && state.input == .permission
+            return state == .permission
         }
     }
     func memberMenu() -> NSMenu {
         let menu=NSMenu(); menu.addItem(withTitle:L("新建成员"),action:#selector(libraryNew),keyEquivalent:"").target=self
-        let waiting=permissionMembers(board.snapshot.availability)
+        let waiting=permissionMembers(screenStates)
         if !waiting.isEmpty {
             menu.addItem(.separator())
             for member in waiting {
@@ -1137,7 +661,7 @@ final class CollaborationWorkspace:NSObject {
     }
     @objc private func libraryPermission(_ item:NSMenuItem) {
         guard let id=item.representedObject as? UUID,
-              let binding=permissionMembers(board.snapshot.availability).first(where:{ $0.id == id })?.binding else { return }
+              let binding=permissionMembers(screenStates).first(where:{ $0.id == id })?.binding else { return }
         focusMemberTerminal(id,binding)
     }
     @objc private func libraryNew() { addMember() }

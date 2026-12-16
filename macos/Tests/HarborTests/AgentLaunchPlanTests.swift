@@ -7,7 +7,7 @@ final class AgentLaunchPlanTests:XCTestCase {
         var names=Set<String>(),operations=Set<String>()
         for tool in CollaborationGraph.Tool.allCases {
             for name in tool.processNames { XCTAssertTrue(names.insert(name.lowercased()).inserted,name) }
-            XCTAssertEqual(tool.adapter.supportsBatch,[.codex,.opencode,.codebuddy].contains(tool))
+            XCTAssertEqual(tool.adapter.legacyBatchOperationAvailable,[.codex,.opencode,.codebuddy].contains(tool))
             if let operation=tool.adapter.batchOperation {
                 XCTAssertTrue(operations.insert(operation.rawValue).inserted)
                 XCTAssertEqual(operation.batchTool,tool)
@@ -25,7 +25,7 @@ final class AgentLaunchPlanTests:XCTestCase {
             let local=tool.capabilities(remote:false),remote=tool.capabilities(remote:true)
             XCTAssertFalse(remote.automaticInput)
             XCTAssertFalse(remote.connectionProbe)
-            XCTAssertEqual(local.automaticInput,tool == .claude)
+            XCTAssertFalse(local.automaticInput)
             XCTAssertEqual(local.connectionProbe,[.claude,.codex,.gemini].contains(tool))
             XCTAssertEqual(local.modelFlag,[.claude,.codex,.gemini,.opencode,.codebuddy].contains(tool))
         }
