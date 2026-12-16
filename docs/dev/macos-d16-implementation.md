@@ -1,3 +1,7 @@
+# FR-07 RemoteApp 回退复验
+
+2026-12-17，排队或等待弹窗关闭时，后续 READY、APP_STARTED 或 EXEC_FAILED 取消尚未执行的完整桌面回退。六种受控事件顺序修复前均失败，修复后通过。回退、启动器和窗口共 69 项，含补跑的 Go Helper 目录样本，68 项通过。动态呈现未通过。当前会话找不到内建屏，主屏 60Hz、低电量开启，单次提交计数为 64（预期 65），实际呈现回调为零。原因待查，Windows 联验仍待完成。
+
 # Mac 多 Agent 协作 L1
 
 2026-12-16，FR-23 原型追踪表按 L1 计数。新增的 L2 单次授权派发独立记录，见[当前验收](collaboration-e2e.md)。旧 Hook、自动调度、SSH 助手记录仅供追溯。
@@ -305,7 +309,7 @@ Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper �
 | aff152c | 隐藏运行中监控文字 | FR-23 | 终端底栏 | 状态栏降噪 | terminal-monitor-noise.log | AppKit 退出状态回归通过 | 验证通过 |
 | aff152c | 活跃 CLI 协作入口 | FR-23 | 本地进程提示与 SSH 手动绑定 | 条件入口 | AgentCollaborationEntryTests、AgentLaunchPlanTests | 前台与多候选替身回归通过，九款 CLI 本机和 SSH 版本命令通过，详见[验收范围](collaboration-e2e.md) | 验证通过 |
 | 7510300 | 独立桌面与 RAIL | FR-07 | RemoteAppWindows | 规格 | RemoteAppLiveTests | 三应用、600 秒通过 | 验证通过 |
-| 7510300 | L1 至 L3 降级 | FR-07 | 发布引导与桌面回退 | 规格 | RemoteAppFallbackTests | Helper 目录待 Windows 联验 | 实现中 |
+| 7510300 | L1 至 L3 降级 | FR-07 | 发布引导与桌面回退，延迟期间收到就绪或启动结果时取消回退 | 规格 | RemoteAppFallbackTests 6 项通过，Go Helper 目录样本互通通过 | Helper 目录待 Windows 联验 | 实现中 |
 | 2353640 | 键鼠透传与激活 | FR-07 | RemoteAppCanvasView | 键盘透传 | RemoteAppLiveTests | 计算器键鼠通过 | 验证通过 |
 | 2353640 | 无缝窗口管理 | FR-07 | 窗口关系与移动 | 多窗口 | RemoteAppWindowTests | 跨屏及 Dock 待验 | 实现中 |
 | d830d5e | 紧凑工具栏布局 | FR-07 | 分组控件 | 紧凑规格 | RemoteDesktopControlsTests、DesktopFileTransferTests | 560 点长路由与四按钮间距通过，VNC 连接后六主题 900/1440 点 2× 截图通过 | 验证通过 |

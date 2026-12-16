@@ -4,6 +4,22 @@ import XCTest
 @testable import Harbor
 
 final class RemoteAppFallbackTests: XCTestCase {
+    func testReadinessOrLaunchResultSupersedesPendingDesktopSwitch() {
+        for stage in [HB_RD_RAIL_READY, HB_RD_RAIL_APP_STARTED, HB_RD_RAIL_EXEC_FAILED] {
+            for modal in [false,true] {
+                var blocked = modal, actions: [() -> Void] = []
+                let controller = RemoteAppFallbackController(schedule:{ actions.append($0) },
+                    isCurrent:{ true },blocked:{ blocked },fallback:{ _ in XCTFail("Stale desktop switch") })
+                send(controller,key:"desktop_not_ready")
+                XCTAssertEqual(actions.count,1)
+                if modal { actions.removeFirst()() }
+                send(controller,key:"",stage:stage)
+                blocked = false
+                controller.modalDismissed()
+                actions.forEach { $0() }
+            }
+        }
+    }
     func testDisconnectOnlyFallsBackBetweenNegotiationAndReadiness() {
         var connected = hb_rd_event(); connected.type = HB_RD_EV_CONNECTED
         var lost = hb_rd_event(); lost.type = HB_RD_EV_ERROR; lost.code = Int32(HB_RD_ERR_DISCONNECTED.rawValue)
