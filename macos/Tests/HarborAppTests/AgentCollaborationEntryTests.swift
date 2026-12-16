@@ -7,6 +7,7 @@ import XCTest
 @testable import Harbor
 
 final class AgentCollaborationEntryTests:AppControllerTestCase {
+    func testAGYSSHChecksPlaceholderAndCompletion() throws { try replaySSH(.agy) }
     func testCodeBuddySSHDeliveryChecksEditorAndReceipt() throws { try replaySSH(.codebuddy) }
     func testKiroSSHReceiptRequiresIdleEditor() throws { try replaySSH(.kiro) }
     func testMiMoSSHRejectsConsentAndVerifiesReceipt() throws { try replaySSH(.mimocode) }
@@ -33,6 +34,31 @@ final class AgentCollaborationEntryTests:AppControllerTestCase {
         let idle=head+"› \u{1b}[7m \u{1b}[0mask a question or describe a task ↵\u{1b}[3G"
         func item() throws -> TerminalTaskDelivery {
             try XCTUnwrap(TerminalTaskDelivery(session:s,tool:tool,remote:true,text:"inspect\n\nsample",receipt:id))
+        }
+        if tool == .agy {
+            let bar=String(repeating:"─",count:80)
+            let footer="? for shortcuts    accept-edits · Sample · high"
+            let label="Accept-edits mode: file edits auto-approved (shift+tab to cycle)"
+            func frame(_ edit:String,_ status:String)->String {
+                bar+"\r\n> "+edit+"\r\n"+bar+"\r\n"+status+"\u{1b}[2A\u{1b}[3G"
+            }
+            let hint="\u{1b}[90m"+label+"\u{1b}[0m"
+            screen(frame(hint,"? for shortcuts    accept-edits"))
+            XCTAssertEqual(try item().advance(s),.stopped)
+            screen(frame(label,footer))
+            XCTAssertEqual(try item().advance(s),.stopped)
+            let delivery=try item()
+            screen(frame(hint,footer))
+            XCTAssertEqual(delivery.advance(s),.pasted)
+            screen(frame("inspect\r\n\r\n  sample","accept-edits · Sample · high")+"\u{1b}[9G")
+            XCTAssertEqual(delivery.advance(s),.submitted)
+            let reply="HB-"+id.uuidString+" pass\r\n"
+            screen(reply+frame("","esc to cancel    accept-edits · Sample · high"))
+            XCTAssertEqual(delivery.advance(s),.waiting)
+            screen(reply+frame("",footer))
+            XCTAssertEqual(delivery.advance(s),.received(.pass))
+            XCTAssertEqual(delivery.advance(s),.stopped)
+            return
         }
         if tool == .codebuddy {
             let bar=String(repeating:"─",count:80)
