@@ -29,6 +29,7 @@ final class SSHTab: TermTab, ConnDelegate {
     private var connectedOnce = false
     private var flowHost: HostRec?
     private let startupSnippet = StartupSnippet()
+    var suppressStartupSnippet = false
     private var unattendedRestore:SessionLayout.Pane?
     private var standardRestoreNoticeShown=false
     private let offlineBuffer = OfflineInputBuffer()
@@ -334,7 +335,7 @@ final class SSHTab: TermTab, ConnDelegate {
             if offlineBuffer.entries.isEmpty { term?.offlineInput = nil }
             showRecoveryBanner(connected: true)
         }
-        if conn.allowStartupSnippet,let window = (view.window ?? conn.window) as? MainWindow {
+        if !suppressStartupSnippet,conn.allowStartupSnippet,let window = (view.window ?? conn.window) as? MainWindow {
             startupSnippet.send(hostID: conn.hostId, session: session, in: Vault.shared.vault) { [weak self] id in
                 guard let self else { return }
                 window.sendSnippet(id: id, to: self)

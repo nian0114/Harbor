@@ -270,6 +270,23 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         XCTAssertEqual(before,hb_session_input_generation(ssh.session?.sess))
         XCTAssertEqual(try shellState("after"),initialShell)
         XCTAssertEqual(ssh.session?.inputIdentity,identity)
+        let hostStore=HostStore()
+        hostStore.reload()
+        let saved=try XCTUnwrap(hostStore.hosts.first { $0.id == ids[0] })
+        let standby=CollaborationGraph.Member(name:"Standby")
+        design.change { $0.members.append(standby) }
+        let generation=hb_session_input_generation(session.sess)
+        let otherTab=try design.launchSSHMember(standby.id,host:saved)
+        let other=try XCTUnwrap(otherTab.ws.focusedLeaf as? SSHTab)
+        let ready=Date(timeIntervalSinceNow:12)
+        while (other.onboarding != nil || other.conn.verifiedEndpointIdentity.isEmpty),Date()<ready { pump() }
+        XCTAssertNotNil(other.session)
+        XCTAssertFalse(other.conn.verifiedEndpointIdentity.isEmpty)
+        XCTAssertNotEqual(other.session?.inputIdentity,identity)
+        XCTAssertTrue(other.suppressStartupSnippet)
+        XCTAssertEqual(design.editor.graph.members.first { $0.id==standby.id }?.binding?.paneID,other.wsLeafId)
+        XCTAssertEqual(hb_session_input_generation(session.sess),generation)
+        XCTAssertEqual(try shellState("after-new-terminal"),initialShell)
     }
     func testSceneEditsPersistAcrossSwitchAndDrawerClosesWithoutLosingConfiguration() throws {
         let (_,design)=try design(); try scene(3,design); try press("collaboration-add",design)
