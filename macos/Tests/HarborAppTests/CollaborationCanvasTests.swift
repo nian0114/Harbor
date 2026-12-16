@@ -149,6 +149,8 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         let localTree = home.appendingPathComponent("local tree")
         try FileManager.default.createDirectory(at:localTree,withIntermediateDirectories:false)
         let payload = Data([0,1,2,3,255])
+        let large = Data(repeating:0x7e,count:320*1024)
+        try large.write(to:localTree.appendingPathComponent("large"))
         try payload.write(to:localTree.appendingPathComponent("file bin"))
         let session = try XCTUnwrap(ssh.session)
         let initialGeneration = hb_session_input_generation(session.sess)
@@ -163,7 +165,17 @@ final class CollaborationCanvasTests:AppControllerTestCase {
                     target:SnapshotEndpoint(root:workdir.path,host:ids[0],session:transport),
                     store:SnapshotStore(home.appendingPathComponent("snapshots"),secrets:snapshotTestSecrets()))
                 let plan = try await job.preview()
+                let token = job.store.transferID(job.target.identity,workdir.path+"/large",SnapshotStore.hash(large))
+                let staging = job.store.root.appendingPathComponent("stage-"+token).path
+                let remote = workdir.path+"/.harbor-"+token
+                let checkpoint = SnapshotStore.hash(Data([token,staging,remote,"U"].joined(separator:"\0").utf8))
+                let partial = workdir.appendingPathComponent(".harbor-resume-"+checkpoint)
+                try large.prefix(65536).write(to:partial)
+                try FileManager.default.setAttributes([.posixPermissions:0o600],ofItemAtPath:partial.path)
                 try await job.apply(plan)
+                XCTAssertEqual(job.target.resumedBytes,65536)
+                XCTAssertFalse(FileManager.default.fileExists(atPath:partial.path))
+                XCTAssertEqual(try Data(contentsOf:workdir.appendingPathComponent("large")),large)
                 XCTAssertEqual(try Data(contentsOf:workdir.appendingPathComponent("file bin")),payload)
                 let undo = try await job.preview(undo:true)
                 try await job.apply(undo)
