@@ -126,6 +126,13 @@ public struct CollaborationEngine: Codable, Equatable {
             return vote(run.verdicts.filter { judges.contains($0.memberID) },work.policy)
         }
     }
+    mutating func submitTerminal(_ result:Result,work:CollaborationGraph.Work) throws {
+        runs[work.id]?.results.append(result)
+        if work.kind == .execution || work.kind == .audit {
+            runs[work.id]?.executors=work.assignments.filter { $0.duty == .participant }.map(\.memberID)
+        }
+        try evaluate(work.id)
+    }
     /// No automatic action can turn a human gate into a pass.
     public mutating func evaluate(_ workID:UUID) throws {
         guard let work = graph.work(workID),var run = runs[workID] else { throw CollaborationError.invalidGraph }

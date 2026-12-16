@@ -672,6 +672,22 @@ public final class CollaborationBoard {
             snapshot.availability[expected.id]=availability;snapshot.engine.reconcile(availability:snapshot.availability,at:now)
         }
     }
+    public func recordTerminalResult(graph:CollaborationGraph,workID:UUID,round:Int,member:UUID,
+                                     receipt:UUID,verdict:CollaborationEngine.Verdict) throws {
+        lock.lock();defer { lock.unlock() }
+        guard state.engine.graph==graph,state.availability[member]?.paused != true,
+              graph.members.contains(where:{ $0.id==member && $0.binding != nil }),
+              let work=graph.work(workID),let run=state.engine.runs[workID],run.round==round,
+              run.phase == .waiting || run.phase == .running,run.tickets.isEmpty,
+              graph.upstream(workID).allSatisfy({ state.engine.runs[$0]?.phase == .passed }),
+              work.assignments.contains(where:{ $0.memberID==member && $0.duty == .participant }),
+              !run.results.contains(where:{ $0.memberID==member }) else { throw CollaborationError.staleRound }
+        try commit { snapshot in
+            let result=CollaborationEngine.Result(memberID:member,messageID:receipt,verdict:verdict,
+                evidence:["terminal/"+receipt.uuidString],blocker:verdict == .blocked)
+            try snapshot.engine.submitTerminal(result,work:work)
+        }
+    }
     public func updateGraph(_ graph:CollaborationGraph) throws {
         lock.lock(); defer { lock.unlock() }
         let changed = Set(graph.members.filter { member in

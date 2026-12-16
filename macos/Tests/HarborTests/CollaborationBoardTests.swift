@@ -3,6 +3,33 @@ import XCTest
 @testable import HarborKit
 
 final class CollaborationBoardTests:XCTestCase {
+    func testTerminalResultsJoinAndReworkWithoutTerminalText() throws {
+        var (graph,_,board,_)=try fixture()
+        let job=graph.works[0],a=graph.members[0],b=graph.members[1]
+        var review=CollaborationGraph.Work(name:"Review",kind:.review)
+        review.reworkTarget=job.id
+        review.assignments=[.init(memberID:graph.members[2].id)]
+        graph.works.append(review)
+        try graph.connect(.init(from:job.id,to:review.id))
+        try board.updateGraph(graph)
+        func result(_ work:CollaborationGraph.Work,_ index:Int,_ verdict:CollaborationEngine.Verdict) throws {
+            try board.recordTerminalResult(graph:graph,workID:work.id,round:1,member:graph.members[index].id,
+                                           receipt:UUID(),verdict:verdict)
+        }
+        try board.setPaused(member:a,paused:true,at:now)
+        XCTAssertThrowsError(try result(job,0,.pass))
+        try board.setPaused(member:a,paused:false,at:now)
+        try result(job,0,.pass)
+        XCTAssertThrowsError(try result(job,0,.pass))
+        XCTAssertThrowsError(try result(review,2,.pass))
+        try result(job,1,.pass)
+        XCTAssertEqual(board.snapshot.engine.runs[job.id]?.phase,.passed)
+        try result(review,2,.fail)
+        XCTAssertEqual(board.snapshot.engine.runs[job.id]?.round,2)
+        XCTAssertThrowsError(try result(job,1,.pass))
+        try board.recordTerminalResult(graph:graph,workID:job.id,round:2,member:b.id,receipt:UUID(),verdict:.blocked)
+        XCTAssertEqual(board.snapshot.engine.runs[job.id]?.humanReason,.blocker)
+    }
     func testReadTicketIsNotResentWhileWaitingForDelivery() throws {
         let (graph,_,board,credentials) = try fixture()
         let id = graph.members[0].id, process = credentials[0].processIdentity
