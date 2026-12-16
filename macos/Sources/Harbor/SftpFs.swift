@@ -149,6 +149,10 @@ final class LocalFs: Fs {
     }
 
     override func list(_ dir: String, _ cb: @escaping (FsRes) -> Void) {
+        list(dir,strict:false,cb)
+    }
+
+    func list(_ dir: String, strict: Bool, _ cb: @escaping (FsRes) -> Void) {
         submit({
             var r = FsRes()
             guard let names = try? FileManager.default
@@ -156,7 +160,10 @@ final class LocalFs: Fs {
             for n in names {
                 let p = SftpKit.pathJoin(dir, n)
                 var st = Darwin.stat()
-                guard lstat(p, &st) == 0 else { continue }
+                guard lstat(p, &st) == 0 else {
+                    if strict { return Self.err(p) }
+                    continue
+                }
                 var e = Self.entry(p, st)
                 e = FsEntry(name: n, path: e.path, size: e.size,
                             mtime: e.mtime, mode: e.mode,

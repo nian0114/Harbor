@@ -99,6 +99,7 @@ final class SnapshotEndpoint {
 
     @MainActor func checkParents(_ path: String) async throws {
         guard let base = try await stat(root), base.isDir, !base.isLink else { throw SnapshotFailure.unsafePath }
+        if path.dropFirst(root.count+1).contains("/") == false { return }
         var dir = root
         for name in path.dropFirst(root.count+1).components(separatedBy:"/").dropLast() {
             dir += "/" + name
@@ -131,6 +132,7 @@ final class SnapshotEndpoint {
               session != nil || (!store.root.resolvingSymlinksInPath().path.hasPrefix(resolved+"/")
                                   && store.root.resolvingSymlinksInPath().path != resolved),
               let dir = try await stat(root), dir.isDir, !dir.isLink else { throw SnapshotFailure.unsafePath }
+        guard canonical.isEmpty || canonical == resolved else { throw SnapshotFailure.changed }
         canonical = resolved
         let path = root+"/.harborignore"
         guard let e = try await stat(path) else { return [] }
@@ -145,7 +147,8 @@ final class SnapshotEndpoint {
         while let rel = queue.popLast() {
             try Task.checkCancellation()
             let dir = root + (rel.isEmpty ? "" : "/"+rel)
-            let listing = try await request({ hb_sftp_list($0,dir) },{ local.list(dir,$0) })
+            try await checkParents(dir+"/child")
+            let listing = try await request({ hb_sftp_list($0,dir) },{ local.list(dir,strict:true,$0) })
             guard listing.ok else { throw SnapshotFailure.unavailable }
             var seen = Set<String>()
             for item in listing.entries {
