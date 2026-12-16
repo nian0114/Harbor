@@ -1,3 +1,9 @@
+# Mac 多 Agent 协作 L1
+
+2026-12-16，Mac 6e573d59。控制器筛选 Collaboration 和 WorkspaceBoardRuntimeTests 共 36 项通过，包括隔离 sshd、权限提示、模拟 429、复制任务和 PTY 输入计数。另有 68 项 Swift 回归通过。未逐款联验真实订阅。
+
+以下涉及自动化的内容均为已下线的历史方案，不作为当前接口或验收要求。
+
 # 多 Agent 协作端到端验收
 
 ## 第三阶段双端验收矩阵（未通过）
