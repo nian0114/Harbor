@@ -41,7 +41,13 @@ final class Session {
             return .init(sessionID:inputIdentity,pid:info.pid,birth:info.birth,name:name,isShell:info.is_shell)
         }
     }
-    var foregroundAgentProcess:AgentProcessObservation? { AgentProcessObservation.uniqueAgent(in:foregroundProcesses) }
+    private var launchedTool:CollaborationGraph.Tool?
+    var foregroundAgentProcess:AgentProcessObservation? {
+        AgentProcessObservation.foregroundAgent(in:foregroundProcesses,launched:launchedTool) { value in
+            guard let pid=pid_t(exactly:value) else { return false }
+            return getsid(pid)==pid
+        }
+    }
     private var requestedLocalHints=false
     private(set) var commandHints:[String]=[]
 
@@ -72,6 +78,7 @@ final class Session {
     }
 
     init(program:AgentLaunchPlan,rows:Int32,cols:Int32,scrollback:Int32,reuse:OpaquePointer? = nil) {
+        launchedTool=program.tool
         var options=hb_pty_opts(); options.rows=rows; options.cols=cols
         let arguments=program.arguments.map { strdup($0)! },variables=program.environment.sorted { $0.key < $1.key }.map { strdup($0.key+"="+$0.value)! }
         let cwd=strdup(program.directory)!

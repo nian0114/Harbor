@@ -2,6 +2,23 @@ import XCTest
 @testable import HarborKit
 
 final class AgentProcessObservationTests:XCTestCase {
+    func testNodeAttributionRequiresDirectPresetAndSessionLeader() throws {
+        let session=UUID()
+        let node=try XCTUnwrap(AgentProcessObservation(sessionID:session,pid:11,birth:1,name:"node"))
+        let child=try XCTUnwrap(AgentProcessObservation(sessionID:session,pid:12,birth:2,name:"node"))
+        let cli=try XCTUnwrap(AgentProcessObservation(sessionID:session,pid:13,birth:3,name:"claude"))
+        for tool:CollaborationGraph.Tool in [.qoder,.qoderCN,.codebuddy] {
+            let found=AgentProcessObservation.foregroundAgent(in:[node,child],launched:tool) { $0==11 }
+            XCTAssertEqual(found?.suggestedTool,tool)
+            XCTAssertEqual(found?.identity,node.identity)
+            XCTAssertNil(AgentProcessObservation.foregroundAgent(in:[node],launched:tool) { _ in false })
+            XCTAssertNil(AgentProcessObservation.foregroundAgent(in:[node,cli],launched:tool) { _ in true })
+        }
+        for tool:CollaborationGraph.Tool? in [nil,.custom,.codex] {
+            XCTAssertNil(AgentProcessObservation.foregroundAgent(in:[node],launched:tool) { _ in true })
+        }
+        XCTAssertNil(node.suggestedTool)
+    }
     func testPackagedTUIProcessNamesDoNotIdentifyGenericRuntimes() throws {
         let session=UUID()
         let observations=try ["node","opencode.exe",".mimocode","runtime-info-darwin-arm64"].enumerated().map {
