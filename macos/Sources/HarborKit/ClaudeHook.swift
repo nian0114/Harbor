@@ -4,7 +4,7 @@ import Darwin
 /// Only these fields cross the local socket. Hook stdin may include prompts,
 /// tool arguments, answers and transcript paths.
 struct ClaudeHookEvent: Codable {
-    enum Kind: String, Codable { case start, working, toolActivity, permission, idle, notification, unknown, completed, rateLimit, ended }
+    typealias Kind = AgentLifecycleEvent
     let session: String
     let kind: Kind
 
@@ -201,31 +201,12 @@ public final class ClaudeHook {
             }
         }
         guard input != .ended else { return }
-        switch event.kind {
-        case .start, .notification:
-            // A repeated SessionStart (e.g. compaction) cannot resolve a pending prompt.
-            if input == .idle { input = .unknown }
-        case .unknown: input = .unknown
-        case .completed:
-            guard input != .permission else { return }
-            if input == .working { completedAt = Date() }
-            input = .unknown
-        case .working:
-            limitedThisTurn = false
-            input = .working
-        case .toolActivity:
-            if !limitedThisTurn { input = .working }
-        case .permission: input = .permission
-        case .ended: input = .ended
-        case .idle:
-            // An idle notification is useful only briefly, never while
-            // a permission dialog is pending, and never while multiple
-            // foreground candidates make the input target ambiguous.
-            guard !ambiguous, input == .unknown else { return }
-            input = .idle
+        if event.kind == .working { limitedThisTurn = false }
+        if event.kind == .completed && input == .working { completedAt = Date() }
+        let next=event.kind.transition(from:input,ambiguous:ambiguous,suppressToolActivity:limitedThisTurn)
+        if next == .idle && input != .idle {
             idleUntil = ProcessInfo.processInfo.systemUptime + 3
-        case .rateLimit:
-            input = .unknown
         }
+        input=next
     }
 }
