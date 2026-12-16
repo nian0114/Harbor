@@ -19,8 +19,19 @@ final class BoardSocketTests:XCTestCase {
         }
         try assertBatchLimits(app:app,path:path,tool:.codebuddy)
     }
-    private func assertBatchLimits(app:String,path:String,tool:CollaborationGraph.Tool) throws {
-        let h=try Harness(tool:tool)
+    func testCodexHandoffToOpenCode() throws { try mixedHandoff(.codex) }
+    func testCodeBuddyHandoffToOpenCode() throws { try mixedHandoff(.codebuddy) }
+
+    private func mixedHandoff(_ tool:CollaborationGraph.Tool) throws {
+        let env=ProcessInfo.processInfo.environment
+        guard let app=env["HARBOR_TEST_EXECUTABLE"],let backup=env["HARBOR_TEST_OPENCODE_PATH"],
+              let path=env["HARBOR_TEST_"+tool.rawValue.uppercased()+"_PATH"] else {
+            throw XCTSkip("Set CLI test paths and HARBOR_TEST_EXECUTABLE")
+        }
+        try assertBatchLimits(app:app,path:path,tool:tool,openCode:backup)
+    }
+    private func assertBatchLimits(app:String,path:String,tool:CollaborationGraph.Tool,openCode:String?=nil) throws {
+        let h=try Harness(tool:tool,backup:openCode == nil ? .codex : .opencode)
         defer { h.stop() }
         var graph=h.graph
         graph.works[0].concurrency=1
@@ -42,6 +53,7 @@ final class BoardSocketTests:XCTestCase {
         let script=URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("remote/harbor_batch.py")
         for (status,code) in [(401,"invalid_api_key"),(503,"server_error"),(429,"unspecified"),(429,"insufficient_quota"),(429,"rate_limit_exceeded")] {
+            if openCode != nil && code != "rate_limit_exceeded" { continue }
             if tool == .codex && code == "unspecified" { continue }
             let server=try LoopbackHTTPServer { _ in
                 .init(status:status,json:"{\"error\":{\"message\":\"\(code)\",\"type\":\"\(code)\",\"code\":\"\(code)\"}}",headers:["Retry-After":"1"])
@@ -86,6 +98,80 @@ final class BoardSocketTests:XCTestCase {
         let next=try claim(backup)
         XCTAssertEqual(next.round,ticket.round)
         XCTAssertEqual(next.workID,ticket.workID)
+        if let openCode {
+            XCTAssertNotEqual(next.id,ticket.id)
+            try finishWithOpenCode(h,app:app,path:openCode,script:script,ticket:next)
+        }
+    }
+    private func finishWithOpenCode(_ h:Harness,app:String,path:String,script:URL,
+                                    ticket:CollaborationEngine.Ticket) throws {
+        let id=UUID()
+        let board="./board"
+        let program="""
+        #!/bin/sh
+        exec "$TEST_APP" board --socket "$TEST_SOCKET" --credential "$TEST_FILE" "$@"
+        """
+        let helper=h.root.appendingPathComponent("board")
+        try program.write(to:helper,atomically:true,encoding:.utf8)
+        try FileManager.default.setAttributes([.posixPermissions:0o700],ofItemAtPath:helper.path)
+        let server=try LoopbackHTTPServer { request in
+            guard let body=try? JSONSerialization.jsonObject(with:request.body) as? [String:Any],
+                  let messages=body["messages"] as? [[String:Any]] else { return .init(status:400) }
+            let tools=messages.filter { $0["role"] as? String == "tool" }
+            let commands=[
+                "\(board) task \(ticket.workID)",
+                "printf '%s\\n' 'def double(n):' '    return n * 2' > arithmetic.py && python3 -c 'from arithmetic import double; assert double(-7) == -14; print(\"TEST_OK\")'",
+                "\(board) post --id \(id) --work \(ticket.workID) --round \(ticket.round) --kind deliver --ticket \(ticket.id) --summary 'double verified' --to work"
+            ]
+            let step=tools.count
+            let output=tools.last?["content"] as? String ?? ""
+            let ready=step == 0 || (step == 1 && output.lowercased().contains(ticket.id.uuidString.lowercased())) ||
+                (step == 2 && output.contains("TEST_OK"))
+            let call=body["tools"] != nil && ready && step < commands.count
+            var delta:[String:Any]=["role":"assistant","content":"Done"]
+            if call {
+                let input=["command":commands[step],"description":"Check the assigned work"]
+                guard let data=try? JSONEncoder().encode(input) else { return .init(status:500) }
+                let function=["name":"bash","arguments":String(decoding:data,as:UTF8.self)]
+                let invocation:[String:Any]=["index":0,"id":"call_\(step)","type":"function","function":function]
+                delta=["role":"assistant","tool_calls":[invocation]]
+            }
+            var stream=""
+            for final in [false,true] {
+                var choice:[String:Any]=["index":0,"delta":final ? [:] : delta]
+                if final { choice["finish_reason"]=call ? "tool_calls" : "stop" }
+                let chunk:[String:Any]=["object":"chat.completion.chunk","id":"fixture","created":1234567890,"model":"model","choices":[choice]]
+                guard let data=try? JSONSerialization.data(withJSONObject:chunk) else { return .init(status:500) }
+                stream+="data: "+String(decoding:data,as:UTF8.self)+"\n\n"
+            }
+            return .init(headers:["Content-Type":"text/event-stream"],body:Data((stream+"data: [DONE]\n\n").utf8))
+        }
+        defer { server.stop() }
+        let config="""
+        {"enabled_providers":["fixture"],"provider":{"fixture":{"npm":"@ai-sdk/openai-compatible","name":"Fixture","options":{"baseURL":"\(server.baseURL)/v1","apiKey":"local-fixture"},"models":{"model":{"name":"model"}}}}}
+        """
+        let child=Process()
+        child.currentDirectoryURL=h.root
+        child.environment=["HOME":h.root.path,"PATH":path,"TEST_APP":app,"TEST_SOCKET":h.path,"TEST_FILE":h.files[1].path,
+                           "OPENCODE_DISABLE_MODELS_FETCH":"true","OPENCODE_DISABLE_AUTOUPDATE":"true","OPENCODE_CONFIG_CONTENT":config]
+        child.executableURL=URL(fileURLWithPath:"/usr/bin/python3")
+        child.arguments=["-I",script.path,"opencode",ticket.workID.uuidString,ticket.id.uuidString,board,
+                         "--","--model","fixture/model","Read the ticket, implement double, verify and deliver."]
+        child.standardInput=FileHandle.nullDevice
+        child.standardOutput=FileHandle.nullDevice
+        try child.run()
+        child.waitUntilExit()
+        XCTAssertEqual(child.terminationStatus,0)
+        XCTAssertEqual(try String(contentsOf:h.root.appendingPathComponent("arithmetic.py"),encoding:.utf8),
+                       "def double(n):\n    return n * 2\n")
+        let message=try XCTUnwrap(h.board.snapshot.messages.first)
+        XCTAssertEqual(message.id,id)
+        XCTAssertEqual(message.sender,h.credentials[1].memberID)
+        XCTAssertEqual(message.round,ticket.round)
+        XCTAssertFalse(message.stale)
+        XCTAssertEqual(h.board.snapshot.engine.runs[ticket.workID]?.phase,.passed)
+        try h.board.acknowledge(id,credential:h.credentials[0])
+        XCTAssertEqual(h.board.snapshot.messages.first?.deliveries[h.credentials[0].memberID],.acknowledged)
     }
     func testSSHCloseInterruptsPartialGreeting() throws {
         let h=try Harness()
@@ -114,12 +200,13 @@ final class BoardSocketTests:XCTestCase {
     private final class Harness {
         let root:URL,graph:CollaborationGraph,board:CollaborationBoard,rpc:BoardRPC,socket = BoardSocket()
         let credentials:[CollaborationBoard.Credential],files:[URL],path:String
-        init(tool:CollaborationGraph.Tool = .codex) throws {
+        init(tool:CollaborationGraph.Tool = .codex,backup:CollaborationGraph.Tool = .codex) throws {
             let runtimeRoot = URL(fileURLWithPath:"/tmp/hbbs-"+String(UUID().uuidString.prefix(12))); root = runtimeRoot
             try FileManager.default.createDirectory(at:runtimeRoot,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
             var design = CollaborationGraph()
             design.members = (0..<2).map { .init(name:"Member \($0)",binding:.init(tabID:UUID(),paneID:UUID())) }
             design.members[0].tool=tool
+            design.members[1].tool=backup
             var work = CollaborationGraph.Work(name:"Implementation")
             work.assignments = design.members.map { .init(memberID:$0.id,prompt:"Role \($0.name)") }; design.works = [work]; graph = design
             let owner = try CollaborationBoard(directory:runtimeRoot.appendingPathComponent("state"),initialGraph:design); board = owner
