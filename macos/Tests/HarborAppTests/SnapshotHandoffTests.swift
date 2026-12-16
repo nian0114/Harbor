@@ -12,6 +12,41 @@ func snapshotTestSecrets() -> LocalSecretStore {
 }
 
 final class SnapshotHandoffTests: XCTestCase {
+    @MainActor func testReceiverRecoveryAfterSourceRemovalRechecksIdentityRulesAndEdits() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let a = root.appendingPathComponent("a"), b = root.appendingPathComponent("b")
+        for dir in [a,b] { try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true) }
+        let cache = root.appendingPathComponent("store"), secrets = snapshotTestSecrets()
+        let file = b.appendingPathComponent("file"), rules = b.appendingPathComponent(".harborignore")
+        try Data("copy".utf8).write(to:a.appendingPathComponent("file"))
+        do {
+            let job = try SnapshotHandoff(source:SnapshotEndpoint(root:a.path),target:SnapshotEndpoint(root:b.path),
+                                          store:SnapshotStore(cache,secrets:secrets))
+            try await job.apply(job.preview())
+        }
+        try FileManager.default.removeItem(at:a)
+        let store = try SnapshotStore(cache,secrets:secrets)
+        XCTAssertTrue(try SnapshotHandoff.recoveries(store:store,host:"other").isEmpty)
+        let record = try XCTUnwrap(SnapshotHandoff.recoveries(store:store,host:"").first)
+        let wrong = try SnapshotHandoff(recovery:record,target:SnapshotEndpoint(root:root.path),store:store)
+        do { _ = try await wrong.preview(); XCTFail() } catch SnapshotFailure.changed {}
+        let job = try SnapshotHandoff(recovery:record,target:SnapshotEndpoint(root:b.path),store:store)
+        let plan = try await job.preview()
+        try Data("file".utf8).write(to:rules)
+        do { try await job.apply(plan); XCTFail() } catch SnapshotFailure.changed {}
+        try FileManager.default.removeItem(at:rules)
+        try Data("edited".utf8).write(to:file)
+        do { try await job.apply(plan); XCTFail() } catch SnapshotFailure.changed {}
+        do { _ = try await job.preview(); XCTFail() } catch SnapshotFailure.changed {}
+        XCTAssertEqual(try Data(contentsOf:file),Data("edited".utf8))
+        try Data("copy".utf8).write(to:file)
+        try await job.apply(job.preview())
+        XCTAssertFalse(FileManager.default.fileExists(atPath:file.path))
+        XCTAssertTrue(try SnapshotHandoff.recoveries(store:store,host:"").isEmpty)
+        do { _ = try await job.preview(); XCTFail() } catch SnapshotFailure.changed {}
+    }
+
     @MainActor func testRetryAfterPartialWritePreservesOriginalRollbackAcrossReopen() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:root) }

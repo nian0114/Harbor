@@ -387,7 +387,7 @@ final class CollaborationWorkspace:NSObject {
         }
         modal.present(kind:"collaboration-prompt-delete",in:window) { [weak self] accepted in if accepted { self?.rebuildInspector() } }
     }
-    @MainActor private func handoff(_ id: UUID, label: NSTextField, work: Graph.Work? = nil) {
+    @MainActor private func handoff(_ id: UUID, label: NSTextField, work: Graph.Work? = nil, recover: Bool = false) {
         guard let window = view.window else { return }
         let initial = editor.graph
         func item(_ member: Graph.Member) -> SnapshotPanel.Member? {
@@ -425,6 +425,7 @@ final class CollaborationWorkspace:NSObject {
         }
         let panel=SnapshotPanel(source:source,targets:candidates.map { $0.1 },window:window,tasks:tasks,pasteboard:commandPasteboard) { [weak label] text in label?.stringValue = text }
         if let snapshotStoreFactory { panel.makeStore = snapshotStoreFactory }
+        if recover { Task { await panel.presentRecovery() }; return }
         if let work {
             guard tasks.count == 1,source.valid() else { label.stringValue=L("任务已变化，未转交"); return }
             panel.reassign = { [weak self] index in
@@ -532,6 +533,9 @@ final class CollaborationWorkspace:NSObject {
             let label = vWrappedLabel("",font:.systemFont(ofSize:12),token:"text2")
             append(button(L("交接工作区"),id:"collaboration-handoff") { [weak self] in
                 Task { @MainActor in self?.handoff(id,label:label) }
+            })
+            append(button(L("恢复工作区"),id:"collaboration-recover") { [weak self] in
+                Task { @MainActor in self?.handoff(id,label:label,recover:true) }
             })
             append(label)
         }
