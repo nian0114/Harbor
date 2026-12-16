@@ -98,7 +98,8 @@ import HarborKit
     private func prepare(_ member: Member) async {
         status(L("正在校验工作区…"))
         do {
-            let store = try SnapshotStore(Vault.shared.dataDir.appendingPathComponent("workspace-snapshots"))
+            let directory = Vault.shared.dataDir.appendingPathComponent("workspace-snapshots")
+            let store = try await Task.detached { try SnapshotStore(directory) }.value
             let left = try await endpoint(source,from.stringValue)
             let right = try await endpoint(member,to.stringValue)
             let job = SnapshotHandoff(source:left,target:right,store:store)

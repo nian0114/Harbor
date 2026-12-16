@@ -18,7 +18,7 @@ final class SnapshotHandoffTests: XCTestCase {
         let data = Data("old workspace contents".utf8), secrets = snapshotTestSecrets()
         let digest = SnapshotStore.hash(data), file = dir.appendingPathComponent(digest)
         let manifest = dir.appendingPathComponent(digest+".json")
-        let history = Data(#"{"base":{"private.txt":{"mode":420}}}"#.utf8)
+        let history = Data(#"{"base":{"private.txt":{"mode":420,"digest":"\#(digest)"}}}"#.utf8)
         try data.write(to:file)
         try history.write(to:manifest)
         do {
@@ -31,7 +31,11 @@ final class SnapshotHandoffTests: XCTestCase {
             XCTAssertEqual(try store.read(store.save(Data())),Data())
         }
         XCTAssertThrowsError(try SnapshotStore(dir,secrets:snapshotTestSecrets()))
+        let abandoned = dir.appendingPathComponent(UUID().uuidString)
+        try data.write(to:abandoned)
         let reopened = try SnapshotStore(dir,secrets:secrets)
+        XCTAssertFalse(FileManager.default.fileExists(atPath:abandoned.path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath:try reopened.url(SnapshotStore.hash(Data())).path))
         XCTAssertEqual(try reopened.read(digest),data)
         let ciphertext = try Data(contentsOf:file)
         try ciphertext.write(to:manifest)
