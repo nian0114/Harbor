@@ -3,6 +3,19 @@ import XCTest
 @testable import HarborKit
 
 final class CollaborationBoardTests:XCTestCase {
+    func testReadTicketIsNotResentWhileWaitingForDelivery() throws {
+        let (graph,_,board,credentials) = try fixture()
+        let id = graph.members[0].id, process = credentials[0].processIdentity
+        try board.setAutomatic(true)
+        let notice = try XCTUnwrap(board.notice(member:id,process:process,manual:false,alreadySent:[],at:now))
+        guard case .task(let work,let ticket) = notice else { return XCTFail("Missing task") }
+        XCTAssertEqual(try board.task(work,credential:credentials[0]).ticket?.id,ticket)
+        for seconds in [16.0,32,60] {
+            XCTAssertNil(try board.notice(member:id,process:process,manual:false,alreadySent:[notice],
+                                          at:now.addingTimeInterval(seconds)))
+        }
+        XCTAssertEqual(board.snapshot.engine.runs[work]?.tickets.map(\.id),[ticket])
+    }
     private let now = Date(timeIntervalSince1970:1_800_000_000)
     func testManualOfferExpiresAcrossTemporaryInputAndPauseChanges() throws {
         let (graph,_,board,credentials)=try fixture()

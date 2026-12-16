@@ -614,6 +614,7 @@ final class CollaborationWorkspace:NSObject {
             line.withCString { hb_session_queue_notice(session.sess,generation,$0,line.utf8.count-1) }
         }) else { return false }
         sentNotices[attachment.directory,default:[]].insert(notice)
+        // An unfinished ticket is not proof of a missed paste. Never retry PTY input on a timer.
         DispatchQueue.main.asyncAfter(deadline:.now()+0.2) { [weak self,weak leaf,weak session] in
             guard let self,!self.closed,let leaf,let session,session.alive,leaf.session === session,
                   leaf.claudeHook === hook,self.boundLeaf(attachment.binding) === leaf,
