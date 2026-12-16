@@ -274,7 +274,13 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         }
         try exerciseRemoteLimit(claudePath:nil,codexPath:path)
     }
-    private func exerciseRemoteLimit(claudePath:String?,codexPath:String?) throws {
+    func testRemoteOpenCodeRetryAfter() throws {
+        guard let path=ProcessInfo.processInfo.environment["HARBOR_TEST_OPENCODE_PATH"] else {
+            throw XCTSkip("Set HARBOR_TEST_OPENCODE_PATH to a PATH containing opencode")
+        }
+        try exerciseRemoteLimit(claudePath:nil,codexPath:path,openCode:true)
+    }
+    private func exerciseRemoteLimit(claudePath:String?,codexPath:String?,openCode:Bool=false) throws {
         let home=URL(fileURLWithPath:"/tmp/hb-board-"+UUID().uuidString)
         try FileManager.default.createDirectory(at:home,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
         defer { try? FileManager.default.removeItem(at:home) }
@@ -327,7 +333,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         popup.selectItem(at:index); _=popup.sendAction(popup.action,to:popup.target); pump()
         let member=try XCTUnwrap(design.editor.graph.members.first { $0.binding?.paneID == ssh.wsLeafId })
         let tool:NSPopUpButton=try find("collaboration-member-tool",in:design.view)
-        let selected:CollaborationGraph.Tool=codexPath == nil ? .claude : .codex
+        let selected:CollaborationGraph.Tool=openCode ? .opencode : codexPath == nil ? .claude : .codex
         tool.selectItem(withTitle:selected.rawValue)
         _=tool.sendAction(tool.action,to:tool.target); pump()
         XCTAssertEqual(design.editor.graph.members.first { $0.id == member.id }?.tool,selected)
@@ -359,18 +365,23 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         let firstTicket=try design.board.confirmManual(offer,at:Date())
         if let codexPath {
             let server=try LoopbackHTTPServer { _ in
-                .init(status:429,json:#"{"error":{"type":"rate_limit_exceeded","message":"fixture"}}"#)
+                .init(status:429,json:#"{"error":{"type":"rate_limit_exceeded","message":"fixture"}}"#,headers:["Retry-After":"1"])
             }
             defer { server.stop() }
-            try FileManager.default.copyItem(at:repo.appendingPathComponent("remote/harbor_codex.py"),to:home.appendingPathComponent("run.py"))
+            try FileManager.default.copyItem(at:repo.appendingPathComponent("remote/harbor_batch.py"),to:home.appendingPathComponent("run.py"))
             let path=codexPath.replacingOccurrences(of:"'",with:"'\\''")
-            let runner="""
+            let codexRunner="""
             export PATH='\(path)' CODEX_HOME="$HOME"
-            python3 -I "$HOME/run.py" \(work.id) \(firstTicket.id) \(client) -- --skip-git-repo-check \
+            python3 -I "$HOME/run.py" codex \(work.id) \(firstTicket.id) \(client) -- --skip-git-repo-check \
               -c 'model_provider="fixture"' -c 'model_providers.fixture={name="fixture",base_url="\(server.baseURL)/v1",wire_api="responses",request_max_retries=0,stream_max_retries=0}' \
               -m gpt-5 "Say ok" </dev/null >/dev/null
             """
-            try runner.write(to:home.appendingPathComponent("batch.sh"),atomically:true,encoding:.utf8)
+            let openRunner="""
+            export PATH='\(path)' OPENCODE_DISABLE_MODELS_FETCH=true OPENCODE_DISABLE_AUTOUPDATE=true
+            export OPENCODE_CONFIG_CONTENT='{"enabled_providers":["fixture"],"provider":{"fixture":{"npm":"@ai-sdk/openai-compatible","name":"Fixture","options":{"baseURL":"\(server.baseURL)/v1","apiKey":"local-fixture"},"models":{"model":{"name":"model"}}}}}'
+            python3 -I "$HOME/run.py" opencode \(work.id) \(firstTicket.id) \(client) -- --model fixture/model "Say ok" </dev/null >/dev/null
+            """
+            try (openCode ? openRunner : codexRunner).write(to:home.appendingPathComponent("batch.sh"),atomically:true,encoding:.utf8)
             let launch="env -i HOME=\"$HOME\" /bin/sh \"$HOME/batch.sh\"\n"
             hb_session_write(ssh.session?.sess,launch,launch.utf8.count)
             let end=Date(timeIntervalSinceNow:15)
@@ -378,7 +389,12 @@ final class CollaborationCanvasTests:AppControllerTestCase {
             let status=try XCTUnwrap(design.board.snapshot.availability[member.id])
             XCTAssertFalse(server.requests.isEmpty)
             XCTAssertTrue(status.cooldown.active(at:Date()))
-            XCTAssertTrue(status.cooldown.estimated)
+            XCTAssertEqual(status.cooldown.estimated,!openCode)
+            if openCode {
+                let observed=try XCTUnwrap(status.cooldown.last429At)
+                XCTAssertEqual(status.cooldown.availableAt,observed.addingTimeInterval(1))
+                XCTAssertFalse(status.cooldown.active(at:observed.addingTimeInterval(1)))
+            }
             XCTAssertEqual(status.input,.unknown)
             XCTAssertTrue(design.board.snapshot.engine.runs[work.id]?.tickets.isEmpty == true)
             XCTAssertEqual(try shellState("after-codex"),initialShell)

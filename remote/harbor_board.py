@@ -326,6 +326,8 @@ def claude_prompt(args):
 
 def request(args):
     message = {"version": 1, "operation": args.operation}
+    if args.retry is not None:
+        message["retryAfter"] = args.retry
     if args.operation == "post":
         data = sys.stdin.buffer.read(LIMIT + 1)
         if len(data) > LIMIT:
@@ -347,11 +349,14 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--socket", required=True)
     parser.add_argument("operation", choices=("hello", "status", "task", "list", "pending", "read", "ack", "post",
-                                              "claude-settings", "claude-prompt", "claude-state", "codexLimit"))
+                                              "claude-settings", "claude-prompt", "claude-state", "codexLimit", "opencodeLimit"))
     parser.add_argument("id", nargs="?", type=uuid.UUID)
+    parser.add_argument("retry", nargs="?", type=int)
     parser.add_argument("--after", type=uuid.UUID)
     args = parser.parse_args()
-    if (args.id is not None) != (args.operation in ("task", "read", "ack", "claude-settings", "claude-prompt", "codexLimit")):
+    if args.retry is not None and args.operation != "opencodeLimit":
+        parser.error("retry only applies to opencodeLimit")
+    if (args.id is not None) != (args.operation in ("task", "read", "ack", "claude-settings", "claude-prompt", "codexLimit", "opencodeLimit")):
         parser.error("expected one UUID for task, read, ack or Claude hooks only")
     if args.after and args.operation not in ("list", "pending"):
         parser.error("--after requires list or pending")

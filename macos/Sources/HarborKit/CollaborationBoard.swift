@@ -498,16 +498,19 @@ public final class CollaborationBoard {
         }
         return changed
     }
-    func codexLimit(ticket:UUID,credential:Credential,at now:Date) throws {
+    func batchLimit(ticket:UUID,credential:Credential,at now:Date,tool:CollaborationGraph.Tool,retryAfter:Int?) throws {
         lock.lock(); defer { lock.unlock() }
         let member=try authenticate(credential)
-        guard state.engine.graph.members.contains(where:{ $0.id == member && $0.tool == .codex }),
+        guard tool == .codex || tool == .opencode,
+              retryAfter.map({ (1...31_536_000).contains($0) }) ?? true,
+              state.engine.graph.members.contains(where:{ $0.id == member && $0.tool == tool }),
               let status=state.availability[member],status.connected,status.contractAcknowledged,
               state.engine.runs.values.contains(where:{ run in
                   run.tickets.contains { $0.memberID == member && $0.id == ticket &&
                       $0.processIdentity == credential.processIdentity && $0.round == run.round }
               }) else { throw CollaborationError.unauthorized }
-        try rateLimit(member:member,event:.init(id:"codex:"+ticket.uuidString,at:now,source:.structured))
+        try rateLimit(member:member,event:.init(id:tool.rawValue+":"+ticket.uuidString,at:now,source:.structured,
+                                               retryAfter:retryAfter.map { Double($0) }))
     }
     public func rateLimit(member:UUID,event:AgentRateLimitEvent) throws {
         lock.lock(); defer { lock.unlock() }
