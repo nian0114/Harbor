@@ -4,7 +4,9 @@ import CHarbor
 
 /// One owner-approved task. Never rebind or retry a paste after enqueue.
 final class TerminalTaskDelivery {
-    enum Result { case waiting, pasted, submitted, stopped }
+    enum Result:Equatable { case waiting, pasted, submitted, stopped, received(CollaborationEngine.Verdict) }
+    private let receipt:UUID?
+    private var submitted=false
     private weak var session:Session?
     private let process:UUID?
     private let text:String
@@ -13,7 +15,7 @@ final class TerminalTaskDelivery {
     private var finished=false
     private var deadline=Double.infinity
 
-    init?(session:Session,tool:CollaborationGraph.Tool,remote:Bool,text:String) {
+    init?(session:Session,tool:CollaborationGraph.Tool,remote:Bool,text:String,receipt:UUID?=nil) {
         guard session.alive,!text.isEmpty,text.utf8.count<=4084,
               text.unicodeScalars.allSatisfy({ $0=="\n" || !CharacterSet.controlCharacters.contains($0) }) else { return nil }
         if remote { process=nil }
@@ -23,6 +25,7 @@ final class TerminalTaskDelivery {
             process=agent.identity
         }
         self.session=session
+        self.receipt=receipt
         self.text=text
         generation=hb_session_input_generation(session.sess)
     }
@@ -47,6 +50,31 @@ final class TerminalTaskDelivery {
               let screen=hb_vt_get_text(vt,0,0,rows-1,cols-1,false) else { return .stopped }
         defer { free(screen) }
         let page=String(cString:screen)
+        if submitted,let receipt {
+            let prefix="HB-"+receipt.uuidString+" "
+            let lines=page.components(separatedBy:.newlines).map { $0.trimmingCharacters(in:.whitespaces) }
+            let matches=lines.filter { $0.hasPrefix(prefix) }
+            guard matches.count<=1,ready else { return .stopped }
+            if let line=matches.first {
+                for other in lines where !other.isEmpty {
+                    switch AgentScreenState.detect(other) {
+                    case .permission,.limited,.contextFull: return .stopped
+                    case .working: finished=false;return .waiting
+                    default: break
+                    }
+                }
+                guard let verdict=CollaborationEngine.Verdict(rawValue:String(line.dropFirst(prefix.count))) else { return .stopped }
+                if row>0,col==2,let recent=hb_vt_get_text(vt,0,0,row,cols-1,false) {
+                    defer { free(recent) }
+                    let visible=String(cString:recent).components(separatedBy:.newlines)
+                        .map { $0.trimmingCharacters(in:.whitespaces) }.filter { !$0.isEmpty }
+                    if visible.last==marker,visible.dropLast().last==line { return .received(verdict) }
+                }
+            }
+            finished=false
+            return .waiting
+        }
+        if let receipt,page.contains("HB-"+receipt.uuidString+" ") { return .stopped }
         for line in page.split(whereSeparator: \.isNewline) {
             switch AgentScreenState.detect(String(line)) {
             case .limited,.permission,.contextFull,.working: return .stopped
@@ -80,6 +108,12 @@ final class TerminalTaskDelivery {
         let echoed=String(cString:edit)
         if echoed.hasSuffix("\n"+marker) || echoed==marker { finished=false; return .waiting }
         guard echoed.utf8.elementsEqual((marker+" "+text).utf8),queue("\r") else { return .stopped }
+        if receipt != nil {
+            generation &+= 1
+            submitted=true
+            finished=false
+            deadline=ProcessInfo.processInfo.systemUptime+3600
+        }
         return .submitted
     }
 }

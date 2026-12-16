@@ -11069,3 +11069,18 @@ msgstr "Submitted. Waiting for feedback."
 
 msgid "已排队，等待上游通过"
 msgstr "Queued until prerequisites pass"
+
+msgid "按屏幕回执推进工作"
+msgstr "Advance work on terminal receipt"
+
+msgid "按需成员请使用人工判定"
+msgstr "Use manual review for on-demand members"
+
+msgid "最终回复末行只写以下编号、一个空格和结果。"
+msgstr "End your reply with the ID below, a space and the result."
+
+msgid "结果为 pass、fail 或 blocked。"
+msgstr "Use pass, fail or blocked."
+
+msgid "已登记回执 · %@"
+msgstr "Receipt recorded · %@"
