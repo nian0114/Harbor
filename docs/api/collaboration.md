@@ -586,6 +586,27 @@ send a JSON post on stdin to the remote helper. Copying the prompt writes
 no PTY bytes and does not acknowledge any message. Already copied text may
 outlive an assignment. Check the current ticket again before submitting.
 
+### CLI lifecycle events
+
+Local hooks and SSH state messages use the same v1 event names. The
+adapter declares the command, aliases, provider capabilities and supported
+batch operation. A tool match alone never authorizes input.
+
+| Event | Effect on input |
+|---|---|
+| `start`, `notification` | Clear a cached idle observation |
+| `working`, `toolActivity` | Mark work in progress. Ignore late local tool activity after a rate limit |
+| `permission` | Wait for the user |
+| `idle` | Accept only from unknown with an unambiguous foreground target locally |
+| `completed` | Clear working status. A delayed completion cannot clear a permission wait |
+| `unknown`, `rateLimit` | Invalidate readiness |
+| `ended` | End this instance permanently |
+
+Late rate limits can still update cooldown after exit. The local hook
+checks PTY input generation and idle expiration. SSH retains sequence and
+instance checks and never enables automatic PTY writes. Batch reports
+only affect cooldown on a matching active assignment.
+
 ### Batch limit reporting
 
 The member inspector can copy a batch command for an owner-confirmed Codex,
