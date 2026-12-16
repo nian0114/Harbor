@@ -565,6 +565,7 @@ final class CollaborationWorkspace:NSObject {
 
     private func currentRemoteLink(_ id:UUID,_ binding:Graph.Binding) -> SSHBoardLink? {
         guard let link=remoteLinks[id], link.binding == binding,
+              editor.graph.members.first(where:{ $0.id == id })?.tool == link.tool,
               let (session,endpoint)=currentRemote(id,binding),
               link.sessionID == session.inputIdentity, link.endpoint == endpoint else { return nil }
         return link
@@ -577,14 +578,15 @@ final class CollaborationWorkspace:NSObject {
             old.close()
             return
         }
-        guard let (session,endpoint)=currentRemote(id,binding) else { feedback(); return }
+        guard let (session,endpoint)=currentRemote(id,binding),
+              let tool=editor.graph.members.first(where:{ $0.id == id })?.tool else { feedback(); return }
         let fd=hb_ssh_board_open(session.sess)
         guard fd >= 0 else {
             terminalInputFeedback(L("当前 SSH 会话无法打开远端对讲机"),in:view)
             return
         }
         remoteLinks[id]=SSHBoardLink(fd:fd,board:board,member:id,binding:binding,
-                                     sessionID:session.inputIdentity,endpoint:endpoint)
+                                     sessionID:session.inputIdentity,endpoint:endpoint,tool:tool)
     }
 
     @objc private func deliveryChanged() {

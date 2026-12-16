@@ -169,10 +169,11 @@ public final class CollaborationBoard {
         }
         credentials[member] = credential; return credential
     }
-    func registerSSH(member:UUID,binding:CollaborationGraph.Binding,process:UUID) throws -> Credential {
+    func registerSSH(member:UUID,binding:CollaborationGraph.Binding,process:UUID,tool:CollaborationGraph.Tool? = nil) throws -> Credential {
         lock.lock(); defer { lock.unlock() }
         guard let host = binding.hostID, !host.isEmpty,
-              state.engine.graph.members.contains(where:{ $0.id == member && $0.binding == binding }) else {
+              let current=state.engine.graph.members.first(where:{ $0.id == member && $0.binding == binding }),
+              tool == nil || current.tool == tool else {
             throw CollaborationError.unauthorized
         }
         let credential = try register(member:member,process:process)
@@ -683,11 +684,15 @@ public final class CollaborationBoard {
     }
     public func updateGraph(_ graph:CollaborationGraph) throws {
         lock.lock(); defer { lock.unlock() }
-        let changed = Set(graph.members.filter { member in state.engine.graph.members.first { $0.id == member.id }?.binding != member.binding }.map(\.id))
+        let changed = Set(graph.members.filter { member in
+            let previous=state.engine.graph.members.first { $0.id == member.id }
+            return previous?.binding != member.binding || previous?.tool != member.tool
+        }.map(\.id))
         try commit { snapshot in
             try snapshot.engine.updateGraph(graph)
             let ids = Set(graph.members.map(\.id)); snapshot.availability = snapshot.availability.filter { ids.contains($0.key) }
             for id in changed {
+                snapshot.engine.invalidateTickets(for:id)
                 snapshot.availability[id]?.connected = false; snapshot.availability[id]?.agentVerified = false
                 snapshot.availability[id]?.contractAcknowledged = false; snapshot.availability[id]?.processIdentity = nil; snapshot.availability[id]?.input = .unknown
                 snapshot.availability[id]?.remoteAgent = nil; snapshot.availability[id]?.remoteOrderingGap = nil

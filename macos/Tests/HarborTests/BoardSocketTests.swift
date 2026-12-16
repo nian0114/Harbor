@@ -12,7 +12,7 @@ final class BoardSocketTests:XCTestCase {
         defer { Darwin.close(pair[1]) }
         let member=h.graph.members[0]
         let link=SSHBoardLink(fd:pair[0],board:h.board,member:member.id,
-            binding:try XCTUnwrap(member.binding),sessionID:UUID(),endpoint:"test")
+            binding:try XCTUnwrap(member.binding),sessionID:UUID(),endpoint:"test",tool:member.tool)
         defer { link.close() }
         var header=UInt32(128).bigEndian
         XCTAssertEqual(Darwin.write(pair[1],&header,4),4)

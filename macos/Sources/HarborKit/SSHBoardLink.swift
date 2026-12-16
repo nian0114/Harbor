@@ -14,6 +14,7 @@ public final class SSHBoardLink {
     public let binding:CollaborationGraph.Binding
     public let sessionID:UUID
     public let endpoint:String
+    public let tool:CollaborationGraph.Tool
     private let lock = NSLock()
     private let source:DispatchSourceRead
     private var channel:SSHBoardChannel?
@@ -24,7 +25,8 @@ public final class SSHBoardLink {
     }
 
     public init(fd:Int32,board:CollaborationBoard,member:UUID,binding:CollaborationGraph.Binding,
-                sessionID:UUID,endpoint:String) {
+                sessionID:UUID,endpoint:String,tool:CollaborationGraph.Tool) {
+        self.tool = tool
         self.binding = binding
         self.sessionID = sessionID
         self.endpoint = endpoint
@@ -40,7 +42,7 @@ public final class SSHBoardLink {
                     self.lock.lock()
                     defer { self.lock.unlock() }
                     guard self.current == .connecting, !endpoint.isEmpty else { throw CollaborationError.unauthorized }
-                    self.channel = try SSHBoardChannel(board:board,member:member,binding:binding,process:sessionID)
+                    self.channel = try SSHBoardChannel(board:board,member:member,binding:binding,process:sessionID,tool:tool)
                     self.current = .ready(path)
                 } else {
                     self.lock.lock()
