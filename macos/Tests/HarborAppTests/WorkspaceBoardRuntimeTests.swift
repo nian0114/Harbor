@@ -179,9 +179,9 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
 
     func testLimitedSSHMemberTransfersWorkspaceToSeparateSSHHost() throws {
         var fixtures=[UnsafeMutableRawPointer](), objects=[String](), homes=[URL]()
-        let relay=Process(), ready=Pipe()
+        var relays=[Process]()
         defer {
-            if relay.isRunning { relay.terminate(); relay.waitUntilExit() }
+            for relay in relays where relay.isRunning { relay.terminate(); relay.waitUntilExit() }
             fixtures.forEach { hb_test_sshd_stop($0) }
             homes.forEach { try? FileManager.default.removeItem(at:$0) }
             objects.forEach { Vault.shared.delete($0) }
@@ -199,12 +199,15 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
             var options=hb_ssh_opts()
             hb_test_sshd_options(fixture,&options)
             var port=Int64(options.target.port)
-            if name=="Sender" {
+            do {
+                let relay=Process(), ready=Pipe()
+                relays.append(relay)
                 relay.executableURL=URL(fileURLWithPath:"/usr/bin/python3")
                 relay.standardOutput=ready
                 relay.arguments=["-I","-c","""
-                import select, socket, sys, threading
-                def forward(client, interrupt):
+                import os, select, socket, sys, threading, time
+                interrupted=threading.Event()
+                def forward(client, transfer):
                     with client, socket.create_connection(("127.0.0.1",int(sys.argv[1]))) as server:
                         received=0
                         while True:
@@ -212,9 +215,18 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
                                 data=src.recv(16384)
                                 if not data: return
                                 (server if src is client else client).sendall(data)
-                                if src is server:
+                                if transfer and src is (server if sys.argv[2]=="Sender" else client):
                                     received+=len(data)
-                                    if interrupt and received>=524288: return
+                                    if received>=524288 and not interrupted.is_set():
+                                        # Buffered TCP traffic can precede the first SFTP write.
+                                        deadline=time.monotonic()+3
+                                        while time.monotonic()<deadline:
+                                            with os.scandir(sys.argv[3]) as entries:
+                                                if any(e.name.startswith(".harbor-resume-") and e.stat().st_size>0 for e in entries):
+                                                    break
+                                            time.sleep(0.01)
+                                        interrupted.set()
+                                        return
                 with socket.socket() as listener:
                     listener.bind(("127.0.0.1",0))
                     listener.listen()
@@ -223,8 +235,8 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
                     while True:
                         client,_=listener.accept()
                         count+=1
-                        threading.Thread(target=forward,args=(client,count==2),daemon=True).start()
-                """,String(port)]
+                        threading.Thread(target=forward,args=(client,count>1),daemon=True).start()
+                """,String(port),name,name=="Sender" ? directory.appendingPathComponent("cache").path : home.appendingPathComponent("project B").path]
                 try relay.run()
                 port=try XCTUnwrap(Int64(String(decoding:ready.fileHandleForReading.availableData,as:UTF8.self)
                     .trimmingCharacters(in:.whitespacesAndNewlines)))
@@ -329,7 +341,7 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath:dst.appendingPathComponent(file).path))
         let files=try FileManager.default.contentsOfDirectory(atPath:cache.path)
         XCTAssertFalse(files.contains { $0.hasPrefix(".harbor-resume-") || $0.hasPrefix("stage-") })
-        let checkpoint=cache.appendingPathComponent(try XCTUnwrap(files.first { $0.hasPrefix("download-") }))
+        let checkpoint=cache.appendingPathComponent(try XCTUnwrap(files.first { $0.hasPrefix("download-") }, "Cache entries: \(files.count), state: \(state.stringValue)"))
         let encrypted=try Data(contentsOf:checkpoint)
         XCTAssertNil(encrypted.range(of:payload.prefix(128)))
         let prefix:Data
@@ -369,7 +381,29 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         retryNext.performClick(nil)
         let retryApply:NSButton=try control("snapshot-apply")
         retryApply.performClick(nil)
+        wait { [L("交接未完成，请检查权限、快照和连接"),L("连接已断开")].contains(state.stringValue) }
+        XCTAssertEqual(design.editor.graph.work(work.id),work)
+        XCTAssertNil(clipboard.string(forType:.string))
+        XCTAssertFalse(FileManager.default.fileExists(atPath:dst.appendingPathComponent(file).path))
+        let staged=try FileManager.default.contentsOfDirectory(atPath:dst.path)
+        let partial=dst.appendingPathComponent(try XCTUnwrap(staged.first { $0.hasPrefix(".harbor-resume-") }))
+        let sent=try Data(contentsOf:partial)
+        XCTAssertGreaterThan(sent.count,0)
+        XCTAssertLessThan(sent.count,payload.count)
+        XCTAssertEqual(sent,payload.prefix(sent.count))
+        transfer.performClick(nil)
+        let finalMode:NSPopUpButton=try control("snapshot-mode")
+        finalMode.selectItem(at:0)
+        _=finalMode.sendAction(finalMode.action,to:finalMode.target)
+        let finalNext:NSButton=try control("snapshot-continue")
+        finalNext.performClick(nil)
+        let finalApply:NSButton=try control("snapshot-apply")
+        let finalStore=try XCTUnwrap(currentStore)
+        finalApply.performClick(nil)
         wait { design.editor.graph.work(work.id)?.assignments.contains { $0.memberID==standby.id } == true }
+        XCTAssertEqual(finalStore.resumedUploadBytes,UInt64(sent.count))
+        XCTAssertFalse(FileManager.default.fileExists(atPath:partial.path))
+        print("SSH upload resumed bytes \(sent.count) of \(payload.count)")
         XCTAssertEqual(try Data(contentsOf:dst.appendingPathComponent(file)),payload)
         XCTAssertEqual(try Data(contentsOf:src.appendingPathComponent(file)),payload)
         XCTAssertFalse(FileManager.default.fileExists(atPath:dst.appendingPathComponent(".env").path))
