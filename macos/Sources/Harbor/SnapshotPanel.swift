@@ -21,6 +21,10 @@ import HarborKit
     let status: (String) -> Void
     var connections: [SnapshotConnection] = []
     var reassign: ((Int) throws -> Void)?
+    var makeStore: () async throws -> SnapshotStore = {
+        let directory = Vault.shared.dataDir.appendingPathComponent("workspace-snapshots")
+        return try await Task.detached { try SnapshotStore(directory) }.value
+    }
 
     init(source: Member, targets: [Member], window: NSWindow, tasks: [(String,String)], pasteboard: NSPasteboard, status: @escaping (String)->Void) {
         self.source = source
@@ -112,8 +116,7 @@ import HarborKit
     private func prepare(_ member: Member) async {
         status(L("正在校验工作区…"))
         do {
-            let directory = Vault.shared.dataDir.appendingPathComponent("workspace-snapshots")
-            let store = try await Task.detached { try SnapshotStore(directory) }.value
+            let store = try await makeStore()
             let left = try await endpoint(source,from.stringValue)
             let right = try await endpoint(member,to.stringValue)
             let job = SnapshotHandoff(source:left,target:right,store:store)

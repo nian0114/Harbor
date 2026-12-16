@@ -51,6 +51,7 @@ final class CollaborationWorkspace:NSObject {
     private weak var memberAvailability:NSTextField?
     private var takeoverButtons = [HBtn]()
     var commandPasteboard:NSPasteboard = .general
+    var snapshotStoreFactory: (() async throws -> SnapshotStore)?
     private(set) var editor:CollaborationEditor
     init(owner:WsTab,directory:URL? = nil) throws {
         self.owner=owner
@@ -423,6 +424,7 @@ final class CollaborationWorkspace:NSObject {
             return (work.name,text)
         }
         let panel=SnapshotPanel(source:source,targets:candidates.map { $0.1 },window:window,tasks:tasks,pasteboard:commandPasteboard) { [weak label] text in label?.stringValue = text }
+        if let snapshotStoreFactory { panel.makeStore = snapshotStoreFactory }
         if let work {
             guard tasks.count == 1,source.valid() else { label.stringValue=L("任务已变化，未转交"); return }
             panel.reassign = { [weak self] index in
