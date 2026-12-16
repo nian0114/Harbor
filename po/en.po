@@ -11090,3 +11090,15 @@ msgstr "Resend once to this terminal if review fails"
 
 msgid "已交付，等待检查退回"
 msgstr "Delivered. Watching for a review failure."
+
+msgid "限流时不自动接替"
+msgstr "No automatic handoff"
+
+msgid "限流接替一次（仅任务）"
+msgstr "One rate-limit handoff (task only)"
+
+msgid "已转交给 %@"
+msgstr "Transferred to %@"
+
+msgid "已提交但分工更新失败，请核对终端"
+msgstr "Submitted, but assignment update failed. Check the terminal."

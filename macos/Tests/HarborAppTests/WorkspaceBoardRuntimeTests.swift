@@ -259,7 +259,15 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         try runSSHScenario(dispatch:true,receipt:true,retry:true)
     }
 
-    private func runSSHScenario(dispatch:Bool,receipt:Bool=false,retry:Bool=false) throws {
+    func testLimitedTaskTransfersOnceToApprovedSSHMember() throws {
+        try runSSHScenario(dispatch:true,receipt:true,limited:true)
+    }
+
+    func testStandbyInputCancelsAuthorizedSSHTransfer() throws {
+        try runSSHScenario(dispatch:true,receipt:true,limited:true,interruptStandby:true)
+    }
+
+    private func runSSHScenario(dispatch:Bool,receipt:Bool=false,retry:Bool=false,limited:Bool=false,interruptStandby:Bool=false) throws {
         var fixtures=[UnsafeMutableRawPointer](), objects=[String](), homes=[URL]()
         var relays=[Process]()
         defer {
@@ -380,6 +388,10 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
                 f.write(received)
             os.replace(sys.argv[1]+'.part',sys.argv[1])
             token=data[6:-6].split(b'\n')[-1]
+            if len(sys.argv)>2:
+                os.write(1,b'\r\n429 Too Many Requests\r\n'+'› '.encode())
+                os.read(0,1)
+                sys.exit()
             if token.startswith(b'HB-'):
                 os.write(1,b'\r\n'+token+b' pass\r\n'+'› '.encode())
                 data=b''
@@ -390,7 +402,13 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
                 os.write(1,b'\r\n'+data[6:-6].split(b'\n')[-1]+b' pass\r\n'+'› '.encode())
                 os.read(0,1)
             """#.utf8).write(to:script)
-            let line="/usr/bin/python3 "+script.path+" "+file.path+"\n"
+            let backupFile=homes[1].appendingPathComponent("backup")
+            if limited {
+                let target="/usr/bin/python3 "+script.path+" "+backupFile.path+"\n"
+                hb_session_write(b.sess,target,target.utf8.count)
+            }
+            let backupGeneration=hb_session_input_generation(b.sess)
+            let line="/usr/bin/python3 "+script.path+" "+file.path+(limited ? " limited" : "")+"\n"
             hb_session_write(a.sess,line,line.utf8.count)
             let gen=hb_session_input_generation(a.sess)
             app.win.selectTab(owner)
@@ -400,10 +418,12 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
             review.assignments=[.init(memberID:standby.id)]
             review.reworkTarget=design.editor.graph.works[0].id
             design.change { graph in
-                if retry {
+                if retry || limited {
                     graph.works[0].kind = .execution
                     graph.works[0].assignments=[.init(memberID:id)]
                     graph.works[0].leaderID=id
+                }
+                if retry {
                     graph.works.append(review)
                     try graph.connect(.init(from:graph.works[0].id,to:review.id))
                 }
@@ -415,6 +435,13 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
                 graph.works[0].acceptance=""
                 graph.works[0].deliverable=""
                 for i in graph.works[0].assignments.indices { graph.works[0].assignments[i].prompt="" }
+            }
+            if limited {
+                design.canvas.onSelectMember?(standby.id)
+                wait { design.screenStates[standby.id] == .prompt }
+                let targetMode=try XCTUnwrap(descendants(design.view).first { $0.accessibilityIdentifier()=="collaboration-dispatch-mode" } as? NSSegmentedControl)
+                targetMode.selectedSegment=1
+                _=targetMode.sendAction(targetMode.action,to:targetMode.target)
             }
             design.canvas.onSelectMember?(id)
             wait { design.screenStates[id] == .prompt }
@@ -429,6 +456,13 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
             let button=try XCTUnwrap(descendants(design.view).first { $0.accessibilityIdentifier()=="collaboration-send-"+work.id.uuidString } as? NSButton)
             button.performClick(nil)
             pump()
+            if limited {
+                let menu=try XCTUnwrap(NSApp.windows.filter(\.isVisible).compactMap(\.contentView).flatMap(descendants)
+                    .first { $0.accessibilityIdentifier()=="collaboration-standby" } as? NSPopUpButton)
+                XCTAssertEqual(menu.indexOfSelectedItem,0)
+                XCTAssertEqual(menu.numberOfItems,2)
+                menu.selectItem(at:1)
+            }
             if retry {
                 let option=try XCTUnwrap(NSApp.windows.filter(\.isVisible).compactMap(\.contentView).flatMap(descendants)
                     .first { $0.accessibilityIdentifier()=="collaboration-retry-once" } as? NSButton)
@@ -443,8 +477,28 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
             design.synchronizeLocalRuntime()
             XCTAssertEqual(hb_session_input_generation(a.sess),gen)
             let run=try XCTUnwrap(design.board.snapshot.engine.runs[prerequisite.id])
+            if interruptStandby { hb_session_write(b.sess,"x",1) }
             try design.board.workAction(kind:.approve,work:prerequisite,run:run,reason:"Accepted",at:Date())
             wait { FileManager.default.fileExists(atPath:file.path) }
+            if interruptStandby {
+                wait { descendants(design.view).contains {
+                    $0.accessibilityIdentifier()=="collaboration-send-"+work.id.uuidString && ($0 as? NSButton)?.isEnabled==true
+                } }
+                XCTAssertEqual(hb_session_input_generation(b.sess),backupGeneration+1)
+                XCTAssertFalse(FileManager.default.fileExists(atPath:backupFile.path))
+                XCTAssertEqual(design.editor.graph.work(work.id),work)
+                return
+            }
+            if limited {
+                wait { design.board.snapshot.engine.runs[work.id]?.phase == .passed }
+                XCTAssertEqual(design.board.snapshot.engine.runs[work.id]?.results.first?.memberID,standby.id)
+                XCTAssertEqual(design.editor.graph.work(work.id)?.leaderID,standby.id)
+                XCTAssertEqual(hb_session_input_generation(a.sess),gen+2)
+                XCTAssertEqual(hb_session_input_generation(b.sess),backupGeneration+2)
+                XCTAssertTrue(a.alive && b.alive)
+                XCTAssertTrue(try String(contentsOf:backupFile,encoding:.utf8).contains("inspect\n\ntest"))
+                return
+            }
             if receipt {
                 let bytes=try String(contentsOf:file,encoding:.utf8)
                 let suffix=try XCTUnwrap(bytes.components(separatedBy:"\nHB-").last)
