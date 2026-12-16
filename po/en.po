@@ -10976,3 +10976,6 @@ msgstr "Applying snapshot…"
 
 msgid "工作区已校验"
 msgstr "Workspace verified"
+
+msgid "续传内容不一致，已保留远端断点和目标文件"
+msgstr "Resume data differs. The remote checkpoint and destination were preserved."
