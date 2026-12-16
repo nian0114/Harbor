@@ -31,6 +31,7 @@ extension AgentScreenState {
     var displayText:String {
         switch self {
         case .disconnected: return L("终端已断开")
+        case .paused: return L("已手动暂停")
         case .unknown: return L("状态未知")
         case .working: return L("正在处理")
         case .permission: return L("等待权限确认")

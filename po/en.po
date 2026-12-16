@@ -11030,3 +11030,12 @@ msgstr "Restore workspace"
 
 msgid "没有可恢复的交接记录"
 msgstr "No handoffs available to restore"
+
+msgid "暂停屏幕监控"
+msgstr "Pause screen monitoring"
+
+msgid "恢复屏幕监控"
+msgstr "Resume screen monitoring"
+
+msgid "监控状态更新失败"
+msgstr "Could not update monitoring status"
