@@ -565,6 +565,18 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         hb_session_write(ssh.session?.sess,cd,cd.utf8.count)
         let initialShell = try shellState("before")
         XCTAssertTrue(initialShell.hasSuffix("/working tree\n"))
+        if let path=ProcessInfo.processInfo.environment["HARBOR_TEST_SSH_CLI_PATH"] {
+            let quoted="'"+path.replacingOccurrences(of:"'",with:"'\\''")+"'"
+            for name in ["codebuddy","codex","claude","opencode","agy"] {
+                let arg="env -i HOME=\"$HOME\" PATH=\(quoted) OPENCODE_DISABLE_MODELS_FETCH=true \(name) --version"
+                let line="\(arg) > \"$HOME/\(name).version\" 2>&1 && touch \"$HOME/\(name).ok\"\n"
+                hb_session_write(ssh.session?.sess,line,line.utf8.count)
+                XCTAssertEqual(try shellState("version-"+name),initialShell)
+                XCTAssertTrue(FileManager.default.fileExists(atPath:home.appendingPathComponent(name+".ok").path),name)
+                let version=try String(contentsOf:home.appendingPathComponent(name+".version"),encoding:.utf8)
+                XCTAssertNotNil(version.range(of:#"\d+\.\d+\.\d+"#,options:.regularExpression),name)
+            }
+        }
         let (_,design)=try design(); try press("collaboration-new-member",design)
         let popup:NSPopUpButton=try find("collaboration-member-binding",in:design.view)
         let index=try XCTUnwrap(popup.itemTitles.firstIndex { $0.hasPrefix(source.title+" · ") })
@@ -687,6 +699,11 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         XCTAssertEqual(task.ticket?.id,issued.id)
         XCTAssertEqual(task.ticket?.memberID,member.id)
         XCTAssertEqual(task.ticket?.ownerConfirmed,true)
+        try press("collaboration-copy-assignment",design)
+        let copiedPrompt=try XCTUnwrap(pasteboard.string(forType:.string))
+        XCTAssertTrue(copiedPrompt.contains(issued.id.uuidString))
+        XCTAssertTrue(copiedPrompt.contains(taskCommand))
+        XCTAssertTrue(copiedPrompt.contains("JSON object on stdin"))
         try press("collaboration-ssh-claude",design)
         let initialLaunch=try XCTUnwrap(pasteboard.string(forType:.string))
         XCTAssertTrue(initialLaunch.contains(" claude-settings "+work.id.uuidString))
