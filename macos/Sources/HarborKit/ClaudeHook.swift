@@ -207,6 +207,7 @@ public final class ClaudeHook {
             if input == .idle { input = .unknown }
         case .unknown: input = .unknown
         case .completed:
+            guard input != .permission else { return }
             if input == .working { completedAt = Date() }
             input = .unknown
         case .working:
