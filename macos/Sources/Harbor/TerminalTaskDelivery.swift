@@ -4,7 +4,7 @@ import CHarbor
 
 /// One owner-approved task. Never rebind or retry a paste after enqueue.
 final class TerminalTaskDelivery {
-    enum Result:Equatable { case waiting, pasted, submitted, stopped, received(CollaborationEngine.Verdict) }
+    enum Result:Equatable { case waiting, pasted, submitted, stopped, limited, received(CollaborationEngine.Verdict) }
     private let receipt:UUID?
     private var submitted=false
     private weak var session:Session?
@@ -59,6 +59,15 @@ final class TerminalTaskDelivery {
             let lines=page.components(separatedBy:.newlines).map { $0.trimmingCharacters(in:.whitespaces) }
             let matches=lines.filter { $0.hasPrefix(prefix) }
             guard matches.count<=1,ready else { return .stopped }
+            if matches.isEmpty,row>0,col==2,let last=hb_vt_get_text(vt,row-1,0,row,cols-1,false) {
+                defer { free(last) }
+                let pair=String(cString:last).components(separatedBy:"\n")
+                if pair.count==2,pair.last==marker,
+                   ["429 Too Many Requests","HTTP 429","Error: 429"].contains(pair[0]),
+                   !lines.contains(where:{ [.permission,.working,.contextFull].contains(AgentScreenState.detect($0)) }) {
+                    return .limited
+                }
+            }
             if let line=matches.first {
                 for other in lines where !other.isEmpty {
                     switch AgentScreenState.detect(other) {

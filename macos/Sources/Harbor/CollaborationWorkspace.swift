@@ -639,12 +639,32 @@ final class CollaborationWorkspace:NSObject {
         let retry=NSButton(checkboxWithTitle:L("检查退回后在原终端重投一次"),target:nil,action:nil)
         retry.setAccessibilityIdentifier("collaboration-retry-once")
         if receipt != nil { modal.addBody(retry) }
+        let standby=NSPopUpButton()
+        standby.setAccessibilityIdentifier("collaboration-standby")
+        standby.addItem(withTitle:L("限流时不自动接替"))
+        var choices=[(Graph.Member,String?,TerminalTaskDelivery,UUID)]()
+        if let receipt,work.assignments.count==1 {
+            for other in graph.members where other.id != id && automaticMembers.contains(other.id) && pendingDelivery[other.id]==nil {
+                let token=UUID()
+                guard let target=other.binding,target != binding,let tab=boundLeaf(target),
+                      let alternate=tab.session,alternate !== session,
+                      let task=TerminalTaskDelivery(session:alternate,tool:other.tool,remote:tab is SSHTab,
+                        text:text.replacingOccurrences(of:receipt.uuidString,with:token.uuidString),receipt:token) else { continue }
+                let address=(tab as? SSHTab)?.conn.verifiedEndpointIdentity
+                guard !(tab is SSHTab) || address?.isEmpty==false else { continue }
+                choices.append((other,address,task,token))
+                standby.addItem(withTitle:"\(choices.count) · "+other.name+" · "+(target.hostID ?? L("本地")))
+            }
+            if !choices.isEmpty { modal.addBody(formLabeledGroup(L("限流接替一次（仅任务）"),input:formField(standby))) }
+        }
         modal.addFootBtn(L("取消"),accept:false)
         modal.addFootBtn(L("粘贴并提交"),style:.primary,accept:true,id:"collaboration-confirm-send")
         modal.present(kind:"collaboration-send",in:window) { [weak self,weak session] accepted in
             guard accepted,let self,!self.closed,self.automaticMembers.contains(id),
                   self.pendingDelivery[id]==nil,!self.sentTasks.contains(key) else { return }
             var retryOnce=receipt != nil && retry.state == .on
+            let index=standby.indexOfSelectedItem-1
+            let backup=choices.indices.contains(index) ? choices[index] : nil
             var awaitingRepair=false
             var delivery=delivery,receipt=receipt,run=run,key=key
             self.pendingDelivery[id]={ [weak self,weak session] in
@@ -688,6 +708,12 @@ final class CollaborationWorkspace:NSObject {
                     }
                 }
                 switch result {
+                case .limited:
+                    self.pendingDelivery[id]=nil
+                    self.deliveryStatus[id]=L("已停止，请核对终端")
+                    if let backup,let session {
+                        self.takeOver(backup,source:member,session:session,original:delivery,work:work,graph:graph,run:run)
+                    }
                 case .waiting: return
                 case .pasted:
                     self.sentTasks.insert(key)
@@ -714,6 +740,67 @@ final class CollaborationWorkspace:NSObject {
             self.pendingDelivery[id]?()
             if self.selectedMember==id { self.rebuildInspector() }
         }
+    }
+    private func takeOver(_ choice:(Graph.Member,String?,TerminalTaskDelivery,UUID),
+                          source:Graph.Member,session:Session,original:TerminalTaskDelivery,
+                          work:Graph.Work,graph:Graph,run:CollaborationEngine.Run) {
+        let (member,endpoint,task,token)=choice
+        let id=member.id
+        guard let binding=member.binding,let origin=source.binding,automaticMembers.contains(id),
+              pendingDelivery[id]==nil,run.results.isEmpty else { return }
+        var expected=graph,round=run.round
+        var transferred=false
+        pendingDelivery[id]={ [weak self,weak session] in
+            guard let self else { return }
+            let snapshot=self.board.snapshot
+            let tab=self.boundLeaf(binding)
+            var outcome=TerminalTaskDelivery.Result.stopped
+            let sourceValid=transferred || (self.automaticMembers.contains(source.id) &&
+                session.map { self.boundLeaf(origin)?.session === $0 && original.stillBound(to:$0) } == true)
+            if sourceValid,self.editor.graph==expected,self.automaticMembers.contains(id),
+               snapshot.availability[id]?.paused != true,
+               let latest=snapshot.engine.runs[work.id],latest.round==round,
+               latest.phase == .waiting || latest.phase == .running,latest.results.isEmpty,
+               latest.tickets.isEmpty,expected.upstream(work.id).allSatisfy({ snapshot.engine.runs[$0]?.phase == .passed }),
+               let target=tab?.session,(tab as? SSHTab)?.conn.hostId==binding.hostID,
+               (tab as? SSHTab)?.conn.verifiedEndpointIdentity==endpoint {
+                outcome=task.advance(target)
+            }
+            switch outcome {
+            case .waiting: return
+            case .pasted: self.deliveryStatus[id]=L("已粘贴，等待核对回显")
+            case .submitted:
+                // applyGraph synchronizes all pending deliveries; never re-enter this one.
+                let resume=self.pendingDelivery.removeValue(forKey:id)
+                do {
+                    try self.applyGraph { graph in
+                        guard let i=graph.works.firstIndex(of:work) else { throw CollaborationError.staleRound }
+                        graph.works[i].assignments[0].memberID=id
+                        if work.leaderID==source.id { graph.works[i].leaderID=id }
+                    }
+                    expected=self.editor.graph
+                    guard let updated=self.board.snapshot.engine.runs[work.id] else { throw CollaborationError.staleRound }
+                    round=updated.round
+                    transferred=true
+                    self.sentTasks.insert([graph.id.uuidString,id.uuidString,work.id.uuidString,String(round),String(updated.discussionRound)].joined(separator:"/"))
+                    self.pendingDelivery[id]=resume
+                    self.deliveryStatus[id]=L("已提交，等待成员反馈")
+                    self.deliveryStatus[source.id]=String(format:L("已转交给 %@"),member.name)
+                } catch { self.deliveryStatus[id]=L("已提交但分工更新失败，请核对终端") }
+            case .received(let verdict):
+                self.pendingDelivery[id]=nil
+                do {
+                    try self.board.recordTerminalResult(graph:expected,workID:work.id,round:round,member:id,receipt:token,verdict:verdict)
+                    self.deliveryStatus[id]=String(format:L("已登记回执 · %@"),verdict.rawValue)
+                    self.refresh()
+                } catch { self.deliveryStatus[id]=L("已停止，请核对终端") }
+            case .limited,.stopped:
+                self.pendingDelivery[id]=nil
+                self.deliveryStatus[id]=L("已停止，请核对终端")
+            }
+            self.rebuildInspector()
+        }
+        pendingDelivery[id]?()
     }
     func synchronizeLocalRuntime() {
         guard !closed else { return }
