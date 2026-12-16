@@ -307,7 +307,8 @@ final class SnapshotEndpoint {
                     let source = store.root.appendingPathComponent("stage-"+token)
                     defer { try? FileManager.default.removeItem(at:source) }
                     try await Task.detached { try data.write(to:source,options:.withoutOverwriting) }.value
-                    let upload = try await request({ hb_sftp_upload_resumable($0,source.path,temp,HB_SFTP_SKIP,token) })
+                    let upload = try await request({ hb_sftp_upload_resumable($0,source.path,temp,HB_SFTP_SKIP,token) },
+                        receive:{ store.recordUploadResume($0.resumed) })
                     if upload.status == Int32(HB_SFTP_ERR_RESUME_MISMATCH.rawValue) { throw SnapshotFailure.resumeMismatch }
                     guard upload.ok else { throw SnapshotFailure.unavailable }
                 }
