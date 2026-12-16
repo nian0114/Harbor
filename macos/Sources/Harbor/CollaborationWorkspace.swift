@@ -50,6 +50,10 @@ final class CollaborationWorkspace:NSObject {
     private(set) var screenStates:[UUID:AgentScreenState]=[:]
     private weak var memberAvailability:NSTextField?
     private var takeoverButtons = [HBtn]()
+    private var automaticMembers=Set<UUID>()
+    private var deliveryStatus=[UUID:String]()
+    private var pendingDelivery=[UUID:()->Void]()
+    private var sentTasks=Set<String>()
     var commandPasteboard:NSPasteboard = .general
     var snapshotStoreFactory: (() async throws -> SnapshotStore)?
     private(set) var editor:CollaborationEditor
@@ -74,7 +78,7 @@ final class CollaborationWorkspace:NSObject {
         refresh()
     }
     deinit { runtimeTimer?.invalidate(); if let metadataObserver { NotificationCenter.default.removeObserver(metadataObserver) }; board.close() }
-    func close() { closed=true; runtimeTimer?.invalidate(); runtimeTimer=nil;  board.close(); view.removeFromSuperview() }
+    func close() { closed=true; pendingDelivery.removeAll(); runtimeTimer?.invalidate(); runtimeTimer=nil;  board.close(); view.removeFromSuperview() }
     func showDesign() { view.isHidden=false; view.layoutSubtreeIfNeeded(); canvas.fit(); canvas.updateReturnMotion(); view.window?.makeFirstResponder(canvas) }
     func showTerminal() { view.isHidden=true; canvas.updateReturnMotion(); if let owner { SessionRestoration.activateReopened(owner) }; view.window?.makeFirstResponder(owner?.ws.focusedLeaf?.term) }
     func adoptAgentCandidates(_ candidates:[UUID:Graph.Tool]) {
@@ -518,10 +522,24 @@ final class CollaborationWorkspace:NSObject {
                 guard let self,!self.closed,self.selectedMember == id else { return }
                 do {
                     try self.board.setPaused(member:member,paused:!paused,at:Date())
+                    if !paused { self.stopDelivery(id) }
                     self.synchronizeLocalRuntime()
                     self.rebuildInspector()
                 } catch { self.memberAvailability?.stringValue=L("监控状态更新失败") }
             })
+        }
+        if member.binding != nil {
+            let mode=NSSegmentedControl(labels:[L("人工派发"),L("自动派发")],trackingMode:.selectOne,target:self,action:#selector(controlAction(_:)))
+            mode.setAccessibilityIdentifier("collaboration-dispatch-mode")
+            mode.selectedSegment=automaticMembers.contains(id) ? 1 : 0
+            actions[ObjectIdentifier(mode)]={ [weak self,weak mode] in
+                guard let self,let mode,self.selectedMember==id else { return }
+                if mode.selectedSegment==1 { self.automaticMembers.insert(id) }
+                else { self.stopDelivery(id) }
+                self.rebuildInspector()
+            }
+            append(mode)
+            if let message=deliveryStatus[id] { caption(message) }
         }
         for work in editor.graph.works where work.assignments.contains(where:{ $0.memberID == id }) {
             let transfer=button(String(format:L("转交任务 · %@"),work.name),id:"collaboration-transfer-"+work.id.uuidString) { [weak self] in
@@ -533,6 +551,13 @@ final class CollaborationWorkspace:NSObject {
             transfer.isHidden=screenStates[id] != .limited
             takeoverButtons.append(transfer)
             append(transfer)
+            if automaticMembers.contains(id),member.binding != nil {
+                let send=button(String(format:L("派发任务 · %@"),work.name),id:"collaboration-send-"+work.id.uuidString) { [weak self] in
+                    self?.confirmDelivery(member,work)
+                }
+                send.isEnabled=pendingDelivery[id]==nil
+                append(send)
+            }
             append(button(String(format:L("复制任务 · %@"),work.name),id:"collaboration-copy-"+work.id.uuidString) { [weak self] in
                 guard let self,!self.closed,self.selectedMember==id,
                       let text=self.editor.graph.manualPrompt(workID:work.id,memberID:id),!text.isEmpty else { return }
@@ -565,8 +590,71 @@ final class CollaborationWorkspace:NSObject {
     private func boundLeaf(_ binding:Graph.Binding) -> TermTab? {
         boundTab(binding)?.ws.pages[binding.paneID]
     }
+    private func stopDelivery(_ id:UUID) {
+        automaticMembers.remove(id)
+        if pendingDelivery.removeValue(forKey:id) != nil { deliveryStatus[id]=L("已停止，请核对终端") }
+    }
+    private func confirmDelivery(_ member:Graph.Member,_ work:Graph.Work) {
+        let id=member.id,graph=editor.graph
+        guard let window=view.window,let binding=member.binding,let leaf=boundLeaf(binding),
+              let session=leaf.session,let text=graph.manualPrompt(workID:work.id,memberID:id),
+              let run=board.snapshot.engine.runs[work.id] else { return }
+        let key=[graph.id.uuidString,id.uuidString,work.id.uuidString,String(run.round)].joined(separator:"/")
+        let endpoint=(leaf as? SSHTab)?.conn.verifiedEndpointIdentity
+        let remote=leaf is SSHTab
+        guard !sentTasks.contains(key),!remote || endpoint?.isEmpty==false,
+              let delivery=TerminalTaskDelivery(session:session,tool:member.tool,remote:remote,text:text) else {
+            deliveryStatus[id]=L("无法确认终端或任务已派发")
+            rebuildInspector();return
+        }
+        let modal=HModal(title:L("确认自动派发"),width:520)
+        let destination=remote ? "SSH · "+(binding.hostID ?? "") : L("本地")
+        modal.addBody(vWrappedLabel(member.name+" · "+destination,font:.systemFont(ofSize:13),token:"text"))
+        let preview=NSTextView(),scroll=NSScrollView()
+        preview.isEditable=false;preview.string=text;preview.autoresizingMask=[.width]
+        scroll.documentView=preview;scroll.hasVerticalScroller=true
+        scroll.heightAnchor.constraint(equalToConstant:150).isActive=true
+        modal.addBody(scroll)
+        modal.addFootBtn(L("取消"),accept:false)
+        modal.addFootBtn(L("粘贴并提交"),style:.primary,accept:true,id:"collaboration-confirm-send")
+        modal.present(kind:"collaboration-send",in:window) { [weak self,weak session] accepted in
+            guard accepted,let self,!self.closed,self.automaticMembers.contains(id),
+                  self.pendingDelivery[id]==nil,!self.sentTasks.contains(key) else { return }
+            self.pendingDelivery[id]={ [weak self,weak session] in
+                guard let self else { return }
+                let snapshot=self.board.snapshot
+                let current=self.boundLeaf(binding)
+                var result=TerminalTaskDelivery.Result.stopped
+                if let session,current?.session === session,self.editor.graph==graph,
+                   snapshot.engine.runs[work.id]==run,run.phase == .waiting || run.phase == .running,
+                   !snapshot.engine.runs.values.contains(where:{ $0.tickets.contains { $0.memberID==id } }),
+                   snapshot.availability[id]?.paused != true,
+                   (current as? SSHTab)?.conn.hostId == binding.hostID,
+                   (current as? SSHTab)?.conn.verifiedEndpointIdentity == endpoint {
+                    let ready=graph.upstream(work.id).allSatisfy { snapshot.engine.runs[$0]?.phase == .passed }
+                    result=delivery.advance(session,ready:ready)
+                    if !ready,result == .waiting {
+                        self.deliveryStatus[id]=L("已排队，等待上游通过")
+                    }
+                }
+                switch result {
+                case .waiting: return
+                case .pasted:
+                    self.sentTasks.insert(key)
+                    self.deliveryStatus[id]=L("已粘贴，等待核对回显")
+                case .submitted,.stopped:
+                    self.pendingDelivery[id]=nil
+                    self.deliveryStatus[id]=result == .submitted ? L("已提交，等待成员反馈") : L("已停止，请核对终端")
+                }
+                if self.selectedMember==id { self.rebuildInspector() }
+            }
+            self.pendingDelivery[id]?()
+            if self.selectedMember==id { self.rebuildInspector() }
+        }
+    }
     func synchronizeLocalRuntime() {
         guard !closed else { return }
+        for advance in Array(pendingDelivery.values) { advance() }
         var next:[UUID:AgentScreenState]=[:]
         let availability=board.snapshot.availability
         for member in editor.graph.members {

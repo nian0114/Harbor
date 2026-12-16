@@ -50,6 +50,20 @@ final class AgentCollaborationEntryTests:AppControllerTestCase {
         session.free_(); leaf.session=nil; leaf.term?.session=nil; tab.ws.collaborationChanged()
         XCTAssertTrue(try entry().isHidden)
     }
+    func testLocalDeliveryRequiresTheOriginalForegroundCLI() throws {
+        let session=try fixture()
+        XCTAssertNil(TerminalTaskDelivery(session:session,tool:.claude,remote:false,text:"inspect"))
+        let delivery=try XCTUnwrap(TerminalTaskDelivery(session:session,tool:.codex,remote:false,text:"inspect"))
+        let prompt="\u{1b}[2J\u{1b}[H\u{1b}[?2004h› "
+        hb_vt_feed(session.vt,prompt,prompt.utf8.count)
+        XCTAssertEqual(delivery.advance(session),.pasted)
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.1))
+        let echo=prompt+"inspect"
+        hb_vt_feed(session.vt,echo,echo.utf8.count)
+        XCTAssertEqual(delivery.advance(session),.submitted)
+        XCTAssertEqual(delivery.advance(session),.stopped)
+    }
+
     func testExplicitEntryAdoptsTheOriginalProcessWithoutInitializingOrTyping() throws {
         let session=try fixture(),identity=session.inputIdentity,observation=try XCTUnwrap(session.foregroundProcess)
         func screen() -> String {
