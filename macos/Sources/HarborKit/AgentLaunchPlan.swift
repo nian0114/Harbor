@@ -19,21 +19,7 @@ public struct AgentLaunchPlan:CustomDebugStringConvertible {
         try configuration.validate()
         guard configuration.hostID == nil else { throw AgentLaunchError.remoteRequiresSSH }
         guard configuration.profileID == nil || profile != nil else { throw AgentLaunchError.missingProfile }
-        // Unknown CLI/model capabilities preserve their default. No invented
-        // cross-provider effort levels or implicit API/approval flags.
-        guard configuration.effort.isEmpty else { throw AgentLaunchError.unsupportedEffort }
-        var args=Array(tool.commands.prefix(1))
-        if tool == .kiro { args.append("chat") }
-        if !configuration.modelID.isEmpty {
-            guard tool.acceptsModelFlag else { throw AgentLaunchError.unsupportedModel }
-            args += ["--model",configuration.modelID]
-        }
-        args += configuration.customArguments
-        guard !args.isEmpty,!args[0].isEmpty,args.count <= 256,args.allSatisfy({ !$0.contains("\u{0}") }) else { throw AgentLaunchError.invalidArguments }
-        // Extra model switches would silently override the selected source.
-        if tool != .custom,!configuration.modelID.isEmpty,configuration.customArguments.contains(where:{ $0 == "-m" || $0 == "--model" || $0.hasPrefix("--model=") || $0 == "-c" || $0 == "--config" || $0.hasPrefix("--config=") }) {
-            throw CollaborationError.modelConflict
-        }
+        var args=try launchArguments(tool,configuration)
         let directory=configuration.directory.isEmpty ? home : configuration.directory
         var flag:ObjCBool=false
         guard directory.hasPrefix("/"),FileManager.default.fileExists(atPath:directory,isDirectory:&flag),flag.boolValue,
@@ -59,5 +45,37 @@ public struct AgentLaunchPlan:CustomDebugStringConvertible {
         }) else { throw AgentLaunchError.missingExecutable }
         args[0]=path
         return .init(arguments:args,environment:environment,directory:directory)
+    }
+
+    public static func remoteCommand(tool:CollaborationGraph.Tool,configuration:AgentLaunchConfiguration) throws -> String {
+        try configuration.validate()
+        let args=try launchArguments(tool,configuration)
+        guard !args[0].hasPrefix("-"), args.allSatisfy({ $0.rangeOfCharacter(from:.controlCharacters) == nil }) else {
+            throw AgentLaunchError.invalidArguments
+        }
+        let command=args.map { "'" + $0.replacingOccurrences(of:"'",with:"'\\''") + "'" }.joined(separator:" ")
+        if tool == .agy {
+            return "if command -v agy-cli >/dev/null 2>&1; then "+command+"; else 'agy'"+command.dropFirst("'agy-cli'".count)+"; fi"
+        }
+        return command
+    }
+
+    private static func launchArguments(_ tool:CollaborationGraph.Tool,_ configuration:AgentLaunchConfiguration) throws -> [String] {
+        // Unknown CLI/model capabilities preserve their default. No invented
+        // cross-provider effort levels or implicit API/approval flags.
+        guard configuration.effort.isEmpty else { throw AgentLaunchError.unsupportedEffort }
+        var args=Array(tool.commands.prefix(1))
+        if tool == .kiro { args.append("chat") }
+        if !configuration.modelID.isEmpty {
+            guard tool.acceptsModelFlag else { throw AgentLaunchError.unsupportedModel }
+            args += ["--model",configuration.modelID]
+        }
+        args += configuration.customArguments
+        guard !args.isEmpty,!args[0].isEmpty,args.count <= 256,args.allSatisfy({ !$0.contains("\u{0}") }) else { throw AgentLaunchError.invalidArguments }
+        // Extra model switches would silently override the selected source.
+        if tool != .custom,!configuration.modelID.isEmpty,configuration.customArguments.contains(where:{ $0 == "-m" || $0 == "--model" || $0.hasPrefix("--model=") || $0 == "-c" || $0 == "--config" || $0.hasPrefix("--config=") }) {
+            throw CollaborationError.modelConflict
+        }
+        return args
     }
 }

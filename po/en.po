@@ -9995,6 +9995,9 @@ msgstr "Copy remote hello command"
 msgid "复制 Claude 启动命令"
 msgstr "Copy Claude Launch Command"
 
+msgid "复制远端启动命令"
+msgstr "Copy Remote Launch Command"
+
 msgid "用于远端新会话。提交 Harbor task 会将当前任务和返工摘要发送给模型服务。"
 msgstr "For a new remote session. Submitting Harbor task sends the current assignment and rework summary to the model provider."
 
