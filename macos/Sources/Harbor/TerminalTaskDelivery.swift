@@ -30,6 +30,10 @@ final class TerminalTaskDelivery {
         generation=hb_session_input_generation(session.sess)
     }
 
+    func stillBound(to current:Session)->Bool {
+        session === current && current.alive && hb_session_input_generation(current.sess)==generation &&
+            (process == nil || current.foregroundAgentProcess?.identity == process)
+    }
     func advance(_ current:Session,ready:Bool=true) -> Result {
         guard !finished else { return .stopped }
         finished=true

@@ -636,16 +636,43 @@ final class CollaborationWorkspace:NSObject {
         scroll.documentView=preview;scroll.hasVerticalScroller=true
         scroll.heightAnchor.constraint(equalToConstant:150).isActive=true
         modal.addBody(scroll)
+        let retry=NSButton(checkboxWithTitle:L("检查退回后在原终端重投一次"),target:nil,action:nil)
+        retry.setAccessibilityIdentifier("collaboration-retry-once")
+        if receipt != nil { modal.addBody(retry) }
         modal.addFootBtn(L("取消"),accept:false)
         modal.addFootBtn(L("粘贴并提交"),style:.primary,accept:true,id:"collaboration-confirm-send")
         modal.present(kind:"collaboration-send",in:window) { [weak self,weak session] accepted in
             guard accepted,let self,!self.closed,self.automaticMembers.contains(id),
                   self.pendingDelivery[id]==nil,!self.sentTasks.contains(key) else { return }
+            var retryOnce=receipt != nil && retry.state == .on
+            var awaitingRepair=false
+            var delivery=delivery,receipt=receipt,run=run,key=key
             self.pendingDelivery[id]={ [weak self,weak session] in
                 guard let self else { return }
                 let snapshot=self.board.snapshot
                 let current=self.boundLeaf(binding)
                 var result=TerminalTaskDelivery.Result.stopped
+                if awaitingRepair {
+                    guard let session,current?.session === session,delivery.stillBound(to:session),
+                          self.editor.graph==graph,snapshot.availability[id]?.paused != true,
+                          (current as? SSHTab)?.conn.verifiedEndpointIdentity == endpoint,
+                          let latest=snapshot.engine.runs[work.id] else {
+                        self.stopDelivery(id)
+                        self.rebuildInspector()
+                        return
+                    }
+                    if latest.round==run.round && latest.discussionRound==run.discussionRound { return }
+                    let nextID=UUID()
+                    guard latest.round==run.round+1,latest.repairMessageIDs?.isEmpty==false,
+                          let oldID=receipt,let next=TerminalTaskDelivery(session:session,tool:member.tool,remote:remote,
+                          text:text.replacingOccurrences(of:oldID.uuidString,with:nextID.uuidString),receipt:nextID) else {
+                        self.stopDelivery(id)
+                        self.rebuildInspector()
+                        return
+                    }
+                    receipt=nextID;delivery=next;run=latest;awaitingRepair=false
+                    key=[graph.id.uuidString,id.uuidString,work.id.uuidString,String(run.round),String(run.discussionRound)].joined(separator:"/")
+                }
                 if let session,current?.session === session,self.editor.graph==graph,
                    let latest=snapshot.engine.runs[work.id],latest.round==run.round,latest.discussionRound==run.discussionRound,
                    latest.phase == .waiting || latest.phase == .running,
@@ -666,13 +693,18 @@ final class CollaborationWorkspace:NSObject {
                     self.sentTasks.insert(key)
                     self.deliveryStatus[id]=L("已粘贴，等待核对回显")
                 case .received(let verdict):
-                    self.pendingDelivery[id]=nil
                     guard let receipt else { return }
                     do {
                         try self.board.recordTerminalResult(graph:graph,workID:work.id,round:run.round,member:id,receipt:receipt,verdict:verdict)
                         self.deliveryStatus[id]=String(format:L("已登记回执 · %@"),verdict.rawValue)
+                        if retryOnce && verdict == .pass {
+                            awaitingRepair=true
+                            retryOnce=false
+                            self.deliveryStatus[id]=L("已交付，等待检查退回")
+                        }
                         self.refresh()
                     } catch { self.deliveryStatus[id]=L("已停止，请核对终端") }
+                    if !awaitingRepair { self.pendingDelivery[id]=nil }
                 case .submitted,.stopped:
                     if result == .stopped || receipt==nil { self.pendingDelivery[id]=nil }
                     self.deliveryStatus[id]=result == .submitted ? L("已提交，等待成员反馈") : L("已停止，请核对终端")

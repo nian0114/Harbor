@@ -255,7 +255,11 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         try runSSHScenario(dispatch:true,receipt:true)
     }
 
-    private func runSSHScenario(dispatch:Bool,receipt:Bool=false) throws {
+    func testReviewFailureResendsOnceToOriginalSSHMember() throws {
+        try runSSHScenario(dispatch:true,receipt:true,retry:true)
+    }
+
+    private func runSSHScenario(dispatch:Bool,receipt:Bool=false,retry:Bool=false) throws {
         var fixtures=[UnsafeMutableRawPointer](), objects=[String](), homes=[URL]()
         var relays=[Process]()
         defer {
@@ -378,6 +382,12 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
             token=data[6:-6].split(b'\n')[-1]
             if token.startswith(b'HB-'):
                 os.write(1,b'\r\n'+token+b' pass\r\n'+'› '.encode())
+                data=b''
+                while not data.endswith(b'\033[201~'):
+                    data+=os.read(0,1)
+                os.write(1,data[6:-6].replace(b'\n',b'\r\n'))
+                assert os.read(0,1)==b'\r'
+                os.write(1,b'\r\n'+data[6:-6].split(b'\n')[-1]+b' pass\r\n'+'› '.encode())
                 os.read(0,1)
             """#.utf8).write(to:script)
             let line="/usr/bin/python3 "+script.path+" "+file.path+"\n"
@@ -386,7 +396,17 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
             app.win.selectTab(owner)
             design.showDesign()
             let prerequisite=CollaborationGraph.Work(name:"Prerequisite",kind:.execution)
+            var review=CollaborationGraph.Work(name:"Review",kind:.review)
+            review.assignments=[.init(memberID:standby.id)]
+            review.reworkTarget=design.editor.graph.works[0].id
             design.change { graph in
+                if retry {
+                    graph.works[0].kind = .execution
+                    graph.works[0].assignments=[.init(memberID:id)]
+                    graph.works[0].leaderID=id
+                    graph.works.append(review)
+                    try graph.connect(.init(from:graph.works[0].id,to:review.id))
+                }
                 graph.goal=""
                 graph.works.append(prerequisite)
                 try graph.connect(.init(from:prerequisite.id,to:graph.works[0].id))
@@ -409,6 +429,12 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
             let button=try XCTUnwrap(descendants(design.view).first { $0.accessibilityIdentifier()=="collaboration-send-"+work.id.uuidString } as? NSButton)
             button.performClick(nil)
             pump()
+            if retry {
+                let option=try XCTUnwrap(NSApp.windows.filter(\.isVisible).compactMap(\.contentView).flatMap(descendants)
+                    .first { $0.accessibilityIdentifier()=="collaboration-retry-once" } as? NSButton)
+                XCTAssertEqual(option.state,.off)
+                option.performClick(nil)
+            }
             XCTAssertEqual(hb_session_input_generation(a.sess),gen)
             let confirm=try XCTUnwrap(NSApp.windows.filter(\.isVisible).compactMap(\.contentView).flatMap(descendants)
                 .first { $0.accessibilityIdentifier()=="collaboration-confirm-send" } as? NSButton)
@@ -433,6 +459,21 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
             }
             design.synchronizeLocalRuntime()
             XCTAssertEqual(hb_session_input_generation(a.sess),gen+2)
+            if retry {
+                let initial=try XCTUnwrap(design.board.snapshot.engine.runs[work.id]?.results.first)
+                for attempt in 0...1 {
+                    let round=try XCTUnwrap(design.board.snapshot.engine.runs[review.id]?.round)
+                    try design.board.recordTerminalResult(graph:design.editor.graph,workID:review.id,round:round,
+                        member:standby.id,receipt:UUID(),verdict:.fail)
+                    design.synchronizeLocalRuntime()
+                    if attempt==0 {
+                        wait { design.board.snapshot.engine.runs[work.id]?.phase == .passed }
+                        let next=try XCTUnwrap(design.board.snapshot.engine.runs[work.id]?.results.first)
+                        XCTAssertNotEqual(next.messageID,initial.messageID)
+                    }
+                    XCTAssertEqual(hb_session_input_generation(a.sess),gen+4)
+                }
+            }
             return
         }
         let src=homes[0].appendingPathComponent("project A"),dst=homes[1].appendingPathComponent("project B")
