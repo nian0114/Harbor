@@ -1,5 +1,9 @@
 # Mac 多 Agent 协作
 
+## Codex CLI 0.163.0 本地与隔离 SSH
+
+真实 Codex 使用临时 HOME、CODEX_HOME、空工作区和本机 Responses 模拟服务。AppKit 用例 `testCodexLoopbackDelivery` 和 `testCodexSSHLoopbackDelivery` 均验证五行正文、一次粘贴、一次回车和一次 pass 回执。Codex 还会发送标题请求，统计主请求时仅排除工具列表为空且结构化输出只要求 title 的请求。测试不使用真实订阅，不涉及物理跨机或长期运行。
+
 ## Claude Code 隔离 SSH 交互
 
 真实 Claude Code 2.1.197 经本机隔离 sshd 的交互 PTY 连接回环模拟模型。修复前粘贴后停在折叠标记，模型未收到任务。修复后验证一次展开、完整任务正文、一次提交和 pass 回执。AppKit 宿主 63 项通过，0 跳过。测试临时脚本仅在隔离环境启动 CLI，产品不安装脚本或助手。未使用真实订阅或物理跨机环境。
