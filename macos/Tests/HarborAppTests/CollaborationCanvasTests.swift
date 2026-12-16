@@ -580,6 +580,37 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         editor.insertText("Renamed from member details",replacementRange:NSRange(location:0,length:editor.string.utf16.count))
         window.makeFirstResponder(design.canvas); pump()
         XCTAssertEqual(source.title,"Renamed from member details"); XCTAssertEqual(ssh.session?.inputIdentity,identity)
+        let launchPasteboard=NSPasteboard.withUniqueName()
+        defer { launchPasteboard.releaseGlobally() }
+        design.commandPasteboard=launchPasteboard
+        let bin=home.appendingPathComponent("bin")
+        try FileManager.default.createDirectory(at:bin,withIntermediateDirectories:false)
+        let literal="one 'argument' $HOME"
+        for choice in CollaborationGraph.Tool.allCases where choice != .claude {
+            let picker:NSPopUpButton=try find("collaboration-member-tool",in:design.view)
+            picker.selectItem(withTitle:choice.rawValue)
+            _=picker.sendAction(picker.action,to:picker.target)
+            pump()
+            let executable=choice.commands.first ?? "future-cli"
+            let file=bin.appendingPathComponent(executable)
+            try "#!/bin/sh\nprintf '%s\\n' \"$@\"\n".write(to:file,atomically:true,encoding:.utf8)
+            try FileManager.default.setAttributes([.posixPermissions:0o700],ofItemAtPath:file.path)
+            design.change { graph in
+                let i=try XCTUnwrap(graph.members.firstIndex { $0.id == member.id })
+                graph.members[i].launch.customArguments=(choice == .custom ? [executable] : [])+[literal]
+            }
+            let generation=hb_session_input_generation(ssh.session?.sess)
+            launchPasteboard.clearContents()
+            try press("collaboration-ssh-launch",design)
+            let copied=try XCTUnwrap(launchPasteboard.string(forType:.string))
+            XCTAssertEqual(hb_session_input_generation(ssh.session?.sess),generation)
+            let result="args-"+choice.rawValue
+            let execute="(export PATH=\"$HOME/bin\"; \(copied)) > \"$HOME/\(result)\"\n"
+            hb_session_write(ssh.session?.sess,execute,execute.utf8.count)
+            XCTAssertEqual(try shellState("after-"+choice.rawValue),initialShell)
+            let actual=try String(contentsOf:home.appendingPathComponent(result),encoding:.utf8)
+            XCTAssertEqual(actual,(choice == .kiro ? "chat\n" : "")+literal+"\n")
+        }
         let tool:NSPopUpButton=try find("collaboration-member-tool",in:design.view)
         tool.selectItem(withTitle:CollaborationGraph.Tool.claude.rawValue)
         _=tool.sendAction(tool.action,to:tool.target); pump()
