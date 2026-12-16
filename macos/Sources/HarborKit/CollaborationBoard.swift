@@ -501,7 +501,7 @@ public final class CollaborationBoard {
     func batchLimit(ticket:UUID,credential:Credential,at now:Date,tool:CollaborationGraph.Tool,retryAfter:Int?) throws {
         lock.lock(); defer { lock.unlock() }
         let member=try authenticate(credential)
-        guard tool == .codex || tool == .opencode,
+        guard [.codex,.opencode,.codebuddy].contains(tool),
               retryAfter.map({ (1...31_536_000).contains($0) }) ?? true,
               state.engine.graph.members.contains(where:{ $0.id == member && $0.tool == tool }),
               let status=state.availability[member],status.connected,status.contractAcknowledged,

@@ -44,7 +44,7 @@ public enum BoardCommand {
                 guard let seconds=Int(positionals.removeLast()) else { throw Failure.arguments }
                 request.retryAfter=seconds
             }
-            if [.read,.ack,.task,.codexLimit,.opencodeLimit].contains(operation) {
+            if [.read,.ack,.task,.codexLimit,.opencodeLimit,.codebuddyLimit].contains(operation) {
                 guard positionals.count == 2 else { throw Failure.arguments }; request.id = try uuid(positionals[1])
             } else { guard positionals.count == 1 else { throw Failure.arguments } }
             if let after = flags["--after"]?.first { request.after = try uuid(after) }

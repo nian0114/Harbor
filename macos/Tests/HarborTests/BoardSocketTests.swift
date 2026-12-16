@@ -10,7 +10,17 @@ final class BoardSocketTests:XCTestCase {
               let path=ProcessInfo.processInfo.environment["HARBOR_TEST_CODEX_PATH"] else {
             throw XCTSkip("Set HARBOR_TEST_EXECUTABLE and HARBOR_TEST_CODEX_PATH")
         }
-        let h=try Harness()
+        try assertBatchLimits(app:app,path:path,tool:.codex)
+    }
+    func testCodeBuddyQuotaAndTransportErrorsDoNotTransferTheTicket() throws {
+        guard let app=ProcessInfo.processInfo.environment["HARBOR_TEST_EXECUTABLE"],
+              let path=ProcessInfo.processInfo.environment["HARBOR_TEST_CODEBUDDY_PATH"] else {
+            throw XCTSkip("Set HARBOR_TEST_EXECUTABLE and HARBOR_TEST_CODEBUDDY_PATH")
+        }
+        try assertBatchLimits(app:app,path:path,tool:.codebuddy)
+    }
+    private func assertBatchLimits(app:String,path:String,tool:CollaborationGraph.Tool) throws {
+        let h=try Harness(tool:tool)
         defer { h.stop() }
         var graph=h.graph
         graph.works[0].concurrency=1
@@ -28,28 +38,40 @@ final class BoardSocketTests:XCTestCase {
             return try h.board.confirmManual(offer,at:Date())
         }
         let ticket=try claim(owner)
-        XCTAssertNotEqual(invoke(["codexLimit",ticket.id.uuidString],h:h,member:1).0,0)
+        XCTAssertNotEqual(invoke([tool.rawValue+"Limit",ticket.id.uuidString],h:h,member:1).0,0)
         let script=URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("remote/harbor_batch.py")
-        for (status,code) in [(401,"invalid_api_key"),(503,"server_error"),(429,"insufficient_quota"),(429,"rate_limit_exceeded")] {
+        for (status,code) in [(401,"invalid_api_key"),(503,"server_error"),(429,"unspecified"),(429,"insufficient_quota"),(429,"rate_limit_exceeded")] {
+            if tool == .codex && code == "unspecified" { continue }
             let server=try LoopbackHTTPServer { _ in
-                .init(status:status,json:"{\"error\":{\"message\":\"Harbor test\",\"type\":\"\(code)\",\"code\":\"\(code)\"}}",headers:["Retry-After":"1"])
+                .init(status:status,json:"{\"error\":{\"message\":\"\(code)\",\"type\":\"\(code)\",\"code\":\"\(code)\"}}",headers:["Retry-After":"1"])
             }
             defer { server.stop() }
             let child=Process()
             child.currentDirectoryURL=h.root
             child.environment=["PATH":path,"HOME":h.root.path,"CODEX_HOME":h.root.path]
             child.executableURL=URL(fileURLWithPath:"/usr/bin/python3")
-            child.arguments=["-I",script.path,"codex",ticket.workID.uuidString,ticket.id.uuidString,app,"board",
-                             "--socket",h.path,"--credential",h.files[0].path,"--","--skip-git-repo-check",
+            let base=["-I",script.path,tool.rawValue,ticket.workID.uuidString,ticket.id.uuidString,app,"board",
+                             "--socket",h.path,"--credential",h.files[0].path,"--"]
+            if tool == .codebuddy {
+                child.environment?["CODEBUDDY_API_KEY"]="local-fixture"
+                child.environment?["CODEBUDDY_BASE_URL"]=server.baseURL
+                child.environment?["CODEBUDDY_DISABLE_NONESSENTIAL_TRAFFIC"]="1"
+                child.environment?["HTTP_PROXY"]="http://127.0.0.1:1"
+                child.environment?["HTTPS_PROXY"]="http://127.0.0.1:1"
+                child.environment?["NO_PROXY"]="127.0.0.1"
+                child.arguments=base+["Say ok"]
+            } else {
+                child.arguments=base+["--skip-git-repo-check",
                              "-c","model_provider=\"fixture\"","-c",
                              "model_providers.fixture={name=\"fixture\",base_url=\"\(server.baseURL)/v1\",wire_api=\"responses\",request_max_retries=0,stream_max_retries=0}",
                              "-m","gpt-5","Say ok"]
+            }
             child.standardInput=FileHandle.nullDevice
             child.standardOutput=FileHandle.nullDevice
             try child.run()
             child.waitUntilExit()
-            XCTAssertEqual(child.terminationStatus,1)
+            XCTAssertEqual(child.terminationStatus,tool == .codebuddy ? 0 : 1)
             XCTAssertFalse(server.requests.isEmpty,code)
             let state=try XCTUnwrap(h.board.snapshot.availability[owner.memberID])
             XCTAssertEqual(state.cooldown.active(at:Date()),code=="rate_limit_exceeded",code)
@@ -59,7 +81,7 @@ final class BoardSocketTests:XCTestCase {
         }
         let cooldown=try XCTUnwrap(h.board.snapshot.availability[owner.memberID]?.cooldown)
         XCTAssertTrue(cooldown.estimated)
-        XCTAssertNotEqual(invoke(["codexLimit",ticket.id.uuidString],h:h).0,0)
+        XCTAssertNotEqual(invoke([tool.rawValue+"Limit",ticket.id.uuidString],h:h).0,0)
         XCTAssertEqual(h.board.snapshot.availability[owner.memberID]?.cooldown,cooldown)
         let next=try claim(backup)
         XCTAssertEqual(next.round,ticket.round)
@@ -92,11 +114,12 @@ final class BoardSocketTests:XCTestCase {
     private final class Harness {
         let root:URL,graph:CollaborationGraph,board:CollaborationBoard,rpc:BoardRPC,socket = BoardSocket()
         let credentials:[CollaborationBoard.Credential],files:[URL],path:String
-        init() throws {
+        init(tool:CollaborationGraph.Tool = .codex) throws {
             let runtimeRoot = URL(fileURLWithPath:"/tmp/hbbs-"+String(UUID().uuidString.prefix(12))); root = runtimeRoot
             try FileManager.default.createDirectory(at:runtimeRoot,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
             var design = CollaborationGraph()
             design.members = (0..<2).map { .init(name:"Member \($0)",binding:.init(tabID:UUID(),paneID:UUID())) }
+            design.members[0].tool=tool
             var work = CollaborationGraph.Work(name:"Implementation")
             work.assignments = design.members.map { .init(memberID:$0.id,prompt:"Role \($0.name)") }; design.works = [work]; graph = design
             let owner = try CollaborationBoard(directory:runtimeRoot.appendingPathComponent("state"),initialGraph:design); board = owner

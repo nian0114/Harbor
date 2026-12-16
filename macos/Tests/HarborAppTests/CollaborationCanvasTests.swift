@@ -266,21 +266,28 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         guard let claude=ProcessInfo.processInfo.environment["HARBOR_TEST_SSH_CLAUDE"] else {
             throw XCTSkip("Set HARBOR_TEST_SSH_CLAUDE to the installed executable")
         }
-        try exerciseRemoteLimit(claudePath:claude,codexPath:nil)
+        try exerciseRemoteLimit(claudePath:claude,tool:.claude)
     }
     func testRemoteCodexBatchLimitReleasesManualTicket() throws {
         guard let path=ProcessInfo.processInfo.environment["HARBOR_TEST_CODEX_PATH"] else {
             throw XCTSkip("Set HARBOR_TEST_CODEX_PATH to an isolated test PATH containing codex")
         }
-        try exerciseRemoteLimit(claudePath:nil,codexPath:path)
+        try exerciseRemoteLimit(tool:.codex,path:path)
     }
     func testRemoteOpenCodeRetryAfter() throws {
         guard let path=ProcessInfo.processInfo.environment["HARBOR_TEST_OPENCODE_PATH"] else {
             throw XCTSkip("Set HARBOR_TEST_OPENCODE_PATH to a PATH containing opencode")
         }
-        try exerciseRemoteLimit(claudePath:nil,codexPath:path,openCode:true)
+        try exerciseRemoteLimit(tool:.opencode,path:path)
     }
-    private func exerciseRemoteLimit(claudePath:String?,codexPath:String?,openCode:Bool=false) throws {
+    func testRemoteCodeBuddyBatchLimit() throws {
+        guard let path=ProcessInfo.processInfo.environment["HARBOR_TEST_CODEBUDDY_PATH"] else {
+            throw XCTSkip("Set HARBOR_TEST_CODEBUDDY_PATH to a PATH containing codebuddy")
+        }
+        try exerciseRemoteLimit(tool:.codebuddy,path:path)
+    }
+    private func exerciseRemoteLimit(claudePath:String?=nil,tool selected:CollaborationGraph.Tool,path batchPath:String?=nil) throws {
+        let openCode=selected == .opencode
         let home=URL(fileURLWithPath:"/tmp/hb-board-"+UUID().uuidString)
         try FileManager.default.createDirectory(at:home,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
         defer { try? FileManager.default.removeItem(at:home) }
@@ -333,7 +340,6 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         popup.selectItem(at:index); _=popup.sendAction(popup.action,to:popup.target); pump()
         let member=try XCTUnwrap(design.editor.graph.members.first { $0.binding?.paneID == ssh.wsLeafId })
         let tool:NSPopUpButton=try find("collaboration-member-tool",in:design.view)
-        let selected:CollaborationGraph.Tool=openCode ? .opencode : codexPath == nil ? .claude : .codex
         tool.selectItem(withTitle:selected.rawValue)
         _=tool.sendAction(tool.action,to:tool.target); pump()
         XCTAssertEqual(design.editor.graph.members.first { $0.id == member.id }?.tool,selected)
@@ -363,13 +369,13 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         let offer=try XCTUnwrap(design.board.manualOffer(member:member.id,process:process,at:Date()))
         XCTAssertEqual(offer.ticket.workID,work.id)
         let firstTicket=try design.board.confirmManual(offer,at:Date())
-        if let codexPath {
+        if let batchPath {
             let server=try LoopbackHTTPServer { _ in
-                .init(status:429,json:#"{"error":{"type":"rate_limit_exceeded","message":"fixture"}}"#,headers:["Retry-After":"1"])
+                .init(status:429,json:#"{"error":{"type":"rate_limit_exceeded","message":"rate_limit_exceeded"}}"#,headers:["Retry-After":"1"])
             }
             defer { server.stop() }
             try FileManager.default.copyItem(at:repo.appendingPathComponent("remote/harbor_batch.py"),to:home.appendingPathComponent("run.py"))
-            let path=codexPath.replacingOccurrences(of:"'",with:"'\\''")
+            let path=batchPath.replacingOccurrences(of:"'",with:"'\\''")
             let codexRunner="""
             export PATH='\(path)' CODEX_HOME="$HOME"
             python3 -I "$HOME/run.py" codex \(work.id) \(firstTicket.id) \(client) -- --skip-git-repo-check \
@@ -381,7 +387,13 @@ final class CollaborationCanvasTests:AppControllerTestCase {
             export OPENCODE_CONFIG_CONTENT='{"enabled_providers":["fixture"],"provider":{"fixture":{"npm":"@ai-sdk/openai-compatible","name":"Fixture","options":{"baseURL":"\(server.baseURL)/v1","apiKey":"local-fixture"},"models":{"model":{"name":"model"}}}}}'
             python3 -I "$HOME/run.py" opencode \(work.id) \(firstTicket.id) \(client) -- --model fixture/model "Say ok" </dev/null >/dev/null
             """
-            try (openCode ? openRunner : codexRunner).write(to:home.appendingPathComponent("batch.sh"),atomically:true,encoding:.utf8)
+            let buddyRunner="""
+            export PATH='\(path)' CODEBUDDY_BASE_URL='\(server.baseURL)' CODEBUDDY_API_KEY=local-fixture
+            export CODEBUDDY_DISABLE_NONESSENTIAL_TRAFFIC=1 HTTPS_PROXY=http://127.0.0.1:1 HTTP_PROXY=http://127.0.0.1:1 NO_PROXY=127.0.0.1
+            python3 -I "$HOME/run.py" codebuddy \(work.id) \(firstTicket.id) \(client) -- "Say ok" </dev/null >/dev/null
+            """
+            let script=selected == .codebuddy ? buddyRunner : (openCode ? openRunner : codexRunner)
+            try script.write(to:home.appendingPathComponent("batch.sh"),atomically:true,encoding:.utf8)
             let launch="env -i HOME=\"$HOME\" /bin/sh \"$HOME/batch.sh\"\n"
             hb_session_write(ssh.session?.sess,launch,launch.utf8.count)
             let end=Date(timeIntervalSinceNow:15)
