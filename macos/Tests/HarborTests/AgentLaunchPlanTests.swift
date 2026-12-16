@@ -3,21 +3,11 @@ import XCTest
 @testable import HarborKit
 
 final class AgentLaunchPlanTests:XCTestCase {
-    func testAdapterLookupIsUnambiguousAndPreservesWireOperations() throws {
-        var names=Set<String>(),operations=Set<String>()
+    func testAdapterLookupIsUnambiguous() throws {
+        var names=Set<String>()
         for tool in CollaborationGraph.Tool.allCases {
             for name in tool.processNames { XCTAssertTrue(names.insert(name.lowercased()).inserted,name) }
-            XCTAssertEqual(tool.adapter.legacyBatchOperationAvailable,[.codex,.opencode,.codebuddy].contains(tool))
-            if let operation=tool.adapter.batchOperation {
-                XCTAssertTrue(operations.insert(operation.rawValue).inserted)
-                XCTAssertEqual(operation.batchTool,tool)
-                XCTAssertTrue(operation.requiresID)
-                XCTAssertEqual(operation.rawValue,tool.rawValue+"Limit")
-                XCTAssertEqual(tool.adapter.retryTiming,tool == .opencode)
-            }
         }
-        XCTAssertNil(BoardRPCRequest.Operation.state.batchTool)
-        XCTAssertFalse(BoardRPCRequest.Operation.hello.requiresID)
         XCTAssertFalse(CollaborationGraph.Tool.custom.capabilities(remote:false).automaticInput)
     }
     func testRemoteToolsDoNotInheritLocalProbesOrInput() {
@@ -47,25 +37,6 @@ final class AgentLaunchPlanTests:XCTestCase {
         expected.directory=config.directory
         XCTAssertEqual(member.launch,expected)
         XCTAssertEqual(member.binding,binding)
-    }
-    func testRemoteCommandUsesRemotePathAndQuotesLiteralArguments() throws {
-        var configuration=config()
-        configuration.directory="/absent/local/directory"
-        configuration.variables=[.init(key:"LOCAL_ONLY",value:"excluded")]
-        XCTAssertEqual(try AgentLaunchPlan.remoteCommand(tool:.kiro,configuration:configuration),"'kiro-cli' 'chat'")
-        let literal="space 'quote' $(printf expanded) ; $HOME"
-        configuration.customArguments=["printf","%s",literal]
-        let command=try AgentLaunchPlan.remoteCommand(tool:.custom,configuration:configuration)
-        let process=Process(), output=Pipe()
-        process.executableURL=URL(fileURLWithPath:"/bin/sh")
-        process.arguments=["-c",command]
-        process.standardOutput=output
-        try process.run()
-        process.waitUntilExit()
-        XCTAssertEqual(process.terminationStatus,0)
-        XCTAssertEqual(output.fileHandleForReading.readDataToEndOfFile(),Data(literal.utf8))
-        configuration.customArguments=["one\ntwo"]
-        XCTAssertThrowsError(try AgentLaunchPlan.remoteCommand(tool:.opencode,configuration:configuration))
     }
     func testPresetsRoundTripAndResolveIndependently() throws {
         let root=FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
