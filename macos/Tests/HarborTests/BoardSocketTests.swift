@@ -1,9 +1,70 @@
 import Foundation
 import Darwin
 import XCTest
+import HarborNetworkTestSupport
 @testable import HarborKit
 
 final class BoardSocketTests:XCTestCase {
+    func testCodexQuotaAndTransportErrorsDoNotTransferTheTicket() throws {
+        guard let app=ProcessInfo.processInfo.environment["HARBOR_TEST_EXECUTABLE"],
+              let path=ProcessInfo.processInfo.environment["HARBOR_TEST_CODEX_PATH"] else {
+            throw XCTSkip("Set HARBOR_TEST_EXECUTABLE and HARBOR_TEST_CODEX_PATH")
+        }
+        let h=try Harness()
+        defer { h.stop() }
+        var graph=h.graph
+        graph.works[0].concurrency=1
+        try h.board.updateGraph(graph)
+        for credential in h.credentials {
+            var state=AgentAvailability()
+            state.connected=true
+            state.processIdentity=credential.processIdentity
+            try h.board.updateAvailability(member:credential.memberID,state,at:Date())
+            try h.board.hello(credential)
+        }
+        let owner=h.credentials[0],backup=h.credentials[1]
+        func claim(_ c:CollaborationBoard.Credential) throws -> CollaborationEngine.Ticket {
+            let offer=try XCTUnwrap(h.board.manualOffer(member:c.memberID,process:c.processIdentity,at:Date()))
+            return try h.board.confirmManual(offer,at:Date())
+        }
+        let ticket=try claim(owner)
+        XCTAssertNotEqual(invoke(["codexLimit",ticket.id.uuidString],h:h,member:1).0,0)
+        let script=URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("remote/harbor_codex.py")
+        for (status,code) in [(401,"invalid_api_key"),(503,"server_error"),(429,"insufficient_quota"),(429,"rate_limit_exceeded")] {
+            let server=try LoopbackHTTPServer { _ in
+                .init(status:status,json:"{\"error\":{\"message\":\"Harbor test\",\"type\":\"\(code)\",\"code\":\"\(code)\"}}",headers:["Retry-After":"1"])
+            }
+            defer { server.stop() }
+            let child=Process()
+            child.currentDirectoryURL=h.root
+            child.environment=["PATH":path,"HOME":h.root.path,"CODEX_HOME":h.root.path]
+            child.executableURL=URL(fileURLWithPath:"/usr/bin/python3")
+            child.arguments=["-I",script.path,ticket.workID.uuidString,ticket.id.uuidString,app,"board",
+                             "--socket",h.path,"--credential",h.files[0].path,"--","--skip-git-repo-check",
+                             "-c","model_provider=\"fixture\"","-c",
+                             "model_providers.fixture={name=\"fixture\",base_url=\"\(server.baseURL)/v1\",wire_api=\"responses\",request_max_retries=0,stream_max_retries=0}",
+                             "-m","gpt-5","Say ok"]
+            child.standardInput=FileHandle.nullDevice
+            child.standardOutput=FileHandle.nullDevice
+            try child.run()
+            child.waitUntilExit()
+            XCTAssertEqual(child.terminationStatus,1)
+            XCTAssertFalse(server.requests.isEmpty,code)
+            let state=try XCTUnwrap(h.board.snapshot.availability[owner.memberID])
+            XCTAssertEqual(state.cooldown.active(at:Date()),code=="rate_limit_exceeded",code)
+            if code != "rate_limit_exceeded" {
+                XCTAssertEqual(h.board.snapshot.engine.runs[ticket.workID]?.tickets,[ticket])
+            }
+        }
+        let cooldown=try XCTUnwrap(h.board.snapshot.availability[owner.memberID]?.cooldown)
+        XCTAssertTrue(cooldown.estimated)
+        XCTAssertNotEqual(invoke(["codexLimit",ticket.id.uuidString],h:h).0,0)
+        XCTAssertEqual(h.board.snapshot.availability[owner.memberID]?.cooldown,cooldown)
+        let next=try claim(backup)
+        XCTAssertEqual(next.round,ticket.round)
+        XCTAssertEqual(next.workID,ticket.workID)
+    }
     func testSSHCloseInterruptsPartialGreeting() throws {
         let h=try Harness()
         defer { h.stop() }

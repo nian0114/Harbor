@@ -266,6 +266,15 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         guard let claude=ProcessInfo.processInfo.environment["HARBOR_TEST_SSH_CLAUDE"] else {
             throw XCTSkip("Set HARBOR_TEST_SSH_CLAUDE to the installed executable")
         }
+        try exerciseRemoteLimit(claudePath:claude,codexPath:nil)
+    }
+    func testRemoteCodexBatchLimitReleasesManualTicket() throws {
+        guard let path=ProcessInfo.processInfo.environment["HARBOR_TEST_CODEX_PATH"] else {
+            throw XCTSkip("Set HARBOR_TEST_CODEX_PATH to an isolated test PATH containing codex")
+        }
+        try exerciseRemoteLimit(claudePath:nil,codexPath:path)
+    }
+    private func exerciseRemoteLimit(claudePath:String?,codexPath:String?) throws {
         let home=URL(fileURLWithPath:"/tmp/hb-board-"+UUID().uuidString)
         try FileManager.default.createDirectory(at:home,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
         defer { try? FileManager.default.removeItem(at:home) }
@@ -318,9 +327,10 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         popup.selectItem(at:index); _=popup.sendAction(popup.action,to:popup.target); pump()
         let member=try XCTUnwrap(design.editor.graph.members.first { $0.binding?.paneID == ssh.wsLeafId })
         let tool:NSPopUpButton=try find("collaboration-member-tool",in:design.view)
-        tool.selectItem(withTitle:CollaborationGraph.Tool.claude.rawValue)
+        let selected:CollaborationGraph.Tool=codexPath == nil ? .claude : .codex
+        tool.selectItem(withTitle:selected.rawValue)
         _=tool.sendAction(tool.action,to:tool.target); pump()
-        XCTAssertEqual(design.editor.graph.members.first { $0.id == member.id }?.tool,.claude)
+        XCTAssertEqual(design.editor.graph.members.first { $0.id == member.id }?.tool,selected)
         let work=CollaborationGraph.Work(name:"Remote state"),queued=CollaborationGraph.Work(name:"Never auto dispatched")
         var assigned=work; assigned.assignments=[.init(memberID:member.id)]
         var waiting=queued; waiting.assignments=[.init(memberID:member.id)]
@@ -347,6 +357,34 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         let offer=try XCTUnwrap(design.board.manualOffer(member:member.id,process:process,at:Date()))
         XCTAssertEqual(offer.ticket.workID,work.id)
         let firstTicket=try design.board.confirmManual(offer,at:Date())
+        if let codexPath {
+            let server=try LoopbackHTTPServer { _ in
+                .init(status:429,json:#"{"error":{"type":"rate_limit_exceeded","message":"fixture"}}"#)
+            }
+            defer { server.stop() }
+            try FileManager.default.copyItem(at:repo.appendingPathComponent("remote/harbor_codex.py"),to:home.appendingPathComponent("run.py"))
+            let path=codexPath.replacingOccurrences(of:"'",with:"'\\''")
+            let runner="""
+            export PATH='\(path)' CODEX_HOME="$HOME"
+            python3 -I "$HOME/run.py" \(work.id) \(firstTicket.id) \(client) -- --skip-git-repo-check \
+              -c 'model_provider="fixture"' -c 'model_providers.fixture={name="fixture",base_url="\(server.baseURL)/v1",wire_api="responses",request_max_retries=0,stream_max_retries=0}' \
+              -m gpt-5 "Say ok" </dev/null >/dev/null
+            """
+            try runner.write(to:home.appendingPathComponent("batch.sh"),atomically:true,encoding:.utf8)
+            let launch="env -i HOME=\"$HOME\" /bin/sh \"$HOME/batch.sh\"\n"
+            hb_session_write(ssh.session?.sess,launch,launch.utf8.count)
+            let end=Date(timeIntervalSinceNow:15)
+            while design.board.snapshot.availability[member.id]?.cooldown.last429At == nil,Date()<end { pump() }
+            let status=try XCTUnwrap(design.board.snapshot.availability[member.id])
+            XCTAssertFalse(server.requests.isEmpty)
+            XCTAssertTrue(status.cooldown.active(at:Date()))
+            XCTAssertTrue(status.cooldown.estimated)
+            XCTAssertEqual(status.input,.unknown)
+            XCTAssertTrue(design.board.snapshot.engine.runs[work.id]?.tickets.isEmpty == true)
+            XCTAssertEqual(try shellState("after-codex"),initialShell)
+            return
+        }
+        let claude=try XCTUnwrap(claudePath)
         let pasteboard=NSPasteboard.withUniqueName()
         defer { pasteboard.releaseGlobally() }
         design.commandPasteboard=pasteboard

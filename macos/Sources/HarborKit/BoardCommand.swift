@@ -40,7 +40,7 @@ public enum BoardCommand {
             var request = BoardRPCRequest(operation:operation,credential:credential)
             func required(_ key:String) throws -> String { guard let value = flags[key]?.first else { throw Failure.arguments }; return value }
             func uuid(_ value:String) throws -> UUID { guard let id = UUID(uuidString:value) else { throw Failure.arguments }; return id }
-            if operation == .read || operation == .ack || operation == .task {
+            if operation == .read || operation == .ack || operation == .task || operation == .codexLimit {
                 guard positionals.count == 2 else { throw Failure.arguments }; request.id = try uuid(positionals[1])
             } else { guard positionals.count == 1 else { throw Failure.arguments } }
             if let after = flags["--after"]?.first { request.after = try uuid(after) }
