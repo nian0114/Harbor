@@ -3,6 +3,29 @@ import XCTest
 @testable import Harbor
 
 final class SnapshotHandoffTests: XCTestCase {
+    @MainActor func testOverlapSymlinksAndChangesAfterTransfer() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at:root) }
+        let a = root.appendingPathComponent("a"), b = root.appendingPathComponent("b")
+        for url in [a,b] { try FileManager.default.createDirectory(at:url,withIntermediateDirectories:true) }
+        let store = try SnapshotStore(root.appendingPathComponent("store"))
+        let source = try SnapshotEndpoint(root:a.path)
+        let same = SnapshotHandoff(source:source,target:source,store:store)
+        do { _ = try await same.preview(); XCTFail() } catch SnapshotFailure.unsafePath {}
+        let job = try SnapshotHandoff(source:source,target:SnapshotEndpoint(root:b.path),store:store)
+        let link = a.appendingPathComponent("outside")
+        try FileManager.default.createSymbolicLink(at:link,withDestinationURL:b)
+        do { _ = try await job.preview(); XCTFail() } catch SnapshotFailure.unsafePath {}
+        try FileManager.default.removeItem(at:link)
+        try Data("new".utf8).write(to:link)
+        let initial = try await job.preview()
+        try await job.apply(initial)
+        let copy = b.appendingPathComponent("outside")
+        try Data("later".utf8).write(to:copy)
+        do { _ = try await job.preview(undo:true); XCTFail() } catch SnapshotFailure.changed {}
+        XCTAssertEqual(try String(contentsOf:copy),"later")
+    }
+
     @MainActor func testIncrementMergeRollbackAndStalePreview() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at:root) }

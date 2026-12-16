@@ -89,6 +89,9 @@ import Foundation
         let written = plan.paths.filter { plan.proposed[$0] != nil }.sorted()
         for path in removed + written {
             try Task.checkCancellation()
+            if !restoring && plan.proposed[path] == nil {
+                guard try await source.stat(source.root+"/"+path) == nil else { throw SnapshotFailure.changed }
+            }
             try await target.write(path,old:plan.target[path],new:plan.proposed[path],store:store)
         }
         guard try await target.scan(store:store,filter:filter) == plan.proposed else { throw SnapshotFailure.changed }
