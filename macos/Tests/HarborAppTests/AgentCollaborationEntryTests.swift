@@ -1,10 +1,80 @@
 import AppKit
+import HarborNetworkTestSupport
 import HarborKit
 import CHarbor
 import XCTest
 @testable import Harbor
 
 final class AgentCollaborationEntryTests:AppControllerTestCase {
+    func testClaudeLoopbackDelivery() throws {
+        guard (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator:":").contains(where:{
+            FileManager.default.isExecutableFile(atPath:String($0)+"/claude")
+        }) else { throw XCTSkip("Claude Code unavailable") }
+        let token=UUID()
+        let task="Inspect sample\n\n"+L("最终回复末行只写以下编号、一个空格和结果。")+"\n"+L("结果为 pass、fail 或 blocked。")+"\nHB-"+token.uuidString
+        let reply="HB-"+token.uuidString+" pass"
+        let stream=[
+            #"{"type":"message_start","message":{"id":"msg_local","type":"message","role":"assistant","model":"claude-sonnet-4-6","content":[],"stop_reason":null,"stop_sequence":null,"usage":{"input_tokens":12,"output_tokens":0}}}"#,
+            #"{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}"#,
+            #"{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"\#(reply)"}}"#,
+            #"{"type":"content_block_stop","index":0}"#,
+            #"{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":14}}"#,
+            #"{"type":"message_stop"}"#
+        ].map { "event: "+$0.components(separatedBy:"\"")[3]+"\ndata: "+$0+"\n\n" }.joined()
+        let server=try LoopbackHTTPServer { _ in .init(headers:["Content-Type":"text/event-stream"],body:Data(stream.utf8)) }
+        defer { server.stop() }
+        let folder=root.appendingPathComponent("fixture")
+        try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
+        let path=folder.resolvingSymlinksInPath().path
+        let settings:[String:Any]=["hasCompletedOnboarding":true,"theme":"dark","projects":[path:["hasTrustDialogAccepted":true]]]
+        try JSONSerialization.data(withJSONObject:settings).write(to:root.appendingPathComponent(".claude.json"))
+        var config=AgentLaunchConfiguration()
+        config.directory=path
+        config.customArguments=["--setting-sources","","--tools",""]
+        config.modelID="claude-sonnet-4-6"
+        let env=["HOME":root.path,"PATH":ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin","CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC":"1","LANG":"en_US.UTF-8"]
+        let plan=try AgentLaunchPlan.prepare(tool:.claude,configuration:config,inherited:env,profile:[.init(key:"ANTHROPIC_BASE_URL",value:server.baseURL),.init(key:"ANTHROPIC_AUTH_TOKEN",secretID:"mock")],secret:{_ in "local-fixture"})
+        let s=Session(program:plan,rows:36,cols:108,scrollback:50)
+        leaf.session=s;leaf.term?.session=s
+        defer { s.close() }
+        func inspect(_ seconds:Double) {
+            RunLoop.main.run(until:Date(timeIntervalSinceNow:seconds))
+        }
+        inspect(4)
+        let screen=hb_vt_get_text(s.vt,0,0,35,107,false)
+        defer { if let screen { free(screen) } }
+        if screen.str.contains("Accessing workspace:") && screen.str.contains(path) && screen.str.contains("trust this folder") {
+            let probe=try XCTUnwrap(TerminalTaskDelivery(session:s,tool:.claude,remote:false,text:task))
+            XCTAssertEqual(probe.advance(s),.stopped)
+            XCTAssertEqual(hb_session_input_generation(s.sess),0)
+            hb_session_write(s.sess,"\r",1)
+            inspect(4)
+        }
+        let d=try XCTUnwrap(TerminalTaskDelivery(session:s,tool:.claude,remote:false,text:task,receipt:token))
+        XCTAssertEqual(d.advance(s),.pasted)
+        inspect(1)
+        let pasted=hb_session_input_generation(s.sess)
+        var result=d.advance(s)
+        let expansion:UInt64=result == .waiting ? 1 : 0
+        if result == .waiting {
+            inspect(1)
+            result=d.advance(s)
+        }
+        XCTAssertEqual(result,.submitted)
+        inspect(4)
+        let inputs=server.requests.compactMap { request -> String? in
+            guard let json=try? JSONSerialization.jsonObject(with:request.body) as? [String:Any],
+                  let messages=json["messages"] as? [[String:Any]],let last=messages.last,last["role"] as? String=="user" else { return nil }
+            guard json["context_management"] != nil else { return nil }
+            if let text=last["content"] as? String { return text }
+            return (last["content"] as? [[String:Any]])?.compactMap { $0["text"] as? String }.joined(separator:"\n")
+        }
+        XCTAssertEqual(inputs.filter { $0.contains(token.uuidString) }.count,1)
+        XCTAssertTrue(inputs.contains { $0.components(separatedBy:task).count==2 })
+        XCTAssertEqual(d.advance(s),.received(.pass))
+        XCTAssertEqual(d.advance(s),.stopped)
+        XCTAssertEqual(hb_session_input_generation(s.sess),pasted+expansion+1)
+    }
     private var previous:NSApplicationDelegate?,app:App!,root:URL!,tab:WsTab!,leaf:TermTab!
     override func setUpWithError() throws {
         try super.setUpWithError(); previous=NSApp.delegate; app=App(); app.win=MainWindow(startServices:false); NSApp.delegate=app

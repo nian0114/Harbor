@@ -140,6 +140,9 @@ typedef struct { hb_input_state state; uint64_t revision; } hb_input_snapshot;
  * changes when observed context or OSC133 phase changes, even between reads.
  * The caller must keep the session alive for the duration of this call. */
 hb_input_snapshot hb_session_input_state(hb_session *s);
+/* Only distinguishes a specific local foreground TUI using raw input from
+ * a canonical hidden read. Caller must separately verify the visible editor. */
+bool hb_session_raw_editor(hb_session *s,int64_t pid);
 /* Local input events, including those not yet echoed by a remote PTY. */
 uint64_t hb_session_input_generation(hb_session *s);
 /* Queue a short PTY notice only if no local input intervened. A successful
