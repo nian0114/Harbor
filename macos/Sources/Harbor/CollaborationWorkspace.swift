@@ -55,6 +55,7 @@ final class CollaborationWorkspace:NSObject {
     private weak var remoteClaudeCopy:HBtn?
     private weak var pendingCopy:HBtn?
     private weak var manualTask:HBtn?
+    private weak var copyAssignment:HBtn?
     var commandPasteboard:NSPasteboard = .general
     private let deliveryMode = NSSegmentedControl(labels:[L("手动投递"),L("自动投递")],trackingMode:.selectOne,target:nil,action:nil)
     private var processDeclarations:[UUID:AgentProcessDeclaration]=[:]
@@ -505,6 +506,15 @@ final class CollaborationWorkspace:NSObject {
             }
             manualTask=task
             append(task)
+            let prompt=button(L("复制任务提示词"),id:"collaboration-copy-assignment") { [weak self] in
+                guard let self,self.selectedMember == id else { return }
+                self.synchronizeLocalRuntime()
+                guard let text=self.assignmentPrompt(id,binding) else { return }
+                self.commandPasteboard.clearContents()
+                self.commandPasteboard.setString(text,forType:.string)
+            }
+            copyAssignment=prompt
+            append(prompt)
             if remote, member.capabilities.integration == .claudeHooks {
                 let launch=button(L("复制 Claude 启动命令"),id:"collaboration-ssh-claude") { [weak self] in
                     guard let self, self.selectedMember == id, !self.closed else { return }
@@ -784,6 +794,37 @@ final class CollaborationWorkspace:NSObject {
         return "(settings=$(\(command) claude-settings \(ticket.workID.uuidString)) && claude --settings \"$settings\")"
     }
 
+    func assignmentPrompt(_ id:UUID,_ binding:Graph.Binding) -> String? {
+        guard let command=memberCommand(id,binding) else { return nil }
+        let snapshot=board.snapshot
+        guard let state=snapshot.availability[id],let process=state.processIdentity,
+              state.remoteOrderingGap != true,!state.cooldown.active(at:Date()),
+              state.input == .unknown || state.input == .idle else { return nil }
+        let tickets=snapshot.engine.runs.values.flatMap(\.tickets).filter { $0.memberID == id }
+        guard tickets.count == 1,let ticket=tickets.first,ticket.processIdentity == process,
+              ticket.ownerConfirmed == true else { return nil }
+        let work=ticket.workID.uuidString
+        let submission:String
+        if binding.hostID != nil {
+            submission="""
+            Send one JSON object on stdin to \(command) post
+            Include id (fresh UUID), channel \(editor.graph.id), workID, round, ticketID, kind, summary, evidence (array), blocker (boolean), audience and recipients (UUID array). Use audience "members" for explicit recipients or "work" for the current work.
+            """
+        } else {
+            guard let attachment=localRuntime.attachments[id] else { return nil }
+            submission="Follow the post syntax in \(attachment.contract.path) using \(command) post"
+        }
+        return """
+        Read the current Harbor assignment using this command:
+        \(command) task \(work)
+        Stop if the reply fails or the current ticket differs from \(ticket.id) in round \(ticket.round). Respect approvals. Only perform the assigned work.
+        For each pendingInputIDs entry run \(command) read MESSAGE_UUID and after processing run \(command) ack MESSAGE_UUID.
+        Verify the current ticket again before posting. Use the assigned role, deliveryTargets or repairTarget. Report deliver, check or verdict as assigned, including result and evidence for reviews. Never include secrets.
+        \(submission)
+        Verify ok and check for stale results. Retry an uncertain submission only with the same message ID and content.
+        """
+    }
+
     func pendingCommand(_ id:UUID,_ binding:Graph.Binding) -> String? {
         guard board.snapshot.messages.contains(where:{ $0.deliveries[id].map { $0 != .acknowledged } == true }),
               let command=memberCommand(id,binding) else { return nil }
@@ -856,6 +897,7 @@ final class CollaborationWorkspace:NSObject {
         pendingCopy?.isEnabled=editor.graph.members.first { $0.id == id }?.binding.flatMap { pendingCommand(id,$0) } != nil
         let assigned=board.snapshot.engine.runs.values.contains { $0.tickets.contains { $0.memberID == id } }
         manualTask?.title=assigned ? L("复制任务读取命令") : L("手动指派任务…")
+        copyAssignment?.isEnabled=assigned && editor.graph.members.first(where:{ $0.id == id })?.binding.flatMap { assignmentPrompt(id,$0) } != nil
         manualTask?.isEnabled=state?.remoteOrderingGap != true && (assigned || state?.input == .unknown || state?.input == .idle) && state?.cooldown.active(at:Date()) == false &&
             editor.graph.members.first { $0.id == id }?.binding.flatMap { memberCommand(id,$0) } != nil
         memberPauseButton?.title=state?.paused == true ? L("恢复成员") : L("暂停成员")

@@ -774,6 +774,7 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         let task = try XCTUnwrap(descendants(design.view).first { $0.accessibilityIdentifier() == "collaboration-manual-task" } as? NSButton)
         let preview = try XCTUnwrap(design.board.manualOffer(member:id,process:attachment.processIdentity,at:Date()))
         let selectedWork = preview.ticket.workID
+        XCTAssertNil(design.assignmentPrompt(id,attachment.binding))
         task.performClick(nil); pump()
         let modal = try XCTUnwrap(app.win.attachedSheet?.contentView)
         XCTAssertTrue(design.board.snapshot.engine.runs[selectedWork]?.tickets.isEmpty == true)
@@ -788,11 +789,16 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         task.performClick(nil)
         XCTAssertEqual(pasteboard.string(forType:.string),expected)
         XCTAssertEqual(design.board.snapshot.engine.runs[selectedWork]?.tickets,[ticket])
+        let prompt=try XCTUnwrap(design.assignmentPrompt(id,attachment.binding))
+        XCTAssertTrue(prompt.contains(expected))
+        XCTAssertTrue(prompt.contains(ticket.id.uuidString))
+        XCTAssertTrue(prompt.contains(attachment.contract.path))
         XCTAssertFalse(design.board.snapshot.availability[id]?.canReceive(at:Date()) ?? true)
         var rows:Int32=0,cols:Int32=0; hb_vt_size(session.vt,&rows,&cols)
         let text=hb_vt_get_text(session.vt,0,0,rows-1,cols,false); defer { free(text) }
         XCTAssertTrue(text.str.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty,"Preparing a contract and receiving hello must never type into the PTY")
         source.kill(); wait { design.localRuntime.attachments[id] == nil }
+        XCTAssertNil(design.assignmentPrompt(id,attachment.binding))
         XCTAssertFalse(copy.isEnabled)
         XCTAssertEqual(status.stringValue,L("对讲机 · 连接中断")); XCTAssertFalse(FileManager.default.fileExists(atPath:attachment.directory.path))
     }
