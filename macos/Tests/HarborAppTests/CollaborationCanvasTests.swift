@@ -345,8 +345,16 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         XCTAssertEqual(design.editor.graph.members.first { $0.id == member.id }?.tool,selected)
         let work=CollaborationGraph.Work(name:"Remote state"),queued=CollaborationGraph.Work(name:"Never auto dispatched")
         var assigned=work; assigned.assignments=[.init(memberID:member.id)]
+        let local=CollaborationGraph.Member(name:"Local backup",tool:.opencode,binding:.init(tabID:UUID(),paneID:UUID()))
+        let handoff=(selected == .codex || selected == .codebuddy) &&
+            ProcessInfo.processInfo.environment["HARBOR_TEST_OPENCODE_PATH"] != nil
+        if handoff {
+            assigned.concurrency=1
+            assigned.assignments.append(.init(memberID:local.id))
+        }
         var waiting=queued; waiting.assignments=[.init(memberID:member.id)]
         design.change { graph in
+            if handoff { graph.members.append(local) }
             graph.works.append(contentsOf:[assigned,waiting])
         }
         try press("collaboration-ssh-board",design)
@@ -421,6 +429,42 @@ final class CollaborationCanvasTests:AppControllerTestCase {
             XCTAssertEqual(status.input,.unknown)
             XCTAssertTrue(design.board.snapshot.engine.runs[work.id]?.tickets.isEmpty == true)
             XCTAssertNil(design.assignmentPrompt(member.id,try XCTUnwrap(member.binding),batch:true))
+            if handoff {
+                let board=design.board
+                let token=try board.register(member:local.id,process:UUID())
+                var localState=AgentAvailability()
+                localState.connected=true
+                localState.processIdentity=token.processIdentity
+                try board.updateAvailability(member:local.id,localState,at:Date())
+                try board.hello(token)
+                let nextOffer=try XCTUnwrap(board.manualOffer(member:local.id,process:token.processIdentity,at:Date()))
+                let next=try board.confirmManual(nextOffer,at:Date())
+                XCTAssertEqual(next.workID,firstTicket.workID)
+                XCTAssertEqual(next.round,firstTicket.round)
+                XCTAssertNotEqual(next.id,firstTicket.id)
+                let socket=BoardSocket(),rpc=BoardRPC(board:board)
+                let address=home.appendingPathComponent("backup.sock").path
+                try socket.start(path:address) { _,bytes in rpc.handle(bytes) }
+                defer { socket.stop() }
+                let file=home.appendingPathComponent("local.json")
+                try BoardCommand.writeCredential(token,to:file)
+                let env=ProcessInfo.processInfo.environment
+                let result=UUID()
+                let exit=try OpenCodeDelivery.run(root:workdir,app:XCTUnwrap(env["HARBOR_TEST_EXECUTABLE"]),
+                    path:XCTUnwrap(env["HARBOR_TEST_OPENCODE_PATH"]),script:repo.appendingPathComponent("remote/harbor_batch.py"),
+                    socket:address,credential:file.path,work:next.workID,round:next.round,ticket:next.id,id:result)
+                XCTAssertEqual(exit,0)
+                let delivery=try XCTUnwrap(board.snapshot.messages.first { $0.id == result })
+                XCTAssertEqual(delivery.sender,local.id)
+                XCTAssertFalse(delivery.stale)
+                XCTAssertEqual(board.snapshot.engine.runs[work.id]?.phase,.passed)
+                let ack="python3 -c 'from arithmetic import double; assert double(9)==18' && \(client) read \(result) && \(client) ack \(result)\n"
+                hb_session_write(ssh.session?.sess,ack,ack.utf8.count)
+                let deadline=Date(timeIntervalSinceNow:6)
+                while board.snapshot.messages.first(where:{ $0.id == result })?.deliveries[member.id] != .acknowledged,
+                      Date()<deadline { pump() }
+                XCTAssertEqual(board.snapshot.messages.first(where:{ $0.id == result })?.deliveries[member.id],.acknowledged)
+            }
             XCTAssertEqual(try shellState("after-codex"),initialShell)
             return
         }
