@@ -48,21 +48,6 @@ public struct AgentLaunchPlan:CustomDebugStringConvertible {
         return .init(tool:tool,arguments:args,environment:environment,directory:directory)
     }
 
-    public static func remoteCommand(tool:CollaborationGraph.Tool,configuration:AgentLaunchConfiguration) throws -> String {
-        try configuration.validate()
-        let args=try launchArguments(tool,configuration)
-        guard !args[0].hasPrefix("-"), args.allSatisfy({ $0.rangeOfCharacter(from:.controlCharacters) == nil }) else {
-            throw AgentLaunchError.invalidArguments
-        }
-        let command=args.map { "'" + $0.replacingOccurrences(of:"'",with:"'\\''") + "'" }.joined(separator:" ")
-        if tool.commands.count > 1 {
-            let fallback=tool.commands[1]
-            let suffix=args.dropFirst().map { " '" + $0.replacingOccurrences(of:"'",with:"'\\''") + "'" }.joined()
-            return "if command -v "+args[0]+" >/dev/null 2>&1; then "+command+"; else '"+fallback+"'"+suffix+"; fi"
-        }
-        return command
-    }
-
     private static func launchArguments(_ tool:CollaborationGraph.Tool,_ configuration:AgentLaunchConfiguration) throws -> [String] {
         // Unknown CLI/model capabilities preserve their default. No invented
         // cross-provider effort levels or implicit API/approval flags.

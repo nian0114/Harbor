@@ -1788,7 +1788,6 @@ enum {
     STX_RSZ,    /* channel_request_pty_size */
     STX_CLS,    /* channel_wait_closed 的 close 包 */
     STX_KA,     /* keepalive_send */
-    STX_BOARD,
     STX_ORPHAN  /* 无登记属主（如 connect 尾声遗留） */
 };
 
@@ -2033,97 +2032,12 @@ int hb__ssh_ka_tick(hb_ssh *h, int may_send)
     return (int)left;
 }
 
-struct ssh_board {
-    LIBSSH2_CHANNEL *channel;
-    enum { BOARD_OPEN, BOARD_EXEC, BOARD_READ, BOARD_WRITE, BOARD_CLOSE } phase;
-    char in[16384], out[16384];
-    size_t received, pending;
-};
-
 static bool shell_buffered(void *ctx)
 {
     hb_ssh *h = ctx;
     LIBSSH2_CHANNEL *ch = hb__ssh_target(h)->chan;
     return ch && shell_try(h, STX_RD) &&
            (libssh2_poll_channel_read(ch, 0) || libssh2_poll_channel_read(ch, 1));
-}
-
-/* All libssh2 operations stay on the transport thread. A pending write
- * owns the same buffer until libssh2 consumes it, including on EAGAIN. */
-static int board_tick(hb_ssh *h, hop *hp)
-{
-    int fd = hb__session_board_fd(h->s);
-    if (fd < 0) return -1;
-    if (!shell_try(h, STX_BOARD)) return 10;
-    if (!h->board) h->board = calloc(1, sizeof *h->board);
-    struct ssh_board *b = h->board;
-    if (!b) goto done;
-    static const char command[] = "exec python3 -I \"$HOME/.local/lib/harbor/harbor_board.py\" --stdio 2>/dev/null";
-    ssize_t n;
-    switch (b->phase) {
-    case BOARD_OPEN:
-        b->channel = libssh2_channel_open_session(hp->sess);
-        shell_note(h, STX_BOARD);
-        if (!b->channel) {
-            if (libssh2_session_last_errno(hp->sess) == LIBSSH2_ERROR_EAGAIN) return 20;
-            goto done;
-        }
-        b->phase = BOARD_EXEC;
-        return 0;
-    case BOARD_EXEC:
-        n = libssh2_channel_exec(b->channel, command);
-        shell_note(h, STX_BOARD);
-        if (n == LIBSSH2_ERROR_EAGAIN) return 20;
-        b->phase = n ? BOARD_CLOSE : BOARD_READ;
-        return 0;
-    case BOARD_READ:
-        if (b->received) {
-            n = send(fd, b->in, b->received, HB_MSG_NOSIGNAL);
-            if (n < 0 && (errno == EAGAIN || errno == EINTR)) return 10;
-            if (n <= 0) break;
-            b->received -= (size_t)n;
-            if (b->received) memmove(b->in, b->in+n, b->received);
-            return 0;
-        }
-        if (h->stx != STX_BOARD) {
-            n = recv(fd, b->out, sizeof b->out, 0);
-            if (!n || (n < 0 && errno != EAGAIN && errno != EINTR)) break;
-            if (n > 0) {
-                b->pending = (size_t)n;
-                b->phase = BOARD_WRITE;
-                return 0;
-            }
-        }
-        n = libssh2_channel_read(b->channel, b->in, sizeof b->in);
-        shell_note(h, STX_BOARD);
-        if (n > 0) {
-            b->received = (size_t)n;
-            return 0;
-        }
-        if ((n == LIBSSH2_ERROR_EAGAIN || n == 0) && !libssh2_channel_eof(b->channel)) return 25;
-        break;
-    case BOARD_WRITE:
-        n = libssh2_channel_write(b->channel, b->out, b->pending);
-        shell_note(h, STX_BOARD);
-        if (n == LIBSSH2_ERROR_EAGAIN || n == 0) return 10;
-        if (n < 0) break;
-        b->pending -= (size_t)n;
-        if (b->pending) memmove(b->out, b->out+n, b->pending);
-        else b->phase = BOARD_READ;
-        return 0;
-    case BOARD_CLOSE:
-        n = libssh2_channel_free(b->channel);
-        shell_note(h, STX_BOARD);
-        if (n == LIBSSH2_ERROR_EAGAIN) return 20;
-        goto done;
-    }
-    b->phase = BOARD_CLOSE;
-    return 0;
-done:
-    free(b);
-    h->board = NULL;
-    hb__session_board_closed(h->s);
-    return -1;
 }
 
 int hb__ssh_stream_tick(void *ctx)
@@ -2137,7 +2051,7 @@ int hb__ssh_stream_tick(void *ctx)
      * keepalive / 无主遗留）用 0 字节 channel_read 代偿 —— 其内部
      * window-adjust 以 channel 内缓冲同参续发（RD），或对一次性包
      * mismatch-resume 直接发掉，负载本身都是想发的那个包，无害。 */
-    if (shell_pend(h) && h->stx != STX_W && h->stx != STX_BOARD && hp->chan) {
+    if (shell_pend(h) && h->stx != STX_W && hp->chan) {
         char j;
         (void)libssh2_channel_read(hp->chan, &j, 0);
         shell_note(h, STX_RD);
@@ -2161,10 +2075,6 @@ int hb__ssh_stream_tick(void *ctx)
     }
     /* 仍有挂起或待补发 → 短超时兜底：非 W 属主只有本函数代偿；
      * POLLIN 久不来也要保证 50ms 内再排一次，否则 write 一直被门住。 */
-    if (!h->persistent && h->mode == HB_SSH_MODE_SHELL) {
-        int delay = board_tick(h, hp);
-        if (delay >= 0 && (r < 0 || delay < r)) r = delay;
-    }
     if ((shell_pend(h) || h->rsz_rows > 0) && (r < 0 || r > 50))
         r = 50;
     return r;
@@ -2213,10 +2123,6 @@ static void ssh_destroy_op(void *ctx)
     size_t i;
     if (!h)
         return;
-    if (h->board) {
-        if (h->board->channel) libssh2_channel_free(h->board->channel);
-        free(h->board);
-    }
     if (h->sftp_eng) {
         hb__sftp_eng_free(h->sftp_eng);
         h->sftp_eng = NULL;
@@ -2548,8 +2454,7 @@ static hb_session *new_ssh_impl(const hb_ssh_opts *opts, int rows, int cols,
 
     memset(&tr, 0, sizeof tr);
     tr.ctx = h;
-    tr.supports_board = !h->persistent && h->mode == HB_SSH_MODE_SHELL;
-    if (tr.supports_board) tr.buffered = shell_buffered;
+    if (!h->persistent && h->mode == HB_SSH_MODE_SHELL) tr.buffered = shell_buffered;
     tr.deferred_connected = h->persistent != NULL;
     tr.metadata_completions = h->persistent != NULL;
     if(h->persistent)tr.stop_persistent=hb__persist_stop;

@@ -109,24 +109,8 @@ public final class CollaborationBoard {
     private var state:CollaborationBoardSnapshot
     private var credentials:[UUID:Credential] = [:]
     private var manualPreviews:[UUID:UUID] = [:]
-    private struct PendingRemoteState {
-        let event:RemoteAgentStateEvent
-        let instance:RemoteAgentInstance
-        let at:Date
-    }
-    static let remoteReorderLimit = 64
-    private var remoteApplied:[UUID:Int64] = [:]
-    private var remotePending:[UUID:[Int64:PendingRemoteState]] = [:]
-    private var remoteLost:Set<UUID> = []
-    private var remoteUnreliable:[UUID:Int64] = [:]
-    private var remoteReplay:[UUID:RemoteInstanceReplayFilter] = [:]
-    private var remoteLimited:[UUID:UUID] = [:]
     private var closed = false
     public var snapshot:CollaborationBoardSnapshot { lock.lock(); defer { lock.unlock() }; return state }
-    var remotePendingEventCount:Int {
-        lock.lock(); defer { lock.unlock() }
-        return remotePending.values.reduce(0) { $0 + $1.count }
-    }
     public init(directory:URL,initialGraph:CollaborationGraph) throws {
         storage = CollaborationBoardStorage(directory:directory)
         try storage.takeOwnership()
@@ -136,7 +120,6 @@ public final class CollaborationBoard {
         for id in state.availability.keys {
             state.availability[id]?.connected = false; state.availability[id]?.agentVerified = false
             state.availability[id]?.contractAcknowledged = false; state.availability[id]?.input = .unknown; state.availability[id]?.processIdentity = nil
-            state.availability[id]?.remoteAgent = nil; state.availability[id]?.remoteOrderingGap = nil
         }
         state.engine.reconcile(availability:state.availability,at:Date()); try storage.write(state)
     }
@@ -162,39 +145,12 @@ public final class CollaborationBoard {
         let credential = Credential(channel:state.engine.graph.id,memberID:member,processIdentity:process,token:token)
         try commit { snapshot in
             var availability = snapshot.availability[member] ?? AgentAvailability()
-            if availability.processIdentity != process { availability.connected = false; availability.agentVerified = false; availability.input = .unknown; availability.remoteAgent = nil; availability.remoteOrderingGap = nil }
+            if availability.processIdentity != process { availability.connected = false; availability.agentVerified = false; availability.input = .unknown }
             availability.processIdentity = process; availability.contractAcknowledged = false
             snapshot.availability[member] = availability
             snapshot.engine.reconcile(availability:snapshot.availability,at:Date())
         }
         credentials[member] = credential; return credential
-    }
-    func registerSSH(member:UUID,binding:CollaborationGraph.Binding,process:UUID,tool:CollaborationGraph.Tool? = nil) throws -> Credential {
-        lock.lock(); defer { lock.unlock() }
-        guard let host = binding.hostID, !host.isEmpty,
-              let current=state.engine.graph.members.first(where:{ $0.id == member && $0.binding == binding }),
-              tool == nil || current.tool == tool else {
-            throw CollaborationError.unauthorized
-        }
-        let credential = try register(member:member,process:process)
-        do {
-            var observation = AgentAvailability()
-            observation.connected = true
-            observation.processIdentity = process
-            try updateAvailability(member:member,observation,at:Date())
-            remoteApplied[member] = nil; remotePending[member] = nil; remoteLost.remove(member); remoteUnreliable[member] = nil
-            remoteReplay[member] = nil; remoteLimited[member] = nil
-            return credential
-        } catch {
-            try? revoke(member:member)
-            throw error
-        }
-    }
-
-    func disconnectSSH(_ credential:Credential) throws {
-        lock.lock(); defer { lock.unlock() }
-        guard credentials[credential.memberID] == credential else { return }
-        try revoke(member:credential.memberID)
     }
 
     private func authenticate(_ credential:Credential) throws -> UUID {
@@ -205,13 +161,6 @@ public final class CollaborationBoard {
         var difference:UInt8 = 0; for i in first.indices { difference |= first[i] ^ second[i] }
         guard difference == 0 else { throw CollaborationError.unauthorized }; return credential.memberID
     }
-    func requireSSHHello(_ credential:Credential) throws {
-        lock.lock(); defer { lock.unlock() }
-        let member = try authenticate(credential)
-        guard state.availability[member]?.contractAcknowledged == true else {
-            throw CollaborationError.unauthorized
-        }
-    }
     public func hello(_ credential:Credential) throws {
         lock.lock(); defer { lock.unlock() }; let member = try authenticate(credential)
         try commit { $0.availability[member]?.contractAcknowledged = true }
@@ -220,14 +169,11 @@ public final class CollaborationBoard {
     /// A storage fault must never keep an exited/rebound process authorized.
     public func revoke(member:UUID) throws {
         lock.lock(); defer { lock.unlock() }; credentials[member]=nil
-        remoteApplied[member] = nil; remotePending[member] = nil; remoteLost.remove(member); remoteUnreliable[member] = nil
-        remoteReplay[member] = nil; remoteLimited[member] = nil
         guard state.engine.graph.members.contains(where:{ $0.id == member }) else { return }
         try commit { snapshot in
             snapshot.availability[member]?.connected=false; snapshot.availability[member]?.agentVerified=false
             snapshot.availability[member]?.contractAcknowledged=false; snapshot.availability[member]?.processIdentity=nil
-            snapshot.availability[member]?.input = .ended; snapshot.availability[member]?.remoteAgent=nil
-            snapshot.availability[member]?.remoteOrderingGap=nil
+            snapshot.availability[member]?.input = .ended
             snapshot.engine.reconcile(availability:snapshot.availability,at:Date())
         }
     }
@@ -243,250 +189,6 @@ public final class CollaborationBoard {
             next.contractAcknowledged = credentials[member]?.processIdentity == observation.processIdentity && snapshot.availability[member]?.contractAcknowledged == true
             snapshot.availability[member] = next; snapshot.engine.reconcile(availability:snapshot.availability,at:now)
         }
-    }
-    /// Remote Claude lifecycle events are accepted only through the current
-    /// SSH attachment credential and only for the active CLI instance. The
-    /// event carries no prompt, tool input, cwd or transcript data.
-    @discardableResult public func remoteState(_ event:RemoteAgentStateEvent,credential:Credential,at now:Date) throws -> Bool {
-        lock.lock(); defer { lock.unlock() }
-        guard now.timeIntervalSince1970.isFinite else { throw CollaborationError.invalidMessage }
-        let memberID = try authenticate(credential)
-        guard let member = state.engine.graph.members.first(where:{ $0.id == memberID }),
-              member.tool == .claude, let binding = member.binding, binding.hostID != nil else {
-            throw CollaborationError.unauthorized
-        }
-        try event.validate()
-        guard event.isClaudeProcess,
-              let instance = RemoteAgentInstance(connection:credential.processIdentity,member:memberID,
-                                                  channel:state.engine.graph.id,event:event) else {
-            throw CollaborationError.invalidMessage
-        }
-        guard let availability = state.availability[memberID],
-              availability.processIdentity == credential.processIdentity else { throw CollaborationError.unauthorized }
-
-        // Sequence order is a channel concern. Instance legitimacy and lifecycle
-        // transitions are applied only to the next contiguous channel event.
-        var next = availability
-        var replay = remoteReplay[memberID] ?? RemoteInstanceReplayFilter()
-        var pendingMap = remotePending[memberID] ?? [:]
-        var applied = remoteApplied[memberID] ?? 0
-        var limited = remoteLimited[memberID]
-        var lostNow = remoteLost.contains(memberID)
-        var unreliable = remoteUnreliable[memberID] ?? 0
-        func raiseRemoteUnreliable(_ sequence:Int64) {
-            unreliable = Swift.max(unreliable,sequence)
-        }
-        func saveRemote() {
-            remoteApplied[memberID] = applied
-            remotePending[memberID] = pendingMap.isEmpty ? nil : pendingMap
-            remoteUnreliable[memberID] = unreliable > 0 ? unreliable : nil
-            remoteReplay[memberID] = replay
-            remoteLimited[memberID] = limited
-            if lostNow { remoteLost.insert(memberID) } else { remoteLost.remove(memberID) }
-        }
-        func discardRemoteOrdering(observed:Int64? = nil) throws -> Bool {
-            if let observed { raiseRemoteUnreliable(observed) }
-            for sequence in pendingMap.keys { raiseRemoteUnreliable(sequence) }
-            pendingMap.removeAll(); lostNow = true
-            try markRemoteOrderingLost(memberID:memberID,next:&next,at:now,unreliable:unreliable)
-            saveRemote(); return true
-        }
-        func addPending(_ item:PendingRemoteState) throws -> Bool {
-            pendingMap[item.event.sequence] = item
-            guard pendingMap.count > Self.remoteReorderLimit else { return true }
-            return try discardRemoteOrdering(observed:item.event.sequence)
-        }
-        func applyPending() throws -> Bool {
-            var outcome = RemoteFlushOutcome()
-            while let item = pendingMap[applied + 1] {
-                let itemDisposition = remoteDisposition(event:item.event,instance:item.instance,
-                                                        current:next.remoteAgent,replay:replay)
-                switch itemDisposition {
-                case .current:
-                    if remoteTransition(item.event,instance:item.instance,member:member,
-                                        next:&next,limited:&limited,at:item.at) { outcome.changed = true }
-                case .retired:
-                    // The channel sequence is still consumed. An old instance can
-                    // never affect the current state, but its sequence must not
-                    // strand every later current event.
-                    break
-                case .newStart:
-                    if let previous = next.remoteAgent {
-                        replay.insert(previous.id); outcome.invalidated = true
-                    }
-                    next.remoteAgent = item.instance
-                    next.agentVerified = true; next.input = .unknown
-                    next.remoteOrderingGap = nil
-                    limited = nil; outcome.changed = true
-                case .unknown:
-                    break
-                }
-                if itemDisposition == .unknown { break }
-                pendingMap.removeValue(forKey:item.event.sequence)
-                applied = item.event.sequence
-            }
-            let gap = !pendingMap.isEmpty
-            let gapChanged = (next.remoteOrderingGap == true) != gap
-            next.remoteOrderingGap = gap ? true : nil
-            if outcome.changed || outcome.invalidated || gapChanged {
-                try commit { snapshot in
-                    snapshot.availability[memberID] = next
-                    if outcome.invalidated { snapshot.engine.invalidateTickets(for:memberID) }
-                    snapshot.engine.reconcile(availability:snapshot.availability,at:now)
-                }
-            }
-            saveRemote()
-            return outcome.changed || outcome.invalidated || gapChanged
-        }
-        func bufferRemote(_ item:PendingRemoteState) throws -> Bool {
-            if outsideRemoteOrderingWindow(item.event.sequence,applied: applied) {
-                return try discardRemoteOrdering(observed:item.event.sequence)
-            }
-            guard try addPending(item) else { return true }
-            let gapChanged = next.remoteOrderingGap != true
-            next.remoteOrderingGap = true
-            if gapChanged {
-                try commit { snapshot in
-                    snapshot.availability[memberID] = next
-                    snapshot.engine.reconcile(availability:snapshot.availability,at:now)
-                }
-            }
-            saveRemote()
-            return gapChanged
-        }
-
-        let item = PendingRemoteState(event:event,instance:instance,at:now)
-        let disposition = remoteDisposition(event:event,instance:instance,
-                                           current:next.remoteAgent,replay:replay)
-        if event.sequence > applied,let waiting = pendingMap[event.sequence] {
-            if waiting.event == event {
-                if lostNow { raiseRemoteUnreliable(event.sequence) }
-                saveRemote(); return false
-            }
-            return try discardRemoteOrdering(observed:event.sequence)
-        }
-        if event.sequence <= applied {
-            // A stale event cannot change lifecycle state, but its identity proves
-            // that identity is old. Record it and retry pending channel events that
-            // this knowledge may now classify as retired.
-            if !lostNow && disposition != .current { replay.insert(instance.id) }
-            if lostNow {
-                raiseRemoteUnreliable(event.sequence)
-                saveRemote(); return false
-            }
-            return try applyPending()
-        }
-
-        if disposition == .newStart {
-            if event.sequence > applied + 1 || lostNow {
-                let canResynchronize = !lostNow || event.sequence > unreliable
-                raiseRemoteUnreliable(event.sequence)
-                guard canResynchronize else {
-                    // A start below the highest lost sequence cannot prove that
-                    // every discarded position is older. Treat it as unreliable
-                    // evidence and leave manual assignment blocked.
-                    saveRemote(); return false
-                }
-                // A fresh start is an explicit resynchronization boundary. Channel
-                // positions below it cannot be reconstructed; their identities are
-                // retained so later old events cannot masquerade as current ones.
-                for (sequence,waiting) in pendingMap where sequence < event.sequence && waiting.instance.id != instance.id {
-                    replay.insert(waiting.instance.id)
-                }
-                pendingMap = pendingMap.filter { $0.key >= event.sequence }
-                applied = event.sequence - 1
-                lostNow = false
-                unreliable = 0
-                if pendingMap.keys.contains(where:{ outsideRemoteOrderingWindow($0,applied: applied) }) {
-                    return try discardRemoteOrdering(observed:event.sequence)
-                }
-            }
-            guard try addPending(item) else { return true }
-            return try applyPending()
-        }
-
-        if lostNow {
-            raiseRemoteUnreliable(event.sequence)
-            saveRemote(); return false
-        }
-        if disposition == .unknown {
-            // Future events from an unseen CLI are held until its start (which may
-            // arrive with a lower channel sequence) resolves the identity.
-            return try bufferRemote(item)
-        }
-        if event.sequence == applied + 1 {
-            guard try addPending(item) else { return true }
-            return try applyPending()
-        }
-        // Both current and retired future events occupy a real channel position.
-        // A retired event remains pending and cannot change state, but the Mac
-        // consumes it once its position becomes contiguous.
-        return try bufferRemote(item)
-    }
-    private enum RemoteDisposition { case current,retired,newStart,unknown }
-    private struct RemoteFlushOutcome {
-        var changed = false
-        var invalidated = false
-    }
-    private func remoteDisposition(event:RemoteAgentStateEvent,instance:RemoteAgentInstance,
-                                   current:RemoteAgentInstance?,
-                                   replay:RemoteInstanceReplayFilter) -> RemoteDisposition {
-        if current?.id == instance.id { return .current }
-        if replay.contains(instance.id) { return .retired }
-        return event.kind == .start ? .newStart : .unknown
-    }
-    private func outsideRemoteOrderingWindow(_ sequence:Int64,applied:Int64) -> Bool {
-        sequence > applied && sequence - applied > Int64(Self.remoteReorderLimit)
-    }
-    /// A gap that cannot be filled without dropping events makes the remote
-    /// input state unreliable. Keep the last known state for display, but
-    /// block new assignments until a fresh start or reconnect.
-    private func markRemoteOrderingLost(memberID:UUID,next:inout AgentAvailability,at now:Date,unreliable:Int64) throws {
-        remotePending[memberID] = nil
-        remoteLost.insert(memberID)
-        remoteUnreliable[memberID] = unreliable > 0 ? unreliable : nil
-        guard next.remoteOrderingGap != true else { return }
-        next.remoteOrderingGap = true
-        try commit { snapshot in
-            snapshot.availability[memberID] = next
-            snapshot.engine.reconcile(availability:snapshot.availability,at:now)
-        }
-    }
-    private func remoteTransition(_ event:RemoteAgentStateEvent,instance:RemoteAgentInstance,
-                                  member:CollaborationGraph.Member,next:inout AgentAvailability,
-                                  limited:inout UUID?,at now:Date) -> Bool {
-        if next.input == .ended, event.kind != .rateLimit { return false }
-        let before=next
-        next.input=event.kind.transition(from:before.input)
-        switch event.kind {
-        case .working:
-            limited=nil
-            next.agentVerified=true
-        case .completed where before.input == .working:
-            next.cooldown.successfulRequest(at:now)
-        case .rateLimit:
-            if limited != instance.id {
-                let limit = AgentRateLimitEvent(id:UUID().uuidString,at:now,source:.structured)
-                next.cooldown.observe(limit,estimate:member.launch.estimatedCooldownSeconds)
-                limited = instance.id
-            }
-        default: break
-        }
-        return next != before
-    }
-    func batchLimit(ticket:UUID,credential:Credential,at now:Date,tool:CollaborationGraph.Tool,retryAfter:Int?) throws {
-        lock.lock(); defer { lock.unlock() }
-        let member=try authenticate(credential)
-        guard tool.adapter.legacyBatchOperationAvailable, retryAfter == nil || tool.adapter.retryTiming,
-              retryAfter.map({ (1...31_536_000).contains($0) }) ?? true,
-              state.engine.graph.members.contains(where:{ $0.id == member && $0.tool == tool }),
-              let status=state.availability[member],status.connected,status.contractAcknowledged,
-              state.engine.runs.values.contains(where:{ run in
-                  run.tickets.contains { $0.memberID == member && $0.id == ticket &&
-                      $0.processIdentity == credential.processIdentity && $0.round == run.round }
-              }) else { throw CollaborationError.unauthorized }
-        try rateLimit(member:member,event:.init(id:tool.rawValue+":"+ticket.uuidString,at:now,source:.structured,
-                                               retryAfter:retryAfter.map { Double($0) }))
     }
     public func rateLimit(member:UUID,event:AgentRateLimitEvent) throws {
         lock.lock(); defer { lock.unlock() }
@@ -539,8 +241,7 @@ public final class CollaborationBoard {
     }
     public func manualOffer(member:UUID,process:UUID,at now:Date) throws -> ManualOffer? {
         lock.lock(); defer { lock.unlock() }
-        guard !closed, let credential=credentials[member], credential.processIdentity == process,
-              state.availability[member]?.remoteOrderingGap != true else { return nil }
+        guard !closed, let credential=credentials[member], credential.processIdentity == process else { return nil }
         var engine=state.engine
         guard let ticket=try engine.claim(availability:state.availability,at:now,only:member,ownerConfirmed:true).first,
               ticket.processIdentity == process, let run=state.engine.runs[ticket.workID] else { return nil }
@@ -551,7 +252,6 @@ public final class CollaborationBoard {
     public func confirmManual(_ offer:ManualOffer,at now:Date) throws -> CollaborationEngine.Ticket {
         lock.lock(); defer { lock.unlock() }
         let member=try authenticate(offer.credential)
-        guard state.availability[member]?.remoteOrderingGap != true else { throw CollaborationError.staleRound }
         var engine=state.engine
         guard manualPreviews[member] == offer.revision, state.engine.runs[offer.ticket.workID] == offer.run,
               let ticket=try engine.claim(availability:state.availability,at:now,only:member,ownerConfirmed:true).first,
@@ -574,7 +274,6 @@ public final class CollaborationBoard {
               manual || graphMember.binding?.hostID == nil,
               credentials[member]?.processIdentity == process,
               let status = state.availability[member], status.processIdentity == process,
-              status.remoteOrderingGap != true,
               status.canRemainAssigned(at:now), status.input == .idle else { return nil }
         if !status.contractAcknowledged {
             return manual || !alreadySent.contains(.introduction) ? .introduction : nil
@@ -701,19 +400,11 @@ public final class CollaborationBoard {
                 snapshot.engine.invalidateTickets(for:id)
                 snapshot.availability[id]?.connected = false; snapshot.availability[id]?.agentVerified = false
                 snapshot.availability[id]?.contractAcknowledged = false; snapshot.availability[id]?.processIdentity = nil; snapshot.availability[id]?.input = .unknown
-                snapshot.availability[id]?.remoteAgent = nil; snapshot.availability[id]?.remoteOrderingGap = nil
             }
         }
         credentials = credentials.filter { member,credential in
             !changed.contains(member) && state.engine.graph.members.contains { $0.id == member && $0.binding != nil } && state.availability[member]?.processIdentity == credential.processIdentity
         }
-        let remaining = Set(graph.members.map(\.id))
-        remoteApplied = remoteApplied.filter { remaining.contains($0.key) && !changed.contains($0.key) }
-        remotePending = remotePending.filter { remaining.contains($0.key) && !changed.contains($0.key) }
-        remoteLost = remoteLost.intersection(remaining).subtracting(changed)
-        remoteUnreliable = remoteUnreliable.filter { remaining.contains($0.key) && !changed.contains($0.key) }
-        remoteReplay = remoteReplay.filter { remaining.contains($0.key) && !changed.contains($0.key) }
-        remoteLimited = remoteLimited.filter { remaining.contains($0.key) && !changed.contains($0.key) }
     }
     @discardableResult public func post(_ request:BoardPost,credential:Credential,at now:Date) throws -> BoardMessage {
         lock.lock(); defer { lock.unlock() }
@@ -776,84 +467,6 @@ public final class CollaborationBoard {
         lock.lock(); defer { lock.unlock() }; let member = try authenticate(credential)
         return state.messages.filter { $0.visible(to:member) }
     }
-    public func status(_ credential:Credential) throws -> BoardStatus {
-        lock.lock(); defer { lock.unlock() }; let member = try authenticate(credential)
-        let works = state.engine.graph.works.filter { $0.assignments.contains { $0.memberID == member } }.compactMap { work -> BoardStatus.Work? in
-            guard let run = state.engine.runs[work.id] else { return nil }
-            return .init(id:work.id,name:work.name,kind:work.kind,round:run.round,phase:run.phase,ticket:run.tickets.first { $0.memberID == member })
-        }
-        return .init(channel:state.engine.graph.id,memberID:member,contractVersion:1,input:state.availability[member]?.input ?? .unknown,works:works)
-    }
-    public func task(_ id:UUID,credential:Credential) throws -> BoardTaskContext {
-        lock.lock(); defer { lock.unlock() }; let member = try authenticate(credential)
-        guard var work = state.engine.graph.work(id),let assignment = work.assignments.first(where:{ $0.memberID == member }) else { throw CollaborationError.unauthorized }
-        let ticket=state.engine.runs[id]?.tickets.first { $0.memberID == member }
-        // Other members' private role drafts are not part of this member's task.
-        let others=work.assignments.filter { $0.memberID != member }
-        work.assignments = [assignment]
-        let frozen=ticket?.instructions
-        var context=BoardTaskContext(work:frozen?.work ?? work,workspaceGoal:frozen?.workspaceGoal ?? state.engine.graph.goal,
-                                     assignment:frozen?.assignment ?? assignment,ticket:ticket)
-        guard ticket != nil else { return context }
-        context.channel=state.engine.graph.id
-        context.peerIDs=others.filter { $0.duty == .participant }.map(\.memberID)
-        if work.kind == .review && context.assignment.duty == .participant {
-            context.judgeIDs=others.filter { $0.duty == .onDemand }.map(\.memberID)
-        }
-        if let actionID = state.engine.runs[id]?.sharedRepairID {
-            context.ownerRepairReason = state.ownerActions?.first {
-                $0.id == actionID && $0.kind == .repair && $0.targetID == id && $0.sharedWithRepairTeam == true
-            }?.reason
-        }
-        let graph=state.engine.graph
-        func target(_ work:CollaborationGraph.Work) -> BoardTaskContext.Target {
-            let participants=work.assignments.filter { $0.duty == .participant && $0.memberID != member }
-            return .init(workID:work.id,memberIDs:participants.map(\.memberID))
-        }
-        let direct=Set(graph.edges.filter { $0.from == id }.map(\.to))
-        context.deliveryTargets=graph.works.filter { direct.contains($0.id) }.map(target)
-        context.repairTarget=work.reworkTarget.flatMap { graph.work($0) }.map(target)
-        var upstream=Set<UUID>()
-        for dependency in state.engine.graph.upstream(id) {
-            guard let run=state.engine.runs[dependency], run.phase == .passed else { continue }
-            upstream.formUnion(run.results.map(\.messageID))
-            upstream.formUnion(run.verdicts.map(\.messageID))
-        }
-        let repairs=Set(state.engine.runs[id]?.repairMessageIDs ?? [])
-        let judging=work.kind == .review && context.assignment.duty == .onDemand
-        let checks=judging ? state.engine.runs[id]?.results ?? [] : []
-        var decisions=[UUID:CollaborationEngine.Verdict]()
-        for check in checks { decisions[check.messageID]=check.verdict }
-        var visibleChecks=[UUID](), visibleDecisions=[String:CollaborationEngine.Verdict]()
-        var inputs=[UUID](), feedback=[UUID](), pending=[UUID]()
-        var summaries=[BoardTaskContext.InputSummary]()
-        var remainingBytes=64*1024
-        for message in state.messages where !message.stale && message.visible(to:member) {
-            guard upstream.contains(message.id) || repairs.contains(message.id) || decisions[message.id] != nil else { continue }
-            if let receipt=message.deliveries[member], receipt != .acknowledged {
-                pending.append(message.id)
-            }
-            if let verdict=decisions[message.id] {
-                visibleChecks.append(message.id)
-                visibleDecisions[message.id.uuidString]=verdict
-            }
-            if upstream.contains(message.id) { inputs.append(message.id) }
-            if repairs.contains(message.id) { feedback.append(message.id) }
-            if summaries.count < 32, message.summary.utf8.count <= remainingBytes {
-                summaries.append(.init(id:message.id,kind:message.kind,summary:message.summary,hasDetail:message.detailHash != nil))
-                remainingBytes -= message.summary.utf8.count
-            }
-        }
-        context.inputSummaries=summaries
-        context.pendingInputIDs=pending
-        if judging {
-            context.reviewMessageIDs=visibleChecks
-            context.reviewDecisions=visibleDecisions
-        }
-        context.upstreamMessageIDs=inputs
-        context.repairMessageIDs=feedback
-        return context
-    }
     public func read(_ id:UUID,credential:Credential) throws -> (BoardMessage,String?) {
         lock.lock(); defer { lock.unlock() }; let member = try authenticate(credential)
         guard let message = state.messages.first(where:{ $0.id == id && $0.visible(to:member) }) else { throw CollaborationError.unauthorized }
@@ -875,7 +488,7 @@ public final class CollaborationBoard {
     private static func hash(_ data:Data) -> String { SHA256.hash(data:data).map { String(format:"%02x",$0) }.joined() }
     public func close() {
         lock.lock(); defer { lock.unlock() }
-        closed = true; credentials = [:]; remoteApplied = [:]; remotePending = [:]; remoteLost = []; remoteUnreliable = [:]; remoteReplay = [:]; remoteLimited = [:]; storage.releaseOwnership()
+        closed = true; credentials = [:]; storage.releaseOwnership()
     }
     deinit { close() }
 }

@@ -77,10 +77,8 @@ final class BoardOwnerActionTests:XCTestCase {
             XCTAssertEqual(receipt.sharedWithRepairTeam == true,share)
             XCTAssertThrowsError(try board.workAction(id:id,kind:.repair,work:review,run:run,target:target.id,
                                                       reason:reason,shareWith:share ? nil : target,at:now))
-            XCTAssertNil(try board.task(target.id,credential:credential).ownerRepairReason)
+            XCTAssertEqual(board.snapshot.engine.runs[target.id]?.sharedRepairID,share ? id : nil)
             XCTAssertEqual(try board.claim(at:now).count,1)
-            let task=try board.task(target.id,credential:credential)
-            XCTAssertEqual(task.ownerRepairReason,share ? reason : nil)
             XCTAssertTrue(board.snapshot.messages.isEmpty)
         }
     }

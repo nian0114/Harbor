@@ -36,7 +36,7 @@ final class CollaborationBoardTests:XCTestCase {
         try board.setAutomatic(true)
         let notice = try XCTUnwrap(board.notice(member:id,process:process,manual:false,alreadySent:[],at:now))
         guard case .task(let work,let ticket) = notice else { return XCTFail("Missing task") }
-        XCTAssertEqual(try board.task(work,credential:credentials[0]).ticket?.id,ticket)
+        XCTAssertEqual(board.snapshot.engine.runs[work]?.tickets.map(\.id),[ticket])
         for seconds in [16.0,32,60] {
             XCTAssertNil(try board.notice(member:id,process:process,manual:false,alreadySent:[notice],
                                           at:now.addingTimeInterval(seconds)))
@@ -131,265 +131,23 @@ final class CollaborationBoardTests:XCTestCase {
         state.processIdentity = process; state.input = .idle
         try board.updateAvailability(member:member,state,at:now); try board.hello(credential); return credential
     }
-    func testDeliveryTargetsIncludeOnlyDirectParticipantsInGraphOrder() throws {
-        var (graph,_,board,credentials)=try fixture()
-        defer { board.close() }
-        let ids=graph.members.map(\.id)
-        let source=graph.works[0].id
-        graph.works[0].assignments=[.init(memberID:ids[0])]
-        var review=CollaborationGraph.Work(name:"Review",kind:.review)
-        review.assignments=[.init(memberID:ids[0]),.init(memberID:ids[1],prompt:"Private reviewer draft"),
-                            .init(memberID:ids[2],duty:.onDemand)]
-        var audit=CollaborationGraph.Work(name:"Audit",kind:.audit)
-        audit.assignments=[.init(memberID:ids[2])]
-        var end=CollaborationGraph.Work(name:"Later")
-        end.assignments=[.init(memberID:ids[1])]
-        graph.works.append(contentsOf:[review,audit,end])
-        graph.edges=[.init(from:source,to:audit.id),.init(from:source,to:review.id),.init(from:review.id,to:end.id)]
-        try board.updateGraph(graph)
-        XCTAssertNil(try board.task(source,credential:credentials[0]).deliveryTargets)
-        XCTAssertNil(try board.task(source,credential:credentials[0]).channel)
-        XCTAssertNil(try board.task(source,credential:credentials[0]).peerIDs)
-        _=try board.claim(at:now)
-        let task=try board.task(source,credential:credentials[0])
-        XCTAssertEqual(task.deliveryTargets,[.init(workID:review.id,memberIDs:[ids[1]]),.init(workID:audit.id,memberIDs:[ids[2]])])
-        XCTAssertFalse(String(decoding:try JSONEncoder().encode(task),as:UTF8.self).contains("Private reviewer draft"))
-    }
-    func testMixedLocalAndRemoteManualDeliveryAcrossAllTools() throws {
-        let tools=CollaborationGraph.Tool.allCases
-        for (index,tool) in tools.enumerated() {
-            var (graph,_,board,_)=try fixture()
-            defer { board.close() }
-            let author=graph.members[0].id,reviewer=graph.members[1].id
-            let binding=CollaborationGraph.Binding(tabID:UUID(),paneID:UUID(),hostID:"ssh")
-            graph.members[0].tool=tool
-            graph.members[1].tool=tools[(index+1)%tools.count]
-            graph.members[1].binding=binding
-            graph.works[0].assignments=[.init(memberID:author)]
-            var review=CollaborationGraph.Work(name:"Review",kind:.review)
-            review.reworkTarget=graph.works[0].id
-            review.assignments=[.init(memberID:reviewer)]
-            graph.works.append(review)
-            graph.edges=[.init(from:graph.works[0].id,to:review.id)]
-            try board.updateGraph(graph)
-            let local=try board.register(member:author,process:UUID())
-            var state=AgentAvailability()
-            state.connected=true
-            state.processIdentity=local.processIdentity
-            try board.updateAvailability(member:author,state,at:now)
-            try board.hello(local)
-            let remote=try board.registerSSH(member:reviewer,binding:binding,process:UUID(),tool:graph.members[1].tool)
-            try board.hello(remote)
-            let offer=try XCTUnwrap(board.manualOffer(member:author,process:local.processIdentity,at:now))
-            let ticket=try board.confirmManual(offer,at:now)
-            var post=BoardPost(channel:graph.id,workID:ticket.workID,round:ticket.round,kind:.deliver,summary:"Ready")
-            post.ticketID=ticket.id
-            post.audience = .members
-            post.recipients=[reviewer]
-            try board.post(post,credential:local,at:now)
-            let pending=try board.messages(remote)
-            XCTAssertEqual(pending.map(\.id),[post.id])
-            try board.acknowledge(post.id,credential:remote)
-            let check=try XCTUnwrap(board.manualOffer(member:reviewer,process:remote.processIdentity,at:now))
-            let reviewed=try board.confirmManual(check,at:now)
-            let task=try board.task(review.id,credential:remote)
-            XCTAssertEqual(task.upstreamMessageIDs,[post.id])
-            var result=BoardPost(channel:graph.id,workID:review.id,round:reviewed.round,kind:.check,summary:"Verified")
-            result.ticketID=reviewed.id
-            result.result = .pass
-            result.audience = .members
-            result.recipients=[author]
-            try board.post(result,credential:remote,at:now)
-            try board.acknowledge(result.id,credential:local)
-            XCTAssertEqual(board.snapshot.engine.runs[review.id]?.phase,.passed)
-        }
-    }
-    func testRemoteReviewDraftReturnsEvidenceToExecution() throws {
-        var (graph,_,board,credentials)=try fixture()
-        defer { board.close() }
-        let author=credentials[0], reviewer=credentials[1]
-        graph.works[0].assignments=[.init(memberID:author.memberID)]
-        var review=CollaborationGraph.Work(name:"Check",kind:.review)
-        review.assignments=[.init(memberID:reviewer.memberID)]
-        review.reworkTarget=graph.works[0].id
-        graph.works.append(review)
-        graph.edges=[.init(from:graph.works[0].id,to:review.id)]
-        try board.updateGraph(graph)
-        let ticket=try XCTUnwrap(try board.claim(at:now).first)
-        var delivery=BoardPost(channel:graph.id,workID:ticket.workID,round:ticket.round,kind:.deliver,summary:"Ready")
-        delivery.ticketID=ticket.id
-        delivery.audience = .members
-        delivery.recipients=[reviewer.memberID]
-        try board.post(delivery,credential:author,at:now)
-        var state=try XCTUnwrap(board.snapshot.availability[reviewer.memberID])
-        state.input = .unknown
-        try board.updateAvailability(member:reviewer.memberID,state,at:now)
-        let offer=try XCTUnwrap(board.manualOffer(member:reviewer.memberID,process:reviewer.processIdentity,at:now))
-        let current=try board.confirmManual(offer,at:now)
-        let task=try remoteDraft(board,reviewer,review.id)
-        XCTAssertEqual(task.upstreamMessageIDs,[delivery.id])
-        var check=task.delivery.stdin
-        XCTAssertEqual(check.ticketID,current.id)
-        XCTAssertEqual(check.recipients,[author.memberID])
-        check.summary="Missing regression test"
-        XCTAssertThrowsError(try board.post(check,credential:reviewer,at:now))
-        check.result = .fail
-        XCTAssertThrowsError(try board.post(check,credential:reviewer,at:now))
-        check.evidence=[.init(kind:.message,location:delivery.id.uuidString)]
-        for _ in 0..<2 { XCTAssertEqual(try board.post(check,credential:reviewer,at:now).id,check.id) }
-        XCTAssertEqual(board.snapshot.messages.count,2)
-        let repair=try XCTUnwrap(try board.claim(at:now).first)
-        XCTAssertEqual(repair.workID,ticket.workID)
-        let next=try board.task(repair.workID,credential:author)
-        XCTAssertEqual(next.repairMessageIDs,[check.id])
-        XCTAssertEqual(next.inputSummaries?.first?.summary,check.summary)
-    }
-
-    private struct HookTask:Decodable {
-        struct Draft:Decodable { let stdin:BoardPost }
-        let upstreamMessageIDs:[UUID],delivery:Draft
-        let reviewMessageIDs:[UUID]?
-        let reviewDecisions:[String:CollaborationEngine.Verdict]?
-        let inputSummaries:[BoardTaskContext.InputSummary]
-    }
-
-    private func remoteDraft(_ board:CollaborationBoard,_ reviewer:CollaborationBoard.Credential,_ work:UUID) throws -> HookTask {
-        let root=URL(fileURLWithPath:"/tmp/hb-review-"+UUID().uuidString)
-        try FileManager.default.createDirectory(at:root,withIntermediateDirectories:false,attributes:[.posixPermissions:0o700])
-        let socket=BoardSocket(), rpc=BoardRPC(board:board), path=root.appendingPathComponent("board").path
-        defer { socket.stop(); try? FileManager.default.removeItem(at:root) }
-        try socket.start(path:path) { _,data in rpc.handle(data,bound:reviewer) }
-        let repo=URL(fileURLWithPath:#filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-        let hook=Process(), input=Pipe(), output=Pipe()
-        hook.executableURL=URL(fileURLWithPath:"/usr/bin/python3")
-        hook.arguments=["-I",repo.appendingPathComponent("remote/harbor_board.py").path,
-                        "--socket",path,"claude-prompt",work.uuidString]
-        hook.standardInput=input
-        hook.standardOutput=output
-        try hook.run()
-        try input.fileHandleForWriting.write(contentsOf:Data(#"{"hook_event_name":"UserPromptSubmit","prompt":"Harbor task"}"#.utf8))
-        try input.fileHandleForWriting.close()
-        let response=output.fileHandleForReading.readDataToEndOfFile()
-        hook.waitUntilExit()
-        XCTAssertEqual(hook.terminationStatus,0)
-        let event=try JSONDecoder().decode([String:[String:String]].self,from:response)
-        let context=try XCTUnwrap(event["hookSpecificOutput"]?["additionalContext"])
-        return try JSONDecoder().decode(HookTask.self,from:Data(context.dropFirst("Current Harbor assignment (JSON): ".count).utf8))
-    }
-
-    func testRemoteJudgeReceivesVisibleReviewAndPostsVerdict() throws {
-        var (graph,_,board,credentials)=try fixture()
-        defer { board.close() }
-        let judge=credentials[2]
-        var work=CollaborationGraph.Work(name:"Check",kind:.review)
-        work.concurrency=2
-        work.assignments=credentials.prefix(2).map { .init(memberID:$0.memberID) }
-        work.assignments.append(.init(memberID:judge.memberID,duty:.onDemand))
-        graph.works=[work]
-        try board.updateGraph(graph)
-        func confirm(_ member:CollaborationBoard.Credential) throws {
-            var state=try XCTUnwrap(board.snapshot.availability[member.memberID])
-            state.input = .unknown
-            try board.updateAvailability(member:member.memberID,state,at:now)
-            let offer=try XCTUnwrap(board.manualOffer(member:member.memberID,process:member.processIdentity,at:now))
-            _=try board.confirmManual(offer,at:now)
-        }
-        var ids=[UUID]()
-        for (index,member) in credentials.prefix(2).enumerated() {
-            try confirm(member)
-            var check=try remoteDraft(board,member,work.id).delivery.stdin
-            XCTAssertEqual(check.kind,.check)
-            XCTAssertEqual(check.recipients,[credentials[1-index].memberID,judge.memberID])
-            check.summary="Finding \(index)"
-            check.result=index==0 ? .pass : .fail
-            check.evidence=[.init(kind:.code,location:"main.swift:10")]
-            if index==0 { check.audience = .members; check.recipients=[credentials[1].memberID] }
-            try board.post(check,credential:member,at:now)
-            ids.append(check.id)
-        }
-        try confirm(judge)
-        let task=try remoteDraft(board,judge,work.id)
-        XCTAssertEqual(task.reviewMessageIDs,[ids[1]])
-        XCTAssertEqual(task.reviewDecisions,[ids[1].uuidString:.fail])
-        XCTAssertEqual(task.inputSummaries.map(\.id),[ids[1]])
-        var verdict=task.delivery.stdin
-        XCTAssertEqual(verdict.kind,.verdict)
-        verdict.summary="Reviewed finding"
-        verdict.evidence=[.init(kind:.message,location:ids[1].uuidString)]
-        verdict.result = .blocked
-        XCTAssertThrowsError(try board.post(verdict,credential:judge,at:now))
-        verdict.result = .pass
-        try board.post(verdict,credential:judge,at:now)
-        XCTAssertEqual(board.snapshot.engine.runs[work.id]?.phase,.passed)
-    }
-
-    func testTicketInputsRespectRecipientAndIgnoreUnrelatedChat() throws {
-        var (graph,_,board,credentials)=try fixture()
-        defer { board.close() }
-        graph.works[0].assignments=[.init(memberID:graph.members[0].id)]
-        var review=CollaborationGraph.Work(name:"Check",kind:.review)
-        review.assignments=graph.members.dropFirst().map { .init(memberID:$0.id) }
-        review.concurrency=2
-        review.reworkTarget=graph.works[0].id
-        graph.works.append(review)
-        graph.edges=[.init(from:graph.works[0].id,to:review.id)]
-        try board.updateGraph(graph)
-        let ticket=try XCTUnwrap(try board.claim(at:now).first)
-        let active=try board.task(ticket.workID,credential:credentials[0])
-        XCTAssertEqual(active.channel,graph.id)
-        XCTAssertEqual(active.peerIDs,[])
-        XCTAssertEqual(active.deliveryTargets,[.init(workID:review.id,memberIDs:graph.members.dropFirst().map(\.id))])
-        XCTAssertNil(active.repairTarget)
-        var delivery=BoardPost(channel:graph.id,workID:ticket.workID,round:ticket.round,kind:.deliver,summary:"Delivery")
-        delivery.ticketID=ticket.id
-        delivery.audience = .members
-        delivery.recipients=[graph.members[1].id]
-        delivery.detail="Separate full report"
-        try board.post(delivery,credential:credentials[0],at:now)
-        var chat=BoardPost(channel:graph.id,workID:ticket.workID,round:ticket.round,kind:.question,summary:"Other")
-        chat.audience = .all
-        try board.post(chat,credential:credentials[0],at:now)
-        XCTAssertNil(try board.task(review.id,credential:credentials[1]).upstreamMessageIDs)
-        XCTAssertNil(try board.task(review.id,credential:credentials[1]).pendingInputIDs)
-        XCTAssertNil(try board.task(review.id,credential:credentials[1]).inputSummaries)
-        XCTAssertNil(try board.task(review.id,credential:credentials[1]).repairTarget)
-        XCTAssertEqual(try board.claim(at:now).count,2)
-        XCTAssertEqual(try board.task(review.id,credential:credentials[1]).upstreamMessageIDs,[delivery.id])
-        XCTAssertEqual(try board.task(review.id,credential:credentials[2]).upstreamMessageIDs,[])
-        let task=try board.task(review.id,credential:credentials[1])
-        XCTAssertEqual(task.deliveryTargets,[])
-        XCTAssertEqual(task.repairTarget,.init(workID:ticket.workID,memberIDs:[graph.members[0].id]))
-        XCTAssertEqual(task.inputSummaries?.map { $0.id },[delivery.id])
-        XCTAssertEqual(task.inputSummaries?.first?.summary,"Delivery")
-        XCTAssertEqual(task.inputSummaries?.first?.hasDetail,true)
-        XCTAssertFalse(String(decoding:try JSONEncoder().encode(task),as:UTF8.self).contains("Separate full report"))
-        XCTAssertEqual(try board.task(review.id,credential:credentials[2]).inputSummaries,[])
-        XCTAssertEqual(task.pendingInputIDs,[delivery.id])
-        XCTAssertEqual(try board.task(review.id,credential:credentials[2]).pendingInputIDs,[])
-        XCTAssertTrue(try board.acknowledge(delivery.id,credential:credentials[1]))
-        XCTAssertEqual(try board.task(review.id,credential:credentials[1]).pendingInputIDs,[])
-        XCTAssertEqual(try board.task(review.id,credential:credentials[1]).upstreamMessageIDs,[delivery.id])
-        XCTAssertThrowsError(try board.read(delivery.id,credential:credentials[2]))
-    }
-
     func testPromptEditsApplyToNextDispatchWithoutRevokingOrRewritingCurrentTask() throws {
-        var (graph,directory,board,credentials) = try fixture()
+        var (graph,directory,board,_) = try fixture()
         graph.goal="Original workspace goal"; graph.works[0].assignments[0].prompt="Original instruction"
         graph.works[0].assignments[1].prompt="Other member private draft"
         try board.updateGraph(graph)
-        let ticket=try XCTUnwrap(try board.claim(at:now).first),member=try XCTUnwrap(credentials.first { $0.memberID == ticket.memberID })
-        let before=try board.task(ticket.workID,credential:member)
+        let ticket=try XCTUnwrap(try board.claim(at:now).first)
+        let before=try XCTUnwrap(ticket.instructions)
         graph.goal="Next workspace goal"; graph.works[0].assignments[0].prompt="Next instruction"
         graph.works[0].assignments[0].templateVersion=2; graph.works[0].assignments[0].role = .backend
         graph.works[0].assignments[0].templateID=UUID(); graph.works[0].assignments[0].templateName="Personal backend"
         graph.members[0].launch.modelID="next-model"
         try board.updateGraph(graph)
-        let after=try board.task(ticket.workID,credential:member)
-        XCTAssertEqual(after.ticket,ticket,"Saving a future prompt must not interrupt current work")
-        XCTAssertEqual(after.workspaceGoal,before.workspaceGoal)
-        XCTAssertEqual(after.assignment,before.assignment)
-        XCTAssertEqual(after.work.assignments,[before.assignment],"The snapshot contains only the requesting member's draft")
+        let after=try XCTUnwrap(board.snapshot.engine.runs[ticket.workID]?.tickets.first)
+        XCTAssertEqual(after,ticket,"Saving a future prompt must not interrupt current work")
+        XCTAssertEqual(after.instructions?.workspaceGoal,before.workspaceGoal)
+        XCTAssertEqual(after.instructions?.assignment,before.assignment)
+        XCTAssertEqual(after.instructions?.work.assignments,[before.assignment],"The snapshot contains only the requesting member's draft")
         XCTAssertFalse(String(decoding:try JSONEncoder().encode(after),as:UTF8.self).contains("Other member private draft"))
         let stored=try XCTUnwrap(CollaborationBoardStorage(directory:directory).read())
         XCTAssertEqual(stored.engine.runs[ticket.workID]?.tickets.first,ticket)
@@ -399,7 +157,7 @@ final class CollaborationBoardTests:XCTestCase {
         graph.works[0].goal="Changed work input"; try board.updateGraph(graph)
         let next=try XCTUnwrap(try board.claim(at:now).first)
         XCTAssertNotEqual(next.id,ticket.id)
-        let current=try board.task(next.workID,credential:member)
+        let current=try XCTUnwrap(next.instructions)
         XCTAssertEqual(current.workspaceGoal,"Next workspace goal")
         XCTAssertEqual(current.assignment.prompt,"Next instruction"); XCTAssertEqual(current.assignment.templateVersion,2)
         XCTAssertEqual(current.assignment.role,.backend)
@@ -481,88 +239,6 @@ final class CollaborationBoardTests:XCTestCase {
         try board.revoke(member:id)
         XCTAssertNil(try next())
     }
-    func testRemoteRequestsStayBoundAcrossReconnectionAndLateClose() throws {
-        var (graph,_,board,credentials) = try fixture()
-        let member = graph.members[1].id
-        let binding = CollaborationGraph.Binding(tabID:UUID(),paneID:UUID(),hostID:"remote")
-        XCTAssertThrowsError(try SSHBoardChannel(board:board,member:member,binding:binding,process:UUID()))
-        graph.members[1].binding = binding
-        try board.updateGraph(graph)
-        let process = UUID()
-        let remote = try SSHBoardChannel(board:board,member:member,binding:binding,process:process)
-        func call(_ channel:SSHBoardChannel,_ operation:BoardRPCRequest.Operation,
-                  post:BoardPost? = nil,id:UUID? = nil) throws -> BoardRPCReply {
-            // Even a valid local sender capability cannot switch a remote attachment.
-            var request = BoardRPCRequest(operation:operation,credential:credentials[0])
-            request.post = post
-            request.id = id
-            let bytes = channel.handle(try JSONEncoder().encode(request))
-            XCTAssertFalse(String(decoding:bytes,as:UTF8.self).contains(credentials[0].token))
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .secondsSince1970
-            return try decoder.decode(BoardRPCReply.self,from:bytes)
-        }
-        XCTAssertEqual(try call(remote,.post,post:proposal(graph)).error,"unauthorized")
-        XCTAssertTrue(try call(remote,.hello).ok)
-        XCTAssertEqual(try call(remote,.status).status?.memberID,member)
-        XCTAssertFalse(try XCTUnwrap(board.snapshot.availability[member]).canReceive(at:now))
-        let sent = try XCTUnwrap(call(remote,.post,post:proposal(graph)).message)
-        XCTAssertEqual(sent.sender,member)
-        try board.acknowledge(sent.id,credential:credentials[0])
-        let queued = try board.post(proposal(graph),credential:credentials[0],at:now)
-        let replacement = try SSHBoardChannel(board:board,member:member,binding:binding,process:process)
-        XCTAssertEqual(try call(remote,.ack,id:queued.id).error,"unauthorized")
-        try remote.close()
-        XCTAssertFalse(try XCTUnwrap(board.snapshot.availability[member]).contractAcknowledged)
-        for operation in [BoardRPCRequest.Operation.status,.pending,.list] {
-            XCTAssertEqual(try call(replacement,operation).error,"unauthorized")
-        }
-        XCTAssertEqual(try call(replacement,.read,id:queued.id).error,"unauthorized")
-        XCTAssertEqual(try call(replacement,.ack,id:queued.id).error,"unauthorized")
-        XCTAssertTrue(try call(replacement,.hello).ok)
-        XCTAssertEqual(try call(replacement,.pending).messages?.map(\.id),[queued.id])
-        XCTAssertTrue(try call(replacement,.ack,id:queued.id).ok)
-        XCTAssertEqual(try call(replacement,.pending).messages,[])
-        try replacement.close()
-        XCTAssertEqual(try call(replacement,.status).error,"unauthorized")
-        XCTAssertFalse(try XCTUnwrap(board.snapshot.availability[member]).connected)
-    }
-    func testPendingPagesOnlyReplayUnacknowledgedRecipientMessages() throws {
-        let (graph,_,board,credentials) = try fixture()
-        let rpc = BoardRPC(board:board)
-        var mutations = 0
-        rpc.didMutate = { mutations += 1 }
-        func call(_ request:BoardRPCRequest) throws -> BoardRPCReply {
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .secondsSince1970
-            return try decoder.decode(BoardRPCReply.self,from:rpc.handle(JSONEncoder().encode(request)))
-        }
-        let recipient = graph.members[1].id
-        let ids = try (0..<11).map { _ -> UUID in
-            var post = proposal(graph)
-            post.audience = .members
-            post.recipients = [recipient]
-            return try board.post(post,credential:credentials[0],at:now).id
-        }
-        try board.delivered(ids[0],to:recipient)
-        var pending = BoardRPCRequest(operation:.pending,credential:credentials[1])
-        XCTAssertEqual(try call(pending).messages?.map(\.id),Array(ids.prefix(10)))
-        XCTAssertEqual(try call(.init(operation:.pending,credential:credentials[0])).messages,[])
-        XCTAssertEqual(try call(.init(operation:.pending,credential:credentials[2])).messages,[])
-        var ack = BoardRPCRequest(operation:.ack,credential:credentials[1])
-        ack.id = ids[9]
-        XCTAssertTrue(try call(ack).ok)
-        XCTAssertTrue(try call(ack).ok)
-        XCTAssertEqual(mutations,1)
-        XCTAssertEqual(try call(pending).messages?.map(\.id),ids.filter { $0 != ids[9] })
-        pending.after = ids[9]
-        XCTAssertEqual(try call(pending).messages?.map(\.id),[ids[10]])
-        var hidden = pending
-        hidden.credential = credentials[2]
-        XCTAssertEqual(try call(hidden).error,"unauthorized")
-        try board.revoke(member:recipient)
-        XCTAssertEqual(try call(pending).error,"unauthorized")
-    }
     func testInvalidTypedMessagesEvidenceAndRecipientsNeverAppend() throws {
         let (graph,_,board,credentials) = try fixture()
         var request = proposal(graph); request.summary = String(repeating:"x",count:201)
@@ -626,17 +302,8 @@ final class CollaborationBoardTests:XCTestCase {
         let current = try post(2)
         XCTAssertEqual(try notice(),.message(current.id))
         XCTAssertEqual(try board.messages(recipient).map(\.id),[queued.id,late.id,current.id])
-        let rpc = BoardRPC(board:board)
-        func pending() throws -> [UUID]? {
-            let request = BoardRPCRequest(operation:.pending,credential:recipient)
-            let decoder = JSONDecoder()
-            decoder.dateDecodingStrategy = .secondsSince1970
-            return try decoder.decode(BoardRPCReply.self,from:rpc.handle(JSONEncoder().encode(request))).messages?.map(\.id)
-        }
-        XCTAssertEqual(try pending(),[queued.id,late.id,current.id])
         XCTAssertTrue(try board.acknowledge(queued.id,credential:recipient))
         XCTAssertTrue(try board.acknowledge(late.id,credential:recipient))
-        XCTAssertEqual(try pending(),[current.id])
         XCTAssertEqual(try notice(),.message(current.id))
         XCTAssertFalse(submit(late.id))
         XCTAssertTrue(submit(current.id))
@@ -660,7 +327,7 @@ final class CollaborationBoardTests:XCTestCase {
         let beforeRetry=board.snapshot
         XCTAssertEqual(try board.post(oldRequest,credential:credential,at:now.addingTimeInterval(1)),stale)
         XCTAssertEqual(board.snapshot,beforeRetry)
-        XCTAssertEqual(try board.task(ticket.workID,credential:credential).ticket,current)
+        XCTAssertEqual(board.snapshot.engine.runs[ticket.workID]?.tickets.first,current)
         _ = try board.post(request,credential:credential,at:now)
         XCTAssertEqual(board.snapshot.engine.runs[ticket.workID]?.phase,.passed)
         XCTAssertEqual(board.snapshot.messages.count,2)
@@ -722,33 +389,6 @@ final class CollaborationBoardTests:XCTestCase {
         XCTAssertEqual(board.snapshot.engine.runs[graph.works[0].id]?.tickets,tickets)
         XCTAssertTrue(try board.advanceAutomaticSchedule(at:now).isEmpty)
     }
-    func testRemoteToolSwitchRequiresNewChannelAndManualOffer() throws {
-        var (graph,_,board,_) = try fixture()
-        defer { board.close() }
-        let member=graph.members[0].id, session=UUID()
-        let binding=CollaborationGraph.Binding(tabID:UUID(),paneID:UUID(),hostID:"remote")
-        graph.members[0].binding=binding
-        graph.works[0].assignments=[.init(memberID:member)]
-        try board.setAutomatic(true)
-        var previous:(CollaborationGraph.Tool,CollaborationBoard.Credential)?
-        for tool in CollaborationGraph.Tool.allCases {
-            graph.members[0].tool=tool
-            try board.updateGraph(graph)
-            if let (old,credential)=previous {
-                XCTAssertThrowsError(try board.hello(credential))
-                XCTAssertThrowsError(try board.registerSSH(member:member,binding:binding,process:session,tool:old))
-                XCTAssertNil(board.snapshot.availability[member]?.processIdentity)
-                XCTAssertTrue(board.snapshot.engine.runs.values.allSatisfy { $0.tickets.isEmpty })
-            }
-            let credential=try board.registerSSH(member:member,binding:binding,process:session,tool:tool)
-            _ = try board.hello(credential)
-            XCTAssertTrue(try board.advanceAutomaticSchedule(at:now).isEmpty)
-            let offer=try XCTUnwrap(board.manualOffer(member:member,process:session,at:now))
-            let ticket=try board.confirmManual(offer,at:now)
-            XCTAssertEqual(try board.task(ticket.workID,credential:credential).ticket?.id,ticket.id)
-            previous=(tool,credential)
-        }
-    }
     func testAutomaticScheduleNeverIssuesTicketsToRemoteMembers() throws {
         var (graph,_,board,_) = try fixture()
         defer { board.close() }
@@ -802,11 +442,8 @@ final class CollaborationBoardTests:XCTestCase {
         let reviewer = try bind(restarted,member:graph.members[1].id)
         _ = try restarted.claim(at:now)
         XCTAssertEqual(restarted.snapshot.engine.runs[graph.works[0].id]?.phase,.passed,"A completed delivery cannot disappear merely because the board restarted")
-        var task = try restarted.task(review.id,credential:reviewer)
-        XCTAssertEqual(task.upstreamMessageIDs,[delivery.id]); XCTAssertEqual(task.pendingInputIDs,[delivery.id])
+        XCTAssertEqual(try restarted.messages(reviewer).map(\.id),[delivery.id])
         XCTAssertTrue(try restarted.acknowledge(delivery.id,credential:reviewer))
-        task = try restarted.task(review.id,credential:reviewer)
-        XCTAssertEqual(task.upstreamMessageIDs,[delivery.id]); XCTAssertEqual(task.pendingInputIDs,[])
     }
     func testDeliveredUnacknowledgedMessageSurvivesRestartForPendingAndNotice() throws {
         let (graph,directory,board,credentials) = try fixture()
@@ -819,17 +456,9 @@ final class CollaborationBoardTests:XCTestCase {
         let restarted = try CollaborationBoard(directory:directory,initialGraph:graph)
         XCTAssertEqual(restarted.snapshot.messages.first?.deliveries[recipientID],.delivered)
         let recipient = try bind(restarted,member:recipientID)
-        let rpc = BoardRPC(board:restarted)
-        func pending() throws -> [UUID]? {
-            let decoder = JSONDecoder(); decoder.dateDecodingStrategy = .secondsSince1970
-            let request = BoardRPCRequest(operation:.pending,credential:recipient)
-            return try decoder.decode(BoardRPCReply.self,from:rpc.handle(JSONEncoder().encode(request))).messages?.map(\.id)
-        }
-        XCTAssertEqual(try pending(),[message.id])
         let notice = try restarted.notice(member:recipient.memberID,process:recipient.processIdentity,manual:false,alreadySent:[],at:now)
         XCTAssertEqual(notice,.message(message.id),"Delivery to the PTY alone is not acknowledgement; a reconnecting member must be able to recover it")
         XCTAssertTrue(try restarted.acknowledge(message.id,credential:recipient))
-        XCTAssertEqual(try pending(),[])
         XCTAssertNil(try restarted.notice(member:recipient.memberID,process:recipient.processIdentity,manual:false,alreadySent:[],at:now))
     }
     func testCompletedTurnResetsOnlyBackoffForCurrentProcess() throws {
