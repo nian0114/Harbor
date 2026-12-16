@@ -510,6 +510,17 @@ final class CollaborationWorkspace:NSObject {
                 launch.setAccessibilityHelp(launch.toolTip)
                 remoteClaudeCopy=launch
                 append(launch)
+            } else if binding.hostID != nil {
+                append(button(L("复制远端启动命令"),id:"collaboration-ssh-launch") { [weak self] in
+                    guard let self, self.selectedMember == id, self.currentRemote(id,binding) != nil,
+                          let current=self.editor.graph.members.first(where:{ $0.id == id }),
+                          current.tool != .claude else { return }
+                    do {
+                        let command=try AgentLaunchPlan.remoteCommand(tool:current.tool,configuration:current.launch)
+                        self.commandPasteboard.clearContents()
+                        self.commandPasteboard.setString(command,forType:.string)
+                    } catch { terminalInputFeedback(error.agentLaunchMessage,in:self.view) }
+                })
             }
         }
         updateCommunicationStatus()
