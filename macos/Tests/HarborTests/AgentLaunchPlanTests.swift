@@ -99,6 +99,17 @@ final class AgentLaunchPlanTests:XCTestCase {
         XCTAssertEqual(fallback.arguments,[root.appendingPathComponent("agy").path])
         try FileManager.default.removeItem(at:root.appendingPathComponent("qoder-cn"))
         XCTAssertThrowsError(try AgentLaunchPlan.prepare(tool:.qoderCN,configuration:config(),inherited:env,secret:{ _ in "" }))
+        try FileManager.default.removeItem(at:root.appendingPathComponent("qoder"))
+        try FileManager.default.removeItem(at:root.appendingPathComponent("mimocode"))
+        let aliases:[String:CollaborationGraph.Tool]=["mimo":.mimocode,"qodercn":.qoderCN,"qoderclicn":.qoderCN,"qodercli":.qoder]
+        for (name,tool) in aliases {
+            let file=root.appendingPathComponent(name)
+            try FileManager.default.createSymbolicLink(atPath:file.path,withDestinationPath:"/usr/bin/true")
+            let plan=try AgentLaunchPlan.prepare(tool:tool,configuration:config(),inherited:env,secret:{ _ in "" })
+            XCTAssertEqual(plan.arguments,[file.path])
+            XCTAssertEqual(AgentProcessObservation(sessionID:UUID(),pid:1,birth:1,name:name)?.suggestedTool,tool)
+            try FileManager.default.removeItem(at:file)
+        }
     }
     private func config() -> AgentLaunchConfiguration {
         var value=AgentLaunchConfiguration(); value.directory=NSTemporaryDirectory(); return value
