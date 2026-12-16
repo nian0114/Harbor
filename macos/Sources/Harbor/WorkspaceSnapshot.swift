@@ -100,9 +100,13 @@ final class SnapshotStore {
         for name in files {
             let orphan = name.count == 64 && name.allSatisfy { $0.isHexDigit } && !live.contains(name)
             let staging = name.hasPrefix("stage-") && name.count == 70 && name.dropFirst(6).allSatisfy { $0.isHexDigit }
-            guard orphan || staging || UUID(uuidString:name) != nil else { continue }
+            let partial = name.hasPrefix(".harbor-resume-") && name.count == 79 && name.dropFirst(15).allSatisfy { $0.isHexDigit }
+            let checkpoint = name.hasPrefix("download-") && name.count == 73 && name.dropFirst(9).allSatisfy { $0.isHexDigit }
+            guard orphan || staging || partial || checkpoint || UUID(uuidString:name) != nil else { continue }
             let file = root.appendingPathComponent(name)
-            guard try file.resourceValues(forKeys:[.isRegularFileKey]).isRegularFile == true else { continue }
+            let attrs = try file.resourceValues(forKeys:[.isRegularFileKey,.contentModificationDateKey])
+            guard attrs.isRegularFile == true else { continue }
+            if checkpoint && (attrs.contentModificationDate ?? Date()).timeIntervalSinceNow > -7*86400 { continue }
             try FileManager.default.removeItem(at:file)
         }
     }
