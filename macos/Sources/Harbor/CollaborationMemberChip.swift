@@ -27,11 +27,24 @@ final class CollaborationMemberPool:NSScrollView {
     }
 }
 
+extension AgentScreenState {
+    var displayText:String {
+        switch self {
+        case .disconnected: return L("终端已断开")
+        case .unknown: return L("状态未知")
+        case .working: return L("正在处理")
+        case .permission: return L("等待权限确认")
+        case .prompt: return L("等待输入")
+        case .limited: return L("请求受限")
+        case .contextFull: return L("上下文已满")
+        case .completed: return L("任务已完成")
+        }
+    }
+}
+
 final class CollaborationMemberChip:HBtn,NSDraggingSource {
     private let payload:CollaborationMemberDrag
     private let bound:Bool
-    private var lastState:AgentAvailability?
-    private var lastRemaining:TimeInterval?
     var memberID:UUID { payload.member }
     var onPermissionRequest:(()->Void)?
     private var statusRect:NSRect {
@@ -44,25 +57,19 @@ final class CollaborationMemberChip:HBtn,NSDraggingSource {
             onPermissionRequest()
         } else { performClick(nil) }
     }
-    func updateStatus(_ observation:AgentAvailability?,at now:Date) {
-        let state=bound ? (observation ?? AgentAvailability()) : nil
-        let remaining=state?.cooldown.availableAt.map { max(0,ceil($0.timeIntervalSince(now))) }
-        guard icon == nil || state != lastState || remaining != lastRemaining else { return }
-        lastState=state
-        lastRemaining=remaining
+    func updateScreen(_ state:AgentScreenState?) {
         let marker:(String,String)
-        if let state {
-            if !state.connected || state.input == .ended { marker=("plug","text3") }
-            else if state.remoteOrderingGap == true { marker=("clock","amber") }
-            else if state.input == .permission { marker=("lock","red") }
-            else if state.paused || state.cooldown.active(at:now) { marker=("clock","amber") }
-            else if !state.agentVerified || state.input == .unknown { marker=("terminal","text2") }
-            else if state.input == .working { marker=("refresh","blue") }
-            else { marker=("check","green") }
-        } else { marker=("user","text3") }
+        switch state {
+        case .disconnected: marker=("plug","text3")
+        case .permission: marker=("lock","red")
+        case .limited,.contextFull: marker=("clock","amber")
+        case .working: marker=("refresh","blue")
+        case .completed: marker=("check","green")
+        default: marker=bound ? ("terminal","text2") : ("user","text3")
+        }
         if icon != marker.0 { icon=marker.0 }
         if iconTintToken != marker.1 { iconTintToken=marker.1 }
-        let status=state.map { CollaborationMemberAvailability.text($0,at:now) } ?? L("计划成员 · 尚未绑定终端")
+        let status=state?.displayText ?? (bound ? L("状态未知") : L("计划成员 · 尚未绑定终端"))
         let text=titleText+"\n"+status+(marker.0 == "lock" ? "\n"+L("点击锁图标查看原终端") : "")
         if toolTip != text {
             toolTip=text

@@ -516,9 +516,9 @@ class TermTab: NSObject {
 /// term/session/title/statusDot 同步自焦点叶；running 为任一叶存活。
 final class WsTab: TermTab {
     private(set) var collaboration:CollaborationWorkspace?
-    @discardableResult func enableCollaboration(directory:URL? = nil,helperExecutable:URL? = nil) throws -> CollaborationWorkspace {
+    @discardableResult func enableCollaboration(directory:URL? = nil) throws -> CollaborationWorkspace {
         if let collaboration { return collaboration }
-        let controller=try CollaborationWorkspace(owner:self,directory:directory,helperExecutable:helperExecutable)
+        let controller=try CollaborationWorkspace(owner:self,directory:directory)
         collaboration=controller; controller.view.translatesAutoresizingMaskIntoConstraints=false; view.addSubview(controller.view)
         NSLayoutConstraint.activate([controller.view.leadingAnchor.constraint(equalTo:view.leadingAnchor),controller.view.trailingAnchor.constraint(equalTo:view.trailingAnchor),controller.view.topAnchor.constraint(equalTo:view.topAnchor),controller.view.bottomAnchor.constraint(equalTo:view.bottomAnchor)])
         ws.collaborationChanged(); return controller

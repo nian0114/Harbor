@@ -13,16 +13,13 @@ public struct CollaborationGraph: Codable, Equatable {
 
         public var commands:[String] { adapter.commands }
         var processNames:[String] { commands+adapter.aliases }
-        public enum Integration { case manual, claudeHooks }
         public struct Capabilities {
-            public let modelFlag:Bool, connectionProbe:Bool, integration:Integration
-            public var automaticInput:Bool { integration == .claudeHooks && !remote }
-            fileprivate let remote:Bool
+            public let modelFlag:Bool, connectionProbe:Bool
+            public var automaticInput:Bool { false }
         }
         public func capabilities(remote:Bool) -> Capabilities {
             let preset=adapter
-            return .init(modelFlag:preset.modelFlag,connectionProbe:preset.probe && !remote,
-                         integration:preset.integration,remote:remote)
+            return .init(modelFlag:preset.modelFlag,connectionProbe:preset.probe && !remote)
         }
         public var acceptsModelFlag:Bool { capabilities(remote:false).modelFlag }
     }

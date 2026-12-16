@@ -28,30 +28,27 @@ public struct AgentCLIAdapter {
     let initialArguments:[String]
     let modelFlag:Bool
     let probe:Bool
-    let integration:CollaborationGraph.Tool.Integration
     let batchOperation:BoardRPCRequest.Operation?
     let retryTiming:Bool
 
     fileprivate init(_ command:String?=nil,fallback:[String]=[],aliases:[String]=[],arguments:[String]=[],
-                     model:Bool=false,probe:Bool=false,hooks:Bool=false,
+                     model:Bool=false,probe:Bool=false,
                      batch:BoardRPCRequest.Operation?=nil,retryTiming:Bool=false) {
         commands=command.map { [$0]+fallback } ?? []
         self.aliases=aliases
         initialArguments=arguments
         modelFlag=model
         self.probe=probe
-        integration=hooks ? .claudeHooks : .manual
         batchOperation=batch
         self.retryTiming=retryTiming
     }
-    public var supportsBatch:Bool { batchOperation != nil }
-    public var observesLocalHooks:Bool { integration == .claudeHooks || batchOperation == .codebuddyLimit }
+    var legacyBatchOperationAvailable:Bool { batchOperation != nil }
 }
 
 extension CollaborationGraph.Tool {
     public var adapter:AgentCLIAdapter {
         switch self {
-        case .claude: return .init(rawValue,aliases:["claude.exe"],model:true,probe:true,hooks:true)
+        case .claude: return .init(rawValue,aliases:["claude.exe"],model:true,probe:true)
         case .codex: return .init(rawValue,aliases:["codex-aarch64-apple-darwin","codex-x86_64-apple-darwin"],
                                   model:true,probe:true,batch:.codexLimit)
         case .opencode: return .init(rawValue,model:true,batch:.opencodeLimit,retryTiming:true)

@@ -2,17 +2,8 @@ import AppKit
 import CHarbor
 import HarborKit
 
-if CommandLine.arguments.count == 3, CommandLine.arguments[1] == "claude-hook" {
-    ClaudeHook.forward(path:CommandLine.arguments[2])
-    exit(0)
-}
-
 if CommandLine.arguments.dropFirst().first == "agent-video" {
     exit(AgentVideo.run())
-}
-
-if CommandLine.arguments.dropFirst().first == "board" {
-    exit(BoardCommand.run(arguments:Array(CommandLine.arguments.dropFirst(2)),environment:ProcessInfo.processInfo.environment))
 }
 
 // OpenSSH's askpass child must never initialize NSApplication or the Vault.
