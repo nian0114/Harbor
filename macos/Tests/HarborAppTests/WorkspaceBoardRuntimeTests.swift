@@ -359,7 +359,7 @@ final class WorkspaceBoardRuntimeTests:AppControllerTestCase {
         let left=try host("Sender"),right=try host("Receiver")
         XCTAssertNotEqual(left.port,right.port)
         let (owner,design,id)=try design()
-        let standby=CollaborationGraph.Member(name:"Standby")
+        let standby=CollaborationGraph.Member(name:"Standby",tool:.custom)
         design.change { $0.members.append(standby) }
         func connect(_ id:UUID,_ host:HostRec) throws -> Session {
             app.win.selectTab(owner)

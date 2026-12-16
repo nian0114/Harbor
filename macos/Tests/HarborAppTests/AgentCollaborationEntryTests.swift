@@ -8,15 +8,21 @@ import XCTest
 
 final class AgentCollaborationEntryTests:AppControllerTestCase {
     func testClaudeLoopbackDelivery() throws {
-        try exerciseClaude(remote:false)
+        try exerciseCLI(.claude,remote:false)
     }
     func testClaudeSSHLoopbackDelivery() throws {
-        try exerciseClaude(remote:true)
+        try exerciseCLI(.claude,remote:true)
     }
-    private func exerciseClaude(remote:Bool) throws {
+    func testCodexLoopbackDelivery() throws {
+        try exerciseCLI(.codex,remote:false)
+    }
+    func testCodexSSHLoopbackDelivery() throws {
+        try exerciseCLI(.codex,remote:true)
+    }
+    private func exerciseCLI(_ tool:CollaborationGraph.Tool,remote:Bool) throws {
         guard (ProcessInfo.processInfo.environment["PATH"] ?? "").split(separator:":").contains(where:{
-            FileManager.default.isExecutableFile(atPath:String($0)+"/claude")
-        }) else { throw XCTSkip("Claude Code unavailable") }
+            FileManager.default.isExecutableFile(atPath:String($0)+"/"+tool.rawValue)
+        }) else { throw XCTSkip(tool.rawValue+" unavailable") }
         let token=UUID()
         let task="Inspect sample\n\n"+L("最终回复末行只写以下编号、一个空格和结果。")+"\n"+L("结果为 pass、fail 或 blocked。")+"\nHB-"+token.uuidString
         let reply="HB-"+token.uuidString+" pass"
@@ -28,7 +34,12 @@ final class AgentCollaborationEntryTests:AppControllerTestCase {
             #"{"type":"message_delta","delta":{"stop_reason":"end_turn","stop_sequence":null},"usage":{"output_tokens":14}}"#,
             #"{"type":"message_stop"}"#
         ].map { "event: "+$0.components(separatedBy:"\"")[3]+"\ndata: "+$0+"\n\n" }.joined()
-        let server=try LoopbackHTTPServer { _ in .init(headers:["Content-Type":"text/event-stream"],body:Data(stream.utf8)) }
+        let codexStream=[
+            #"{"type":"response.created","response":{"id":"resp_local"}}"#,
+            #"{"type":"response.output_item.done","item":{"type":"message","id":"msg_local","role":"assistant","content":[{"type":"output_text","text":"\#(reply)"}]}}"#,
+            #"{"type":"response.completed","response":{"id":"resp_local","status":"completed"}}"#
+        ].map { "data: "+$0+"\n\n" }.joined()
+        let server=try LoopbackHTTPServer { _ in .init(headers:["Content-Type":"text/event-stream"],body:Data((tool == .codex ? codexStream : stream).utf8)) }
         defer { server.stop() }
         let folder=root.appendingPathComponent("fixture")
         try FileManager.default.createDirectory(at:folder,withIntermediateDirectories:true)
@@ -40,7 +51,27 @@ final class AgentCollaborationEntryTests:AppControllerTestCase {
         config.customArguments=["--setting-sources","","--tools",""]
         config.modelID="claude-sonnet-4-6"
         let env=["HOME":root.path,"PATH":ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin","CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC":"1","LANG":"en_US.UTF-8"]
-        let plan=try AgentLaunchPlan.prepare(tool:.claude,configuration:config,inherited:env,profile:[.init(key:"ANTHROPIC_BASE_URL",value:server.baseURL),.init(key:"ANTHROPIC_AUTH_TOKEN",secretID:"mock")],secret:{_ in "local-fixture"})
+        let plan:AgentLaunchPlan
+        if tool == .codex {
+            let settings="""
+            model_provider = "fixture"
+            check_for_update_on_startup = false
+            [model_providers.fixture]
+            name = "Fixture"
+            base_url = "\(server.baseURL)/v1"
+            wire_api = "responses"
+            [projects."\(path)"]
+            trust_level = "trusted"
+            """
+            try Data(settings.utf8).write(to:root.appendingPathComponent("config.toml"))
+            config.customArguments=["--sandbox","read-only"]
+            config.modelID="gpt-5.4"
+            var isolated=env
+            isolated["CODEX_HOME"]=root.path
+            plan=try AgentLaunchPlan.prepare(tool:tool,configuration:config,inherited:isolated,secret:{_ in ""})
+        } else {
+            plan=try AgentLaunchPlan.prepare(tool:tool,configuration:config,inherited:env,profile:[.init(key:"ANTHROPIC_BASE_URL",value:server.baseURL),.init(key:"ANTHROPIC_AUTH_TOKEN",secretID:"mock")],secret:{_ in "local-fixture"})
+        }
         let s:Session
         var fixture:UnsafeMutableRawPointer?
         defer { if let fixture { hb_test_sshd_stop(fixture) } }
@@ -74,7 +105,7 @@ final class AgentCollaborationEntryTests:AppControllerTestCase {
             hb_session_write(s.sess,command,command.utf8.count)
         }
         let initial=hb_session_input_generation(s.sess)
-        inspect(4)
+        inspect(tool == .codex ? 8 : 4)
         let screen=hb_vt_get_text(s.vt,0,0,35,107,false)
         defer { if let screen { free(screen) } }
         if screen.str.contains("Accessing workspace:") && screen.str.contains(path) && screen.str.contains("trust this folder") {
@@ -84,14 +115,15 @@ final class AgentCollaborationEntryTests:AppControllerTestCase {
             hb_session_write(s.sess,"\r",1)
             inspect(4)
         }
-        let d=try XCTUnwrap(TerminalTaskDelivery(session:s,tool:.claude,remote:remote,text:task,receipt:token))
+        let d=try XCTUnwrap(TerminalTaskDelivery(session:s,tool:tool,remote:remote,text:task,receipt:token))
+        let beforePaste=hb_session_input_generation(s.sess)
         XCTAssertEqual(d.advance(s),.pasted)
         inspect(1)
         let pasted=hb_session_input_generation(s.sess)
         let folded=hb_vt_get_text(s.vt,0,0,35,107,false)
         defer { if let folded { free(folded) } }
         let needsExpansion=folded.str.contains("paste again to expand")
-        if remote { XCTAssertTrue(needsExpansion) }
+        if remote && tool == .claude { XCTAssertTrue(needsExpansion) }
         var result=d.advance(s)
         let expansion:UInt64=needsExpansion ? 1 : 0
         XCTAssertEqual(hb_session_input_generation(s.sess),pasted+1)
@@ -104,11 +136,18 @@ final class AgentCollaborationEntryTests:AppControllerTestCase {
         inspect(4)
         let inputs=server.requests.compactMap { request -> String? in
             guard let json=try? JSONSerialization.jsonObject(with:request.body) as? [String:Any],
-                  let messages=json["messages"] as? [[String:Any]],let last=messages.last,last["role"] as? String=="user" else { return nil }
-            guard json["context_management"] != nil else { return nil }
+                  let messages=json[tool == .codex ? "input" : "messages"] as? [[String:Any]],
+                  let last=messages.last,last["role"] as? String=="user" else { return nil }
+            // Codex also sends the task to generate a thread title.
+            if tool == .codex,let format=(json["text"] as? [String:Any])?["format"] as? [String:Any],
+               format["name"] as? String=="codex_output_schema",
+               (format["schema"] as? [String:Any])?["required"] as? [String]==["title"],
+               (json["tools"] as? [Any])?.isEmpty==true { return nil }
+            guard tool == .codex || json["context_management"] != nil else { return nil }
             if let text=last["content"] as? String { return text }
             return (last["content"] as? [[String:Any]])?.compactMap { $0["text"] as? String }.joined(separator:"\n")
         }
+        XCTAssertEqual(pasted,beforePaste+1)
         XCTAssertEqual(inputs.filter { $0.contains(token.uuidString) }.count,1)
         XCTAssertTrue(inputs.contains { $0.components(separatedBy:task).count==2 })
         XCTAssertEqual(d.advance(s),.received(.pass))
@@ -160,12 +199,40 @@ final class AgentCollaborationEntryTests:AppControllerTestCase {
         session.free_(); leaf.session=nil; leaf.term?.session=nil; tab.ws.collaborationChanged()
         XCTAssertTrue(try entry().isHidden)
     }
+    func testCodexRejectsDraftAndConflictingReceipts() throws {
+        let session=try fixture(),token=UUID()
+        func delivery() throws -> TerminalTaskDelivery {
+            try XCTUnwrap(TerminalTaskDelivery(session:session,tool:.codex,remote:false,text:"inspect",receipt:token))
+        }
+        func show(_ content:String) {
+            let frame="\u{1b}[2J\u{1b}[H\u{1b}[?2004h"+content
+            hb_vt_feed(session.vt,frame,frame.utf8.count)
+        }
+        let initial=hb_session_input_generation(session.sess)
+        show("› Ask Codex to do anything\u{1b}[3G")
+        XCTAssertEqual(try delivery().advance(session),.stopped)
+        XCTAssertEqual(hb_session_input_generation(session.sess),initial)
+        let empty="› \u{1b}[2mAsk Codex to do anything\u{1b}[0m\u{1b}[3G"
+        let item=try delivery()
+        show(empty)
+        XCTAssertEqual(item.advance(session),.pasted)
+        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.1))
+        show("› inspect")
+        XCTAssertEqual(item.advance(session),.submitted)
+        let id="• HB-"+token.uuidString
+        show(id+" pass\r\nunrelated output\r\n"+empty)
+        XCTAssertEqual(item.advance(session),.waiting)
+        show(id+" fail\r\n"+id+" pass\r\n"+empty)
+        XCTAssertEqual(item.advance(session),.stopped)
+    }
+
     func testLocalDeliveryRequiresTheOriginalForegroundCLI() throws {
         let session=try fixture()
         XCTAssertNil(TerminalTaskDelivery(session:session,tool:.claude,remote:false,text:"inspect"))
         let delivery=try XCTUnwrap(TerminalTaskDelivery(session:session,tool:.codex,remote:false,text:"inspect"))
         let prompt="\u{1b}[2J\u{1b}[H\u{1b}[?2004h› "
-        hb_vt_feed(session.vt,prompt,prompt.utf8.count)
+        let empty=prompt+"\u{1b}[2mAsk Codex to do anything\u{1b}[0m\u{1b}[3G"
+        hb_vt_feed(session.vt,empty,empty.utf8.count)
         XCTAssertEqual(delivery.advance(session),.pasted)
         RunLoop.main.run(until:Date(timeIntervalSinceNow:0.1))
         let echo=prompt+"inspect"
