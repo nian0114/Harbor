@@ -2,6 +2,17 @@
 
 ## 第三阶段双端验收矩阵（未通过）
 
+2026-12-16 限流专项（`02678d1c`、`a2812b88`）。仅用本机回环模型服务和隔离 sshd，未使用订阅。132 项单元与协议测试、15 项远端控制器测试通过。运行前设置 `HARBOR_TEST_CODEX_PATH="$PATH"`、`HARBOR_TEST_OPENCODE_PATH="$PATH"` 和下文的 Harbor、Claude 环境变量。未设置时相关用例会跳过。
+
+| 用例 | 实际结果 |
+|---|---|
+| BoardSocketTests.testCodexQuotaAndTransportErrorsDoNotTransferTheTicket | 真实 Codex 0.163.0 经过本地 Board。401、503、429 insufficient_quota 保留票据。临时 429 触发估算冷却，候补经手动确认接替同一轮，重复上报被拒绝 |
+| testRemoteCodexBatchLimitReleasesManualTicket | 5.613 秒。SSH 释放手动票据，shell 和目录保持不变 |
+| testRemoteOpenCodeRetryAfter | 13.194 秒。真实 OpenCode 1.19.3 在 SSH 中按 Retry-After 记录一秒冷却，验证到期判断 |
+| testRemoteClaudeHooksSyncLifecycleWithoutAutomaticInput | 10.748 秒。Claude Hook 事件和远端输入限制回归通过 |
+
+Codex 与 OpenCode 仅覆盖[显式批处理入口](../api/collaboration.md#batch-limit-reporting)，未验证交互式 TUI 自动接替、真实供应商配额恢复或不同厂商自主完成同一项目。
+
 2026-12-16 增补验证（`9eef850e` 至 `0f0f698f`）。131 项单元回归通过。11 组轮换配对在各自的 Board 上完成本地开发、远端审核、双向回执与终验。这组测试使用工具标识与 Board API，未运行模型。真实本地 PTY 验证提示词随票据和进程失效，耗时 4.279 秒。四成员 Claude 工作流复跑 45.569 秒通过。
 
 隔离 sshd 回归耗时 32.739 秒。九个非 Claude 预设及自定义入口通过真实成员菜单复制命令，远端用临时同名脚本检查参数和工作目录，原 shell PID 保持不变。另在本地与隔离 SSH 中运行五个真实程序的 `--version`。复跑时给下方 SSH 控制器测试设置 `HARBOR_TEST_SSH_CLI_PATH="$PATH"`，其中应包含这五个工具。版本检查仅确认程序能启动和退出。

@@ -586,6 +586,31 @@ send a JSON post on stdin to the remote helper. Copying the prompt writes
 no PTY bytes and does not acknowledge any message. Already copied text may
 outlive an assignment. Check the current ticket again before submitting.
 
+### Batch limit reporting
+
+Run `remote/harbor_batch.py` explicitly on the CLI host. Keep the member's
+Board attachment live. Use the work UUID and ticket UUID from the confirmed
+assignment. Pass the Board command as separate arguments before `--`.
+The remaining arguments go to `codex exec --json` or `opencode run --format json`.
+
+```sh
+python3 -I remote/harbor_batch.py codex "$WORK" "$TICKET" "$BOARD_HELPER" -- "Your assigned task"
+python3 -I remote/harbor_batch.py opencode "$WORK" "$TICKET" python3 -I "$REMOTE_HELPER" --socket "$SOCKET" -- "Your assigned task"
+```
+
+The wrapper checks the current ticket before launch and forwards CLI stdout.
+On a terminal rate-limit failure it sends `codexLimit TICKET` or
+`opencodeLimit TICKET [SECONDS]`. The v1 request uses the operation name,
+ticket UUID in `id` and optional integer `retryAfter` (1 through 31536000)
+for OpenCode. The current Board member, tool, process, hello and ticket must
+match. Reports are member assertions and cannot grant input readiness.
+Only the ticket ID and optional delay accompany the operation. No provider
+response is sent to the Board. Codex uses estimated cooldown when its
+terminal event omits retry timing. The wrapper does not post the final
+work product or send any keystrokes.
+
+### Local Claude input
+
 For local Claude terminals Harbor sends the single-line notice inside
 bracketed paste delimiters. After 200 ms it rechecks the same attachment,
 foreground process, eligibility, notice and hook state before queuing Return.
