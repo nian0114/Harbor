@@ -574,6 +574,85 @@ Unrelated notifications invalidate idle readiness but preserve active work
 and pending permission requests, even if a delayed idle notification follows.
 Harbor omits the unsupported `Interrupt` key from generated settings because
 Claude Code 2.1.197 stops interactive startup to report invalid hook keys.
+An SSH Board link belongs to the selected member tool as well as the SSH
+session and endpoint. Changing tools revokes outstanding tickets and closes
+the Board link while keeping the SSH shell alive. A pending registration
+for the previous tool is rejected. Open a fresh link and repeat hello
+before manually assigning work to the replacement.
+
+The manual assignment prompt references one owner-confirmed ticket, work ID
+and round. Local members use the private contract and CLI flags. SSH members
+send a JSON post on stdin to the remote helper. Copying the prompt writes
+no PTY bytes and does not acknowledge any message. Already copied text may
+outlive an assignment. Check the current ticket again before submitting.
+
+### CLI lifecycle events
+
+For newly launched local CodeBuddy sessions, Harbor adds read-only hooks
+through session settings when no conflicting settings flag is present.
+The first SessionStart or UserPromptSubmit identifies the process. A Node
+wrapper must match the observed PID and birth time. A failed Stop does not
+mark a successful request. Neither idle notifications nor a working signal
+authorize automatic PTY input. Batch limit reporting remains separate.
+
+Local hooks and SSH state messages use the same v1 event names. The
+adapter declares the command, aliases, provider capabilities and supported
+batch operation. A tool match alone never authorizes input.
+
+| Event | Effect on input |
+|---|---|
+| `start`, `notification` | Clear a cached idle observation |
+| `working`, `toolActivity` | Mark work in progress. Ignore late local tool activity after a rate limit |
+| `permission` | Wait for the user |
+| `idle` | Accept only from unknown with an unambiguous foreground target locally |
+| `completed` | Clear working status. A delayed completion cannot clear a permission wait |
+| `unknown`, `rateLimit` | Invalidate readiness |
+| `ended` | End this instance permanently |
+
+Late rate limits can still update cooldown after exit. The local hook
+checks PTY input generation and idle expiration. SSH retains sequence and
+instance checks and never enables automatic PTY writes. Batch reports
+only affect cooldown on a matching active assignment.
+
+### Batch limit reporting
+
+The member inspector can copy a batch command for an owner-confirmed Codex,
+OpenCode or CodeBuddy assignment. Install `remote/harbor_batch.py` as
+`$HOME/.local/lib/harbor/harbor_batch.py` on the execution host. For SSH,
+also update `harbor_board.py` in that directory. Run the command from a
+separate shell with access to the active Board helper. It uses the CLI's
+own defaults and sends the assignment prompt to the configured provider.
+Copying alone never launches a job.
+
+CodeBuddy uses `--print --verbose --output-format stream-json`. Only a final
+`result` with `is_error=true`, subtype `error_during_execution` and a single
+explicit `429 rate_limit_exceeded` error triggers `codebuddyLimit TICKET`.
+The CLI may exit zero for this failure. Unknown 429 messages, quota errors
+and assistant text leave the ticket in place.
+
+Run `remote/harbor_batch.py` explicitly on the CLI host. Keep the member's
+Board attachment live. Use the work UUID and ticket UUID from the confirmed
+assignment. Pass the Board command as separate arguments before `--`.
+The remaining arguments go to `codex exec --json` or `opencode run --format json`.
+
+```sh
+python3 -I remote/harbor_batch.py codex "$WORK" "$TICKET" "$BOARD_HELPER" -- "Your assigned task"
+python3 -I remote/harbor_batch.py opencode "$WORK" "$TICKET" python3 -I "$REMOTE_HELPER" --socket "$SOCKET" -- "Your assigned task"
+```
+
+The wrapper checks the current ticket before launch and forwards CLI stdout.
+On a terminal rate-limit failure it sends `codexLimit TICKET` or
+`opencodeLimit TICKET [SECONDS]`. The v1 request uses the operation name,
+ticket UUID in `id` and optional integer `retryAfter` (1 through 31536000)
+for OpenCode. The current Board member, tool, process, hello and ticket must
+match. Reports are member assertions and cannot grant input readiness.
+Only the ticket ID and optional delay accompany the operation. No provider
+response is sent to the Board. Codex uses estimated cooldown when its
+terminal event omits retry timing. The wrapper does not post the final
+work product or send any keystrokes.
+
+### Local Claude input
+
 For local Claude terminals Harbor sends the single-line notice inside
 bracketed paste delimiters. After 200 ms it rechecks the same attachment,
 foreground process, eligibility, notice and hook state before queuing Return.

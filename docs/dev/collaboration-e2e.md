@@ -1,5 +1,69 @@
 # 多 Agent 协作端到端验收
 
+## 第三阶段双端验收矩阵（未通过）
+
+### 003-R6 交互状态观察（进行中）
+
+`c7c3a6f2`、`d8dadc2e` 在 Harbor 新启动的本地 CodeBuddy 2.191.1 会话验证只读 Hook。设置 `HARBOR_TEST_CODEBUDDY_PATH="$PATH"` 和下文的 Harbor 测试程序路径后运行 `testCodeBuddyWorkspaceObservesWorkWithoutAutomaticInput`。真实 PTY 和本机回环响应下，工作状态可见，自动调度开启后输入代次不变且未领票，耗时 8.751 秒。关联回归 141 项通过。真实权限弹窗、可靠空闲和 SSH 交互 Hook 仍待验。
+
+OpenCode 1.19.3 加载最小插件时在隔离环境下等待 65 秒仍未启动，未保留插件注入。Codex 0.163.0 的临时配置没有产生可用的生命周期回调，[官方说明](https://developers.openai.com/codex/hooks/)要求用户审阅并信任非托管 Hook。两者保留现有批处理路径。
+
+### 003-R5 工具适配与事件模型
+
+`48877f02` 集中维护命令、别名、模型参数、连接测试、Hook 与批处理操作映射。新增预设时在 `AgentCLIAdapter.swift` 声明能力，验证别名唯一、存储标识稳定及远端输入限制。新批处理协议还需要同步更新两个 Python 助手、Board 操作和测试向量。
+
+`e6478e6a` 先复现并修复权限等待期间迟到的 completed 事件导致后续 idle 被错误接受的问题。`1fd14bac` 统一本地与 SSH 生命周期事件，保留各自身份与时序检查。139 项关联回归、4 项隔离 SSH 测试、2 项四成员工作流相关测试通过。四成员交付耗时 49.510 秒，使用回环模型和受控 idle。此阶段没有新增厂商交互式 Hook，也未开启 SSH 自动输入。
+
+### 跨厂商接替验证
+
+2026-12-16，`e8ebfc8b` 和 `302ce059`。同一 Board 内主成员收到回环服务的临时 429，测试模拟用户确认本地 OpenCode 接替。新票据保持原任务 ID 与轮次。真实 OpenCode 通过工具调用读取新票据、写入 `arithmetic.py`、检查负数输入，再向 Board 提交结果。SSH 场景通过原 shell 检查正数输入、读取消息并确认。原 shell 的 PID 和工作目录保持不变。
+
+| 主成员 | 本地主成员用例 | 隔离 SSH 主成员用例 |
+|---|---:|---:|
+| Codex 0.163.0 | 4.355 秒 | 9.727 秒 |
+| CodeBuddy 2.191.1 | 6.649 秒 | 12.488 秒 |
+
+本地关联测试 135 项通过，远端专项 4 项通过。复现时同时设置下文的三个 CLI PATH 环境变量及 Harbor 可执行文件路径。本地筛选 `HandoffToOpenCode`，SSH 筛选 `CollaborationCanvasTests/testRemote`。缺少 `HARBOR_TEST_OPENCODE_PATH` 时 SSH 用例仅覆盖主成员限流。
+
+测试使用真实 CLI、回环模拟模型、测试创建的本地 Board 连接和共享临时目录。尚未覆盖跨物理机文件同步、无人确认自动接替、真实模型自主决策和生产订阅的额度恢复。
+
+2026-12-16 补充 `e26a5e3a`、`4fa9388f`。启用 `HARBOR_TEST_CODEBUDDY_PATH="$PATH"`，与下文的回环测试共用隔离环境。133 项 Swift 回归、11 项 Python Board 测试通过。CodeBuddy 2.191.1 返回 401、503、未分类 429 或额度耗尽时保留原票据，明确临时限流后候补手动接替同一轮。最终错误事件即使退出码为 0 仍可生效。
+
+SSH 回归从成员面板复制三个工具的批处理命令，测试时注入回环服务参数。复制没有写入终端，限流后不能再次复制旧票。CodeBuddy 8.176 秒、Codex 5.883 秒、OpenCode 13.384 秒，另有 Claude Hook 11.074 秒，四项全部通过。AGY 尚未确认可用的本地模拟模型端点。
+
+2026-12-16 限流专项（`02678d1c`、`a2812b88`）。仅用本机回环模型服务和隔离 sshd，未使用订阅。132 项单元与协议测试、15 项远端控制器测试通过。运行前设置 `HARBOR_TEST_CODEX_PATH="$PATH"`、`HARBOR_TEST_OPENCODE_PATH="$PATH"` 和下文的 Harbor、Claude 环境变量。未设置时相关用例会跳过。
+
+| 用例 | 实际结果 |
+|---|---|
+| BoardSocketTests.testCodexQuotaAndTransportErrorsDoNotTransferTheTicket | 真实 Codex 0.163.0 经过本地 Board。401、503、429 insufficient_quota 保留票据。临时 429 触发估算冷却，候补经手动确认接替同一轮，重复上报被拒绝 |
+| testRemoteCodexBatchLimitReleasesManualTicket | 5.613 秒。SSH 释放手动票据，shell 和目录保持不变 |
+| testRemoteOpenCodeRetryAfter | 13.194 秒。真实 OpenCode 1.19.3 在 SSH 中按 Retry-After 记录一秒冷却，验证到期判断 |
+| testRemoteClaudeHooksSyncLifecycleWithoutAutomaticInput | 10.748 秒。Claude Hook 事件和远端输入限制回归通过 |
+
+Codex 与 OpenCode 仅覆盖[显式批处理入口](../api/collaboration.md#batch-limit-reporting)，未验证交互式 TUI 自动接替、真实供应商配额恢复或不同厂商自主完成同一项目。
+
+2026-12-16 增补验证（`9eef850e` 至 `0f0f698f`）。131 项单元回归通过。11 组轮换配对在各自的 Board 上完成本地开发、远端审核、双向回执与终验。这组测试使用工具标识与 Board API，未运行模型。真实本地 PTY 验证提示词随票据和进程失效，耗时 4.279 秒。四成员 Claude 工作流复跑 45.569 秒通过。
+
+隔离 sshd 回归耗时 32.739 秒。九个非 Claude 预设及自定义入口通过真实成员菜单复制命令，远端用临时同名脚本检查参数和工作目录，原 shell PID 保持不变。另在本地与隔离 SSH 中运行五个真实程序的 `--version`。复跑时给下方 SSH 控制器测试设置 `HARBOR_TEST_SSH_CLI_PATH="$PATH"`，其中应包含这五个工具。版本检查仅确认程序能启动和退出。
+
+2026-12-16 在 macOS arm64 验证 `322f2a3e`、`fe18b47e` 和 `464ff4c2`。122 项单元测试通过。启动预设用临时可执行文件验证命令、参数和 PATH 查找。SSH 单元测试在同一会话标识下依次更换全部工具，每次重新 hello、手动领票并读取任务，检查旧票失效、旧通道撤销及延迟注册被拒绝。仅 Claude 另有真实 CLI 与隔离 sshd 的联验，本次复跑 25.430 秒通过。
+
+| CLI | 本地证据 | SSH 证据 |
+|---|---|---|
+| kiro-cli chat | 启动预设 | Board 单测 |
+| codebuddy | 2.191.1，批处理错误分类与接替 | 批处理限流 |
+| agy-cli | 备用命令 agy 1.5.17 | agy 版本检查、Board 单测 |
+| codex | 0.163.0，批处理错误分类与接替 | 批处理限流 |
+| claude | 真实交互，空闲超时见下文 | 隔离 sshd 真实交互，逐轮确认 |
+| qoder-cn | 独立启动预设 | Board 单测 |
+| qoder | 独立启动预设 | Board 单测 |
+| opencode | 1.19.3，核对 --model | 批处理限流及恢复时间 |
+| mimocode | 启动预设 | Board 单测 |
+| gemini | 启动预设 | Board 单测 |
+| 自定义 CLI | 字面参数与环境单测 | Board 单测 |
+
+每个工具待补真实本地及 SSH 运行，分别记录版本、实际命令、加入已有终端、启动新会话、领票交付、回执、权限等待和重连。SSH 端单独核对远端 PATH、工作目录及工具身份。Claude 保留专用 Hook 命令。其余工具可复制 POSIX Shell 启动命令，按远端 PATH 和当前目录执行。自定义参数会进入剪贴板，不应包含密钥。远端自动输入保持关闭。新增 CLI 可先用自定义命令，工具名和可执行文件存在均不能证明空闲。最终需在同一工程组合不同 CLI 和本地、SSH 成员，复验退回、接替、裁决与恢复。
+
 ## 边界
 
 本轮使用真实 Claude Code 可执行文件、真实 PTY、真实 board 状态机与本机隔离 sshd。模型响应由测试内置的 `127.0.0.1` 模拟 Anthropic SSE 服务产生，任务领取、消息读取、工具调用和提交均由测试驱动。因此本轮证明的是 Harbor 的进程、调度、投递、恢复与人工门控链路，不证明真实外部模型能够自主规划或自主决策。
