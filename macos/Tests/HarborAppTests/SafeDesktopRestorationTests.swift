@@ -114,12 +114,12 @@ final class SafeDesktopRestorationTests:AppControllerTestCase {
         let output = base.appendingPathComponent("returned")
         try fm.createDirectory(at:output,withIntermediateDirectories:true)
         defer { try? fm.removeItem(at:base) }
-        try fm.createDirectory(at:tree.appendingPathComponent("中文 space/empty"),withIntermediateDirectories:true)
+        try fm.createDirectory(at:tree.appendingPathComponent("\u{4e2d}\u{6587} space/empty"),withIntermediateDirectories:true)
         try Data().write(to:tree.appendingPathComponent("zero.txt"))
         var payload = Data()
         for block in 0..<48 { payload.append(Data(repeating:UInt8(block),count:65536)) }
         payload.append(Data(repeating:255,count:17))
-        try payload.write(to:tree.appendingPathComponent("中文 space/multi block.bin"))
+        try payload.write(to:tree.appendingPathComponent("\u{4e2d}\u{6587} space/multi block.bin"))
         for _ in 0..<30 { pump() }
         rd.key(0xffeb,133,true); tap(114,27); rd.key(0xffeb,133,false)
         for _ in 0..<16 { pump() }
@@ -157,8 +157,8 @@ final class SafeDesktopRestorationTests:AppControllerTestCase {
         let returned = output.appendingPathComponent(name)
         try fm.copyItem(at:cache,to:returned)
         XCTAssertEqual(try fm.subpathsOfDirectory(atPath:returned.path).sorted(),try fm.subpathsOfDirectory(atPath:tree.path).sorted())
-        XCTAssertTrue(try fm.contentsOfDirectory(atPath:returned.appendingPathComponent("中文 space/empty").path).isEmpty)
-        XCTAssertEqual(try Data(contentsOf:returned.appendingPathComponent("中文 space/multi block.bin")),payload)
+        XCTAssertTrue(try fm.contentsOfDirectory(atPath:returned.appendingPathComponent("\u{4e2d}\u{6587} space/empty").path).isEmpty)
+        XCTAssertEqual(try Data(contentsOf:returned.appendingPathComponent("\u{4e2d}\u{6587} space/multi block.bin")),payload)
         XCTAssertEqual(try Data(contentsOf:returned.appendingPathComponent("zero.txt")),Data())
     }
     func testOptInWindowsDropReceivesActualFileOfferAndCancellationReceipts() throws {
@@ -176,11 +176,11 @@ final class SafeDesktopRestorationTests:AppControllerTestCase {
         XCTAssertNotNil(desktop.rdpFiles.id);XCTAssertNil(app.win.attachedSheet)
         let firstID = desktop.rdpFiles.id
         desktop.rdpFiles.cancel();wait { desktop.rdpFiles.state == .cancelled }
-        let tree = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+" 中文目录")
+        let tree = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+" \u{4e2d}\u{6587}\u{76ee}\u{5f55}")
         defer { try? FileManager.default.removeItem(at:tree) }
         try FileManager.default.createDirectory(at:tree.appendingPathComponent("nested/empty"),withIntermediateDirectories:true)
         try Data().write(to:tree.appendingPathComponent("zero.txt"))
-        try FileManager.default.copyItem(at:file,to:tree.appendingPathComponent("nested/多块 file.bin"))
+        try FileManager.default.copyItem(at:file,to:tree.appendingPathComponent("nested/\u{591a}\u{5757} file.bin"))
         XCTAssertTrue(desktop.dropDesktopFiles([tree]))
         wait { desktop.rdpFiles.state != .preparing }
         XCTAssertNotEqual(firstID,desktop.rdpFiles.id)
