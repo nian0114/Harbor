@@ -299,7 +299,8 @@ Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper �
 | 协作模型与画布 | 2882ba5、2bffc4b、24abaa7、3ec6c3d | FR-23 工作依赖、讨论/检查/返工、主题画布、成员池/抽屉、Prompt、撤销与拖移 | 四场景、圆桌/卡片、行内策略/leader/数字、缩放/拖移/连线/双端改接/撤销、成员池拖入、返工动效、抽屉、个人模板和真实Tab绑定已接入；正交避障及返工共享主干/入口/主干汇合标记已接入；密集交叉与运行态继续实施 |
 | 协作运行 | 同上、aff152c | 原 PTY/SSH 成员绑定、board 身份/消息、空闲投递、429 冷却、环境/模型与协作入口 | 纯调度规则/冷却/结果裁决、本机board/socket、原生Local通道/契约与真实hello回执、未知本地工具的进程绑定手动确认、Local入口/启动及可复用命名配置已实现；本机API模型列表测试/候选导入、原生人工判定/退回/邀请及独立暂停控制已接入；安全自动带入/派发及远端通道继续实施 |
 | 远程桌面 | 7510300、2353640、d830d5e、869bce8、8cef388、0503f04 | FR-07 分组工具栏、协议能力、独立窗口、HiDPI/透传、RAIL 与降级 | 分组工具栏、协议能力、独立窗口/单桌面顶栏、快捷键透传和RDP HiDPI请求已实现；Core RAIL与macOS GFX独立图面及传统GDI共享画面/原生窗口/显式启动入口、窗口模式命令、尺寸限制/拖动状态机、owner弹窗关系、基础应用图标/缓存与窗口列表、同连接显式追加应用、按主机本地收藏启动入口/独立代理、白名单复制引导和就绪失败L3降级已接入；系统事件键鼠闭环及600秒观察通过。GFX增量上传/AVC、人工窗口切换及L1/L2/L3其余分支继续实施/联验 |
-| 会话恢复 | 7a0cec6、ab18778 | FR-24 最近关闭栈、多窗布局快照、退出策略、崩溃横幅和惰性连接 | 快照、20项栈、关闭重开、500ms保存、恢复/崩溃横幅、退出策略、持久SSH身份重用、安全焦点/批量Local、SSH与RDP/VNC恢复及标准SSH/tmux提示已接入；隔离真实进程SIGKILL/恢复/忽略及窗口尺寸验收已通过；跨屏/全屏最终矩阵继续实施 |
+| 会话恢复 | 7a0cec6、ab18778 | FR-24 最近关闭栈、多窗布局快照、退出策略、崩溃横幅和惰性连接 | 快照、20项栈、关闭重开、500ms保存、恢复/崩溃横幅、退出策略、持久SSH身份重用、安全焦点/批量Local、SSH与RDP/VNC恢复及标准SSH/tmux提示已接入；隔离真实进程SIGKILL/恢复/忽略及窗口尺寸验收已通过；混合 DPI 与双全屏通过，物理拔插未测 |
+| FR-24 验收 | 2026-12-17 | arm64 Mac，`045722c1` | AppKit 43 项通过，覆盖 SSH、Windows RDP、窗口恢复与分隔条。修复关闭后延迟 resize 访问空会话、全屏动画回写分屏比例。独立实例 SIGKILL 后分别验证双全屏还原与模拟移屏，窗口、标签、分屏身份、比例和焦点保持，快照不含测试终端正文。 |
 | 文件拖放 | 21b0622、d16a114 | FR-25 Local 路径、SSH 双区/SFTP、RDP 文件协议与 VNC 文件抽屉 | Local、SSH双区/上传、VNC借道SFTP/抽屉、RDP文件及有界目录双向通道/原生胶囊及Mac按需文件和文件夹URL/选目录接收已接入；默认Desktop、drive和Helper继续实施；Mac Core 与 Windows 桌面已完成单文件双向粘贴及 SHA-256 校验，Windows→Finder 粘贴与目录实机往返待联验 |
 
 每批按独立逻辑提交，并在本表记录实现与验证。临时脚本、测试账户、截图和运行日志保存在 `.cache/d16-implementation/`，不随功能提交。既有 G2 内建120Hz验收结果不因同步原型而改写。
@@ -334,10 +335,10 @@ Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper �
 | 869bce8 | 显示转发视图菜单 | FR-07 | 分组下拉菜单 | 工具栏 | RemoteDesktopControlsTests、DesktopFileTransferTests | VNC 六主题、两宽度、三菜单共 36 组定位、勾选与再次点击收起通过 | 验证通过 |
 | 8cef388 | 协议能力边界 | FR-07 | RDP 与 VNC 设置、VNC 扩展文本与传统回退 | 协议规格 | RemoteDesktopSettingsTests、DesktopFileTransferTests.testLiveVNCClipboardDirections、rd-vnc-updates、RemoteAppLiveTests | LibVNCServer 0.9.15 回环验证 UTF-8 中文及表情、Latin-1 四种收发方向，确认服务端尺寸和零音频字节。Windows RDP 尺寸、色深、剪贴板和音频矩阵通过 | 验证通过 |
 | 0503f04 | VNC 菜单与表单 | FR-07 | RFB 能力过滤 | 菜单显隐 | RemoteDesktopControlsTests、DesktopFileTransferTests | 本机直连与隧道首帧后核对实际尺寸、色深、剪贴板方向及 RDP 专属入口过滤，19 项通过 | 验证通过 |
-| 7a0cec6 | 最近关闭和退出策略 | FR-24 | 20 项栈及快照 | 恢复规格 | SessionRecoveryTests | 跨屏待验 | 已实现待验证 |
+| 7a0cec6 | 最近关闭和退出策略 | FR-24 | 20 项栈及快照 | 恢复规格 | SessionRecoveryTests | Dell 1× 和内建 Retina 2× 双向重开、原窗口关闭后回退及退出保存通过 | 验证通过 |
 | 7a0cec6 | 崩溃恢复和忽略 | FR-24 | 崩溃横幅 | 恢复规格 | SessionRecoveryTests | 隔离进程 SIGKILL 通过 | 验证通过 |
 | ab18778 | 快捷键重开与多窗布局 | FR-24 | 工作区恢复 | 重开标签 | SessionRecoveryTests、SessionReopenTests、test-macos-crash-recovery.py | 2026-12-14 arm64 Mac，24 项通过，含全屏排队期间退出。双窗口 SIGKILL 后原生全屏进出、普通窗口尺寸及模拟拔屏通过。真实拔插与混合 DPI 待验 | 验证通过 |
-| ab18778 | 惰性重连 | FR-24 | 恢复请求路由 | 恢复横幅 | SafeDesktopRestorationTests、DesktopFileTransferTests | 本机 VNC 直连与隧道后台首帧通过，缺指纹 RDP 保持待连接，Local PTY 焦点不变。Windows 成功恢复待验 | 已实现待验证 |
+| ab18778 | 惰性重连 | FR-24 | 恢复请求路由 | 恢复横幅 | SafeDesktopRestorationTests、DesktopFileTransferTests | 本机 VNC 直连与隧道后台首帧通过，缺指纹 RDP 保持待连接，Local PTY 焦点不变。Windows 实机后台首帧及证书变化返回认证门禁通过 | 验证通过 |
 | 21b0622 | Local 路径插入 | FR-25 | 终端文件拖放 | 路径规格 | TerminalFileDropTests | 真实 PTY 通过 | 验证通过 |
 | 21b0622 | RDP 文件剪贴板 | FR-25 | Core 双向文件通道 | L1 规格 | rd-rdp-files、rd-rdp-receive | 单文件通过，目录待验 | 已实现待验证 |
 | d16a114 | SSH 双区与路径 | FR-25 | SFTP 上传与插入 | 双区拖放 | SSHFileDropTests | arm64 六主题、隔离 sshd 与真实输入行 | 验证通过 |
@@ -449,7 +450,7 @@ Task 23、24 基于 `b8ea5c4a` 对照原型 `d16a114` 的 `mdDrawerInnerHTML`，
 |---|---|---|
 | FR-10 | `db7c1108` 的 LogsBrowserTests 三项通过，中英文六主题、600 和 1200 点两档验证六列、旧记录、日期双向排序、主机到结果的连续搜索及失败原因提示。24 张 Retina 截图中复核窄窗时间及英文标签。长原因放不下时显示简短结果，完整原因保留在提示及搜索中 | [原型对照已完成](logs-no-saved.md) |
 | FR-22 | MarkdownDocumentTests、MarkdownPreviewTests 覆盖真实 PTY、Raw、置顶、退出及经校验的 SFTP 文件读取。AppKit 回归通过 12 项，含默认菜单 ⌘⇧M 打开、置顶 Raw 后 Esc 关闭与焦点恢复、改绑和冲突解绑。对照原型 mdDrawerInnerHTML 补齐固定底栏，验证两种模式原文复制、混合换行计数及置顶状态。六主题两档宽度生成 24 张截图，抽查亮色 800 点布局 | 完整原型截图对照 |
-| FR-24 状态 | SessionLayoutTests 13 项通过，覆盖栈上限、原子替换、非法字段、符号链接、分屏比例、全屏标志兼容与跨屏定位 | 实际多屏拔插与不同 DPI |
+| FR-24 状态 | SessionLayoutTests 13 项通过，覆盖栈上限、原子替换、非法字段、符号链接、分屏比例、全屏标志兼容与跨屏定位 | 混合 DPI 已实测。物理拔插未测，模拟移屏通过 |
 | FR-24 原生全屏 | 2026-12-13 基于 `4dcd70bc` 的 arm64 Debug 实例在内建 Retina 屏上两次复现第二个全屏空间未恢复。按 AppKit 回调串行恢复后，`scripts/test-macos-crash-recovery.py --multiple-fullscreen` 连续三轮通过双窗口 SIGKILL、确认恢复、同时全屏及退出后的普通窗口几何、分屏和焦点核对。单窗口全屏和模拟拔屏也通过 | 真实跨屏与混合 DPI 待验 |
 | FR-24 异常退出 | 2026-12-13 基于 `7c8729a2` 的 arm64 Debug 独立实例通过双窗口 SIGKILL 恢复。确认前原窗口和标签均未打开，确认后两个窗口的左右及上下分屏、标签顺序和选择、窗格 ID 与焦点保持一致。终端输出的随机标记未写入快照 | 本轮使用本地终端，跨屏与远程连接另验 |
 | FR-24 延迟连接 | SafeSSHRestorationTests、SafeDesktopRestorationTests 的本机用例通过 | Windows 远程连接的三项恢复用例 |
