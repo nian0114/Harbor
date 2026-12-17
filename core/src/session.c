@@ -18,6 +18,7 @@
 #include <unistd.h>
 #ifdef __APPLE__
 #include <libproc.h>
+#include <sys/select.h>
 #elif defined(__linux__)
 #include <dirent.h>
 #endif
@@ -1023,6 +1024,36 @@ void hb__session_persistent_completion(hb_session *s,int code,int64_t elapsed,bo
     watch_drain(s);
 }
 
+#ifdef __APPLE__
+static int pty_fd_op(void *ctx);
+
+/* Darwin's poll has appreciable setup cost on each short PTY read.
+ * Only use select for the read-only pair. EOF is reported as readable
+ * and handled by the existing nonblocking read loop. */
+static int pty_wait(struct pollfd pf[2], int timeout_ms)
+{
+    int cmd = pf[0].fd, pty = pf[1].fd;
+    if (pf[1].events != POLLIN || cmd < 0 || pty < 0 ||
+        cmd >= FD_SETSIZE || pty >= FD_SETSIZE)
+        return poll(pf, 2, timeout_ms);
+
+    fd_set reads;
+    FD_ZERO(&reads);
+    FD_SET(cmd, &reads);
+    FD_SET(pty, &reads);
+    struct timeval tv = { timeout_ms / 1000, (timeout_ms % 1000) * 1000 };
+    int n = select((cmd > pty ? cmd : pty) + 1, &reads, NULL, NULL,
+                   timeout_ms < 0 ? NULL : &tv);
+    if (n > 0) {
+        if (FD_ISSET(cmd, &reads))
+            pf[0].revents = POLLIN;
+        if (FD_ISSET(pty, &reads))
+            pf[1].revents = POLLIN;
+    }
+    return n;
+}
+#endif
+
 static void *sess_thread(void *arg)
 {
     hb_session *s = arg;
@@ -1091,7 +1122,12 @@ static void *sess_thread(void *arg)
             tmo = (tmo < 0) ? wt : (wt < tmo ? wt : tmo);
         }
         pthread_mutex_unlock(&s->mu);
-        nfd = poll(pf, 2, tmo);
+#ifdef __APPLE__
+        if (s->tr.fd == pty_fd_op)
+            nfd = pty_wait(pf, tmo);
+        else
+#endif
+            nfd = poll(pf, 2, tmo);
         if (nfd < 0) {
             if (errno == EINTR)
                 continue;
