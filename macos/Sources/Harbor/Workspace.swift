@@ -22,6 +22,14 @@ final class WsSplitView: NSSplitView, NSViewToolTipOwner {
     override var dividerThickness: CGFloat { 6 }
     override var dividerColor: NSColor { .clear }
     var reset: (() -> Void)?
+    private var positioning = false
+    var editingDivider: Bool { dragging || positioning }
+    override func setPosition(_ position: CGFloat, ofDividerAt index: Int) {
+        let previous = positioning
+        positioning = true
+        defer { positioning = previous }
+        super.setPosition(position, ofDividerAt:index)
+    }
     private var hovering = false, dragging = false
     private var dividerTracking: NSTrackingArea?
     var dividerToolTipTag:NSView.ToolTipTag? { dividerHint.tag }
@@ -1642,6 +1650,8 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     // 拖动 → frac 回写模型
     func splitViewDidResizeSubviews(_ notification: Notification) {
         guard !applyingFractions,!awaitingRestoredLayout, let sv = notification.object as? NSSplitView else { return }
+        // Full-screen transitions also post resize notifications with rounded pane sizes.
+        guard (sv as? WsSplitView)?.editingDivider == true else { return }
         SessionLayoutEvents.changed()
         for (_, v) in splitOf where v.sv === sv {
             guard sv.arrangedSubviews.count == 2 else { continue }

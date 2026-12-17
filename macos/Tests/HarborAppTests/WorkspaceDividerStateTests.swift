@@ -18,6 +18,11 @@ final class WorkspaceDividerStateTests: XCTestCase {
         XCTAssertTrue(workspace.insertPane(second,beside:first.wsLeafId,zone:.right))
         workspace.layoutNow(); XCTAssertFalse(window.isVisible)
         let split = try XCTUnwrap(all(workspace.view).compactMap { $0 as? NSSplitView }.first)
+        let center = split.arrangedSubviews[0].frame.width + split.dividerThickness/2
+        let restored = Float((center + 0.25 / window.backingScaleFactor) / split.bounds.width)
+        workspace.model.root.frac = restored
+        workspace.splitViewDidResizeSubviews(Notification(name:NSSplitView.didResizeSubviewsNotification,object:split))
+        XCTAssertEqual(workspace.model.root.frac,restored)
         var notifications = 0
         let observer = NotificationCenter.default.addObserver(forName:NSSplitView.didResizeSubviewsNotification,object:split,queue:nil) { _ in notifications += 1 }
         defer { NotificationCenter.default.removeObserver(observer) }
