@@ -160,9 +160,22 @@ void hb__session_emit_ex(hb_session *s, hb_sess_ev_type type, char mark,
     char w = 'e';
     if (!s)
         return;
+    /* Bulk output often arrives before the UI consumes its previous event.
+     * Keep the pending check and enqueue under one lock, without allocating
+     * a node or fetching a timestamp for each coalesced read. */
+    if (type == HB_SESS_EV_OUTPUT) {
+        pthread_mutex_lock(&s->mu);
+        if (s->out_pending) {
+            pthread_mutex_unlock(&s->mu);
+            return;
+        }
+    }
     n = calloc(1, sizeof *n);
-    if (!n)
+    if (!n) {
+        if (type == HB_SESS_EV_OUTPUT)
+            pthread_mutex_unlock(&s->mu);
         return;
+    }
     n->ev.type = type;
     n->ev.mark = mark;
     n->ev.code = code;
@@ -171,18 +184,10 @@ void hb__session_emit_ex(hb_session *s, hb_sess_ev_type type, char mark,
     n->ev.extra = extra ? xstrndup(extra, strlen(extra)) : NULL;
     n->ev.ts_ms = hb_now_ms();
 
-    pthread_mutex_lock(&s->mu);
-    if (type == HB_SESS_EV_OUTPUT) {
-        if (s->out_pending) {          /* 已有一条未消费的 OUTPUT */
-            pthread_mutex_unlock(&s->mu);
-            free(n->ev.text);
-            free(n->ev.text2);
-            free(n->ev.extra);
-            free(n);
-            return;
-        }
+    if (type == HB_SESS_EV_OUTPUT)
         s->out_pending = true;
-    }
+    else
+        pthread_mutex_lock(&s->mu);
     if (s->ev_tail)
         s->ev_tail->next = n;
     else
