@@ -5,6 +5,14 @@
 
 #include "harbor/vault.h"
 
+struct cJSON;
+typedef struct {
+    hb_obj *object;
+    const struct cJSON *secret;
+} hb_restore_item;
+hb_err hb__vault_restore(hb_vault *v, hb_restore_item *items, size_t count,
+                         size_t *overwritten);
+
 /* 解密一个 secret blob 到 sodium_malloc 缓冲区（二进制 map 明文）。
  * 认证失败（错误的 DEK / 数据被篡改）返回 HB_ERR_CRYPTO。
  * out/out_len 成功时为 plaintext（调用方 sodium_free / sodium_memzero）。 */

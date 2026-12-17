@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sqlite3.h>
 
 #include "harbor/harbor_core.h"
 #include "harbor/backup.h"
@@ -169,6 +170,21 @@ int main(void)
                     mk_tmp();
                     v = open_v();
                     memset(&st2, 0, sizeof st2);
+                    sqlite3 *db = NULL;
+                    CHECK_EQ_INT(sqlite3_open(dbpath, &db), SQLITE_OK);
+                    CHECK_EQ_INT(sqlite3_exec(db, "CREATE TRIGGER reject_secret "
+                        "BEFORE UPDATE OF secret ON objects WHEN NEW.secret IS NOT NULL "
+                        "BEGIN SELECT RAISE(ABORT,'injected'); END", NULL, NULL, NULL), SQLITE_OK);
+                    CHECK(hb_backup_import(v, file, flen, "bkpw", &st2) != HB_OK);
+                    CHECK_EQ_INT(st2.created + st2.overwritten, 0);
+                    sqlite3_stmt *count = NULL;
+                    CHECK_EQ_INT(sqlite3_prepare_v2(db, "SELECT count(*) FROM objects",
+                                                    -1, &count, NULL), SQLITE_OK);
+                    CHECK_EQ_INT(sqlite3_step(count), SQLITE_ROW);
+                    CHECK_EQ_INT(sqlite3_column_int(count, 0), 0);
+                    sqlite3_finalize(count);
+                    CHECK_EQ_INT(sqlite3_exec(db, "DROP TRIGGER reject_secret", NULL, NULL, NULL), SQLITE_OK);
+                    sqlite3_close(db);
                     CHECK_EQ_INT(
                         hb_backup_import(v, file, flen, "bkpw", &st2),
                         HB_OK);

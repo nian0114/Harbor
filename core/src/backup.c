@@ -425,47 +425,28 @@ hb_err hb_backup_import(hb_vault *v, const uint8_t *data, size_t len,
     sodium_free(pt);
     if (e != HB_OK) return e;
 
-    stat->total = cnt;
-    for (i = 0; i < cnt; i++) {
-        bk_ent *be = &ents[i];
-        hb_obj *old = NULL, *o;
-        bool exists = false;
-
-        if (hb_vault_get(v, be->id, &old) == HB_OK && old) {
-            exists = true;
-            if (hb_obj_tombstone(old)&&strcmp(be->type,"team_access"))
-                hb_vault_undelete(v, be->id);
-            hb_obj_free(old);
+    hb_restore_item *items = calloc(cnt ? cnt : 1, sizeof *items);
+    if (!items) e = HB_ERR_NOMEM;
+    for (i = 0; i < cnt && e == HB_OK; i++) {
+        const cJSON *f;
+        items[i].object = hb_obj_new_with_id(ents[i].type, ents[i].id);
+        if (!items[i].object) { e = HB_ERR_NOMEM; break; }
+        cJSON_ArrayForEach(f, ents[i].data)
+            apply_field(items[i].object, f->string, f);
+        items[i].secret = ents[i].secret;
+    }
+    if (e == HB_OK) {
+        size_t overwritten = 0;
+        e = hb__vault_restore(v, items, cnt, &overwritten);
+        if (e == HB_OK) {
+            stat->total = cnt;
+            stat->overwritten = overwritten;
+            stat->created = cnt - overwritten;
         }
-        o = hb_obj_new_with_id(be->type, be->id);
-        if (!o) { e = HB_ERR_NOMEM; break; }
-        {
-            const cJSON *f;
-            cJSON_ArrayForEach(f, be->data)
-                apply_field(o, f->string, f);
-        }
-        if(!strcmp(be->type,"team_access")){
-            const cJSON *state=cJSON_GetObjectItemCaseSensitive(be->secret,"state");
-            e=hb__vault_team_store(v,o,state->valuestring,NULL,true);hb_obj_free(o);
-            if(e!=HB_OK)break;
-            if(exists)stat->overwritten++;else stat->created++;
-            continue;
-        }
-        if ((e = hb_vault_put(v, o)) != HB_OK) {
-            hb_obj_free(o);
-            break;
-        }
-        hb_obj_free(o);
-        if (be->secret) {
-            const cJSON *f;
-            cJSON_ArrayForEach(f, be->secret) {
-                if (cJSON_IsString(f) && f->string)
-                    hb_vault_set_secret(v, be->id, f->string,
-                                        f->valuestring);
-            }
-        }
-        if (exists) stat->overwritten++;
-        else stat->created++;
+    }
+    if (items) {
+        for (i = 0; i < cnt; i++) hb_obj_free(items[i].object);
+        free(items);
     }
     for (i = 0; i < cnt; i++)
         bk_ent_free(&ents[i]);
