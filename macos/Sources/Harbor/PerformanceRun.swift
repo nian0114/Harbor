@@ -19,6 +19,19 @@ final class PerformanceRun {
     private let markerLock = NSLock()
     private var markers: [Data] = []
     private var tail = Data()
+    private var streamOffset = 0
+    private var payloadStart = 0
+    private var lineCounts = LineCounts()
+    private var startCounts = LineCounts()
+    private struct LineCounts {
+        var cr = 0, lf = 0
+        mutating func add(_ bytes: UnsafePointer<CChar>, _ count: Int) {
+            for i in 0..<count {
+                cr &+= bytes[i] == 13 ? 1 : 0
+                lf &+= bytes[i] == 10 ? 1 : 0
+            }
+        }
+    }
     private var sharing: ShareService?
     private var shareID: String?
     private var inputPeer: ShareService.PeerCtx?, outputPeer: ShareService.PeerCtx?
@@ -113,7 +126,10 @@ final class PerformanceRun {
     private static func octal(_ value: String) -> String { value.utf8.map { String(format:"\\%03o",Int($0)) }.joined() }
     private func write(_ command: String) { command.withCString { hb_session_write(session.sess,$0,strlen($0)) } }
     private func watch(_ values: [String]) {
-        markerLock.lock(); markers = values.map { Data($0.utf8) }; tail.removeAll(); markerLock.unlock()
+        markerLock.lock(); defer { markerLock.unlock() }
+        markers = values.map { Data($0.utf8) }
+        tail.removeAll(); streamOffset = 0
+        lineCounts = LineCounts()
     }
     /// Scan borrowed output without copying megabytes into Swift strings. The
     /// bounded tail handles a marker split across native PTY reads.
@@ -122,29 +138,45 @@ final class PerformanceRun {
         guard !markers.isEmpty else { return }
         let data = Data(bytesNoCopy:UnsafeMutableRawPointer(mutating:bytes),count:count,deallocator:.none)
         var boundary = tail; boundary.append(data.prefix(96))
-        var events: [(String,Double)] = []
-        for marker in markers where data.range(of:marker) != nil || boundary.range(of:marker) != nil {
-            events.append((String(decoding:marker,as:UTF8.self),Self.now))
+        var events: [MarkerArrival] = []
+        for marker in markers {
+            let offset: Int
+            if let match = boundary.range(of:marker) {
+                offset = streamOffset - tail.count + match.lowerBound
+            } else if let match = data.range(of:marker) {
+                offset = streamOffset + match.lowerBound
+            } else { continue }
+            // Markers contain no CR/LF, even when split across two reads.
+            var counts = lineCounts
+            counts.add(bytes, max(0, offset - streamOffset))
+            events.append(MarkerArrival(run:self,marker:String(decoding:marker,as:UTF8.self),time:Self.now,offset:offset,counts:counts))
         }
-        for event in events { markers.removeAll { $0 == Data(event.0.utf8) } }
+        lineCounts.add(bytes, count)
+        streamOffset += count
+        for event in events { markers.removeAll { $0 == Data(event.marker.utf8) } }
         if count >= 96 { tail = Data(data.suffix(96)) }
         else { tail.append(data); tail = Data(tail.suffix(96)) }
         // The tap runs before feed. Queue the notification at the next native
         // read/feed boundary so the requested draw actually contains the marker.
-        for (marker,time) in events {
-            let arrival = MarkerArrival(run:self,marker:marker,time:time)
+        for arrival in events {
             hb_session_run_on_thread(session.sess,{ _,context in
                 let arrival = Unmanaged<MarkerArrival>.fromOpaque(context!).takeRetainedValue()
-                DispatchQueue.main.async { arrival.run?.seen(arrival.marker,at:arrival.time) }
+                DispatchQueue.main.async { arrival.run?.seen(arrival) }
             },Unmanaged.passRetained(arrival).toOpaque())
         }
     }
     private final class MarkerArrival {
         weak var run: PerformanceRun?
         let marker: String, time: Double
-        init(run: PerformanceRun, marker: String, time: Double) { self.run = run; self.marker = marker; self.time = time }
+        let offset: Int
+        let counts: LineCounts
+        init(run: PerformanceRun, marker: String, time: Double, offset: Int, counts: LineCounts) {
+            self.counts = counts
+            self.run = run; self.marker = marker; self.time = time; self.offset = offset
+        }
     }
-    private func seen(_ marker: String, at time: Double) {
+    private func seen(_ arrival: MarkerArrival) {
+        let marker = arrival.marker, time = arrival.time, offset = arrival.offset
         if marker.hasPrefix("HB_READY_") {
             let launched = Double(ProcessInfo.processInfo.environment["HARBOR_PERF_LAUNCH_UPTIME"] ?? "") ?? Self.processEnteredAt
             report["shellRoundTripMs"] = (time-launched)*1000
@@ -152,8 +184,19 @@ final class PerformanceRun {
             waitingForSubmission = terminal.submittedFrames+1; phase = "ready-present"; deadline = Self.now+5; terminal.poke()
         } else if marker.hasPrefix("HB_START_") {
             workloadStart = time
+            payloadStart = offset + marker.utf8.count
+            startCounts = arrival.counts
+            report["catStartOffset"] = offset
+        } else if marker.hasPrefix("HB_FAIL_") {
+            finish(error:"Workload command failed")
         } else if marker.hasPrefix("HB_END_") {
+            report["catEndOffset"] = offset
             guard workloadStart > 0 else { finish(error:"Missing workload start marker"); return }
+            // Includes the line break following START. The runner knows the
+            // fixture's LF count and checks for PTY newline expansion.
+            report["catBetweenMarkersBytes"] = offset - payloadStart
+            report["catBetweenMarkersCR"] = arrival.counts.cr - startCounts.cr
+            report["catBetweenMarkersLF"] = arrival.counts.lf - startCounts.lf
             report["catSeconds"] = time-workloadStart
             let bytes = (report["catBytes"] as? Int) ?? 0
             if workloadStart > 0 { report["catMiBPerSecond"] = Double(bytes)/(time-workloadStart)/1048576 }
@@ -204,10 +247,12 @@ final class PerformanceRun {
         }
         let start = "HB_START_"+UUID().uuidString, end = "HB_END_"+UUID().uuidString
         recordScreen("cat-start")
-        watch([start,end]); phase = "cat"; deadline = Self.now+90
+        let failure = "HB_FAIL_"+UUID().uuidString
+        watch([start,end,failure]); phase = "cat"; deadline = Self.now+90
         report["catBytes"] = bytes.intValue*3
         let quoted = "'"+path.replacingOccurrences(of:"'",with:"'\\''")+"'"
-        write("/usr/bin/printf '"+Self.octal(start)+"\\n'; /bin/cat "+quoted+" "+quoted+" "+quoted+"; /usr/bin/printf '"+Self.octal(end)+"\\n'\n")
+        let cat = "/bin/cat \(quoted) \(quoted) \(quoted)"
+        write("/usr/bin/printf '\(Self.octal(start))\\n' && \(cat) && /usr/bin/printf '\(Self.octal(end))\\n' || /usr/bin/printf '\(Self.octal(failure))\\n'\n")
     }
     private func beginShare() {
         // ShareService installs its own output tap. The probe's raw output
