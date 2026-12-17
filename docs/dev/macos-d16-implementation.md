@@ -1,5 +1,9 @@
 # FR-07 RemoteApp 回退复验
 
+2026-12-17 后续复测，内建屏与两台 Dell 恢复可见。设置 `HARBOR_RAIL_MIXED_DISPLAYS=1`、`HARBOR_RAIL_DISPLAY=builtin` 并提供 Go Helper 目录样本后，回退 6 项、启动器 23 项、窗口 41 项全部通过。动态测试改为先等待上一轮提交计数稳定并确认无待绘制帧，再断言稀疏更新立即增加一次提交。内建屏上限 120Hz，低电量模式开启，实测 60.00 FPS，未校验远端源帧号。此前焦点恢复测试曾失败，定向和整组复测通过，原因未确定。
+
+三屏测试以受控 RAIL 事件确认窗口移动，真实窗口从主屏 Dell 移到内建屏、另一台 Dell，再返回主屏。Metal 尺寸依次为 400×300、800×600、400×300、400×300，窗口身份、焦点、中心点映射和各屏呈现回调均通过。仍需真实 Windows 远端应用和 Dock 联验。
+
 2026-12-17，排队或等待弹窗关闭时，后续 READY、APP_STARTED 或 EXEC_FAILED 取消尚未执行的完整桌面回退。六种受控事件顺序修复前均失败，修复后通过。回退、启动器和窗口共 69 项，含补跑的 Go Helper 目录样本，68 项通过。动态呈现未通过。当前会话找不到内建屏，主屏 60Hz、低电量开启，单次提交计数为 64（预期 65），实际呈现回调为零。原因待查，Windows 联验仍待完成。
 
 # Mac 多 Agent 协作 L1
@@ -311,7 +315,7 @@ Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper �
 | 7510300 | 独立桌面与 RAIL | FR-07 | RemoteAppWindows | 规格 | RemoteAppLiveTests | 三应用、600 秒通过 | 验证通过 |
 | 7510300 | L1 至 L3 降级 | FR-07 | 发布引导与桌面回退，延迟期间收到就绪或启动结果时取消回退 | 规格 | RemoteAppFallbackTests 6 项通过，Go Helper 目录样本互通通过 | Helper 目录待 Windows 联验 | 实现中 |
 | 2353640 | 键鼠透传与激活 | FR-07 | RemoteAppCanvasView | 键盘透传 | RemoteAppLiveTests | 计算器键鼠通过 | 验证通过 |
-| 2353640 | 无缝窗口管理 | FR-07 | 窗口关系与移动 | 多窗口 | RemoteAppWindowTests | 跨屏及 Dock 待验 | 实现中 |
+| 2353640 | 无缝窗口管理 | FR-07 | 窗口关系与移动 | 多窗口 | RemoteAppWindowTests | 真实三屏配合模拟 RAIL 回执通过，Windows 跨屏及 Dock 待验 | 实现中 |
 | d830d5e | 紧凑工具栏布局 | FR-07 | 分组控件 | 紧凑规格 | RemoteDesktopControlsTests、DesktopFileTransferTests | 560 点长路由与四按钮间距通过，VNC 连接后六主题 900/1440 点 2× 截图通过 | 验证通过 |
 | 869bce8 | 显示转发视图菜单 | FR-07 | 分组下拉菜单 | 工具栏 | RemoteDesktopControlsTests、DesktopFileTransferTests | VNC 六主题、两宽度、三菜单共 36 组定位、勾选与再次点击收起通过 | 验证通过 |
 | 8cef388 | 协议能力边界 | FR-07 | RDP 与 VNC 设置、VNC 扩展文本与传统回退 | 协议规格 | RemoteDesktopSettingsTests、DesktopFileTransferTests.testLiveVNCClipboardDirections、rd-vnc-updates | Mac 本机 LibVNCServer 0.9.15 回环验证 UTF-8 中文及表情、Latin-1 四种收发方向，确认服务端尺寸和零音频字节。Windows RDP 矩阵待验 | 已实现待验证 |

@@ -463,7 +463,17 @@ final class RemoteAppWindowTests: XCTestCase {
         }
         try feed(seconds:1)
         XCTAssertTrue(panel.isKeyWindow)
-        pump(0.05)
+        // Drain coalesced redraws before checking the sparse-update fast path.
+        let drainDeadline = CACurrentMediaTime()+2
+        var idle = false
+        repeat {
+            let prior = canvas.presentationDiagnostics["submitted"] as? Int
+            pump(0.05)
+            idle = panel.isKeyWindow && !canvas.needsDisplay &&
+                canvas.presentationDiagnostics["awaitingDraw"] as? Int == 0 &&
+                canvas.presentationDiagnostics["submitted"] as? Int == prior
+        } while !idle && CACurrentMediaTime()<drainDeadline
+        XCTAssertTrue(idle,"Canvas did not settle before sparse update")
         let submitted = canvas.presentationDiagnostics["submitted"] as? Int ?? 0
         pixels.withUnsafeMutableBytes {
             frame.px = $0.baseAddress?.assumingMemoryBound(to:UInt8.self)
