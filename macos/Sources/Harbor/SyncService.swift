@@ -365,8 +365,8 @@ final class SyncService {
             wf(&password); wf(&totp); wf(&newPassword); wf(&wordsIn)
             wf(&body); wf(&accountId); wf(&token); wf(&recoveryToken)
             wf(&outWords); wf(&code); wf(&totpSecret)
-            if let v = vkIn { _ = memset_s(v, 32, 0, 32); free(v) }
-            if let v = vkOut { _ = memset_s(v, 32, 0, 32); free(v) }
+            hb_key_free(vkIn)
+            hb_key_free(vkOut)
             _ = memset_s(&wrapKey, 32, 0, 32)
             _ = memset_s(&saltBuf, 16, 0, 16)
         }
@@ -489,7 +489,10 @@ final class SyncService {
             [weak self, weak o] st, txt, obj in
             guard let self, let o else { return }
             if st == 200, let t = txt {
-                if o.vkOut == nil { o.vkOut = .allocate(capacity: 32) }
+                if o.vkOut == nil { o.vkOut = hb_key_alloc(32) }
+                guard o.vkOut != nil else {
+                    o.result(false, "server_error", L("内部错误"), 0); o.end(); return
+                }
                 var te = false
                 let e = o.wrapKey.withUnsafeBufferPointer { wk in
                     hb_sync_login_parse(t, wk.baseAddress, o.vkOut,
@@ -515,7 +518,10 @@ final class SyncService {
     func register(server: String, email: String, password: String,
                   cb: @escaping (OpResult) -> Void) {
         let o = newOp(.registerOp, cb)
-        o.vkOut = .allocate(capacity: 32)
+        o.vkOut = hb_key_alloc(32)
+        guard o.vkOut != nil else {
+            o.result(false, "server_error", L("内部错误"), 0); o.end(); return
+        }
         o.server = strdup(server)
         guard let em = SyncKit.normEmail(email) else {
             o.result(false, "server_error", L("内部错误"), 0); o.end(); return
@@ -575,7 +581,10 @@ final class SyncService {
             free(b)
             guard let self, let o else { return }
             if st == 200, let t = txt {
-                if o.vkOut == nil { o.vkOut = .allocate(capacity: 32) }
+                if o.vkOut == nil { o.vkOut = hb_key_alloc(32) }
+                guard o.vkOut != nil else {
+                    o.result(false, "server_error", L("内部错误"), 0); o.end(); return
+                }
                 let e = hb_sync_recover_start_parse(
                     t, o.wordsIn, o.vkOut, &o.recoveryToken)
                 if e == HB_OK {
@@ -623,8 +632,11 @@ final class SyncService {
         let o = newOp(.rotate, cb)
         o.password = strdup(SyncKit.nfkc(password))
         if let vk {
-            o.vkIn = .allocate(capacity: 32)
-            o.vkIn!.update(from: vk, count: 32)
+            guard let snapshot = hb_key_alloc(32) else {
+                o.result(false, "server_error", L("内部错误"), 0); o.end(); return
+            }
+            snapshot.update(from: vk, count: 32)
+            o.vkIn = snapshot
         }
         guard let em = accountEmail() else {
             o.result(false, "server_error", L("未登录"), 0); o.end(); return
@@ -639,8 +651,11 @@ final class SyncService {
         o.password = strdup(SyncKit.nfkc(old))
         o.newPassword = strdup(SyncKit.nfkc(new))
         if let vk {
-            o.vkIn = .allocate(capacity: 32)
-            o.vkIn!.update(from: vk, count: 32)
+            guard let snapshot = hb_key_alloc(32) else {
+                o.result(false, "server_error", L("内部错误"), 0); o.end(); return
+            }
+            snapshot.update(from: vk, count: 32)
+            o.vkIn = snapshot
         }
         guard let em = accountEmail() else {
             o.result(false, "server_error", L("未登录"), 0); o.end(); return
@@ -847,10 +862,6 @@ final class SyncService {
 
     // ================= 会话建立 =================
 
-    private func ensureVk() -> UnsafeMutablePointer<UInt8> {
-        if vk == nil { vk = .allocate(capacity: 32) }
-        return vk!
-    }
 
     private func hasLocalScopeData() -> Bool {
         for t in ["host", "group", "key", "snippet", "forward", "known",
@@ -868,11 +879,13 @@ final class SyncService {
     /// IDLE → （login/recover 且本机有数据）need_merge → 否则立即起同步。
     private func finishSignin(_ o: SyncOp) {
         if o.gen != gen || o.vkOut == nil { o.end(); return }
-        let v = ensureVk()
-        v.update(from: o.vkOut!, count: 32)
+        if let s = sync, hb_sync_set_vk(s, o.vkOut) != HB_OK {
+            o.result(false, "server_error", L("内部错误"), 0); o.end(); return
+        }
+        hb_key_free(vk)
+        vk = o.vkOut
+        o.vkOut = nil
         hasVk = true
-        if let s = sync { _ = hb_sync_set_vk(s, o.vkOut) }
-        _ = memset_s(o.vkOut!, 32, 0, 32); free(o.vkOut!); o.vkOut = nil
         wipeToken()
         token = o.token; o.token = nil
         serverUrl = o.server.map { String(cString: $0) }
@@ -1218,7 +1231,7 @@ final class SyncService {
         wipeToken()
         serverUrl = nil
         credsWipe()
-        if let v = vk { _ = memset_s(v, 32, 0, 32); free(v); vk = nil }
+        hb_key_free(vk); vk = nil
         hasVk = false
         gen += 1
         totpStatus = nil
@@ -1279,14 +1292,16 @@ final class SyncService {
             _ = memset_s(payload, totalLen, 0, totalLen)
             free(payload); return
         }
-        let v = ensureVk()
         dot.pointee = 0          // 自有缓冲：就地截断出 b64 段
         let b64 = String(cString: payload)
-        guard let vd = Data(base64Encoded: b64), vd.count == 32 else {
+        guard var vd = Data(base64Encoded: b64), vd.count == 32, let v = hb_key_alloc(32) else {
             _ = memset_s(payload, totalLen, 0, totalLen)
             free(payload); return
         }
         vd.copyBytes(to: v, count: 32)
+        vd.resetBytes(in: 0..<vd.count)
+        hb_key_free(vk)
+        vk = v
         wipeToken()
         token = strdup(dot + 1)
         serverUrl = String(cString: srv!)

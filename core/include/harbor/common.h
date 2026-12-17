@@ -58,6 +58,10 @@ char *hb_secret_strdup(const char *s);
 /* NULL 安全。 */
 void hb_secret_free(char *s);
 
+/* For binary key material. NULL on lock failure. Release only with hb_key_free. */
+uint8_t *hb_key_alloc(size_t bytes);
+void hb_key_free(uint8_t *key);
+
 /* 释放 hb_* API 返回的 malloc 字符串数组。 */
 void hb_strfreev(char **v, size_t n);
 
