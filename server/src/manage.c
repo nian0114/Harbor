@@ -183,7 +183,7 @@ void hbm_accounts(hb_srv *srv, SoupServerMessage *msg, const char *path, GHashTa
     g_auto(GStrv) parts = g_strsplit(start, "/", -1);
     if (!hbu_valid_id(parts[0])) { hbu_error(msg, 400, "bad_request", "invalid account id", NULL); return; }
     HbAcct *a = NULL;
-    int found = hbd_acct_by_id(srv->db, parts[0], &a);
+    int found = hbd_acct_by_id(srv, parts[0], &a);
     if (found != 0) { if (found < 0) failure(msg); else hbu_error(msg, 404, "not_found", "account not found", NULL); return; }
     if (!parts[1] && !strcmp(method, "GET")) {
         GArray *ds = hbd_devices_list(srv->db, a->id);

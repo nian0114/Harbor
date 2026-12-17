@@ -6,38 +6,35 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-/* server.secret：32B 随机，0600；伪造 prelogin salt 的 HMAC key。 */
+/* Never replace an existing database's storage key. */
 static int load_secret(hb_srv *srv, GError **err)
 {
     g_autofree char *path =
         g_build_filename(srv->data_dir, "server.secret", NULL);
     int fd;
-    fd = open(path, O_RDWR | O_CREAT, 0600);
+    g_autofree char *db = g_build_filename(srv->data_dir, "harbor-server.db", NULL);
+    bool create = false;
+    fd = open(path, O_RDONLY | O_NOFOLLOW);
+    if (fd < 0 && errno == ENOENT && !g_file_test(db, G_FILE_TEST_EXISTS)) {
+        create = true;
+        fd = open(path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    }
     if (fd < 0) {
         g_set_error(err, G_IO_ERROR, G_IO_ERROR_FAILED,
                     "open %s: %s", path, g_strerror(errno));
         return -1;
     }
     struct stat st;
-    if (fstat(fd, &st) != 0 || (st.st_mode & 0777) != 0600)
-        fchmod(fd, 0600);
-    if (st.st_size == 32) {
-        ssize_t n = read(fd, srv->secret, 32);
-        close(fd);
-        if (n == 32) return 0;
-    } else {
+    bool ok = fstat(fd, &st) == 0 && S_ISREG(st.st_mode) &&
+              ((st.st_mode & 0777) == 0600 || fchmod(fd, 0600) == 0);
+    if (ok && create) {
         randombytes_buf(srv->secret, 32);
-        if (ftruncate(fd, 0) != 0 || lseek(fd, 0, SEEK_SET) < 0 ||
-            write(fd, srv->secret, 32) != 32) {
-            close(fd);
-            g_set_error(err, G_IO_ERROR, G_IO_ERROR_FAILED,
-                        "write %s failed", path);
-            return -1;
-        }
-        close(fd);
-        return 0;
+        ok = write(fd, srv->secret, 32) == 32 && fsync(fd) == 0;
+    } else if (ok) {
+        ok = st.st_size == 32 && read(fd, srv->secret, 32) == 32;
     }
     close(fd);
+    if (ok) return 0;
     g_set_error(err, G_IO_ERROR, G_IO_ERROR_FAILED, "bad %s", path);
     return -1;
 }
@@ -138,6 +135,11 @@ int main(int argc, char **argv)
     srv->db = hbd_open(srv->data_dir, &err);
     if (!srv->db) {
         g_printerr("%s\n", err->message);
+        return 1;
+    }
+    if (!hbd_protect_auth(srv)) {
+        g_printerr("cannot open authentication storage; check server.secret and database\n");
+        sqlite3_close(srv->db);
         return 1;
     }
     /* 重启后无 owner 连接：全部进行中共享标记结束（§4）。 */

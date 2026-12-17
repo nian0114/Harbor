@@ -79,7 +79,7 @@ void hb_account_session(hb_srv *srv, SoupServerMessage *msg)
     g_autofree char *account = NULL, *device = NULL;
     if (!hb_auth_check(srv, msg, &account, &device)) return;
     HbAcct *a = NULL;
-    if (hbd_acct_by_id(srv->db, account, &a) != 0) { hbu_error(msg, 500, "server_error", "account lookup failed", NULL); return; }
+    if (hbd_acct_by_id(srv, account, &a) != 0) { hbu_error(msg, 500, "server_error", "account lookup failed", NULL); return; }
     g_autofree char *token = hb_cookie(msg, "hb_account");
     g_autofree char *csrf = token ? csrf_token(srv, token) : g_strdup("");
     JsonObject *o = json_object_new(), *kdf = json_object_new();

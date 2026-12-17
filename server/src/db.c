@@ -80,56 +80,125 @@ static sqlite3_stmt *prep(sqlite3 *db, const char *sql)
     return st;
 }
 
-/* ============================ accounts ============================ */
+/* Version || nonce || XChaCha20-Poly1305 ciphertext and tag. */
+enum {
+    PREFIX = 1 + crypto_aead_xchacha20poly1305_ietf_NPUBBYTES,
+    OVERHEAD = PREFIX + crypto_aead_xchacha20poly1305_ietf_ABYTES
+};
 
-int hbd_acct_by_email(sqlite3 *db, const char *email, HbAcct **out)
+static bool auth_crypt(hb_srv *srv, const char *id, bool seal,
+                       const uint8_t *src, size_t len, uint8_t *dst)
 {
-    sqlite3_stmt *st = prep(
-        db, "SELECT id,email,auth_hash,kdf_salt,kdf_ops,kdf_mem,wrapped_vk_pw,"
-            "rc_hash,wrapped_vk_rc,totp_secret,totp_enabled,totp_last_step,"
-            "fail_count,locked_until,created,disabled FROM accounts WHERE email=?");
-    HbAcct *a;
+    uint8_t key[32];
+    if (!seal && (len < OVERHEAD || src[0] != 1)) return false;
+    if (crypto_kdf_derive_from_key(key, sizeof key, id ? 1 : 2,
+                                   "hb2fa001", srv->secret) != 0) return false;
+    const uint8_t *ad = (const uint8_t *)(id ? id : "admin_security");
+    size_t n = strlen((const char *)ad);
     int rc;
-    sqlite3_bind_text(st, 1, email, -1, SQLITE_TRANSIENT);
-    if (sqlite3_step(st) != SQLITE_ROW) {
-        sqlite3_finalize(st);
-        return HB_SRV_NOT_FOUND;
+    if (seal) {
+        dst[0] = 1;
+        randombytes_buf(dst + 1, PREFIX - 1);
+        rc = crypto_aead_xchacha20poly1305_ietf_encrypt(
+            dst + PREFIX, NULL, src, len, ad, n, NULL, dst + 1, key);
+    } else {
+        rc = crypto_aead_xchacha20poly1305_ietf_decrypt(
+            dst, NULL, NULL, src + PREFIX, len - PREFIX, ad, n, src + 1, key);
     }
-    a = g_new0(HbAcct, 1);
-    a->id = g_strdup((const char *)sqlite3_column_text(st, 0));
-    a->email = g_strdup((const char *)sqlite3_column_text(st, 1));
-    a->auth_hash = g_strdup((const char *)sqlite3_column_text(st, 2));
-    a->kdf_salt = g_strdup((const char *)sqlite3_column_text(st, 3));
-    a->kdf_ops = sqlite3_column_int64(st, 4);
-    a->kdf_mem = sqlite3_column_int64(st, 5);
-    a->wrapped_vk_pw = g_strdup((const char *)sqlite3_column_text(st, 6));
-    a->rc_hash = g_strdup((const char *)sqlite3_column_text(st, 7));
-    a->wrapped_vk_rc = g_strdup((const char *)sqlite3_column_text(st, 8));
-    if (sqlite3_column_bytes(st, 9) == 20) {
-        memcpy(a->totp_secret, sqlite3_column_blob(st, 9), 20);
-        a->totp_pending = true;
-    }
-    a->totp_enabled = sqlite3_column_int(st, 10) != 0;
-    a->totp_last_step = sqlite3_column_int64(st, 11);
-    a->fail_count = sqlite3_column_int(st, 12);
-    a->locked_until = sqlite3_column_int64(st, 13);
-    a->created = sqlite3_column_int64(st, 14);
-    a->disabled = sqlite3_column_int(st, 15) != 0;
-    rc = sqlite3_step(st);
-    sqlite3_finalize(st);
-    *out = a;
-    (void)rc;
-    return 0;
+    sodium_memzero(key, sizeof key);
+    return rc == 0;
 }
 
-int hbd_acct_by_id(sqlite3 *db, const char *id, HbAcct **out)
+bool hbd_admin_save(hb_srv *srv, const char *text)
 {
-    sqlite3_stmt *st = prep(
-        db, "SELECT id,email,auth_hash,kdf_salt,kdf_ops,kdf_mem,wrapped_vk_pw,"
+    size_t n = strlen(text);
+    g_autofree uint8_t *buf = g_malloc(n + OVERHEAD);
+    if (!auth_crypt(srv, NULL, true, (const uint8_t *)text, n, buf)) return false;
+    g_autofree char *encoded = hbu_b64_encode(buf, n + OVERHEAD);
+    return encoded && hbm_set(srv->db, "admin_security", encoded);
+}
+
+char *hbd_admin_open(hb_srv *srv, const char *encoded)
+{
+    size_t n = 0;
+    g_autofree uint8_t *buf = hbu_b64_decode(encoded, &n);
+    if (!buf || n <= OVERHEAD) return NULL;
+    g_autofree uint8_t *text = g_malloc0(n - OVERHEAD + 1);
+    if (!auth_crypt(srv, NULL, false, buf, n, text)) return NULL;
+    return (char *)g_steal_pointer(&text);
+}
+
+static bool migrate_factors(hb_srv *srv, bool legacy)
+{
+    sqlite3 *db = srv->db;
+    sqlite3_stmt *rows = prep(db, "SELECT id,totp_secret,totp_enabled,totp_last_step"
+                                  " FROM accounts WHERE totp_secret IS NOT NULL OR totp_enabled");
+    if (!rows) return false;
+    int rc;
+    while ((rc = sqlite3_step(rows)) == SQLITE_ROW) {
+        const char *id = (const char *)sqlite3_column_text(rows, 0);
+        const uint8_t *blob = sqlite3_column_blob(rows, 1);
+        int n = sqlite3_column_bytes(rows, 1);
+        if (!id || !blob) break;
+        if (legacy && n == 20) {
+            if (hbd_acct_set_totp(srv, id, blob, true, sqlite3_column_int(rows, 2),
+                                  sqlite3_column_int64(rows, 3)) != 0) break;
+        } else {
+            uint8_t raw[20];
+            bool ok = n == 20 + OVERHEAD && auth_crypt(srv, id, false, blob, n, raw);
+            sodium_memzero(raw, sizeof raw);
+            if (!ok) break;
+        }
+    }
+    sqlite3_finalize(rows);
+    if (rc != SQLITE_DONE) return false;
+    g_autofree char *admin = NULL;
+    if (!hbm_get(db, "admin_security", &admin)) return false;
+    if (!admin) return true;
+    if (legacy && admin[0] == '{') {
+        bool ok = hbd_admin_save(srv, admin);
+        sodium_memzero(admin, strlen(admin));
+        return ok;
+    }
+    g_autofree char *text = hbd_admin_open(srv, admin);
+    if (!text) return false;
+    sodium_memzero(text, strlen(text));
+    return true;
+}
+
+bool hbd_protect_auth(hb_srv *srv)
+{
+    sqlite3 *db = srv->db;
+    g_autofree char *version = NULL;
+    if (sqlite3_exec(db, "PRAGMA secure_delete=ON; BEGIN IMMEDIATE", NULL, NULL, NULL)
+        != SQLITE_OK) return false;
+    bool ok = hbm_get(db, "auth_storage", &version);
+    bool clean = g_strcmp0(version, "v1") == 0;
+    ok = ok && (!version || clean || !strcmp(version, "cleanup")) &&
+         migrate_factors(srv, !version);
+    if (ok && !version) ok = hbm_set(db, "auth_storage", "cleanup");
+    if (!hbm_finish(db, ok)) return false;
+    if (clean) return true;
+    /* Retry cleanup on restart if interrupted after the migration commit. */
+    return sqlite3_exec(db, "VACUUM", NULL, NULL, NULL) == SQLITE_OK &&
+           sqlite3_wal_checkpoint_v2(db, NULL, SQLITE_CHECKPOINT_TRUNCATE,
+                                     NULL, NULL) == SQLITE_OK &&
+           hbm_set(db, "auth_storage", "v1");
+}
+
+/* ============================ accounts ============================ */
+
+static int acct_lookup(hb_srv *srv, const char *value, bool email, HbAcct **out)
+{
+    const char *columns = "SELECT id,email,auth_hash,kdf_salt,kdf_ops,kdf_mem,wrapped_vk_pw,"
             "rc_hash,wrapped_vk_rc,totp_secret,totp_enabled,totp_last_step,"
-            "fail_count,locked_until,created,disabled FROM accounts WHERE id=?");
+            "fail_count,locked_until,created,disabled FROM accounts WHERE ";
+    g_autofree char *sql = g_strconcat(columns, email ? "email=?" : "id=?", NULL);
+    sqlite3_stmt *st = prep(srv->db, sql);
     HbAcct *a;
-    sqlite3_bind_text(st, 1, id, -1, SQLITE_TRANSIENT);
+    *out = NULL;
+    if (!st) return -2;
+    sqlite3_bind_text(st, 1, value, -1, SQLITE_TRANSIENT);
     int rc = sqlite3_step(st);
     if (rc != SQLITE_ROW) {
         sqlite3_finalize(st);
@@ -145,11 +214,17 @@ int hbd_acct_by_id(sqlite3 *db, const char *id, HbAcct **out)
     a->wrapped_vk_pw = g_strdup((const char *)sqlite3_column_text(st, 6));
     a->rc_hash = g_strdup((const char *)sqlite3_column_text(st, 7));
     a->wrapped_vk_rc = g_strdup((const char *)sqlite3_column_text(st, 8));
-    if (sqlite3_column_bytes(st, 9) == 20) {
-        memcpy(a->totp_secret, sqlite3_column_blob(st, 9), 20);
+    a->totp_enabled = sqlite3_column_int(st, 10) != 0;
+    if (a->totp_enabled || sqlite3_column_type(st, 9) != SQLITE_NULL) {
+        const uint8_t *blob = sqlite3_column_blob(st, 9);
+        if (!blob || !a->id || sqlite3_column_bytes(st, 9) != 20 + OVERHEAD ||
+            !auth_crypt(srv, a->id, false, blob, 20 + OVERHEAD, a->totp_secret)) {
+            sqlite3_finalize(st);
+            hbd_acct_free(a);
+            return -2;
+        }
         a->totp_pending = true;
     }
-    a->totp_enabled = sqlite3_column_int(st, 10) != 0;
     a->totp_last_step = sqlite3_column_int64(st, 11);
     a->fail_count = sqlite3_column_int(st, 12);
     a->locked_until = sqlite3_column_int64(st, 13);
@@ -158,6 +233,16 @@ int hbd_acct_by_id(sqlite3 *db, const char *id, HbAcct **out)
     sqlite3_finalize(st);
     *out = a;
     return 0;
+}
+
+int hbd_acct_by_id(hb_srv *srv, const char *id, HbAcct **out)
+{
+    return acct_lookup(srv, id, false, out);
+}
+
+int hbd_acct_by_email(hb_srv *srv, const char *email, HbAcct **out)
+{
+    return acct_lookup(srv, email, true, out);
 }
 
 void hbd_acct_free(HbAcct *a)
@@ -240,16 +325,22 @@ int hbd_acct_set_rc(sqlite3 *db, const char *id, const char *rc_hash,
     return rc == SQLITE_DONE ? 0 : -1;
 }
 
-int hbd_acct_set_totp(sqlite3 *db, const char *id, const uint8_t secret[20],
+int hbd_acct_set_totp(hb_srv *srv, const char *id, const uint8_t secret[20],
                     bool pending, bool enabled, int64_t last_step)
 {
     sqlite3_stmt *st = prep(
-        db, "UPDATE accounts SET totp_secret=?,totp_enabled=?,"
+        srv->db, "UPDATE accounts SET totp_secret=?,totp_enabled=?,"
             "totp_last_step=? WHERE id=?");
     int rc;
-    if (pending)
-        sqlite3_bind_blob(st, 1, secret, 20, SQLITE_TRANSIENT);
-    else
+    uint8_t blob[20 + OVERHEAD];
+    if (!st) return -1;
+    if (pending) {
+        if (!id || !secret || !auth_crypt(srv, id, true, secret, 20, blob) ||
+            sqlite3_bind_blob(st, 1, blob, sizeof blob, SQLITE_TRANSIENT) != SQLITE_OK) {
+            sqlite3_finalize(st);
+            return -1;
+        }
+    } else
         sqlite3_bind_null(st, 1);
     sqlite3_bind_int(st, 2, enabled ? 1 : 0);
     sqlite3_bind_int64(st, 3, last_step);
