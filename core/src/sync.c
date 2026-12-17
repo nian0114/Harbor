@@ -2085,8 +2085,9 @@ hb_err hb_sync_conflict_take_other(hb_sync *s, const char *id)
     hb_obj *o = NULL;
     const cJSON *it;
     hb_err e;
-    bool have_tomb = false;
-    int loser_tomb = 0;
+    int tomb = -1;
+    HB_JSON_POOL(secrets);
+    cJSON *selected = NULL, *current = NULL;
 
     e = hb__vault_conflict_get(s->v, id, &type, &fields, &ldata,
                                &sec_blob, &sec_blob_len, &created);
@@ -2094,7 +2095,7 @@ hb_err hb_sync_conflict_take_other(hb_sync *s, const char *id)
         return e;
     fj = cJSON_Parse(fields);
     dj = cJSON_Parse(ldata);
-    if (!fj || !dj) {
+    if (!cJSON_IsArray(fj) || !cJSON_IsObject(dj)) {
         e = HB_ERR_INVALID;
         goto out;
     }
@@ -2114,66 +2115,43 @@ hb_err hb_sync_conflict_take_other(hb_sync *s, const char *id)
         if (!f || is_device_local(type, f))
             continue;
         if (!strcmp(f, "$secret")) {
-            /* 输方 secret map 写入（覆盖现有同名、删除多余）。 */
             uint8_t *pt = NULL;
-            size_t pt_len = 0;
-            HB_JSON_POOL(secrets);
-            cJSON *lmap = NULL, *cur = NULL;
-            const cJSON *e1;
-            hb_err se = hb__vault_secret_decrypt(s->v, id, type,
-                                                 sec_blob, sec_blob_len,
-                                                 &pt, &pt_len);
-            if (se == HB_OK && pt) {
-                lmap = secmap_to_json(pt, pt_len, &secrets);
-                sodium_memzero(pt, pt_len);
+            size_t len = 0;
+            if (sec_blob) {
+                e = hb__vault_secret_decrypt(s->v, id, type, sec_blob, sec_blob_len,
+                                             &pt, &len);
+                if (e != HB_OK) goto out;
+                selected = secmap_to_json(pt, len, &secrets);
                 sodium_free(pt);
+                if (!selected) { e = HB_ERR_NOMEM; goto out; }
             }
-            if (secrets.failed) { e = HB_ERR_NOMEM; goto out; }
-            if (lmap) {
-                cJSON_ArrayForEach(e1, lmap)
-                    hb_vault_set_secret(s->v, id, e1->string,
-                                        e1->valuestring);
-            }
-            /* 删除本地有而输方没有的条目 */
-            {
-                uint8_t *cpt = NULL;
-                size_t cpt_len = 0;
-                if (hb__vault_secret_map(s->v, id, &cpt, &cpt_len) == HB_OK
-                    && cpt) {
-                    cur = secmap_to_json(cpt, cpt_len, &secrets);
-                    sodium_memzero(cpt, cpt_len);
-                    sodium_free(cpt);
-                }
-                if (cur) {
-                    cJSON_ArrayForEach(e1, cur)
-                        if (!lmap || !cJSON_GetObjectItemCaseSensitive(lmap, e1->string))
-                            hb_vault_set_secret(s->v, id, e1->string, NULL);
-                }
-            }
-            if (secrets.failed) { e = HB_ERR_NOMEM; goto out; }
+            e = hb__vault_secret_map(s->v, id, &pt, &len);
+            if (e == HB_OK) {
+                current = secmap_to_json(pt, len, &secrets);
+                sodium_free(pt);
+                if (!current) { e = HB_ERR_NOMEM; goto out; }
+            } else if (e != HB_ERR_NOT_FOUND) goto out;
         } else if (!strcmp(f, "$tomb")) {
             /* 输方 tomb 值存于 loser data 的 "_tomb"；推迟到 put 之后应用，
              * 避免先 delete 又被 put 复活。 */
             cJSON *t = cJSON_GetObjectItemCaseSensitive(dj, "_tomb");
-            loser_tomb = cJSON_IsTrue(t) ? 1 : 0;
-            have_tomb = true;
+            tomb = cJSON_IsTrue(t) ? 1 : 0;
         } else {
             const cJSON *val = cJSON_GetObjectItemCaseSensitive(dj, f);
             if (val) {
                 cJSON_DeleteItemFromObjectCaseSensitive(o->data, f);
-                cJSON_AddItemToObject(o->data, f, cJSON_Duplicate((cJSON *)val, 1));
+                cJSON *copy = cJSON_Duplicate(val, 1);
+                if (!copy || !cJSON_AddItemToObject(o->data, f, copy)) {
+                    cJSON_Delete(copy);
+                    e = HB_ERR_NOMEM;
+                    goto out;
+                }
             } else {
                 cJSON_DeleteItemFromObjectCaseSensitive(o->data, f);
             }
         }
     }
-    e = hb_vault_put(s->v, o);
-    if (e == HB_OK && have_tomb && loser_tomb)
-        e = hb_vault_delete(s->v, id);
-    else if (e == HB_OK && have_tomb)
-        e = hb_vault_undelete(s->v, id);
-    if (e == HB_OK)
-        e = hb__vault_conflict_del(s->v, id);
+    e = hb__vault_conflict_apply(s->v, o, selected, current, tomb);
 out:
     hb_obj_free(o);
     cJSON_Delete(fj);

@@ -934,7 +934,36 @@ static void t_merge_cases(void)
                 if (pw) { sodium_memzero(pw, strlen(pw)); sodium_free(pw); }
             }
             CHECK_EQ_INT(hb_sync_conflict_count(m_sync), 1);
-            CHECK_EQ_INT(hb_sync_conflict_keep_local(m_sync, id4), HB_OK);
+            sqlite3 *db = NULL;
+            CHECK_EQ_INT(sqlite3_open(vp, &db), SQLITE_OK);
+            CHECK_EQ_INT(sqlite3_exec(db, "CREATE TEMP TABLE saved AS SELECT secret FROM "
+                "sync_conflicts WHERE id='obj-sec'; UPDATE sync_conflicts SET secret=x'01' "
+                "WHERE id='obj-sec'", NULL, NULL, NULL), SQLITE_OK);
+            CHECK_EQ_INT(hb_sync_conflict_take_other(m_sync, id4), HB_ERR_CRYPTO);
+            CHECK_EQ_INT(hb_sync_conflict_count(m_sync), 1);
+            CHECK_EQ_INT(sqlite3_exec(db, "UPDATE sync_conflicts SET secret=(SELECT secret "
+                "FROM saved) WHERE id='obj-sec'", NULL, NULL, NULL), SQLITE_OK);
+            const char *failures[] = {
+                "CREATE TRIGGER reject BEFORE UPDATE OF secret ON objects "
+                "BEGIN SELECT RAISE(ABORT,'secret'); END",
+                "CREATE TRIGGER reject BEFORE DELETE ON sync_conflicts "
+                "BEGIN SELECT RAISE(ABORT,'conflict'); END"
+            };
+            for (size_t k = 0; k < 2; k++) {
+                CHECK_EQ_INT(sqlite3_exec(db, failures[k], NULL, NULL, NULL), SQLITE_OK);
+                CHECK_EQ_INT(hb_sync_conflict_take_other(m_sync, id4), HB_ERR_DB);
+                CHECK_EQ_INT(hb_sync_conflict_count(m_sync), 1);
+                char *pw = hb_vault_get_secret(m_v, id4, "password");
+                CHECK(pw && !strcmp(pw, "remote-pw"));
+                hb_secret_free(pw);
+                CHECK_EQ_INT(sqlite3_exec(db, "DROP TRIGGER reject", NULL, NULL, NULL), SQLITE_OK);
+            }
+            sqlite3_close(db);
+            CHECK_EQ_INT(hb_sync_conflict_take_other(m_sync, id4), HB_OK);
+            CHECK_EQ_INT(hb_sync_conflict_count(m_sync), 0);
+            char *restored = hb_vault_get_secret(m_v, id4, "password");
+            CHECK(restored && !strcmp(restored, "local-pw"));
+            hb_secret_free(restored);
             free(l4);
         }
 

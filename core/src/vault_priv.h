@@ -80,6 +80,8 @@ hb_err hb__vault_conflict_get(hb_vault *v, const char *id,
                               char **type, char **fields, char **loser_data,
                               uint8_t **sec, size_t *sec_len, int64_t *created);
 hb_err hb__vault_conflict_del(hb_vault *v, const char *id);
+hb_err hb__vault_conflict_apply(hb_vault *v, hb_obj *o, const struct cJSON *selected,
+                                const struct cJSON *current, int tomb);
 
 typedef struct {
     char   *id;
