@@ -23,9 +23,16 @@ with Server(sys.argv[1]) as server:
     def scalar(statement):
         return sql(statement)[0][0]
     def check_storage(*markers):
-        files = list(server.data.glob('harbor-server.db*')) + [server.root / 'server.log']
+        files = [server.data / 'harbor-server.db', server.data / 'server.secret',
+                 server.root / 'server.log', server.data / 'admin/admin.password']
+        files.extend(p for p in server.data.rglob('*') if p.is_file() and p not in files)
         for path in files:
-            content = path.read_bytes()
+            try:
+                content = path.read_bytes()
+            except FileNotFoundError:
+                if path.name in ('harbor-server.db-wal', 'harbor-server.db-shm'):
+                    continue
+                raise
             server.check(not any(marker in content for marker in markers),
                          'factor material in ' + path.name)
     # Exercise an existing v1 database rather than only a clean installation.
