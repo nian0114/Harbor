@@ -192,7 +192,9 @@ final class PerformanceRun {
             startCounts = arrival.counts
             report["catStartOffset"] = offset
         } else if marker.hasPrefix("HB_FAIL_") {
-            finish(error:"Workload command failed")
+            finish(error:"cat failed")
+        } else if marker.hasPrefix("HB_LAUNCH_") {
+            finish(error:workloadStart > 0 ? "Workload end marker failed" : "Workload launch or start marker failed")
         } else if marker.hasPrefix("HB_END_") {
             report["catEndOffset"] = offset
             guard workloadStart > 0 else { finish(error:"Missing workload start marker"); return }
@@ -249,14 +251,17 @@ final class PerformanceRun {
               let attrs = try? FileManager.default.attributesOfItem(atPath:path), let bytes = attrs[.size] as? NSNumber else {
             finish(error:"Missing cat fixture"); return
         }
-        let start = "HB_START_"+UUID().uuidString, end = "HB_END_"+UUID().uuidString
+        let token = UUID().uuidString
         recordScreen("cat-start")
-        let failure = "HB_FAIL_"+UUID().uuidString
-        watch([start,end,failure]); phase = "cat"; deadline = Self.now+90
+        watch(["HB_START_", "HB_END_", "HB_FAIL_", "HB_LAUNCH_"].map { $0 + token })
+        phase = "cat"; deadline = Self.now+90
         report["catBytes"] = bytes.intValue*3
+        // Keep the login shell input short. Format the markers in the child
+        // so the echoed command never contains an actual marker. Pass the
+        // fixture as one positional argument, never as shell source.
         let quoted = "'"+path.replacingOccurrences(of:"'",with:"'\\''")+"'"
-        let cat = "/bin/cat \(quoted) \(quoted) \(quoted)"
-        write("/usr/bin/printf '\(Self.octal(start))\\n' && \(cat) && /usr/bin/printf '\(Self.octal(end))\\n' || /usr/bin/printf '\(Self.octal(failure))\\n'\n")
+        let script = #"printf "HB_START_%s\n" "$0" && { if /bin/cat "$1" "$1" "$1"; then printf "HB_END_%s\n" "$0"; else printf "HB_FAIL_%s\n" "$0"; fi; }"#
+        write("/bin/sh -c '\(script)' \(token) \(quoted) || /usr/bin/printf 'HB_LAUNCH_%s\\n' \(token)\n")
     }
     private func beginShare() {
         // ShareService installs its own output tap. The probe's raw output
