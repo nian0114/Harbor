@@ -1,9 +1,38 @@
 import AppKit
 import CHarbor
+import HarborKit
 import XCTest
 @testable import Harbor
 
 final class SftpEmptyLayoutTests: XCTestCase {
+    private final class DelayedFs: Fs {
+        var reply: ((FsRes) -> Void)?
+        override func list(_ dir: String, _ cb: @escaping (FsRes) -> Void) { reply = cb }
+    }
+
+    func testEmptyMessageWaitsForSuccessfulListing() throws {
+        let view = SftpView(frame: NSRect(x: 0, y: 0, width: 1400, height: 900))
+        let pane = view.panes[0]
+        let fs = DelayedFs()
+        pane.fs = fs
+        pane.browseTo("/remote", nav: false)
+        let label = try XCTUnwrap(descendants(view).compactMap { $0 as? NSTextField }.first {
+            $0.accessibilityIdentifier() == "sftp-file-empty-0"
+        })
+        XCTAssertFalse(label.isHidden)
+        XCTAssertEqual(label.stringValue, L("正在读取目录…"))
+        fs.reply?(FsRes(message: "timeout"))
+        XCTAssertEqual(label.stringValue, L("读取目录失败"))
+        pane.refresh()
+        fs.reply?(FsRes(ok: true))
+        pane.applyShown()
+        let deadline = Date().addingTimeInterval(2)
+        while label.stringValue != L("空目录 / 无匹配文件") && Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+        }
+        XCTAssertEqual(label.stringValue, L("空目录 / 无匹配文件"))
+    }
+
     private func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
     func testHiddenConnectionCardsDoNotPreventARealWindowFromShrinking() {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900),

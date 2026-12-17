@@ -29,6 +29,27 @@ final class FsDeleteTransactionTests: XCTestCase {
                 identity: inode.map { FsIdentity(device: 1, inode: $0) })
     }
 
+    func testLargeBatchBoundsOutstandingWorkAndReportsFailures() {
+        let source = Backend()
+        source.deferRemove = true
+        let entries = (0..<698).map { entry("/batch/\($0)") }
+        for item in entries { source.entries[item.path] = item }
+        let deletion = FsDeleteTransaction(fs: source, cwd: "/batch", entries: entries)
+        var progress = [Int]()
+        var failures: Int?
+        deletion.commit(progress: { progress.append(deletion.processed) }) {
+            failures = $0.count
+        }
+        XCTAssertEqual(source.deferred.count, 4)
+        while !source.deferred.isEmpty {
+            XCTAssertLessThanOrEqual(source.deferred.count, 4)
+            source.deferred.removeFirst()(FsRes(ok: deletion.processed != 12))
+        }
+        XCTAssertEqual(failures, 1)
+        XCTAssertEqual(progress, Array(0...698))
+        XCTAssertEqual(source.removed, entries.map(\.path))
+    }
+
     func testCommitUsesOriginalFilesystemAndPaths() {
         let source = Backend(), laterPane = Backend()
         let original = entry("/original/file")
