@@ -23,6 +23,12 @@ python3 scripts/test-macos-controllers.py --build-dir .cache/prd-macos-audit --f
 
 大文件为 2147483652 字节，三次比对均无差异，SHA-256 为 `c5d2bf408bd6946cb19aa0fe4bc2049c6f209c8c3b059ef338de711679f0c6ee`。另有中文、空格、组合字符、非 BMP 字符、空文件及嵌套空目录。
 
-## Windows 实机待验
+## Windows 资源管理器实测
+
+2026-12-17，`44aed21b`，arm64 Mac 通过真实 RDP 将目录粘贴至 Windows 资源管理器的 `%TEMP%`，再复制回 Mac。生产接收器通过独立 NSPasteboard 按需提供文件 URL。目录清单、中文与空格、空目录、空文件、48 个各 64 KiB 的不同数据块和尾部 17 字节全部匹配。测试宿主未获得键盘焦点，未覆盖系统剪贴板和 Finder。
+
+在专用交互测试桌面上配置既有 Windows 测试环境变量，另设 `HARBOR_RDP_EXPLORER_TEST=1`，筛选 `SafeDesktopRestorationTests.testOptInExplorerDirectoryRoundTrip`。测试要求英文键盘布局，会向远端发送 Win+R、Ctrl+V 和 Ctrl+C，改变远端剪贴板。远端保留 `%TEMP%\Harbor-<UUID>` 测试树，避免按键误删其他项目。
+
+## Finder 实机待验
 
 用 `python3 scripts/check-rdp-roundtrip.py --fixture SOURCE --mib 2048` 创建新的测试目录。拖到 RDP 画布，在 Windows 资源管理器按 Ctrl+V。选中落盘目录按 Ctrl+C，在 Finder 另一目录按 ⌘V。用 `python3 scripts/check-rdp-roundtrip.py --compare SOURCE RETURNED` 核对两个不同路径。再按相反方向重复，记录剪贴板方向、取消、断开及同名冲突的实际结果。Core 回环不经过 Windows Shell、网络和 Finder，不能替代这些证据。
