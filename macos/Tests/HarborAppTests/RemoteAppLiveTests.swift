@@ -463,6 +463,8 @@ final class RemoteAppLiveTests: XCTestCase {
             presented().filter { entry in names.contains { entry.state.title.localizedCaseInsensitiveContains($0) } }
                 .max { $0.generation < $1.generation }
         }
+        var calculatorWindow:RemoteAppWindows.Entry?
+        if env["HARBOR_RAIL_MIGRATE"]=="1" { _=waitFor(3,{false}) }
         if nativeFocus {
             NSApp.setActivationPolicy(.regular)
             NSApp.activate(ignoringOtherApps:true)
@@ -473,6 +475,7 @@ final class RemoteAppLiveTests: XCTestCase {
                     windows.relations.focusTarget(for:entry.state.id) == entry.state.id
                 }.max { $0.generation < $1.generation }
                 let entry = try XCTUnwrap(candidate,"Missing native application \(index)")
+                if index == 1 { calculatorWindow=entry }
                 windows.focus(entry.state.id,generation:entry.generation)
                 guard waitFor(10,{ NSApp.keyWindow === entry.window && entry.window.isKeyWindow && windows.active == entry.state.id &&
                     entry.canvas.hasPresentedNativeContent }) else {
@@ -485,6 +488,37 @@ final class RemoteAppLiveTests: XCTestCase {
         let ok = waitFor(10,{ titles.allSatisfy { match($0) != nil } })
         print("RAIL receipts=\(accepted.count) visible=\(windows.relations.visible.count) presented=\(presented().count) screenHz=\(screen.maximumFramesPerSecond)")
         guard ok else { return XCTFail("Missing application indices \(titles.indices.filter { match(titles[$0]) == nil })") }
+        if env["HARBOR_RAIL_MIGRATE"] == "1" {
+            let entry = try XCTUnwrap(calculatorWindow ?? match(titles[1]))
+            let id = entry.state.id, panel = entry.window
+            let original = panel.frame
+            let screens=NSScreen.screens
+            XCTAssertGreaterThan(Set(screens.map(\.backingScaleFactor)).count,1)
+            NSApp.setActivationPolicy(.regular)
+            NSApp.activate(ignoringOtherApps:true)
+            let dock=try XCTUnwrap(windows.dockEntries(host:"").first { $0.window === panel })
+            _ = waitFor(0.5,{false})
+            NSApp.activate(ignoringOtherApps:true)
+            try XCTUnwrap(dock.focusRemote)()
+            guard waitFor(5,{ panel.isKeyWindow && windows.active==id }) else {return XCTFail("Calculator activation key=\(panel.isKeyWindow) app=\(NSApp.isActive) peer=\(windows.active) id=\(id)")}
+            XCTAssertEqual(windows.activateFromProxy(),id)
+            for screen in screens {
+                let pos=CGPoint(x:screen.visibleFrame.midX-panel.frame.width/2,y:screen.visibleFrame.midY-panel.frame.height/2)
+                panel.setFrameOrigin(pos)
+                let before=entry.canvas.presentedFrames
+                entry.canvas.needsDisplay=true
+                _=waitFor(1,{false})
+                print("LIVE expected=\(screen.localizedName) actual=\(panel.screen?.localizedName ?? "-") frame=\(panel.frame) peer=\(entry.canvas.state.frame) key=\(panel.isKeyWindow) active=\(windows.active==id)")
+                XCTAssertEqual(panel.frame.size,original.size)
+                XCTAssertEqual(panel.screen,screen)
+                XCTAssertTrue(panel.isKeyWindow)
+                XCTAssertTrue(windows.entries[id]?.window === panel)
+                XCTAssertGreaterThan(entry.canvas.presentedFrames,before)
+                XCTAssertEqual(entry.canvas.imageLayer?.contentsScale,screen.backingScaleFactor)
+            }
+            panel.setFrameOrigin(original.origin)
+            _=waitFor(1,{false})
+        }
         if env["HARBOR_RAIL_INPUT"] == "1" {
             let calculator = try XCTUnwrap(match(titles[1]))
             inputWindow = calculator.state.id

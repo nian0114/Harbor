@@ -16,7 +16,7 @@ typedef struct {
 } rail_fixture;
 static rail_fixture *current;
 static UINT peer_info(RailClientContext *context,const RAIL_CLIENT_STATUS_ORDER *order)
-{(void)context;current->info++;CHECK_EQ_INT(order->flags,current->rd.o.remote_app_local_move?TS_RAIL_CLIENTSTATUS_ALLOWLOCALMOVESIZE:0);return CHANNEL_RC_OK;}
+{(void)context;current->info++;CHECK_EQ_INT(order->flags,current->rd.o.remote_app_local_move?(TS_RAIL_CLIENTSTATUS_ALLOWLOCALMOVESIZE|TS_RAIL_CLIENTSTATUS_WINDOW_RESIZE_MARGIN_SUPPORTED):0);return CHANNEL_RC_OK;}
 static UINT peer_system(RailClientContext *context,const RAIL_SYSPARAM_ORDER *order)
 {
     (void)context;current->system++;CHECK_EQ_INT(order->workArea.right,1600);CHECK_EQ_INT(order->workArea.bottom,1000);
@@ -300,8 +300,34 @@ static uint64_t rail_begin_move(rail_fixture *f,UINT16 type)
             CHECK_EQ_INT(cJSON_GetObjectItem(json,"type")->valueint,type);CHECK_EQ_INT(cJSON_GetObjectItem(json,"x")->valueint,7);cJSON_Delete(json);}hb_rd_event_clear(&event);
     }return epoch;
 }
+static void rail_resize_margins(void)
+{
+    for(int mode=0;mode<3;mode++){
+        rail_fixture f;rail_fixture_init(&f);rail_peer_bind(&f);rail_arc(&f);hb_rd_event event;
+        if(next_rail(&f,HB_RD_RAIL_READY,&event))hb_rd_event_clear(&event);
+        UINT32 fields=WINDOW_ORDER_FIELD_WND_SIZE|WINDOW_ORDER_FIELD_WND_OFFSET;
+        CHECK(window_order(&f,10,WINDOW_ORDER_STATE_NEW|fields,0,0,400,200,NULL,0));
+        uint64_t gen=0;
+        if(next_rail(&f,HB_RD_RAIL_WINDOW,&event)){gen=event.done;hb_rd_event_clear(&event);}
+        RAIL_WINDOW_MOVE_ORDER outer={.windowId=10,.left=-27,.top=30,.right=387,.bottom=237};
+        if(mode==0){
+            WINDOW_ORDER_INFO info={.windowId=10,.fieldFlags=WINDOW_ORDER_FIELD_RESIZE_MARGIN_X|WINDOW_ORDER_FIELD_RESIZE_MARGIN_Y};
+            WINDOW_STATE_ORDER state={.resizeMarginLeft=7,.resizeMarginRight=7,.resizeMarginBottom=7};
+            CHECK(f.window.WindowUpdate(&f.context,&info,&state));
+            f.expected_move=outer;
+        }
+        CHECK(hb_rd_rail_window(&f.rd,10,gen,HB_RD_RAIL_MOVE,-20,30,400,200,false));
+        rail_drain_input(&f);CHECK_EQ_INT(f.move,1);
+        f.expected_move=outer;
+        for(int i=0;i<2;i++)
+            CHECK(window_order(&f,10,fields,-13,30,mode==2?385:386,193,NULL,0));
+        CHECK_EQ_INT(f.move,mode==1?2:1);
+        rail_fixture_free(&f);
+    }
+}
 static void rail_local_interactions(void)
 {
+    rail_resize_margins();
     rail_fixture f;rail_fixture_init(&f);rail_peer_bind(&f);rail_arc(&f);hb_rd_event event;
     if(next_rail(&f,HB_RD_RAIL_READY,&event))hb_rd_event_clear(&event);
     CHECK(window_order(&f,10,WINDOW_ORDER_STATE_NEW|WINDOW_ORDER_FIELD_WND_SIZE,0,0,640,400,NULL,0));
@@ -772,13 +798,13 @@ static void rail_local_move_capability(void)
     CHECK_EQ_INT(freerdp_settings_get_uint32(f.context.settings,FreeRDP_RemoteApplicationSupportMask),support);
     f.rd.o.remote_app_local_move=true;CHECK(apply_remote_application(f.context.settings,&f.rd.o));
     CHECK_EQ_INT(freerdp_settings_get_uint32(f.context.settings,FreeRDP_RemoteApplicationSupportMask),support);
-    CHECK_EQ_INT(freerdp_settings_get_uint32(f.context.settings,FreeRDP_RemoteAppFeatureFlags),TS_RAIL_CLIENTSTATUS_ALLOWLOCALMOVESIZE);
+    CHECK_EQ_INT(freerdp_settings_get_uint32(f.context.settings,FreeRDP_RemoteAppFeatureFlags),(TS_RAIL_CLIENTSTATUS_ALLOWLOCALMOVESIZE|TS_RAIL_CLIENTSTATUS_WINDOW_RESIZE_MARGIN_SUPPORTED));
     rail_peer_bind(&f);CHECK_EQ_INT(f.info,0);CHECK_EQ_INT(f.execute,0);rail_arc(&f);
     CHECK_EQ_INT(f.info,1);CHECK_EQ_INT(f.system,1);CHECK_EQ_INT(f.execute,1);rail_arc(&f);CHECK_EQ_INT(f.info,1);
     rail_fixture_free(&f);
     hb_rd rd={0};hb_rd_opts options={.proto=HB_RD_RDP,.remote_app="app.exe",.remote_app_local_move=true,.remote_app_avc420=true};
     CHECK(hb__rd_opts_copy(&rd,&options));options.remote_app_local_move=false;CHECK(rd.o.remote_app_local_move);
-    CHECK_EQ_INT(hb__rd_rail_client_flags(&rd.o),TS_RAIL_CLIENTSTATUS_ALLOWLOCALMOVESIZE);hb__rd_opts_free(&rd);
+    CHECK_EQ_INT(hb__rd_rail_client_flags(&rd.o),(TS_RAIL_CLIENTSTATUS_ALLOWLOCALMOVESIZE|TS_RAIL_CLIENTSTATUS_WINDOW_RESIZE_MARGIN_SUPPORTED));hb__rd_opts_free(&rd);
     hb_rd_opts desktop={.remote_app_local_move=true};CHECK_EQ_INT(hb__rd_rail_client_flags(&desktop),0);
     rdpSettings *avc_settings=freerdp_settings_new(0);
     CHECK(avc_settings!=NULL);
