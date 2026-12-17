@@ -61,7 +61,7 @@ static int64_t now_ms(void) { return g_get_monotonic_time() / 1000; }
 static void msleep(int ms) { g_usleep((guint)ms * 1000); }
 
 static SoupSession *g_sess;
-static char *g_base, *g_wsbase, *g_dir, *g_dump;
+static char *g_base, *g_wsbase, *g_dir, *g_dump, *g_srv_log;
 static int g_port;
 static GPid g_pid = -1;
 
@@ -196,11 +196,20 @@ static void start_server(const char *dir)
     argv[3] = "--data";
     argv[4] = g_dir;
     argv[5] = "--log-level";
-    argv[6] = "warn";
-    if (!g_spawn_async(NULL, argv, env, G_SPAWN_DO_NOT_REAP_CHILD,
-                       NULL, NULL, &g_pid, &err)) {
-        fprintf(stderr, "spawn: %s\n", err->message);
-        CHECK(0);
+    argv[6] = "debug";
+    g_free(g_srv_log);
+    g_srv_log = g_build_filename(g_dir, "server.log", NULL);
+    {
+        int lfd = open(g_srv_log, O_WRONLY | O_CREAT | O_APPEND, 0600);
+        int efd = lfd >= 0 ? dup(lfd) : -1;
+        if (!g_spawn_async_with_fds(NULL, argv, env,
+                                    G_SPAWN_DO_NOT_REAP_CHILD, NULL, NULL,
+                                    &g_pid, -1, lfd, efd, &err)) {
+            fprintf(stderr, "spawn: %s\n", err->message);
+            CHECK(0);
+        }
+        if (lfd >= 0) close(lfd);
+        if (efd >= 0) close(efd);
     }
     for (int i = 0; i < 100; i++) {
         Resp r = post("/v1/prelogin", "{\"email\":\"w@u.p\"}", NULL);
@@ -1590,21 +1599,53 @@ static bool has_cb(void *ud) { return vt_has(((struct has_ctx *)ud)->v,
                                             ((struct has_ctx *)ud)->s)
                                        != 0; }
 
-static bool file_has(const char *path, const char *needle)
+static bool file_has_bin(const char *path, const void *needle, size_t nl)
 {
     FILE *f = fopen(path, "rb");
     uint8_t *b;
     long n;
     bool found = false;
-    size_t nl = strlen(needle), i;
     if (!f) return false;
     fseek(f, 0, SEEK_END); n = ftell(f); fseek(f, 0, SEEK_SET);
     b = malloc(n ? n : 1);
     if (fread(b, 1, n, f) != (size_t)n) { fclose(f); free(b); return false; }
     fclose(f);
-    for (i = 0; nl && i + nl <= (size_t)n; i++)
-        if (!memcmp(b + i, needle, nl)) { found = true; break; }
+    if (nl && (size_t)n >= nl)
+        found = memmem(b, (size_t)n, needle, nl) != NULL;
     free(b);
+    return found;
+}
+
+static bool file_has(const char *path, const char *needle)
+{
+    return file_has_bin(path, needle, strlen(needle));
+}
+
+static bool server_file_has(const char *needle)
+{
+    static const char *names[] = {
+        "harbor-server.db", "harbor-server.db-wal",
+        "harbor-server.db-shm", "server.log", "server.secret"
+    };
+    bool found = false;
+    for (size_t i = 0; i < G_N_ELEMENTS(names); i++) {
+        g_autofree char *p = g_build_filename(g_dir, names[i], NULL);
+        if (file_has(p, needle)) found = true;
+    }
+    return found;
+}
+
+static bool server_file_has_bin(const void *needle, size_t nl)
+{
+    static const char *names[] = {
+        "harbor-server.db", "harbor-server.db-wal",
+        "harbor-server.db-shm", "server.log", "server.secret"
+    };
+    bool found = false;
+    for (size_t i = 0; i < G_N_ELEMENTS(names); i++) {
+        g_autofree char *p = g_build_filename(g_dir, names[i], NULL);
+        if (file_has_bin(p, needle, nl)) found = true;
+    }
     return found;
 }
 
@@ -1785,16 +1826,35 @@ static void t_e2e(void)
         CHECK(me && ge);
     }
 
-    /* 零知识：dump 的每一帧无命令/输出明文；db meta 无明文 */
-    CHECK(!file_has(g_dump, "READY-E2E"));
-    CHECK(!file_has(g_dump, "MK-INPUT-7"));
-    CHECK(!file_has(g_dump, "E2E-SECRET-TITLE"));
-    CHECK(!file_has(g_dump, "sec-host-x"));
+    /* 零知识：dump 的每一帧无命令/输出明文；db/wal/log 无明文与密钥 */
     {
-        g_autofree char *dbp =
-            g_build_filename(g_dir, "harbor-server.db", NULL);
-        CHECK(!file_has(dbp, "E2E-SECRET-TITLE"));
-        CHECK(!file_has(dbp, "sec-host-x"));
+        const char *frag = strchr(link, '#');
+        char *vk64 = b64e(vk, 32);
+        g_autofree char *lp = g_build_filename(g_dir, "server.log", NULL);
+        gchar *lg = NULL;
+        gsize ln = 0;
+        CHECK(frag && frag[1]);
+        frag = frag ? frag + 1 : "";
+        CHECK(!file_has(g_dump, "READY-E2E"));
+        CHECK(!file_has(g_dump, "MK-INPUT-7"));
+        CHECK(!file_has(g_dump, "E2E-SECRET-TITLE"));
+        CHECK(!file_has(g_dump, "sec-host-x"));
+        CHECK(!file_has(g_dump, frag));
+        CHECK(!file_has(g_dump, vk64));
+        CHECK(!file_has_bin(g_dump, vk, 32));
+        CHECK(!server_file_has("E2E-SECRET-TITLE"));
+        CHECK(!server_file_has("sec-host-x"));
+        CHECK(!server_file_has("READY-E2E"));
+        CHECK(!server_file_has("MK-INPUT-7"));
+        CHECK(!server_file_has(frag));
+        CHECK(!server_file_has(vk64));
+        CHECK(!server_file_has_bin(vk, 32));
+        CHECK(!server_file_has(a.token));
+        CHECK(!server_file_has(a2.token));
+        CHECK(g_file_get_contents(lp, &lg, &ln, NULL));
+        CHECK(ln > 100);
+        g_free(lg);
+        free(vk64);
     }
 
     g_nengs -= 3;
