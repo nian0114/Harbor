@@ -2662,16 +2662,15 @@ hb_err hb__vault_conflict_get(hb_vault *v, const char *id,
         *type = xstrdup((const char *)sqlite3_column_text(st, 0));
         *fields = xstrdup((const char *)sqlite3_column_text(st, 1));
         *loser_data = xstrdup((const char *)sqlite3_column_text(st, 2));
-        if (sqlite3_column_type(st, 3) == SQLITE_BLOB) {
+        e = (*type && *fields && *loser_data) ? HB_OK : HB_ERR_NOMEM;
+        if (e == HB_OK && sqlite3_column_type(st, 3) != SQLITE_NULL) {
+            const void *blob = sqlite3_column_blob(st, 3);
             *sec_len = (size_t)sqlite3_column_bytes(st, 3);
-            *sec = malloc(*sec_len);
-            if (*sec)
-                memcpy(*sec, sqlite3_column_blob(st, 3), *sec_len);
-            else
-                *sec_len = 0;
+            if (!blob || !*sec_len) e = HB_ERR_CRYPTO;
+            else if (!(*sec = malloc(*sec_len))) e = HB_ERR_NOMEM;
+            else memcpy(*sec, blob, *sec_len);
         }
         *created = sqlite3_column_int64(st, 4);
-        e = (*type && *fields && *loser_data) ? HB_OK : HB_ERR_NOMEM;
         if (e != HB_OK) {
             free(*type);
             free(*fields);
@@ -2696,6 +2695,36 @@ hb_err hb__vault_conflict_del(hb_vault *v, const char *id)
     e = sqlite3_step(st) == SQLITE_DONE ? HB_OK : HB_ERR_DB;
     sqlite3_finalize(st);
     return e;
+}
+
+hb_err hb__vault_conflict_apply(hb_vault *v, hb_obj *o, const cJSON *selected,
+                                const cJSON *current, int tomb)
+{
+    const cJSON *field;
+    uint64_t counter = v->counter;
+    if (!strncmp(o->id, "team:", 5)) return HB_ERR_INVALID;
+    hb_err e = txn_begin(v);
+    if (e != HB_OK) return e;
+    e = put_locked(v, o, NULL);
+    cJSON_ArrayForEach(field, selected) {
+        if (e != HB_OK) break;
+        e = set_secret_locked(v, o->id, field->string, field->valuestring, NULL);
+    }
+    cJSON_ArrayForEach(field, current) {
+        if (e != HB_OK) break;
+        if (!cJSON_GetObjectItemCaseSensitive(selected, field->string))
+            e = set_secret_locked(v, o->id, field->string, NULL, NULL);
+    }
+    if (e == HB_OK && tomb >= 0) e = set_tombstone(v, o->id, tomb);
+    if (e == HB_OK) e = hb__vault_conflict_del(v, o->id);
+    if (e == HB_OK) e = txn_commit(v);
+    if (e != HB_OK) {
+        txn_rollback(v);
+        v->counter = counter;
+        return e;
+    }
+    notify(v, o->type, o->id);
+    return HB_OK;
 }
 
 void hb__vault_conflicts_free(hb__conflict_row *c, size_t n)
