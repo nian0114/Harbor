@@ -291,8 +291,14 @@ final class AgentCollaborationEntryTests:AppControllerTestCase {
         leaf=TermTab.local(rows:24,cols:80); tab=WsTab(leaf:leaf); app.win.appendTransferredTab(tab); app.win.makeKeyAndOrderFront(nil); tab.ws.layoutNow()
     }
     override func tearDownWithError() throws {
-        tab.kill(); app.win.close(); tab=nil; leaf=nil; app=nil; NSApp.delegate=previous
-        try? FileManager.default.removeItem(at:root); try super.tearDownWithError()
+        if let app {
+            tab?.kill()
+            app.win?.close()
+            NSApp.delegate = previous
+        }
+        tab=nil; leaf=nil; app=nil
+        if let root { try? FileManager.default.removeItem(at:root) }
+        try super.tearDownWithError()
     }
     private func descendants(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(descendants) }
     private func entry() throws -> NSButton { try XCTUnwrap(descendants(tab.view).first { $0.accessibilityIdentifier() == "workspace-collaboration" } as? NSButton) }
