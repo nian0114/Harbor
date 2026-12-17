@@ -41,6 +41,45 @@ XChaCha20-Poly1305 加密，附加认证数据分别为账号 ID 和 `admin_secu
 该测试未覆盖生产 TLS 部署、系统日志、真实设备密钥环或 Android 互通。
 G3 正式验收仍需独立安全审计。
 
+## 2026-12-17 Mac 版整改记录
+
+基线 `f3814663`，Mac 包与 Swift 测试对应 `a1c2c33e`，最终 Core 回归截至 `c1d9edd8`。在 macOS arm64 工作区使用已有的
+本地构建脚本改动，范围为 Mac、Core 和服务端。需独立复审后签收。
+
+- 同步收发均过滤设备本地字段及其版本戳。历史冲突选择其他版本也不接收远端指纹。
+  双 Vault 测试覆盖首次拉取和两端分别保留自己的 RDP 指纹。另以旧客户端格式的密文验证第一次拉取时剥离指纹和值对应的字段戳。
+- HBBK 在一次事务中写入。注入 secret 写入失败后数据库空、成功计数为零，撤销触发器后导入成功。
+- 密钥缓冲区显式检查锁定结果，备份和同步凭据 JSON 使用按线程切换的 cJSON 分配器，
+  整个内存池在操作结束后清除。不能据此保证 Swift String、URLSession 和 GLib 内部副本均可擦除。
+- 服务端扫描缺少必需文件或读取失败均报错，只有可选 SQLite 旁文件不存在时可跳过。
+  Meson 12 项全部通过，无跳过。sync 1241、server-e2e 325、share-relay 244、
+  server-accounts 168 项检查。首次重新生成构建目录缺少 GIO 的 pkg-config 路径，
+  补齐 Homebrew 和 sysroot 的 PKG_CONFIG_LIBDIR 后构建成功。
+- HarborTests 共 472 项，471 通过。独立 RDP 图形服务器测试缺少环境而跳过。
+  TransportLoopbackTests 首轮使用系统 LibreSSL 启动失败。改用 Homebrew OpenSSL 后，
+  真实 TLS 1.3 URLSession 挑战覆盖不受信任证书、首次保存指纹、同公钥续签和换钥拒绝。
+  信任锚只设置在测试请求上。
+- 在隔离目录启动 Release，错误长度的 vault.key 保留且诊断失败。替换为合成的 32 字节文件后，
+  Keychain 写入和回读均返回 0，旧文件删除。重启 readSecret 和 verifyVault 均返回 0。
+  即使设置开发环境变量也未生成 dev.sock。已删除测试钥匙串条目。
+- Universal DMG 包含 arm64 和 x86_64。发布脚本检查通过，重新挂载后严格检查 ad-hoc 签名，
+  主程序与签名后的构建副本逐字节相同。SHA-256 为
+  `55842e65a9246ab04c61816b21d5ffd58a81e12fcd3bfc20fa59cab4b6f77dde`。
+  未覆盖公证、Intel 实机、生产 TLS 配置、硬件钥匙或历史快照。
+
+### 控制器测试
+
+首次命令行 XCTest 在默认钥匙串等待授权，手动停止。隔离重跑时未托管的控制器测试因跳过初始化后清理空窗口而退出，
+已修复清理代码。随后将 HarborTests 和通过 `scripts/test-macos-controllers.py` 托管的 HarborAppTests 分开验证。
+
+控制器首轮共 1728 项，36 项跳过，28 个用例失败（40 条断言）。
+首轮缺少同目录的应用包，完成组装后复跑 28 项剩 6 项失败。按类隔离复跑后终端焦点测试通过，
+仍有以下 3 个界面测试失败。本轮未修改相关 UI，也没有基线对照证明它们是历史问题。
+
+- `SftpPickerScrollChromeTests.testHeaderCornerAndPersistentScrollerUseTheTableSurfacesInBothThemes`
+- `ToolPageLayoutTests.testToolTableColumnsFitActualClipAtWideAndNarrowWidths`
+- `WorkspaceStatusFieldsTests.testSplitActionsUpdateTotalAndDemotionRestoresSingleTerminalMetadata`
+
 ## 复跑
 
 在已启用 core、server 和 tests 的 Meson 构建目录中先构建服务端，再运行测试。
