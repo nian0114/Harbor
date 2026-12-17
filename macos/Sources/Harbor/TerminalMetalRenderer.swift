@@ -92,7 +92,13 @@ final class TerminalMetalRenderer {
         var glyphRasterizations = 0
         var x = 0, y = 0, shelfHeight = 0
         let side = 2048
-        static var cached: Resources?
+        // Swift synchronizes the first access, including a concurrent first draw.
+        static let initial = create()
+        static var retry: Resources?
+        static func create() -> Resources? {
+            guard let device = MTLCreateSystemDefaultDevice() else { return nil }
+            return try? Resources(device)
+        }
         init(_ device: MTLDevice) throws {
             self.device = device
             guard let queue = device.makeCommandQueue() else { throw CocoaError(.featureUnsupported) }
@@ -253,12 +259,19 @@ final class TerminalMetalRenderer {
     var inspectFrame: ((MTLCommandBuffer, MTLTexture) -> (CFTimeInterval) -> Void)?
     #endif
     var deviceName: String { resources.device.name }
+    static func prepareForLaunch() {
+        DispatchQueue.global(qos: .userInitiated).async {
+            _ = Resources.initial
+        }
+    }
     init?() {
-        guard let device = MTLCreateSystemDefaultDevice() else { return nil }
-        do {
-            if let shared = Resources.cached { resources = shared }
-            else { let created = try Resources(device); Resources.cached = created; resources = created }
-        } catch { return nil }
+        if let shared = Resources.initial ?? Resources.retry {
+            resources = shared
+        } else {
+            guard let created = Resources.create() else { return nil }
+            Resources.retry = created
+            resources = created
+        }
     }
     func configure(_ layer: CAMetalLayer) {
         layer.device = resources.device; layer.pixelFormat = .bgra8Unorm
