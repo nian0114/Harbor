@@ -887,7 +887,8 @@ static bool scope_valid(const char *scope)
 static bool is_device_local(const char *type, const char *f)
 {
     if (!strcmp(type, "host"))
-        return !strcmp(f, "identity_file") || !strcmp(f,"certificate_file") || !strcmp(f, "last_connected");
+        return !strcmp(f, "identity_file") || !strcmp(f, "certificate_file") ||
+               !strcmp(f, "rdp_cert_fp") || !strcmp(f, "last_connected");
     if (!strcmp(type, "forward"))
         return !strcmp(f, "enabled");
     if (!strcmp(type, "settings"))
@@ -898,7 +899,26 @@ static bool is_device_local(const char *type, const char *f)
     return false;
 }
 
-static cJSON *strip_local_fields(const cJSON *data, const char *type);
+static void remove_local_fields(cJSON *data, const char *type)
+{
+    cJSON *maps[] = {data, cJSON_GetObjectItemCaseSensitive(data, "_fv")};
+    for (size_t i = 0; i < 2; ++i) {
+        cJSON *f = maps[i] ? maps[i]->child : NULL;
+        while (f) {
+            cJSON *next = f->next;
+            if (f->string && is_device_local(type, f->string))
+                cJSON_Delete(cJSON_DetachItemViaPointer(maps[i], f));
+            f = next;
+        }
+    }
+}
+
+static cJSON *strip_local_fields(const cJSON *data, const char *type)
+{
+    cJSON *copy = cJSON_Duplicate(data, 1);
+    if (copy) remove_local_fields(copy, type);
+    return copy;
+}
 
 /* ============================ meta 键 ============================ */
 
@@ -1564,6 +1584,8 @@ static hb_err apply_remote_blob(hb_sync *s, const char *id, const char *type,
     sodium_memzero(pt, strlen(pt));
     sodium_free(pt);
 
+    /* Older clients may have included trust decisions even on a first pull. */
+    remove_local_fields(R.data, type);
     e = hb__vault_row_for_id(s->v, id, &rows, &n);
     if (e != HB_OK)
         goto out;
@@ -1735,18 +1757,6 @@ void hb_sync_push_free(hb_sync_push *p)
 }
 
 /* 行的 data 剥离设备本地字段后用于 pt。返回新 cJSON。 */
-static cJSON *strip_local_fields(const cJSON *data, const char *type)
-{
-    cJSON *d = cJSON_CreateObject();
-    const cJSON *it;
-    cJSON_ArrayForEach(it, data) {
-        if (it->string[0] != '_' && is_device_local(type, it->string))
-            continue;
-        cJSON_AddItemToObject(d, it->string, cJSON_Duplicate((cJSON *)it, 1));
-    }
-    return d;
-}
-
 hb_err hb_sync_build_push(hb_sync *s, hb_sync_push **out)
 {
     hb__vault_row *rows = NULL;
@@ -2048,7 +2058,7 @@ hb_err hb_sync_conflict_take_other(hb_sync *s, const char *id)
     }
     cJSON_ArrayForEach(it, fj) {
         const char *f = it->valuestring;
-        if (!f)
+        if (!f || is_device_local(type, f))
             continue;
         if (!strcmp(f, "$secret")) {
             /* 输方 secret map 写入（覆盖现有同名、删除多余）。 */

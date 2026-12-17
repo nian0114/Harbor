@@ -1036,6 +1036,7 @@ static void t_e2e(void)
     hb_obj_set_int(o, "port", 22);
     hb_obj_set_str(o, "user", "root");
     hb_obj_set_str(o, "identity_file", "/home/me/.ssh/id_local"); /* 设备本地 */
+    hb_obj_set_str(o, "rdp_cert_fp", "pin-A");
     CHECK_EQ_INT(hb_vault_put(va, o), HB_OK);
     hb_obj_free(o);
     o = hb_obj_new_with_id("key", kid);
@@ -1071,6 +1072,7 @@ static void t_e2e(void)
     }
     /* 设备本地字段不同步：B 上没有 identity_file */
     CHECK_EQ_STR(fstr(vb, hid, "identity_file"), "");
+    CHECK_EQ_STR(fstr(vb, hid, "rdp_cert_fp"), "");
     /* A 本地保留 */
     CHECK(strstr(fstr(va, hid, "identity_file"), "id_local") != NULL);
 
@@ -1104,6 +1106,7 @@ static void t_e2e(void)
         hb_obj_free(oa);
         CHECK_EQ_INT(hb_vault_get(vb, hid, &ob), HB_OK);
         hb_obj_set_str(ob, "user", "admin");
+        hb_obj_set_str(ob, "rdp_cert_fp", "pin-B");
         CHECK_EQ_INT(hb_vault_put(vb, ob), HB_OK);
         hb_obj_free(ob);
         converge(sa, sb, &fs);
@@ -1111,6 +1114,8 @@ static void t_e2e(void)
         CHECK_EQ_STR(fstr(va, hid, "user"), "admin");
         CHECK_EQ_INT(fint(vb, hid, "port", 0), 2200);
         CHECK_EQ_STR(fstr(vb, hid, "user"), "admin");
+        CHECK_EQ_STR(fstr(va, hid, "rdp_cert_fp"), "pin-A");
+        CHECK_EQ_STR(fstr(vb, hid, "rdp_cert_fp"), "pin-B");
         CHECK_EQ_INT(hb_sync_conflict_count(sa), 0);
         CHECK_EQ_INT(hb_sync_conflict_count(sb), 0);
     }
