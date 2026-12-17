@@ -56,6 +56,9 @@ func pointerRoot() uintptr {
 }
 
 func pastePointer() error {
+	// A console allocated by Explorer can cover the folder during hit testing.
+	// Detach only this GUI operation, leaving CLI output (e.g. --version) intact.
+	kernel.NewProc("FreeConsole").Call()
 	if message("Receive clipboard files in an Explorer folder?\n\nAfter OK, move the pointer over the open destination window within three seconds.", 0x41) != 1 {
 		return nil
 	}
