@@ -163,12 +163,14 @@ static bool bytes_has(const uint8_t *d, size_t n, const void *needle,
     return memmem(d, n, needle, nl) != NULL;
 }
 
+#include "privacy_scan.h"
+
 static bool file_has(const char *path, const void *needle, size_t nl)
 {
     gchar *d = NULL;
     gsize n = 0;
     bool found;
-    if (!g_file_get_contents(path, &d, &n, NULL))
+    if (!privacy_read(path, &d, &n))
         return false;
     found = bytes_has((const uint8_t *)d, n, needle, nl);
     g_free(d);

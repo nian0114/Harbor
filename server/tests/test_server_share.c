@@ -1599,21 +1599,14 @@ static bool has_cb(void *ud) { return vt_has(((struct has_ctx *)ud)->v,
                                             ((struct has_ctx *)ud)->s)
                                        != 0; }
 
+#include "privacy_scan.h"
+
 static bool file_has_bin(const char *path, const void *needle, size_t nl)
 {
-    FILE *f = fopen(path, "rb");
-    uint8_t *b;
-    long n;
-    bool found = false;
-    if (!f) return false;
-    fseek(f, 0, SEEK_END); n = ftell(f); fseek(f, 0, SEEK_SET);
-    b = malloc(n ? n : 1);
-    if (fread(b, 1, n, f) != (size_t)n) { fclose(f); free(b); return false; }
-    fclose(f);
-    if (nl && (size_t)n >= nl)
-        found = memmem(b, (size_t)n, needle, nl) != NULL;
-    free(b);
-    return found;
+    g_autofree gchar *data = NULL;
+    gsize n = 0;
+    return privacy_read(path, &data, &n) && nl && n >= nl &&
+           memmem(data, n, needle, nl) != NULL;
 }
 
 static bool file_has(const char *path, const char *needle)
