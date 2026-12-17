@@ -22,6 +22,12 @@ with Server(sys.argv[1]) as server:
             return db.execute(statement).fetchall()
     def scalar(statement):
         return sql(statement)[0][0]
+    def check_storage(*markers):
+        files = list(server.data.glob('harbor-server.db*')) + [server.root / 'server.log']
+        for path in files:
+            content = path.read_bytes()
+            server.check(not any(marker in content for marker in markers),
+                         'factor material in ' + path.name)
     # Exercise an existing v1 database rather than only a clean installation.
     server.stop()
     sql("INSERT INTO accounts(id,email,auth_hash,kdf_salt,kdf_ops,kdf_mem,wrapped_vk_pw,rc_hash,wrapped_vk_rc,created) VALUES('legacy','legacy@harbor.invalid','legacy-hash','legacy-salt',2,67108864,'legacy-wrapped','legacy-rc','legacy-wrapped-rc',1)")
@@ -30,7 +36,33 @@ with Server(sys.argv[1]) as server:
     sql("INSERT INTO objects(account_id,id,type,seq,blob,updated_at) VALUES('legacy','legacy-object','host',1,x'01020304',1)")
     sql('DROP TABLE server_settings'); sql('DROP TABLE admin_audit')
     sql('ALTER TABLE accounts DROP COLUMN disabled'); sql('ALTER TABLE tokens DROP COLUMN expires'); sql('PRAGMA user_version=1')
+    marker = b'G3-legacy-totp-00001'
+    with db:
+        db.execute("UPDATE accounts SET totp_secret=?,totp_enabled=1,totp_last_step=42 WHERE id='legacy'", (marker,))
     server.start()
+    check_storage(marker)
+    factor = scalar("SELECT totp_secret FROM accounts WHERE id='legacy'")
+    server.check(len(factor) == 61 and factor[0] == 1, 'legacy factor was not sealed')
+    server.check(sql("SELECT totp_enabled,totp_last_step FROM accounts WHERE id='legacy'") == [(1, 42)],
+                 'migration changed factor state')
+    server.stop()
+    keyfile = server.data / 'server.secret'
+    original_key = keyfile.read_bytes()
+    try:
+        for wrong in (b'bad', bytes(32)):
+            keyfile.write_bytes(wrong)
+            try:
+                server.start()
+            except RuntimeError:
+                server.check(server.process.poll() == 1, 'unexpected startup failure')
+            else:
+                raise AssertionError('invalid storage key accepted')
+            server.check(keyfile.read_bytes() == wrong, 'storage key overwritten')
+    finally:
+        keyfile.write_bytes(original_key)
+    server.start()
+    server.check(scalar("SELECT totp_secret FROM accounts WHERE id='legacy'") == factor,
+                 'restart changed migrated factor')
     server.check(scalar('PRAGMA user_version') == 2, 'v1 migration did not complete')
     server.check(scalar("SELECT disabled FROM accounts WHERE id='legacy'") == 0, 'migration disabled an existing account')
     server.check(scalar("SELECT expires FROM tokens WHERE hash='legacy-token'") == 0, 'migration expired a native token')
@@ -84,7 +116,10 @@ with Server(sys.argv[1]) as server:
     user.call('/account/api/recover/start', crypto(op='recover_start', email=body['email'], words=words), expected=401)
     recover = user.call('/account/api/recover/start', crypto(op='recover_start', email=body['email'], words=rotated['words']))
     setup = user.call('/account/api/totp/setup', {})
+    raw = base64.b32decode(setup['secret'])
+    check_storage(raw, setup['secret'].encode())
     user.call('/account/api/totp/enable', {'code': totp(setup['secret'])})
+    check_storage(raw, setup['secret'].encode())
     user.call('/account/api/totp/setup', {}, expected=409)
     no_factor = crypto(op='login', email=body['email'], password=next_password, kdf=session['kdf'])
     Client(server).call('/account/api/login', no_factor, expected=401)
@@ -155,6 +190,8 @@ with Server(sys.argv[1]) as server:
     other_admin = Client(server)
     other_admin.call('/admin/api/login', {'password': server.password}); other_admin.call('/admin/api/status')
     setup = admin.call('/admin/api/security/totp/setup', {'password': server.password})
+    raw = base64.b32decode(setup['secret'])
+    check_storage(raw, setup['secret'].encode(), base64.urlsafe_b64encode(raw).rstrip(b'='))
     enabled = admin.call('/admin/api/security/totp/enable', {'password': server.password, 'code': totp(setup['secret'])})
     codes = enabled['backup_codes']
     server.check(len(codes) == len(set(codes)) == 10, 'backup code generation invalid')
@@ -167,9 +204,10 @@ with Server(sys.argv[1]) as server:
     state = admin.call('/admin/api/status')
     server.check(state['totp_enabled'] and state['backup_codes_remaining'] == 9, '2FA did not persist or backup code was not consumed')
     original_security = scalar("SELECT value FROM server_settings WHERE name='admin_security'")
-    damaged = json.loads(original_security); damaged['totp_enabled'] = 'false'
+    check_storage(raw, setup['secret'].encode(), base64.urlsafe_b64encode(raw).rstrip(b'='))
+    damaged = original_security[:8] + ('A' if original_security[8] != 'A' else 'B') + original_security[9:]
     with db:
-        db.execute("UPDATE server_settings SET value=? WHERE name='admin_security'", (json.dumps(damaged),))
+        db.execute("UPDATE server_settings SET value=? WHERE name='admin_security'", (damaged,))
     admin.call('/admin/api/status', expected=500)
     with db:
         db.execute("UPDATE server_settings SET value=? WHERE name='admin_security'", (original_security,))

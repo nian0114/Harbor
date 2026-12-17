@@ -91,9 +91,12 @@ typedef struct {
 } HbObject;
 
 sqlite3 *hbd_open(const char *dir, GError **err);
+bool hbd_protect_auth(hb_srv *srv);
+char *hbd_admin_open(hb_srv *srv, const char *encoded);
+bool hbd_admin_save(hb_srv *srv, const char *text);
 
-int  hbd_acct_by_email(sqlite3 *db, const char *email, HbAcct **out);
-int  hbd_acct_by_id(sqlite3 *db, const char *id, HbAcct **out);
+int  hbd_acct_by_email(hb_srv *srv, const char *email, HbAcct **out);
+int  hbd_acct_by_id(hb_srv *srv, const char *id, HbAcct **out);
 int  hbd_acct_insert(sqlite3 *db, const HbAcct *a);
 int  hbd_acct_set_lock(sqlite3 *db, const char *id, int fail, int64_t until);
 int  hbd_acct_set_rc(sqlite3 *db, const char *id, const char *rc_hash,
@@ -101,7 +104,7 @@ int  hbd_acct_set_rc(sqlite3 *db, const char *id, const char *rc_hash,
 int  hbd_acct_set_auth(sqlite3 *db, const char *id, const char *auth_hash,
                        const char *salt, int64_t ops, int64_t mem,
                        const char *wrapped_vk_pw);
-int  hbd_acct_set_totp(sqlite3 *db, const char *id, const uint8_t secret[20],
+int  hbd_acct_set_totp(hb_srv *srv, const char *id, const uint8_t secret[20],
                        bool pending, bool enabled, int64_t last_step);
 void hbd_acct_free(HbAcct *a);
 
@@ -183,7 +186,7 @@ char    *hbd_device_name(sqlite3 *db, const char *id);
 struct hb_srv {
     sqlite3    *db;
     char       *data_dir;
-    uint8_t     secret[32];     /* server.secret：伪造 salt 的 HMAC key */
+    uint8_t     secret[32];     /* server.secret: prelogin HMAC and storage KDF */
     char        dummy_hash[crypto_pwhash_STRBYTES]; /* 未知邮箱的等时校验 */
     int64_t     lock_base_ms;   /* 锁定基准时长（测试可经 env 缩短） */
     int         ip_limit;       /* 每 IP 认证类请求/分钟 */

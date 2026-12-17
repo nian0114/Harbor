@@ -389,7 +389,7 @@ static void h_prelogin(hb_srv *srv, SoupServerMessage *msg, const char *path,
                   "missing email", NULL);
         goto out;
     }
-    if (hbd_acct_by_email(srv->db, email, &a) == 0) {
+    if (hbd_acct_by_email(srv, email, &a) == 0) {
         salt = a->kdf_salt;
         ops = a->kdf_ops;
         mem = a->kdf_mem;
@@ -530,7 +530,7 @@ static void h_register(hb_srv *srv, SoupServerMessage *msg, const char *path,
     parse_device(o, &c->dname, &c->dplat);
     {
         HbAcct *a = NULL;
-        if (hbd_acct_by_email(srv->db, c->email, &a) == 0) {
+        if (hbd_acct_by_email(srv, c->email, &a) == 0) {
             hbd_acct_free(a);
             hbu_error(msg, SOUP_STATUS_CONFLICT, "email_taken",
                       "email already registered", NULL);
@@ -590,7 +590,7 @@ static void login_done(HashJob *j)
      * concurrent logins cannot reuse a TOTP step or a changed password. */
     if (c->acct) {
         HbAcct *current = NULL;
-        int found = hbd_acct_by_id(srv->db, c->acct->id, &current);
+        int found = hbd_acct_by_id(srv, c->acct->id, &current);
         if (found != 0) {
             if (found < 0) db_error(j->msg);
             else hbu_error(j->msg, 401, "invalid_credentials", "invalid credentials", NULL);
@@ -625,7 +625,7 @@ static void login_done(HashJob *j)
             goto out;
         }
         if (!tx_begin(srv, j->msg)) goto out;
-        if (hbd_acct_set_totp(srv->db, c->acct->id, c->acct->totp_secret,
+        if (hbd_acct_set_totp(srv, c->acct->id, c->acct->totp_secret,
                             c->acct->totp_pending, true, step) != 0) { tx_finish(srv, j->msg, false); goto out; }
     } else if (!tx_begin(srv, j->msg)) goto out;
     if (hbd_acct_set_lock(srv->db, c->acct->id, 0, 0) != 0) { tx_finish(srv, j->msg, false); goto out; }
@@ -668,7 +668,7 @@ static void h_login(hb_srv *srv, SoupServerMessage *msg, const char *path,
     {
         g_autofree char *email = hbu_email_norm(hbu_jstr(o, "email"));
         if (!*email) goto bad;
-        hbd_acct_by_email(srv->db, email, &c->acct); /* 不存在 → NULL */
+        hbd_acct_by_email(srv, email, &c->acct); /* 不存在 → NULL */
     }
     c->totp = g_strdup(hbu_jstr(o, "totp"));
     parse_device(o, &c->dname, &c->dplat);
@@ -714,7 +714,7 @@ static void rc_start_done(HashJob *j)
     hb_srv *srv = j->srv;
     if (c->acct) {
         HbAcct *current = NULL;
-        int found = hbd_acct_by_id(srv->db, c->acct->id, &current);
+        int found = hbd_acct_by_id(srv, c->acct->id, &current);
         if (found != 0) { if (found < 0) db_error(j->msg); else hbu_error(j->msg, 401, "invalid_credentials", "invalid credentials", NULL); goto out; }
         if (g_strcmp0(current->rc_hash, j->stored)) j->ok = false;
         hbd_acct_free(c->acct); c->acct = current;
@@ -792,7 +792,7 @@ static void rc_finish_done(HashJob *j)
         if (enabled < 0) db_error(j->msg); else hbu_error(j->msg, 403, "account_disabled", "account disabled", NULL);
         goto out;
     }
-    if ((c->reset_totp && hbd_acct_set_totp(srv->db, c->acct_id, NULL, false, false, -1) != 0) ||
+    if ((c->reset_totp && hbd_acct_set_totp(srv, c->acct_id, NULL, false, false, -1) != 0) ||
         ((c->reset_totp || c->revoke_devices) && !hbm_revoke_devices(srv->db, c->acct_id, NULL))) {
         tx_finish(srv, j->msg, false); goto out;
     }
@@ -840,7 +840,7 @@ static void h_recover(hb_srv *srv, SoupServerMessage *msg, const char *path,
         email = hbu_email_norm(hbu_jstr(o, "email"));
         if (!*email) goto bad;
         c = g_new0(RcStartCtx, 1);
-        hbd_acct_by_email(srv->db, email, &c->acct);
+        hbd_acct_by_email(srv, email, &c->acct);
         if (c->acct && acct_locked(srv, msg, c->acct)) {
             hbd_acct_free(c->acct);
             g_free(c);
@@ -948,7 +948,7 @@ static void password_done(HashJob *j)
     }
     if (!hb_auth_check(j->srv, j->msg, &account, &device)) goto out;
     HbAcct *current = NULL;
-    if (hbd_acct_by_id(j->srv->db, c->acct_id, &current) != 0) { db_error(j->msg); goto out; }
+    if (hbd_acct_by_id(j->srv, c->acct_id, &current) != 0) { db_error(j->msg); goto out; }
     bool same = !g_strcmp0(current->auth_hash, j->stored);
     hbd_acct_free(current);
     if (!same) { hbu_error(j->msg, 401, "invalid_credentials", "credentials changed; retry", NULL); goto out; }
@@ -989,7 +989,7 @@ static void h_password(hb_srv *srv, SoupServerMessage *msg, const char *path,
         !body_str_b64(o, "auth_key", new_k, 32) ||
         !parse_kdf(o, &c->kdf_salt, &c->kdf_ops, &c->kdf_mem) ||
         !(c->wvk_pw = g_strdup(hbu_jstr(o, "wrapped_vk_pw"))) ||
-        hbd_acct_by_id(srv->db, c->acct_id, &a) != 0)
+        hbd_acct_by_id(srv, c->acct_id, &a) != 0)
         goto bad;
     JsonNode *revoke = json_object_get_member(o, "revoke_devices");
     if (revoke && (!JSON_NODE_HOLDS_VALUE(revoke) || json_node_get_value_type(revoke) != G_TYPE_BOOLEAN)) goto bad;
@@ -1037,7 +1037,7 @@ static void recovery_done(HashJob *j)
     if (!j->ok) {
         /* auth_key 错 → 计入账号失败限流 */
         HbAcct *a = NULL;
-        if (hbd_acct_by_id(srv->db, c->acct_id, &a) == 0) {
+        if (hbd_acct_by_id(srv, c->acct_id, &a) == 0) {
             bool saved = auth_failed(srv, j->msg, a);
             hbd_acct_free(a);
             if (!saved) goto out;
@@ -1048,7 +1048,7 @@ static void recovery_done(HashJob *j)
     }
     if (!hb_auth_check(srv, j->msg, &account, &device)) goto out;
     HbAcct *current = NULL;
-    if (hbd_acct_by_id(srv->db, c->acct_id, &current) != 0) { db_error(j->msg); goto out; }
+    if (hbd_acct_by_id(srv, c->acct_id, &current) != 0) { db_error(j->msg); goto out; }
     bool same = !g_strcmp0(current->auth_hash, j->stored);
     hbd_acct_free(current);
     if (!same) { hbu_error(j->msg, 401, "invalid_credentials", "credentials changed; retry", NULL); goto out; }
@@ -1081,7 +1081,7 @@ static void h_recovery(hb_srv *srv, SoupServerMessage *msg, const char *path,
     if (!o || !body_str_b64(o, "auth_key", auth_key, 32) ||
         !body_str_b64(o, "rc_auth", rc_auth, 32) ||
         !(c->wvk_rc = g_strdup(hbu_jstr(o, "wrapped_vk_rc"))) ||
-        hbd_acct_by_id(srv->db, c->acct_id, &a) != 0)
+        hbd_acct_by_id(srv, c->acct_id, &a) != 0)
         goto bad;
     if (acct_locked(srv, msg, a)) goto bad_locked;
     j = job_new(srv, msg, H_VERIFY_THEN_HASH);
@@ -1227,7 +1227,7 @@ static void h_totp(hb_srv *srv, SoupServerMessage *msg, const char *path,
     if (!strcmp(path, "/v1/totp/status") &&
         !strcmp(soup_server_message_get_method(msg), SOUP_METHOD_GET)) {
         if (!hb_auth_check(srv, msg, &acct, &dev)) return;
-        if (hbd_acct_by_id(srv->db, acct, &a) != 0) { db_error(msg); return; }
+        if (hbd_acct_by_id(srv, acct, &a) != 0) { db_error(msg); return; }
         hbu_respond_json(msg, 200, a->totp_enabled
                          ? "{\"totp_enabled\":true}" : "{\"totp_enabled\":false}");
         hbd_acct_free(a);
@@ -1245,14 +1245,14 @@ static void h_totp(hb_srv *srv, SoupServerMessage *msg, const char *path,
         uint8_t sec[20];
         g_autofree char *b32 = NULL, *esc_email = NULL, *s = NULL;
         randombytes_buf(sec, sizeof sec);
-        if (hbd_acct_by_id(srv->db, acct, &a) != 0) goto bad;
+        if (hbd_acct_by_id(srv, acct, &a) != 0) goto bad;
         if (a->totp_enabled) {
             sodium_memzero(sec, sizeof sec);
             hbu_error(msg, 409, "totp_enabled", "disable the current authenticator before setting up another", NULL);
             goto out;
         }
         /* Only a disabled authenticator can acquire a new pending secret. */
-        if (hbd_acct_set_totp(srv->db, acct, sec, true, a->totp_enabled, -1) != 0) { sodium_memzero(sec, sizeof sec); db_error(msg); goto out; }
+        if (hbd_acct_set_totp(srv, acct, sec, true, a->totp_enabled, -1) != 0) { sodium_memzero(sec, sizeof sec); db_error(msg); goto out; }
         b32 = hbu_base32_encode(sec, sizeof sec);
         sodium_memzero(sec, sizeof sec);
         esc_email = g_uri_escape_string(a->email, NULL, FALSE);
@@ -1269,7 +1269,7 @@ static void h_totp(hb_srv *srv, SoupServerMessage *msg, const char *path,
         bool enable = strstr(path, "enable") != NULL;
         const char *code;
         int64_t step;
-        if (hbd_acct_by_id(srv->db, acct, &a) != 0) goto bad;
+        if (hbd_acct_by_id(srv, acct, &a) != 0) goto bad;
         code = hbu_jstr(o, "code");
         if (!a->totp_pending || !code ||
             !hbu_totp_check(a->totp_secret, 20, code, hbu_now_ms(),
@@ -1279,8 +1279,8 @@ static void h_totp(hb_srv *srv, SoupServerMessage *msg, const char *path,
                       "invalid totp code", NULL);
             goto out;
         }
-        int saved = enable ? hbd_acct_set_totp(srv->db, acct, a->totp_secret, true, true, step)
-                           : hbd_acct_set_totp(srv->db, acct, NULL, false, false, -1);
+        int saved = enable ? hbd_acct_set_totp(srv, acct, a->totp_secret, true, true, step)
+                           : hbd_acct_set_totp(srv, acct, NULL, false, false, -1);
         if (saved != 0) { db_error(msg); goto out; }
         hbu_respond_json(msg, SOUP_STATUS_OK, "{}");
         goto out;

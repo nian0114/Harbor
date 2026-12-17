@@ -8,8 +8,10 @@ static void failure(SoupServerMessage *msg)
 
 JsonObject *hba_state(hb_srv *srv)
 {
-    char *text = NULL;
-    if (!hbm_get(srv->db, "admin_security", &text) || !text) return NULL;
+    g_autofree char *encoded = NULL;
+    if (!hbm_get(srv->db, "admin_security", &encoded) || !encoded) return NULL;
+    char *text = hbd_admin_open(srv, encoded);
+    if (!text) return NULL;
     g_autoptr(JsonParser) parser = json_parser_new();
     bool ok = json_parser_load_from_data(parser, text, -1, NULL);
     sodium_memzero(text, strlen(text)); g_free(text);
@@ -49,7 +51,7 @@ bool hba_save(hb_srv *srv, JsonObject *state)
 {
     JsonNode *node = json_node_new(JSON_NODE_OBJECT); json_node_set_object(node, state);
     char *text = json_to_string(node, FALSE); json_node_free(node);
-    bool ok = hbm_set(srv->db, "admin_security", text);
+    bool ok = hbd_admin_save(srv, text);
     sodium_memzero(text, strlen(text)); g_free(text); return ok;
 }
 

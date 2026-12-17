@@ -78,7 +78,7 @@ static void put_team(hb_srv *srv,SoupServerMessage *msg,const char *path_team,co
          * Authentication already denies that account; new grants still need
          * an available account. Revocation/rekey remains the owner's action. */
         if(previous.manifest&&hb__team_member(previous.manifest,hb__team_str(entry,"id")))continue;
-        HbAcct *acct=NULL;int found=hbd_acct_by_id(srv->db,hb__team_str(entry,"id"),&acct);
+        HbAcct *acct=NULL;int found=hbd_acct_by_id(srv,hb__team_str(entry,"id"),&acct);
         bool usable=found==0&&acct&&!acct->disabled;hbd_acct_free(acct);if(!usable){accounts_ok=false;break;}
     }
     if(!accounts_ok){free(packet);hb__team_wire_clear(&wire);hb__team_wire_clear(&previous);hbu_error(msg,400,"invalid_team_member","a member account is unavailable",NULL);goto rollback;}
