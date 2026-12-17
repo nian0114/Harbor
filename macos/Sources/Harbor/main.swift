@@ -33,6 +33,7 @@ var kSections: [Section] { [
 ] }
 
 _ = PerformanceRun.processEnteredAt
+TerminalMetalRenderer.prepareForLaunch()
 let app = NSApplication.shared
 let delegate = App()
 app.delegate = delegate
