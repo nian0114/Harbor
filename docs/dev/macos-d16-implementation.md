@@ -1,3 +1,17 @@
+# FR-07 macOS 增量验收（2026-12-17）
+
+截至 `0b029911`，8 个追踪条目完成测试。最终 AppKit 82 项通过，零跳过，涵盖回退 6、启动器 23、窗口 41、桌面控件 12。arm64 Core 的 RAIL 2481 项检查、音频 97 项检查以及剪贴板、显示、DVC、DVC 插件、VNC 更新测试通过。
+
+| 范围 | 结果与证据 |
+|---|---|
+| L1 / L2 / L3 | 已发布的画图、计算器、记事本获得 Windows 启动回执。临时 Helper 经 RDP 文件剪贴板传送，校验哈希后运行，经 DVC 收到 41 项、3 个发布别名，一次性授权归零，Windows 确认接收。未增加发布项，临时程序已删除。L3 采用受控事件，未使用第二台不支持 RAIL 的 Windows 主机。 |
+| 跨屏与 Dock | `testPublishedWindowsPresent` 启用 LIVE、REUSE、NATIVE_FOCUS、MIGRATE 和 PROXY。使用 Launch Services 启动和重新激活临时代理，测试宿主解析两次请求，复用同一进程激活原计算器并验证代理退出。窗口跨两台 Dell 和内建屏保持 107×158 点，远端 214×316 像素。修复前每次移动缩小 14×7 像素。测试中曾出现前台焦点丢失，最终整轮前台、活动 ID、位置、尺寸、呈现与画图最小化恢复通过。未人工点击 Dock 或操作 ⌘Tab。 |
+| RDP 显示 | `HARBOR_RDP_MATRIX=1` 运行 testDesktopNegotiation。32、16、24 位请求各连接一次，均实际协商到 32 位。三次连接分别完成 1600×1000 → 1280×800 → 1440×900，均有画面，无重连。 |
+| 剪贴板 | `HARBOR_RDP_CLIP_MATRIX=1` 运行 testDesktopClipboardMatrix。使用 Windows 运行框和随机文本，在同一连接核对双向、只发送、只接收和禁用策略的两个方向。 |
+| 声音 | `HARBOR_RDP_AUDIO_MATRIX=1` 运行 testDesktopAudioSwitch。补齐空设备 RDPDR 握手和 RDPSND 质量协商后，两轮开启、静音、重新开启的 PCM 入队字节均为 425984、0、425984。测量到 Mac 音频队列，未做扬声器听感评测。 |
+
+上述 Windows 测试需隔离测试桌面、已核验的证书指纹及交互式密码。剪贴板和声音测试会替换远端剪贴板，声音测试通过 Windows PowerShell 播放系统提示音。结果不覆盖 Windows 视频 Agent、全部 Windows 版本或发布验收。
+
 # FR-07 RemoteApp 回退复验
 
 2026-12-17 后续复测，内建屏与两台 Dell 恢复可见。设置 `HARBOR_RAIL_MIXED_DISPLAYS=1`、`HARBOR_RAIL_DISPLAY=builtin` 并提供 Go Helper 目录样本后，回退 6 项、启动器 23 项、窗口 41 项全部通过。动态测试改为先等待上一轮提交计数稳定并确认无待绘制帧，再断言稀疏更新立即增加一次提交。内建屏上限 120Hz，低电量模式开启，实测 60.00 FPS，未校验远端源帧号。此前焦点恢复测试曾失败，定向和整组复测通过，原因未确定。
@@ -313,12 +327,12 @@ Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper �
 | aff152c | 隐藏运行中监控文字 | FR-23 | 终端底栏 | 状态栏降噪 | terminal-monitor-noise.log | AppKit 退出状态回归通过 | 验证通过 |
 | aff152c | 活跃 CLI 协作入口 | FR-23 | 本地进程提示与 SSH 手动绑定 | 条件入口 | AgentCollaborationEntryTests、AgentLaunchPlanTests | 前台与多候选替身回归通过，九款 CLI 本机和 SSH 版本命令通过，详见[验收范围](collaboration-e2e.md) | 验证通过 |
 | 7510300 | 独立桌面与 RAIL | FR-07 | RemoteAppWindows | 规格 | RemoteAppLiveTests | 三应用、600 秒通过 | 验证通过 |
-| 7510300 | L1 至 L3 降级 | FR-07 | 发布引导与桌面回退，延迟期间收到就绪或启动结果时取消回退 | 规格 | RemoteAppFallbackTests 6 项通过，Go Helper 目录样本互通通过 | Helper 目录待 Windows 联验 | 实现中 |
+| 7510300 | L1 至 L3 降级 | FR-07 | 发布引导与桌面回退，延迟期间收到就绪或启动结果时取消回退 | 规格 | RemoteAppFallbackTests 6 项通过，Go Helper 目录样本互通通过 | Windows L1 三应用、L2 DVC 41 项，L3 受控回退 | 验证通过 |
 | 2353640 | 键鼠透传与激活 | FR-07 | RemoteAppCanvasView | 键盘透传 | RemoteAppLiveTests | 计算器键鼠通过 | 验证通过 |
-| 2353640 | 无缝窗口管理 | FR-07 | 窗口关系与移动 | 多窗口 | RemoteAppWindowTests | 真实三屏配合模拟 RAIL 回执通过，Windows 跨屏及 Dock 待验 | 实现中 |
+| 2353640 | 无缝窗口管理 | FR-07 | 窗口关系与移动 | 多窗口 | RemoteAppWindowTests、RemoteAppLiveTests | Windows 三屏移动、代理双次激活和最小化恢复通过 | 验证通过 |
 | d830d5e | 紧凑工具栏布局 | FR-07 | 分组控件 | 紧凑规格 | RemoteDesktopControlsTests、DesktopFileTransferTests | 560 点长路由与四按钮间距通过，VNC 连接后六主题 900/1440 点 2× 截图通过 | 验证通过 |
 | 869bce8 | 显示转发视图菜单 | FR-07 | 分组下拉菜单 | 工具栏 | RemoteDesktopControlsTests、DesktopFileTransferTests | VNC 六主题、两宽度、三菜单共 36 组定位、勾选与再次点击收起通过 | 验证通过 |
-| 8cef388 | 协议能力边界 | FR-07 | RDP 与 VNC 设置、VNC 扩展文本与传统回退 | 协议规格 | RemoteDesktopSettingsTests、DesktopFileTransferTests.testLiveVNCClipboardDirections、rd-vnc-updates | Mac 本机 LibVNCServer 0.9.15 回环验证 UTF-8 中文及表情、Latin-1 四种收发方向，确认服务端尺寸和零音频字节。Windows RDP 矩阵待验 | 已实现待验证 |
+| 8cef388 | 协议能力边界 | FR-07 | RDP 与 VNC 设置、VNC 扩展文本与传统回退 | 协议规格 | RemoteDesktopSettingsTests、DesktopFileTransferTests.testLiveVNCClipboardDirections、rd-vnc-updates、RemoteAppLiveTests | LibVNCServer 0.9.15 回环验证 UTF-8 中文及表情、Latin-1 四种收发方向，确认服务端尺寸和零音频字节。Windows RDP 尺寸、色深、剪贴板和音频矩阵通过 | 验证通过 |
 | 0503f04 | VNC 菜单与表单 | FR-07 | RFB 能力过滤 | 菜单显隐 | RemoteDesktopControlsTests、DesktopFileTransferTests | 本机直连与隧道首帧后核对实际尺寸、色深、剪贴板方向及 RDP 专属入口过滤，19 项通过 | 验证通过 |
 | 7a0cec6 | 最近关闭和退出策略 | FR-24 | 20 项栈及快照 | 恢复规格 | SessionRecoveryTests | 跨屏待验 | 已实现待验证 |
 | 7a0cec6 | 崩溃恢复和忽略 | FR-24 | 崩溃横幅 | 恢复规格 | SessionRecoveryTests | 隔离进程 SIGKILL 通过 | 验证通过 |
