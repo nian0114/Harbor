@@ -36,6 +36,19 @@ def host_time_seconds():
     return library.mach_absolute_time() * ratio.numer / ratio.denom / 1_000_000_000
 
 
+def cat_bytes_verified(sample, size, newlines):
+    # The fixture contains one CR per LF. Darwin PTYs can emit repeated
+    # CRs before a single LF. Count LF and non-CR bytes independently.
+    payload = 3 * size
+    actual = sample.get('catBetweenMarkersBytes')
+    cr = sample.get('catBetweenMarkersCR')
+    lf = sample.get('catBetweenMarkersLF')
+    return (sample.get('catBytes') == payload and
+            isinstance(actual, int) and isinstance(cr, int) and
+            lf == 3 * newlines + 1 and cr >= 3 * newlines and
+            actual - cr == payload - 3 * newlines + 1)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--app', type=Path, default=ROOT / '.cache/macos-build/Harbor.app')
@@ -96,9 +109,12 @@ def main():
         line = (b'Harbor throughput fixture: ' + b'0123456789abcdef' * 12)[:178] + b'\r\n'
         chunk = (line * 4096)
         remaining = 100 * 1024 * 1024
+        fixture_size = remaining
+        newlines = 0
         with fixture.open('wb') as stream:
             while remaining:
                 value = chunk[:remaining]; stream.write(value); remaining -= len(value)
+                newlines += value.count(b'\n')
         for i in range(args.runs):
             sample_dir = args.output / ('run-%02d' % (i + 1)); sample_dir.mkdir(exist_ok=True)
             report = sample_dir / 'report.json'
@@ -126,6 +142,7 @@ def main():
                     code = -1
             sample = json.loads(report.read_text()) if report.exists() else {'error': 'No report; inspect process.log'}
             sample['exitCode'] = code
+            sample['catBytesVerified'] = cat_bytes_verified(sample, fixture_size, newlines)
             result['samples'].append(sample)
             status = 'collected' if code == 0 else 'failed: ' + sample.get('error', 'process exit ' + str(code))
             print('run %d/%d: %s' % (i + 1, args.runs, status), flush=True)
@@ -145,6 +162,7 @@ def main():
             'G6_app_idle_footprint': complete and len(footprints) == args.runs and 0 < min(footprints) <= max(footprints) <= 150 * 1048576,
             'G2_cat_120Hz': eligible and all(s.get('screenMaximumHz', 0) >= 120 and
                 s.get('displayVerified') is True and
+                s['catBytesVerified'] and
                 s.get('catPresentation', {}).get('targetHz', 0) >= 120 and
                 s.get('catMiBPerSecond', 0) * 1048576 >= 100000000 and
                 s.get('catPresentation', {}).get('presentations', 0) >= 120 and
