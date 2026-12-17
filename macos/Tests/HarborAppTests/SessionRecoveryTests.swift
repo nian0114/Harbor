@@ -157,6 +157,60 @@ final class SessionRecoveryTests: AppControllerTestCase {
         app.win.select(app.win.tabs.count-1)
         XCTAssertTrue(other.ws.focusedLeaf?.session?.alive == true)
     }
+    func testMixedScaleReopenTargetsOriginalWindowAndPersistsQuitLayout() throws {
+        guard let first = NSScreen.screens.first,
+              let second = NSScreen.screens.first(where: { $0.backingScaleFactor != first.backingScaleFactor })
+        else { throw XCTSkip("Requires displays with different backing scales") }
+        var saved = layout(clean:true)
+        saved.windows.append(layout(clean:true).windows[0])
+        for (index, screen) in [first,second].enumerated() {
+            saved.windows[index].tabs.append(layout().windows[0].tabs[0])
+            saved.windows[index].x = screen.visibleFrame.midX - 500
+            saved.windows[index].y = screen.visibleFrame.midY - 350
+        }
+        let recovery = try start(saved)
+        let windows = try saved.windows.map { record in
+            try XCTUnwrap(app.mainWindows.first { $0.sessionLayoutID == record.id })
+        }
+        for (index, screen) in [first,second].enumerated() {
+            let target = windows[index]
+            XCTAssertEqual(target.screen, screen)
+            XCTAssertEqual(target.backingScaleFactor, screen.backingScaleFactor)
+            let tab = target.tabs[target.selTab]
+            let old = try XCTUnwrap(tab.session)
+            target.closeTabNow(target.selTab)
+            XCTAssertNil(old.sess)
+            XCTAssertTrue(windows[1-index].reopenClosedTab())
+            XCTAssertEqual(target.tabs[target.selTab].id, tab.id)
+            XCTAssertTrue(target.tabs[target.selTab].session?.alive == true)
+            XCTAssertEqual(target.screen, screen)
+        }
+        app.acceptQuit(restore:true,remember:true)
+        XCTAssertTrue(recovery.finish(restoreOnLaunch:app.restoreAtQuit))
+        let result = try XCTUnwrap(recovery.store.read())
+        XCTAssertTrue(result.cleanExit && result.restoreOnLaunch)
+        XCTAssertEqual(result.windows.count,2)
+        for original in saved.windows {
+            let record = try XCTUnwrap(result.windows.first { $0.id == original.id })
+            XCTAssertEqual(record.x,original.x,accuracy:1)
+            XCTAssertEqual(record.y,original.y,accuracy:1)
+            XCTAssertEqual(record.selectedTabID,original.selectedTabID)
+        }
+    }
+    func testReopenFallsBackToCallerWhenSecondaryWindowClosed() throws {
+        var saved = layout(clean:true)
+        saved.windows.append(layout(clean:true).windows[0])
+        try start(saved)
+        let secondary = try XCTUnwrap(app.mainWindows.first { $0 !== app.win })
+        app.win.orderFront(nil)
+        secondary.makeKeyAndOrderFront(nil)
+        let id = secondary.tabs[secondary.selTab].id
+        secondary.closeTabNow(secondary.selTab)
+        XCTAssertEqual(app.mainWindows.count,1)
+        XCTAssertTrue(app.win.reopenClosedTab())
+        XCTAssertEqual(app.win.tabs[app.win.selTab].id,id)
+        XCTAssertTrue(app.win.tabs[app.win.selTab].session?.alive == true)
+    }
     func testCleanPolicySuppressesNormalRestoreButNeverSuppressesCrashBanner() throws {
         Vault.shared.setSetting("session_exit_policy","clean")
         let recovery = try start(layout(clean:true))
