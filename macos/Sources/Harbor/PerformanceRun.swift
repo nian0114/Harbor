@@ -128,6 +128,7 @@ final class PerformanceRun {
     private func watch(_ values: [String]) {
         markerLock.lock(); defer { markerLock.unlock() }
         markers = values.map { Data($0.utf8) }
+        precondition(values.allSatisfy { $0.hasPrefix("HB_") })
         tail.removeAll(); streamOffset = 0
         lineCounts = LineCounts()
     }
@@ -138,12 +139,15 @@ final class PerformanceRun {
         guard !markers.isEmpty else { return }
         let data = Data(bytesNoCopy:UnsafeMutableRawPointer(mutating:bytes),count:count,deallocator:.none)
         var boundary = tail; boundary.append(data.prefix(96))
+        // Every marker contains "_". One vectorized check avoids searching
+        // the entire PTY read once per marker. Always check split markers.
+        let mayContainMarker = memchr(bytes, 0x5f, count) != nil
         var events: [MarkerArrival] = []
         for marker in markers {
             let offset: Int
             if let match = boundary.range(of:marker) {
                 offset = streamOffset - tail.count + match.lowerBound
-            } else if let match = data.range(of:marker) {
+            } else if mayContainMarker, let match = data.range(of:marker) {
                 offset = streamOffset + match.lowerBound
             } else { continue }
             // Markers contain no CR/LF, even when split across two reads.
