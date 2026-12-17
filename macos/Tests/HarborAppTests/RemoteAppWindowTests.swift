@@ -291,6 +291,67 @@ final class RemoteAppWindowTests: XCTestCase {
         XCTAssertGreaterThan(color.redComponent,0.98)
         XCTAssertLessThan(color.blueComponent,0.02)
     }
+    func testMixedScaleSurfaceMigration() throws {
+        guard ProcessInfo.processInfo.environment["HARBOR_RAIL_MIXED_DISPLAYS"] == "1" else {
+            throw XCTSkip("Requires visible displays with different backing scales")
+        }
+        _ = NSApplication.shared
+        NSApp.finishLaunching()
+        let screens = NSScreen.screens
+        let first = try XCTUnwrap(screens.first)
+        XCTAssertGreaterThan(Set(screens.map(\.backingScaleFactor)).count,1)
+        let (session,windows) = try fixture()
+        defer { windows.invalidate(); session.free_() }
+        try window(windows,changes:["width":800,"height":600,"client_width":800,"client_height":600,
+                                    "visibility_known":false,"visibility":[]])
+        let entry = try XCTUnwrap(windows.entries[10])
+        let panel = entry.window, canvas = entry.canvas
+        let policy = NSApp.activationPolicy()
+        NSApp.setActivationPolicy(.accessory)
+        defer { panel.orderOut(nil); NSApp.setActivationPolicy(policy) }
+        NSApp.activate(ignoringOtherApps:true)
+        var frame = hb_rd_event()
+        frame.type = HB_RD_EV_RAIL; frame.code = Int32(HB_RD_RAIL_WINDOW_FRAME.rawValue)
+        frame.id = 10; frame.done = 1; frame.w = 800; frame.h = 600
+        var pixels = [UInt32](repeating:0xff202830,count:800*600)
+        var requested: CGRect?
+        windows.onControl = { id,_,control in
+            if case .move(let rect) = control { requested = rect }
+            return id == 10
+        }
+        for screen in screens + [first] {
+            requested = nil
+            panel.setFrameOrigin(CGPoint(x:screen.visibleFrame.midX-panel.frame.width/2,
+                                         y:screen.visibleFrame.midY-panel.frame.height/2))
+            panel.makeKeyAndOrderFront(nil)
+            let moved = CACurrentMediaTime()+2
+            while (requested == nil || panel.screen != screen || !panel.isKeyWindow) && CACurrentMediaTime()<moved {
+                pumpWindowEvents(0.01)
+            }
+            let rect = try XCTUnwrap(requested)
+            try window(windows,changes:["x":Int(rect.minX),"y":Int(rect.minY),"width":800,"height":600,
+                                        "client_width":800,"client_height":600,"visibility_known":false,"visibility":[]])
+            pumpWindowEvents(0.1)
+            XCTAssertEqual(panel.screen,screen)
+            XCTAssertTrue(panel.isKeyWindow)
+            XCTAssertTrue(windows.entries[10]?.window === panel)
+            let before = canvas.presentedFrames
+            pixels.withUnsafeMutableBytes {
+                frame.px = $0.baseAddress!.assumingMemoryBound(to:UInt8.self)
+                windows.receive(frame)
+            }
+            let deadline = CACurrentMediaTime()+2
+            while canvas.presentedFrames == before && CACurrentMediaTime()<deadline { pumpWindowEvents(0.01) }
+            XCTAssertGreaterThan(canvas.presentedFrames,before)
+            let gpu = try XCTUnwrap(canvas.imageLayer as? CAMetalLayer)
+            XCTAssertEqual(gpu.contentsScale,screen.backingScaleFactor)
+            XCTAssertEqual(gpu.drawableSize,canvas.convertToBacking(canvas.bounds).size)
+            let center = try XCTUnwrap(canvas.fbPoint(CGPoint(x:canvas.bounds.midX,y:canvas.bounds.midY)))
+            XCTAssertEqual(center.0,canvas.state.x+400)
+            XCTAssertEqual(center.1,canvas.state.y+300)
+            print("RAIL migration display=\(screen.localizedName) drawable=\(gpu.drawableSize)")
+        }
+    }
     func testDynamicSurfacePresentation() throws {
         let process = ProcessInfo.processInfo
         guard let target = process.environment["HARBOR_RAIL_DISPLAY"], ["builtin","primary"].contains(target) else {
