@@ -29,6 +29,12 @@ python3 scripts/test-macos-controllers.py --build-dir .cache/prd-macos-audit --f
 
 在专用交互测试桌面上配置既有 Windows 测试环境变量，另设 `HARBOR_RDP_EXPLORER_TEST=1`，筛选 `SafeDesktopRestorationTests.testOptInExplorerDirectoryRoundTrip`。测试要求英文键盘布局，会向远端发送 Win+R、Ctrl+V 和 Ctrl+C，改变远端剪贴板。远端保留 `%TEMP%\Harbor-<UUID>` 测试树，避免按键误删其他项目。
 
-## Finder 实机待验
+## Finder 实机粘贴
+
+2026-12-17，arm64 Mac，开启 `HARBOR_RDP_EXPLORER_TEST=1` 和 `HARBOR_RDP_FINDER_TEST=1`。需要辅助功能与发送事件权限。测试将真实 RDP 文件事件转给使用系统剪贴板的独立生产接收器，核对远端随机目录名、Finder 前台窗口的 UUID 标题和剪贴板版本，再向 Finder 发送 ⌘V。该路径更改系统剪贴板，不覆盖正式窗口的焦点路由。
+
+两轮 Finder 实际粘贴通过，目录清单、空子目录、空文件、中文和空格路径、3 MiB 加 17 字节内容均一致。中间一轮 Windows 资源管理器未消费文件而超时，增加首帧和远端画面更新检查后，`0ba5ddc1` 复测通过（13.009 秒）。画面更新不能保证窗口已就绪，慢速桌面仍可能超时。
+
+## 手工扩展测试
 
 用 `python3 scripts/check-rdp-roundtrip.py --fixture SOURCE --mib 2048` 创建新的测试目录。拖到 RDP 画布，在 Windows 资源管理器按 Ctrl+V。选中落盘目录按 Ctrl+C，在 Finder 另一目录按 ⌘V。用 `python3 scripts/check-rdp-roundtrip.py --compare SOURCE RETURNED` 核对两个不同路径。再按相反方向重复，记录剪贴板方向、取消、断开及同名冲突的实际结果。Core 回环不经过 Windows Shell、网络和 Finder，不能替代这些证据。

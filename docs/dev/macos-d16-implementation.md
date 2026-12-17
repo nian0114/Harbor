@@ -340,7 +340,7 @@ Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper �
 | ab18778 | 快捷键重开与多窗布局 | FR-24 | 工作区恢复 | 重开标签 | SessionRecoveryTests、SessionReopenTests、test-macos-crash-recovery.py | 2026-12-14 arm64 Mac，24 项通过，含全屏排队期间退出。双窗口 SIGKILL 后原生全屏进出、普通窗口尺寸及模拟拔屏通过。真实拔插与混合 DPI 待验 | 验证通过 |
 | ab18778 | 惰性重连 | FR-24 | 恢复请求路由 | 恢复横幅 | SafeDesktopRestorationTests、DesktopFileTransferTests | 本机 VNC 直连与隧道后台首帧通过，缺指纹 RDP 保持待连接，Local PTY 焦点不变。Windows 实机后台首帧及证书变化返回认证门禁通过 | 验证通过 |
 | 21b0622 | Local 路径插入 | FR-25 | 终端文件拖放 | 路径规格 | TerminalFileDropTests | 真实 PTY 通过 | 验证通过 |
-| 21b0622 | RDP 文件剪贴板 | FR-25 | Core 双向文件通道 | L1 规格 | rd-rdp-files、rd-rdp-receive、SafeDesktopRestorationTests | [资源管理器与 Mac 独立剪贴板目录往返](rdp-file-roundtrip.md)和取消通过，Finder 粘贴待验 | 已实现待验证 |
+| 21b0622 | RDP 文件剪贴板 | FR-25 | Core 双向文件通道 | L1 规格 | rd-rdp-files、rd-rdp-receive、SafeDesktopRestorationTests | [资源管理器与 Finder 目录往返](rdp-file-roundtrip.md)和取消通过，测试单独接入生产接收器 | 验证通过 |
 | d16a114 | SSH 双区与路径 | FR-25 | SFTP 上传与插入 | 双区拖放 | SSHFileDropTests | arm64 六主题、隔离 sshd 与真实输入行 | 验证通过 |
 | d16a114 | RDP Helper 落盘和拖出 | FR-25 | [桌面和资源管理器接收](windows-helper.md) | L2 拖放 | Go 文件树及目录解析测试，模拟第二项发布时取消、冲突和管道关闭，核对首项内容、保留数量与临时树清理 | Windows 落盘待验，拖出使用文件剪贴板 | 实现中 |
 | d16a114 | VNC 文件抽屉 | FR-25 | 借道 SFTP | 文件抽屉 | DesktopFileTransferTests | 本机 VNC 直连、SSH 隧道首帧与六主题通过，跨机拖放待验 | 已实现待验证 |
