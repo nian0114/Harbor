@@ -226,9 +226,22 @@ static bool vault_files_has_str(const char *dbpath, const char *needle)
     paths[0] = g_strdup(dbpath);
     paths[1] = g_strdup_printf("%s-wal", dbpath);
     paths[2] = g_strdup_printf("%s-shm", dbpath);
-    for (i = 0; i < 3; i++)
-        if (file_has_str(paths[i], needle))
-            found = true;
+    for (i = 0; i < 3; i++) {
+        GError *error = NULL;
+        gchar *data = NULL;
+        gsize len = 0;
+        if (g_file_get_contents(paths[i], &data, &len, &error)) {
+            found |= bytes_has((const uint8_t *)data, len, needle, strlen(needle));
+            g_free(data);
+        } else {
+            /* SQLite may omit the sidecars, but the main DB must exist. */
+            if (i == 0 || !g_error_matches(error, G_FILE_ERROR, G_FILE_ERROR_NOENT)) {
+                g_printerr("Vault scan failed: %s\n", error->message);
+                CHECK(false);
+            }
+            g_clear_error(&error);
+        }
+    }
     for (i = 0; i < 3; i++)
         g_free(paths[i]);
     return found;
@@ -502,6 +515,11 @@ static void t_g3_privacy(void)
         CHECK_EQ_INT(hb_vault_log_add(va, &lg, NULL), HB_OK);
     }
 
+    CHECK(!vault_files_has_str(tmpa, host_pw));
+    CHECK(!vault_files_has_str(tmpa, privkey));
+    CHECK(!vault_files_has_str(tmpa, keypass));
+    CHECK(!vault_files_has_str(tmpa, credpw));
+
     /* 推送体本身不含任何合成明文/本地字段 */
     {
         hb_sync_push *p = NULL;
@@ -606,6 +624,7 @@ static void t_g3_privacy(void)
 
     /* ---- 并发冲突：A/B 同改 name 与 password；loser secret 只加密保存 ---- */
     CHECK_EQ_INT(hb_vault_set_secret(va, host_id, "password", a_pw), HB_OK);
+    CHECK(!vault_files_has_str(tmpa, a_pw));
     {
         hb_obj *o = NULL;
         CHECK_EQ_INT(hb_vault_get(va, host_id, &o), HB_OK);
@@ -676,6 +695,10 @@ static void t_g3_privacy(void)
         CHECK_EQ_STR(sec, b_pw);
         hb_secret_free(sec);
     }
+
+    CHECK(!vault_files_has_str(tmpa, host_pw));
+    CHECK(!vault_files_has_str(tmpa, a_pw));
+    CHECK(!vault_files_has_str(tmpa, b_pw));
 
     /* ---- 加密备份：导出/预览/错误口令/导入恢复 ---- */
     CHECK_EQ_INT(hb_backup_export(va, backup_pw, &backup, &backup_len),
