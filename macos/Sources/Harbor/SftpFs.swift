@@ -74,21 +74,41 @@ final class FsDeleteTransaction {
         return true
     }
 
-    func commit(_ finish: @escaping ([FsRes]) -> Void) {
+    private(set) var processed = 0
+
+    func commit(progress: @escaping () -> Void = {}, _ finish: @escaping ([FsRes]) -> Void) {
         guard state == .pending else { return }
         state = .committing
-        var remaining = paths.count
+        var next = 0
+        var pumping = false
         var failures: [FsRes] = []
-        if remaining == 0 { state = .finished; finish([]); return }
-        func completed(_ result: FsRes) {
-            if !result.ok { failures.append(result) }
-            remaining -= 1
-            if remaining == 0 {
+        // Leave room for interactive listings on the shared metadata channel.
+        // A backend can complete synchronously, so avoid recursive refills.
+        func pump() {
+            guard !pumping else { return }
+            pumping = true
+            while next < self.entries.count && next - self.processed < 4 {
+                let entry = self.entries[next]
+                next += 1
+                self.removeIfUnchanged(entry, completed)
+            }
+            pumping = false
+            if self.processed == self.entries.count {
                 self.state = .finished
                 finish(failures)
             }
         }
-        for entry in entries {
+        func completed(_ result: FsRes) {
+            if !result.ok { failures.append(result) }
+            self.processed += 1
+            progress()
+            pump()
+        }
+        progress()
+        pump()
+    }
+
+    private func removeIfUnchanged(_ entry: FsEntry, _ completed: @escaping (FsRes) -> Void) {
             fs.stat(entry.path) { result in
                 guard result.ok else {
                     completed(result)
@@ -110,7 +130,6 @@ final class FsDeleteTransaction {
                 }
                 self.fs.remove(entry.path, recursive: true, completed)
             }
-        }
     }
 }
 

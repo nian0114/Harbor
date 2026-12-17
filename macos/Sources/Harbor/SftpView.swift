@@ -450,6 +450,8 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     var shown: [FsEntry] = []
     private var showHidden = true
     private var loading = false
+    private var listingFailed = false
+    private let listingStatus = NSTextField(labelWithString: "")
     private var transferRefresh:DispatchWorkItem?
     private var listGen: UInt = 0
     private var gen: UInt = 0
@@ -813,6 +815,11 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         fb.setAccessibilityIdentifier("sftp-filter-\(side)")
         head.addSubview(fb)
         sizeBtn(fb)
+        listingStatus.translatesAutoresizingMaskIntoConstraints = false
+        listingStatus.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        listingStatus.hbText = "text2"
+        listingStatus.lineBreakMode = .byTruncatingTail
+        head.addSubview(listingStatus)
         let mb = HBtn(L("操作 ▾"), style: .ghost, sm: true)
         mb.focusRingType = .none
         mb.target = self
@@ -834,7 +841,9 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             t.leadingAnchor.constraint(equalTo: tile.trailingAnchor,
                                        constant: 10),
             t.centerYAnchor.constraint(equalTo: head.centerYAnchor),
-            t.trailingAnchor.constraint(lessThanOrEqualTo: fb.leadingAnchor, constant: -10),
+            t.trailingAnchor.constraint(lessThanOrEqualTo: listingStatus.leadingAnchor, constant: -10),
+            listingStatus.trailingAnchor.constraint(equalTo: fb.leadingAnchor),
+            listingStatus.centerYAnchor.constraint(equalTo: head.centerYAnchor),
             mb.trailingAnchor.constraint(equalTo: head.trailingAnchor),
             mb.centerYAnchor.constraint(equalTo: head.centerYAnchor),
             fb.trailingAnchor.constraint(equalTo: mb.leadingAnchor,
@@ -1018,11 +1027,33 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
                 }
             })
     }
+    private func updateListingStatus() {
+        let active = pendDels.filter { $0.fs === fs && $0.cwd == cwd }
+        let running = active.filter { $0.state == .committing }
+        let message: String
+        if !running.isEmpty {
+            message = String(format: L("正在删除，已处理 %d/%d"),
+                             running.reduce(0) { $0 + $1.processed },
+                             running.reduce(0) { $0 + $1.entries.count })
+        } else if let pending = active.first(where: { $0.state == .pending }) {
+            message = String(format: L("等待删除 %d 个项目"), pending.entries.count)
+        } else if loading {
+            message = L("正在读取目录…")
+        } else if listingFailed {
+            message = L("读取目录失败")
+        } else {
+            message = ""
+        }
+        listingStatus.stringValue = shown.isEmpty ? "" : message
+        emptyLbl?.isHidden = !shown.isEmpty
+        emptyLbl?.stringValue = message.isEmpty ? L("空目录 / 无匹配文件") : message
+    }
+
     /// shown 写回后的表刷新：全量 reloadData 会把全部可见 rowview
     /// 销毁重建（debug ~5ms/行）；行数变化通知 + 仅重载可见行即可，
     /// 离屏行滚动到视野时由 viewFor 惰性生成。
     private func reloadVisible() {
-        emptyLbl?.isHidden = !shown.isEmpty
+        updateListingStatus()
         table.noteNumberOfRowsChanged()
         let r = table.rows(in: table.visibleRect)
         guard r.length > 0, let range = Range(r) else {
@@ -1058,13 +1089,17 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         transferRefresh?.cancel();transferRefresh=nil
         guard let fs, let cwd else { return }
         loading = true
+        listingFailed = false
+        updateListingStatus()
         let g = { () -> UInt in self.gen &+= 1; return self.gen }()
         let lgen = { () -> UInt in self.listGen &+= 1; return self.listGen }()
         fs.list(cwd) { [weak self] r in
             guard let self, self.listGen == lgen,
                   self.fs === fs, self.cwd == cwd else { return }
-            self.loading = false
             if !r.ok {
+                self.loading = false
+                self.listingFailed = true
+                self.updateListingStatus()
                 self.v.toast(L("读取目录失败") + ": " +
                              (r.message ?? L("未知错误")), kind: .err)
                 return
@@ -1122,8 +1157,14 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             let sh = Self.computeShown(out, hidden: hidden, q: q,
                                        key: key, asc: asc)
             DispatchQueue.main.async {
-                guard let self, self.listGen == lgen,
-                      self.shownGen == g else { return }
+                guard let self, self.listGen == lgen else { return }
+                // Filtering or deleting while sorting invalidates the snapshot,
+                // but the directory result still belongs to this navigation.
+                guard self.shownGen == g else {
+                    self.rebuildShown(es, cwd: cwd, lgen: lgen, installed: installed)
+                    return
+                }
+                self.loading = false
                 self.items = out
                 self.installShown(sh)
                 installed?()
@@ -1609,13 +1650,14 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         if cancelled { v.toast(L("待执行的删除已取消")) }
     }
     private func deleteItems(_ its: [FsEntry], fs: Fs, cwd: String) {
-        let paths = its.map { $0.path }
+        let paths = Set(its.map { $0.path })
         items.removeAll { e in paths.contains(e.path) }
         applyShown()
         let pd = FsDeleteTransaction(fs: fs, cwd: cwd, entries: its)
         pendDels.append(pd)
+        updateListingStatus()
         v.toastAction(
-            String(format: L("已删除 %d 个项目"), its.count),
+            String(format: L("等待删除 %d 个项目"), its.count),
             action: L("撤销"), ttl: 9,
             onAction: { [weak self] in
                 guard let self else { return }
@@ -1627,7 +1669,9 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             },
             onDismiss: { [weak self] in
                 guard let self else { return }
-                pd.commit { [weak self] failures in
+                pd.commit(progress: { [weak self] in
+                    self?.updateListingStatus()
+                }) { [weak self] failures in
                     guard let self else { return }
                     self.pendDels.removeAll { $0 === pd }
                     if let failure = failures.first {
