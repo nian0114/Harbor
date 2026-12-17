@@ -100,7 +100,12 @@ final class SafeDesktopRestorationTests:AppControllerTestCase {
         func canvas(_ view:NSView) -> RdCanvasView? {
             (view as? RdCanvasView) ?? view.subviews.compactMap(canvas).first
         }
-        let rd = try XCTUnwrap(canvas(desktop.view)?.sess)
+        let screen = try XCTUnwrap(canvas(desktop.view))
+        let rd = try XCTUnwrap(screen.sess)
+        func awaitUpdate(after frame:UInt64) throws {
+            wait { screen.frameNotifications > frame }
+            guard screen.frameNotifications > frame else { throw CocoaError(.userCancelled) }
+        }
         func tap(_ sym:UInt32,_ code:UInt32) {
             rd.key(sym,code,true); rd.key(sym,code,false)
         }
@@ -111,7 +116,7 @@ final class SafeDesktopRestorationTests:AppControllerTestCase {
         let name = "Harbor-" + UUID().uuidString
         let base = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let tree = base.appendingPathComponent(name)
-        let output = base.appendingPathComponent("returned")
+        let output = base.appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at:output,withIntermediateDirectories:true)
         defer { try? fm.removeItem(at:base) }
         try fm.createDirectory(at:tree.appendingPathComponent("\u{4e2d}\u{6587} space/empty"),withIntermediateDirectories:true)
@@ -120,14 +125,20 @@ final class SafeDesktopRestorationTests:AppControllerTestCase {
         for block in 0..<48 { payload.append(Data(repeating:UInt8(block),count:65536)) }
         payload.append(Data(repeating:255,count:17))
         try payload.write(to:tree.appendingPathComponent("\u{4e2d}\u{6587} space/multi block.bin"))
-        for _ in 0..<30 { pump() }
+        try awaitUpdate(after:0)
+        for _ in 0..<50 { pump() }
+        let beforeRun = screen.frameNotifications
         rd.key(0xffeb,133,true); tap(114,27); rd.key(0xffeb,133,false)
+        try awaitUpdate(after:beforeRun)
         for _ in 0..<16 { pump() }
         func percent() {
             rd.key(0xffe1,50,true); tap(37,14); rd.key(0xffe1,50,false)
         }
-        percent(); tap(116,28); tap(101,26); tap(109,58); tap(112,33); percent(); tap(0xff0d,36)
-        for _ in 0..<40 { pump() }
+        percent(); tap(116,28); tap(101,26); tap(109,58); tap(112,33); percent()
+        let beforeExplorer = screen.frameNotifications
+        tap(0xff0d,36)
+        try awaitUpdate(after:beforeExplorer)
+        for _ in 0..<60 { pump() }
         guard desktop.dropDesktopFiles([tree]) else { return XCTFail("Drop refused") }
         wait { desktop.rdpFiles.state != .preparing }
         guard desktop.rdpFiles.state == .waiting else { return XCTFail("Offer unavailable") }
@@ -135,14 +146,25 @@ final class SafeDesktopRestorationTests:AppControllerTestCase {
         wait { desktop.rdpFiles.state == .provided || desktop.rdpFiles.state == .failed }
         guard desktop.rdpFiles.state == .provided else { return XCTFail("Explorer did not consume the tree") }
         for _ in 0..<24 { pump() }
-        // A controller test host may not own the active desktop. Consume the
-        // real RDP events on a private pasteboard without modifying focus policy.
-        let board = NSPasteboard.withUniqueName()
+        let finder = env["HARBOR_RDP_FINDER_TEST"] == "1"
+        // Route real events to an isolated receiver. Only the opt-in Finder
+        // test publishes the expected UUID selection on the system pasteboard.
+        let board = finder ? NSPasteboard.general : NSPasteboard.withUniqueName()
         let remote = RdpRemoteFiles(progress:desktop.rdpFiles,pasteboard:board)
         let previous = rd.onEvent
-        defer { rd.onEvent = previous; remote.invalidate(); board.releaseGlobally() }
+        defer {
+            rd.onEvent = previous
+            remote.invalidate()
+            if !finder { board.releaseGlobally() }
+        }
         rd.onEvent = { [weak rd] event in
             if let rd, event.type == HB_RD_EV_REMOTE_FILES || event.type == HB_RD_EV_FILE_RECEIVE {
+                if finder, event.type == HB_RD_EV_REMOTE_FILES, event.code == Int32(HB_RD_REMOTE_FILES_AVAILABLE.rawValue) {
+                    guard let data = event.text.str.data(using:.utf8),
+                          let json = try? JSONSerialization.jsonObject(with:data) as? [String:Any],
+                          let files = json["files"] as? [[String:Any]], files.count == 1,
+                          files[0]["name"] as? String == name else { return }
+                }
                 remote.receive(event,from:rd,publish:true)
             } else { previous?(event) }
         }
@@ -150,16 +172,45 @@ final class SafeDesktopRestorationTests:AppControllerTestCase {
         wait { remote.available }
         guard remote.entries.map({ $0.name }) == [name], remote.entries.first?.directory == true
         else { return XCTFail("Unexpected Explorer selection") }
-        let item = try XCTUnwrap(board.pasteboardItems?.first)
-        let path = try XCTUnwrap(item.string(forType:.fileURL))
-        let cache = try XCTUnwrap(URL(string:path))
-        guard cache.isFileURL,cache.lastPathComponent == name else { return XCTFail("Unexpected file URL") }
         let returned = output.appendingPathComponent(name)
-        try fm.copyItem(at:cache,to:returned)
+        if finder {
+            guard try pasteInFinder(output,version:board.changeCount) else { return XCTFail("Finder target or pasteboard changed") }
+            wait { fm.fileExists(atPath:returned.appendingPathComponent("zero.txt").path) &&
+                (try? Data(contentsOf:returned.appendingPathComponent("\u{4e2d}\u{6587} space/multi block.bin"))) == payload }
+        } else {
+            let item = try XCTUnwrap(board.pasteboardItems?.first)
+            let path = try XCTUnwrap(item.string(forType:.fileURL))
+            let cache = try XCTUnwrap(URL(string:path))
+            guard cache.isFileURL,cache.lastPathComponent == name else { return XCTFail("Unexpected file URL") }
+            try fm.copyItem(at:cache,to:returned)
+        }
         XCTAssertEqual(try fm.subpathsOfDirectory(atPath:returned.path).sorted(),try fm.subpathsOfDirectory(atPath:tree.path).sorted())
         XCTAssertTrue(try fm.contentsOfDirectory(atPath:returned.appendingPathComponent("\u{4e2d}\u{6587} space/empty").path).isEmpty)
         XCTAssertEqual(try Data(contentsOf:returned.appendingPathComponent("\u{4e2d}\u{6587} space/multi block.bin")),payload)
         XCTAssertEqual(try Data(contentsOf:returned.appendingPathComponent("zero.txt")),Data())
+        print("RDP directory consumer:",finder ? "Finder" : "private pasteboard")
+    }
+    private func pasteInFinder(_ output:URL,version:Int) throws -> Bool {
+        guard AXIsProcessTrusted(),CGPreflightPostEventAccess(),NSWorkspace.shared.open(output)
+        else { return false }
+        let finder = try XCTUnwrap(NSRunningApplication.runningApplications(withBundleIdentifier:"com.apple.finder").first)
+        let app = AXUIElementCreateApplication(finder.processIdentifier)
+        func ready() -> Bool {
+            var window:CFTypeRef?, title:CFTypeRef?
+            guard finder.isActive,
+                  AXUIElementCopyAttributeValue(app,kAXFocusedWindowAttribute as CFString,&window) == .success,
+                  let window,CFGetTypeID(window) == AXUIElementGetTypeID(),
+                  AXUIElementCopyAttributeValue(window as! AXUIElement,kAXTitleAttribute as CFString,&title) == .success else { return false }
+            return title as? String == output.lastPathComponent
+        }
+        wait { ready() }
+        guard ready(),NSPasteboard.general.changeCount == version else { return false }
+        for down in [true,false] {
+            let key = try XCTUnwrap(CGEvent(keyboardEventSource:nil,virtualKey:9,keyDown:down))
+            key.flags = .maskCommand
+            key.postToPid(finder.processIdentifier)
+        }
+        return true
     }
     func testOptInWindowsDropReceivesActualFileOfferAndCancellationReceipts() throws {
         let environment=ProcessInfo.processInfo.environment
