@@ -88,6 +88,79 @@ final class SafeDesktopRestorationTests:AppControllerTestCase {
         XCTAssertEqual(desktop.sessionListDetail,L("已恢复 · 待认证")); XCTAssertFalse(desktop.running)
         XCTAssertTrue(app.win.firstResponder === input); XCTAssertNil(app.win.attachedSheet)
     }
+    func testOptInExplorerDirectoryRoundTrip() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard env["HARBOR_RDP_EXPLORER_TEST"] == "1",
+              let address = env["HARBOR_RDP_TEST_HOST"], let user = env["HARBOR_RDP_TEST_USER"],
+              let password = env["HARBOR_RDP_TEST_PASSWORD"], let pin = env["HARBOR_RDP_TEST_PIN"]
+        else { throw XCTSkip("Requires a dedicated interactive Windows desktop") }
+        let desktop = try restore(host(address:address,port:3389,user:user,password:password,pin:pin))
+        XCTAssertTrue(desktop.restoreWithoutInteraction())
+        wait { desktop.running || desktop.restorationPending }
+        func canvas(_ view:NSView) -> RdCanvasView? {
+            (view as? RdCanvasView) ?? view.subviews.compactMap(canvas).first
+        }
+        let rd = try XCTUnwrap(canvas(desktop.view)?.sess)
+        func tap(_ sym:UInt32,_ code:UInt32) {
+            rd.key(sym,code,true); rd.key(sym,code,false)
+        }
+        func ctrl(_ sym:UInt32,_ code:UInt32) {
+            rd.key(0xffe3,37,true); tap(sym,code); rd.key(0xffe3,37,false)
+        }
+        let fm = FileManager.default
+        let name = "Harbor-" + UUID().uuidString
+        let base = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let tree = base.appendingPathComponent(name)
+        let output = base.appendingPathComponent("returned")
+        try fm.createDirectory(at:output,withIntermediateDirectories:true)
+        defer { try? fm.removeItem(at:base) }
+        try fm.createDirectory(at:tree.appendingPathComponent("中文 space/empty"),withIntermediateDirectories:true)
+        try Data().write(to:tree.appendingPathComponent("zero.txt"))
+        var payload = Data()
+        for block in 0..<48 { payload.append(Data(repeating:UInt8(block),count:65536)) }
+        payload.append(Data(repeating:255,count:17))
+        try payload.write(to:tree.appendingPathComponent("中文 space/multi block.bin"))
+        for _ in 0..<30 { pump() }
+        rd.key(0xffeb,133,true); tap(114,27); rd.key(0xffeb,133,false)
+        for _ in 0..<16 { pump() }
+        func percent() {
+            rd.key(0xffe1,50,true); tap(37,14); rd.key(0xffe1,50,false)
+        }
+        percent(); tap(116,28); tap(101,26); tap(109,58); tap(112,33); percent(); tap(0xff0d,36)
+        for _ in 0..<40 { pump() }
+        guard desktop.dropDesktopFiles([tree]) else { return XCTFail("Drop refused") }
+        wait { desktop.rdpFiles.state != .preparing }
+        guard desktop.rdpFiles.state == .waiting else { return XCTFail("Offer unavailable") }
+        ctrl(118,55)
+        wait { desktop.rdpFiles.state == .provided || desktop.rdpFiles.state == .failed }
+        guard desktop.rdpFiles.state == .provided else { return XCTFail("Explorer did not consume the tree") }
+        for _ in 0..<24 { pump() }
+        // A controller test host may not own the active desktop. Consume the
+        // real RDP events on a private pasteboard without modifying focus policy.
+        let board = NSPasteboard.withUniqueName()
+        let remote = RdpRemoteFiles(progress:desktop.rdpFiles,pasteboard:board)
+        let previous = rd.onEvent
+        defer { rd.onEvent = previous; remote.invalidate(); board.releaseGlobally() }
+        rd.onEvent = { [weak rd] event in
+            if let rd, event.type == HB_RD_EV_REMOTE_FILES || event.type == HB_RD_EV_FILE_RECEIVE {
+                remote.receive(event,from:rd,publish:true)
+            } else { previous?(event) }
+        }
+        ctrl(99,54)
+        wait { remote.available }
+        guard remote.entries.map({ $0.name }) == [name], remote.entries.first?.directory == true
+        else { return XCTFail("Unexpected Explorer selection") }
+        let item = try XCTUnwrap(board.pasteboardItems?.first)
+        let path = try XCTUnwrap(item.string(forType:.fileURL))
+        let cache = try XCTUnwrap(URL(string:path))
+        guard cache.isFileURL,cache.lastPathComponent == name else { return XCTFail("Unexpected file URL") }
+        let returned = output.appendingPathComponent(name)
+        try fm.copyItem(at:cache,to:returned)
+        XCTAssertEqual(try fm.subpathsOfDirectory(atPath:returned.path).sorted(),try fm.subpathsOfDirectory(atPath:tree.path).sorted())
+        XCTAssertTrue(try fm.contentsOfDirectory(atPath:returned.appendingPathComponent("中文 space/empty").path).isEmpty)
+        XCTAssertEqual(try Data(contentsOf:returned.appendingPathComponent("中文 space/multi block.bin")),payload)
+        XCTAssertEqual(try Data(contentsOf:returned.appendingPathComponent("zero.txt")),Data())
+    }
     func testOptInWindowsDropReceivesActualFileOfferAndCancellationReceipts() throws {
         let environment=ProcessInfo.processInfo.environment
         guard let address=environment["HARBOR_RDP_TEST_HOST"],let user=environment["HARBOR_RDP_TEST_USER"],
