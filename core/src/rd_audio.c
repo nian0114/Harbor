@@ -96,7 +96,9 @@ static bool parse(sound_channel *s,uint8_t *p,size_t n) {
         if (body<20) return false;
         unsigned count=u16(p+14);size_t pos=20;s->nformats=0;
         uint8_t reply[24+128*18]={SNDC_FORMATS,0};size_t used=24;
-        w32(reply+4,TSSNDCAPS_ALIVE);w32(reply+8,0xffffffff);w16(reply+21,6);
+        unsigned version=u16(p+17);
+        if (version>6) version=6;
+        w32(reply+4,TSSNDCAPS_ALIVE);w32(reply+8,0xffffffff);w16(reply+21,version);
         for (unsigned i=0;i<count;i++) {
             if (pos+18>body) return false;
             const uint8_t *f=p+pos;size_t extra=u16(f+16);
@@ -108,7 +110,14 @@ static bool parse(sound_channel *s,uint8_t *p,size_t n) {
             }
             pos+=18+extra;
         }
-        w16(reply+2,used-4);w16(reply+18,s->nformats);send_packet(s,reply,used);return true;
+        w16(reply+2,used-4);w16(reply+18,s->nformats);send_packet(s,reply,used);
+        // MS-RDPEA requires the quality PDU after the client formats from v6.
+        if (version>=6) {
+            uint8_t quality[8]={SNDC_QUALITYMODE,0,4,0};
+            w16(quality+4,HIGH_QUALITY);
+            send_packet(s,quality,sizeof quality);
+        }
+        return true;
     }
     if (type==SNDC_TRAINING) {
         if (body<4) return false;

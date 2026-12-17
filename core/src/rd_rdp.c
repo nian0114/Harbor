@@ -835,11 +835,8 @@ static BOOL rdp_desktop_resize(rdpContext *context)
 }
 
 #ifdef __APPLE__
-/* macOS 是静态构建：freerdp_client_load_addins 会按设置推导
-   DeviceRedirection（NetworkAutoDetect/Heartbeat/Multitransport 默认开）
-   → 强拉编译时未包含的 rdpdr/rdpsnd → 整段失败；关掉这些特性又会让
-   对端发到 message channel 0。这里直接挂静态通道入口，只加载用到的
-   cliprdr + drdynvc(disp/rdpgfx)。 */
+/* Bind static channel entries directly on macOS. Windows needs the RDPDR
+   handshake to start RDPSND even when the device list is empty. */
 static BOOL hb_rdp_load_channels(freerdp *instance)
 {
     rdpContext *context = instance->context;
@@ -847,6 +844,8 @@ static BOOL hb_rdp_load_channels(freerdp *instance)
     extern BOOL cliprdr_VirtualChannelEntryEx(PCHANNEL_ENTRY_POINTS_EX, PVOID);
     extern BOOL drdynvc_VirtualChannelEntryEx(PCHANNEL_ENTRY_POINTS_EX, PVOID);
     extern BOOL hb_rdpsnd_entry(PCHANNEL_ENTRY_POINTS_EX, PVOID);
+    extern BOOL rdpdr_VirtualChannelEntryEx(PCHANNEL_ENTRY_POINTS_EX, PVOID);
+    if (freerdp_channels_client_load_ex(context->channels,s,rdpdr_VirtualChannelEntryEx,s) != CHANNEL_RC_OK) return FALSE;
     extern BOOL rail_VirtualChannelEntryEx(PCHANNEL_ENTRY_POINTS_EX,PVOID);
     if(freerdp_settings_get_bool(s,FreeRDP_RemoteApplicationMode)&&
        freerdp_channels_client_load_ex(context->channels,s,rail_VirtualChannelEntryEx,s)!=CHANNEL_RC_OK)return FALSE;
@@ -1331,6 +1330,7 @@ static bool rdp_run_attempt(hb_rd *rd, bool force_32)
     if(rd->o.remote_app)freerdp_client_add_static_channel(s,1,(const char *[]){RAIL_SVC_CHANNEL_NAME});
 #ifdef __APPLE__
     freerdp_client_add_static_channel(s, 1, (const char *[]){ "rdpsnd" });
+    freerdp_client_add_static_channel(s, 1, (const char *[]){ "rdpdr" });
 #endif
     freerdp_client_add_dynamic_channel(s, 1, (const char *[]){ "disp" });
     freerdp_client_add_dynamic_channel(s, 1, (const char *[]){ "rdpgfx" });
