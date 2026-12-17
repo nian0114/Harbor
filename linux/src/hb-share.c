@@ -332,6 +332,10 @@ static void owner_ws_ready(GObject *src, GAsyncResult *res, gpointer ud)
     c->ws = w;
     soup_websocket_connection_set_max_incoming_payload_size(w,
         WS_PAYLOAD_MAX);
+#if SOUP_CHECK_VERSION(3, 8, 0)
+    soup_websocket_connection_set_max_total_message_size(w,
+        WS_PAYLOAD_MAX);
+#endif
     soup_websocket_connection_set_keepalive_interval(w, WS_PING_SEC);
     g_signal_connect(w, "message", G_CALLBACK(owner_ws_msg), c);
     g_signal_connect(w, "closed", G_CALLBACK(owner_ws_closed), c);
@@ -823,6 +827,10 @@ static void peer_ws_ready(GObject *src, GAsyncResult *res, gpointer ud)
     c->ws = w;
     soup_websocket_connection_set_max_incoming_payload_size(w,
         WS_PAYLOAD_MAX);
+#if SOUP_CHECK_VERSION(3, 8, 0)
+    soup_websocket_connection_set_max_total_message_size(w,
+        WS_PAYLOAD_MAX);
+#endif
     soup_websocket_connection_set_keepalive_interval(w, WS_PING_SEC);
     g_signal_connect(w, "message", G_CALLBACK(peer_ws_msg), c);
     g_signal_connect(w, "closed", G_CALLBACK(peer_ws_closed), c);
