@@ -101,6 +101,18 @@ final class SafeDesktopRestorationTests:AppControllerTestCase {
         wait { [.waiting,.providing,.provided,.failed].contains(desktop.rdpFiles.state) }
         guard desktop.rdpFiles.state != .failed else { return XCTFail("The Windows fixture must support file clipboard streaming") }
         XCTAssertNotNil(desktop.rdpFiles.id);XCTAssertNil(app.win.attachedSheet)
+        let firstID = desktop.rdpFiles.id
+        desktop.rdpFiles.cancel();wait { desktop.rdpFiles.state == .cancelled }
+        let tree = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString+" 中文目录")
+        defer { try? FileManager.default.removeItem(at:tree) }
+        try FileManager.default.createDirectory(at:tree.appendingPathComponent("nested/empty"),withIntermediateDirectories:true)
+        try Data().write(to:tree.appendingPathComponent("zero.txt"))
+        try FileManager.default.copyItem(at:file,to:tree.appendingPathComponent("nested/多块 file.bin"))
+        XCTAssertTrue(desktop.dropDesktopFiles([tree]))
+        wait { desktop.rdpFiles.state != .preparing }
+        XCTAssertNotEqual(firstID,desktop.rdpFiles.id)
+        XCTAssertEqual(desktop.rdpFiles.state,.waiting)
+        XCTAssertEqual(desktop.rdpFiles.total,3*1024*1024)
         desktop.rdpFiles.cancel();wait { desktop.rdpFiles.state == .cancelled }
         var settings=desktop.remoteSettings;settings.clipboard = .none;XCTAssertTrue(desktop.applyRemoteSettings(settings))
         XCTAssertFalse(desktop.dropDesktopFiles([file]))
