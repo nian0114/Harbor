@@ -301,7 +301,7 @@ Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper �
 | 远程桌面 | 7510300、2353640、d830d5e、869bce8、8cef388、0503f04 | FR-07 分组工具栏、协议能力、独立窗口、HiDPI/透传、RAIL 与降级 | 分组工具栏、协议能力、独立窗口/单桌面顶栏、快捷键透传和RDP HiDPI请求已实现；Core RAIL与macOS GFX独立图面及传统GDI共享画面/原生窗口/显式启动入口、窗口模式命令、尺寸限制/拖动状态机、owner弹窗关系、基础应用图标/缓存与窗口列表、同连接显式追加应用、按主机本地收藏启动入口/独立代理、白名单复制引导和就绪失败L3降级已接入；系统事件键鼠闭环及600秒观察通过。GFX增量上传/AVC、人工窗口切换及L1/L2/L3其余分支继续实施/联验 |
 | 会话恢复 | 7a0cec6、ab18778 | FR-24 最近关闭栈、多窗布局快照、退出策略、崩溃横幅和惰性连接 | 快照、20项栈、关闭重开、500ms保存、恢复/崩溃横幅、退出策略、持久SSH身份重用、安全焦点/批量Local、SSH与RDP/VNC恢复及标准SSH/tmux提示已接入；隔离真实进程SIGKILL/恢复/忽略及窗口尺寸验收已通过；混合 DPI 与双全屏通过，物理拔插未测 |
 | FR-24 验收 | 2026-12-17 | arm64 Mac，`045722c1` | AppKit 43 项通过，覆盖 SSH、Windows RDP、窗口恢复与分隔条。修复关闭后延迟 resize 访问空会话、全屏动画回写分屏比例。独立实例 SIGKILL 后分别验证双全屏还原与模拟移屏，窗口、标签、分屏身份、比例和焦点保持，快照不含测试终端正文。 |
-| 文件拖放 | 21b0622、d16a114 | FR-25 Local 路径、SSH 双区/SFTP、RDP 文件协议与 VNC 文件抽屉 | Local、SSH双区/上传、VNC借道SFTP/抽屉、RDP文件及有界目录双向通道/原生胶囊及Mac按需文件和文件夹URL/选目录接收已接入；默认Desktop、drive和Helper继续实施；Mac Core 与 Windows 桌面已完成单文件双向粘贴及 SHA-256 校验，Windows→Finder 粘贴与目录实机往返待联验 |
+| 文件拖放 | 21b0622、d16a114 | FR-25 Local 路径、SSH 双区/SFTP、RDP 文件协议与 VNC 文件抽屉 | Local、SSH、RDP 文件剪贴板、Helper 桌面及指针目录落盘通过。反向使用资源管理器复制和 Finder 粘贴。VNC 借道 SFTP 与抽屉已通过本机隔离测试，跨机待验 |
 
 每批按独立逻辑提交，并在本表记录实现与验证。临时脚本、测试账户、截图和运行日志保存在 `.cache/d16-implementation/`，不随功能提交。既有 G2 内建120Hz验收结果不因同步原型而改写。
 
@@ -342,7 +342,7 @@ Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper �
 | 21b0622 | Local 路径插入 | FR-25 | 终端文件拖放 | 路径规格 | TerminalFileDropTests | 真实 PTY 通过 | 验证通过 |
 | 21b0622 | RDP 文件剪贴板 | FR-25 | Core 双向文件通道 | L1 规格 | rd-rdp-files、rd-rdp-receive、SafeDesktopRestorationTests | [资源管理器与 Finder 目录往返](rdp-file-roundtrip.md)和取消通过，测试单独接入生产接收器 | 验证通过 |
 | d16a114 | SSH 双区与路径 | FR-25 | SFTP 上传与插入 | 双区拖放 | SSHFileDropTests | arm64 六主题、隔离 sshd 与真实输入行 | 验证通过 |
-| d16a114 | RDP Helper 落盘和拖出 | FR-25 | [桌面和资源管理器接收](windows-helper.md) | L2 拖放 | Go 文件树及目录解析测试，模拟第二项发布时取消、冲突和管道关闭，核对首项内容、保留数量与临时树清理 | Windows 落盘待验，拖出使用文件剪贴板 | 实现中 |
+| d16a114 | RDP Helper 落盘和拖出 | FR-25 | [桌面和资源管理器接收](windows-helper.md) | L2 拖放 | Go 文件树及目录解析测试，模拟第二项发布时取消、冲突和管道关闭，核对首项内容、保留数量与临时树清理 | Windows 桌面、指针目录实测落盘并逐字节回传通过。按 L1 剪贴板回退验收，未实现直接拖出 | 验证通过 |
 | d16a114 | VNC 文件抽屉 | FR-25 | 借道 SFTP | 文件抽屉 | DesktopFileTransferTests | 本机 VNC 直连、SSH 隧道首帧与六主题通过，跨机拖放待验 | 已实现待验证 |
 <!-- /d16-trace -->
 
