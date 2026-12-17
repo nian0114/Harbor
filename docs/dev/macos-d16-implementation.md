@@ -340,13 +340,19 @@ Task 3.5、15 已接入[协议及测试向量](../api/dvc.md)、Windows Helper �
 | ab18778 | 快捷键重开与多窗布局 | FR-24 | 工作区恢复 | 重开标签 | SessionRecoveryTests、SessionReopenTests、test-macos-crash-recovery.py | 2026-12-14 arm64 Mac，24 项通过，含全屏排队期间退出。双窗口 SIGKILL 后原生全屏进出、普通窗口尺寸及模拟拔屏通过。真实拔插与混合 DPI 待验 | 验证通过 |
 | ab18778 | 惰性重连 | FR-24 | 恢复请求路由 | 恢复横幅 | SafeDesktopRestorationTests、DesktopFileTransferTests | 本机 VNC 直连与隧道后台首帧通过，缺指纹 RDP 保持待连接，Local PTY 焦点不变。Windows 实机后台首帧及证书变化返回认证门禁通过 | 验证通过 |
 | 21b0622 | Local 路径插入 | FR-25 | 终端文件拖放 | 路径规格 | TerminalFileDropTests | 真实 PTY 通过 | 验证通过 |
-| 21b0622 | RDP 文件剪贴板 | FR-25 | Core 双向文件通道 | L1 规格 | rd-rdp-files、rd-rdp-receive | 单文件通过，目录待验 | 已实现待验证 |
+| 21b0622 | RDP 文件剪贴板 | FR-25 | Core 双向文件通道 | L1 规格 | rd-rdp-files、rd-rdp-receive、SafeDesktopRestorationTests | 单文件通过。Windows 目录剪贴板就绪与取消通过，资源管理器粘贴及 Finder 目录回传待验 | 已实现待验证 |
 | d16a114 | SSH 双区与路径 | FR-25 | SFTP 上传与插入 | 双区拖放 | SSHFileDropTests | arm64 六主题、隔离 sshd 与真实输入行 | 验证通过 |
 | d16a114 | RDP Helper 落盘和拖出 | FR-25 | [桌面和资源管理器接收](windows-helper.md) | L2 拖放 | Go 文件树及目录解析测试，模拟第二项发布时取消、冲突和管道关闭，核对首项内容、保留数量与临时树清理 | Windows 落盘待验，拖出使用文件剪贴板 | 实现中 |
 | d16a114 | VNC 文件抽屉 | FR-25 | 借道 SFTP | 文件抽屉 | DesktopFileTransferTests | 本机 VNC 直连、SSH 隧道首帧与六主题通过，跨机拖放待验 | 已实现待验证 |
 <!-- /d16-trace -->
 
 2026-12-13 Task 22，基于 `9846a2de`。arm64、Claude Code 2.1.197，`testTwoClaudeProcessesHandOffOneManualTaskAfterRateLimit` 在同一 board 上依次运行两个独立打印模式进程。首个进程收到本机 HTTP 429 后触发结构化冷却、释放票据。第二个进程使用同一工作 ID 和轮次，收到自己的岗位提示，未收到前一成员的提示。用模拟时间检查冷却到期后不能抢回已有票据。测试驱动人工指派、stdin 传递与结果提交，回环服务合成响应。共 46 项测试通过，尚未证明交互式 CLI 的自主接替。
+
+## FR-25 文件传输复验
+
+2026-12-17，arm64 Mac，`e046c03e`。同一 Windows RDP 会话取消单文件后，重新发送含中文路径、空目录、空文件及 3 MiB 文件的目录，收到新的传输 ID、正确字节总量和取消回执。未执行资源管理器粘贴，不能据此确认远端落盘。
+
+Core 发送、接收和 RDP 生产回调共 1,618 条断言通过。32 MiB 目录回环 SHA-256 一致。重新编译 `scripts/test-macos-vnc-server.c` 后，DesktopFileTransferTests 9 项通过，覆盖隔离 VNC 直连、SSH 隧道、SFTP 上传和抽屉下载。跨机 VNC 仍待验证。
 
 ## FR-25 Helper 目标目录变更
 
