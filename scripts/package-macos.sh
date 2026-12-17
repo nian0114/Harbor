@@ -13,6 +13,8 @@ BIN="$APP/Contents/MacOS/Harbor"
 # 1. release universal 构建（含 .app 组装 + ad-hoc 签名 + 图标）
 bash "$SRC/scripts/build-macos-app.sh" --release
 python3 "$SRC/scripts/check-macos-codecs.py" "$BIN"
+# Remove Swift object-file paths from the packaged copy before re-signing.
+strip -S "$BIN"
 
 # 2. release 门禁（对齐 linux package-*.sh）：dev 钩子不得出现在包里；
 #    NDEBUG 由 dev-hook 字符串是否编译消失间接证明 + assert 文本检查。
@@ -24,19 +26,15 @@ sysnotifs notif-jump watch-test share-start share-stop \
 share-input share-regen rd-type rd-click rd-fps sleep-sim \
 assert-state tray-menu tray-count login-status devRuns \
 dev-copy-fixture HarborCaptureCopy-"
-fail=0
-for s in $DEVSTRINGS; do
-    if strings -a "$BIN" | grep -qF "$s"; then
-        echo "GUARD FAIL: dev string in binary: $s"
-        fail=1
-    fi
-done
-# core 必须 NDEBUG：release 下 assert() 编译消失，无 "Assertion failed"
-if strings -a "$BIN" | grep -q "Assertion failed"; then
-    echo "GUARD FAIL: assert strings present (NDEBUG missing?)"
-    fail=1
-fi
-[ "$fail" = 0 ] || { echo "release guard failed"; exit 1; }
+python3 - "$BIN" $DEVSTRINGS "Assertion failed" <<'PY'
+import pathlib
+import sys
+
+binary = pathlib.Path(sys.argv[1]).read_bytes()
+hits = [s for s in sys.argv[2:] if s.encode() in binary]
+if not binary or hits:
+    sys.exit("GUARD FAIL: " + (", ".join(hits) or "empty binary"))
+PY
 echo "guard: no dev strings, NDEBUG ok"
 
 # 3. universal 架构 + Info.plist 完整性
