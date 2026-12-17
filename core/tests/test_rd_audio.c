@@ -4,10 +4,13 @@
 #include "test.h"
 static uint8_t reply[4096];
 static size_t reply_len;
+static unsigned writes;
+static uint8_t formats_reply[42];
 static UINT VCAPITYPE capture_write(LPVOID init,DWORD handle,LPVOID data,ULONG len,LPVOID user)
 {
     (void)init;(void)handle;
     reply_len=len;
+    if (++writes==1 && len==sizeof formats_reply) memcpy(formats_reply,data,len);
     if(len<=sizeof reply)memcpy(reply,data,len);
     free(user);return CHANNEL_RC_OK;
 }
@@ -23,6 +26,12 @@ int main(void)
     w32(formats+32,176400);w16(formats+36,4);w16(formats+38,16);
     memcpy(formats+42,formats+24,18);w16(formats+42,0x55); /* unsupported codec */
     CHECK(parse(&s,formats,sizeof formats));CHECK(s.nformats==1);
+    CHECK(writes==2);CHECK(formats_reply[0]==SNDC_FORMATS);CHECK(u16(formats_reply+21)==6);
+    CHECK(u16(formats_reply+18)==1);CHECK(u16(formats_reply+24)==1);CHECK(u16(formats_reply+38)==16);
+    CHECK(reply_len==8);CHECK(reply[0]==SNDC_QUALITYMODE);CHECK(u16(reply+2)==4);
+    CHECK(u16(reply+4)==HIGH_QUALITY);CHECK(u16(reply+6)==0);
+    writes=0;w16(formats+21,5);
+    CHECK(parse(&s,formats,sizeof formats));CHECK(writes==1);CHECK(u16(reply+21)==5);
     CHECK(reply_len==42);CHECK(reply[0]==SNDC_FORMATS);CHECK(u16(reply+18)==1);
     CHECK(u16(reply+24)==1);CHECK(u16(reply+38)==16);
     uint8_t wave[24]={SNDC_WAVE2,0,20,0};w16(wave+6,0);wave[8]=7;

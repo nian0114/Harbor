@@ -175,6 +175,63 @@ final class RemoteAppLiveTests: XCTestCase {
         }
     }
 
+    func testDesktopAudioSwitch() throws {
+        guard ProcessInfo.processInfo.environment["HARBOR_RDP_AUDIO_MATRIX"]=="1" else {
+            throw XCTSkip("Requires an isolated desktop with Windows system sounds")
+        }
+        let password = try XCTUnwrap(getpass("Test password: "))
+        defer { memset(password,0,strlen(password)) }
+        let desktop = try openSession(alias:"",secret:UnsafePointer(password))
+        defer { desktop.stopSource(); desktop.close(); desktop.free_() }
+        let handle=try XCTUnwrap(desktop.rd)
+        func wait(_ s:Double) { RunLoop.main.run(until:Date(timeIntervalSinceNow:s)) }
+        wait(6)
+        var ack="", command="", verified=false
+        desktop.setClipboard(.both)
+        desktop.onEvent = { e in
+            if e.type==HB_RD_EV_CLIPBOARD, let text=e.text {
+                let value=String(cString:text)
+                if value.hasPrefix("hbTone") { ack=value.trimmingCharacters(in:.whitespacesAndNewlines) }
+                verified=value==command
+            }
+        }
+        _ = try XCTUnwrap(desktop.lockFb())
+        desktop.unlockFb()
+        for enabled in [true,false,true] {
+            ack=""
+            desktop.setAudio(enabled)
+            wait(0.5)
+            let before=hb_rd_audio_bytes(handle)
+            desktop.key(0,133,true); desktop.key(0,27,true)
+            desktop.key(0,27,false); desktop.key(0,133,false)
+            wait(1)
+            let token="hbTone"+String(Int.random(in:10000...99999))
+            let play = #"powershell.exe -NoProfile -Command "Set-Clipboard -Value hbToneStart; Start-Sleep -Milliseconds 500; [System.Media.SystemSounds]::Asterisk.Play(); Start-Sleep -Seconds 2; Set-Clipboard -Value \#(token)""#
+            command=play
+            verified=false
+            desktop.clipboard(play)
+            wait(0.5)
+            desktop.key(0,37,true); desktop.key(0,55,true)
+            desktop.key(0,55,false); desktop.key(0,37,false)
+            wait(0.5)
+            for key:UInt32 in [38,54] {
+                desktop.key(0,37,true); desktop.key(0,key,true)
+                desktop.key(0,key,false); desktop.key(0,37,false)
+                wait(0.35)
+            }
+            guard verified else { return XCTFail("Run field did not match") }
+            desktop.key(0,36,true); desktop.key(0,36,false)
+            let end=Date(timeIntervalSinceNow:8)
+            while ack != token && Date()<end { wait(0.1) }
+            guard ack==token else {return XCTFail(ack=="hbToneStart" ? "Playback started" : "No matching playback acknowledgement")}
+            wait(1)
+            let delta=hb_rd_audio_bytes(handle)-before
+            print("MATRIX audio=\(enabled) bytes=\(delta)")
+            XCTAssertEqual(delta>0,enabled)
+            XCTAssertFalse(desktop.exited)
+        }
+    }
+
     private struct Attempt: Encodable {
         let timing: DesktopConnectionTiming
         let presentedMS: Int?
