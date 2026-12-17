@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include <sodium.h>
+#include "locked_json.h"
 
 /* bip39_words.c（bitcoin/bips bip-0039/english.txt，
  * SHA256 2f5eed53a4727b4bf8880d8f3f199efc90e58503646d9ff8eff3a2ed3b24dbda） */
@@ -324,8 +325,15 @@ hb_err hb_sync_register_body(const char *email, const char *password,
                              char **body_out, char **words_out,
                              uint8_t vk[32])
 {
-    uint8_t salt[HB_SYNC_SALT_LEN], mk[32], auth[32], wrap[32];
-    uint8_t E[32], rc_wrap[32], rc_auth[32];
+    uint8_t salt[HB_SYNC_SALT_LEN];
+    HB_LOCKED(keys, 6 * 32);
+    if (!keys) return HB_ERR_NOMEM;
+    uint8_t *mk = keys;
+    uint8_t *auth = keys + 1 * 32;
+    uint8_t *wrap = keys + 2 * 32;
+    uint8_t *E = keys + 3 * 32;
+    uint8_t *rc_wrap = keys + 4 * 32;
+    uint8_t *rc_auth = keys + 5 * 32;
     char *s_b64 = NULL, *a_b64 = NULL, *wp_b64 = NULL, *ra_b64 = NULL, *wr_b64 = NULL;
     char words[256];
     cJSON *j = NULL, *kdf;
@@ -337,7 +345,7 @@ hb_err hb_sync_register_body(const char *email, const char *password,
     kdf_mem = kdf_mem_or_def(kdf_mem);
     randombytes_buf(salt, sizeof salt);
     randombytes_buf(vk, 32);
-    randombytes_buf(E, sizeof E);
+    randombytes_buf(E, 32);
 
     e = hb_sync_pwhash(password, salt, kdf_ops, kdf_mem, mk);
     if (e != HB_OK)
@@ -349,8 +357,8 @@ hb_err hb_sync_register_body(const char *email, const char *password,
         goto out;
     }
     s_b64 = b64_enc(salt, sizeof salt);
-    a_b64 = b64_enc(auth, sizeof auth);
-    ra_b64 = b64_enc(rc_auth, sizeof rc_auth);
+    a_b64 = b64_enc(auth, 32);
+    ra_b64 = b64_enc(rc_auth, 32);
     e = seal_to_b64(wrap, vk, 32, AD_VK_PW, &wp_b64);
     if (e != HB_OK)
         goto out;
@@ -381,12 +389,12 @@ hb_err hb_sync_register_body(const char *email, const char *password,
 out:
     cJSON_Delete(j);
     free(s_b64); free(a_b64); free(wp_b64); free(ra_b64); free(wr_b64);
-    sodium_memzero(mk, sizeof mk);
-    sodium_memzero(auth, sizeof auth);
-    sodium_memzero(wrap, sizeof wrap);
-    sodium_memzero(E, sizeof E);
-    sodium_memzero(rc_wrap, sizeof rc_wrap);
-    sodium_memzero(rc_auth, sizeof rc_auth);
+    sodium_memzero(mk, 32);
+    sodium_memzero(auth, 32);
+    sodium_memzero(wrap, 32);
+    sodium_memzero(E, 32);
+    sodium_memzero(rc_wrap, 32);
+    sodium_memzero(rc_auth, 32);
     sodium_memzero(words, sizeof words);
     sodium_memzero(salt, sizeof salt);
     return e;
@@ -398,7 +406,10 @@ hb_err hb_sync_login_body(const char *email, const char *password,
                           const char *dev_platform,
                           char **body_out, uint8_t wrap_key[32])
 {
-    uint8_t mk[32], auth[32];
+    HB_LOCKED(keys, 2 * 32);
+    if (!keys) return HB_ERR_NOMEM;
+    uint8_t *mk = keys;
+    uint8_t *auth = keys + 1 * 32;
     char *a_b64;
     cJSON *j;
     hb_err e;
@@ -408,13 +419,13 @@ hb_err hb_sync_login_body(const char *email, const char *password,
         return HB_ERR_CRYPTO;
     e = hb_sync_pwhash(password, salt, ops, mem, mk);
     if (e != HB_OK) {
-        sodium_memzero(mk, sizeof mk);
+        sodium_memzero(mk, 32);
         return e;
     }
     hb_sync_derive_mk(mk, auth, wrap_key);
-    sodium_memzero(mk, sizeof mk);
-    a_b64 = b64_enc(auth, sizeof auth);
-    sodium_memzero(auth, sizeof auth);
+    sodium_memzero(mk, 32);
+    a_b64 = b64_enc(auth, 32);
+    sodium_memzero(auth, 32);
     j = json_obj();
     if (!a_b64 || !j) {
         free(a_b64);
@@ -494,7 +505,11 @@ hb_err hb_sync_auth_resp_parse(const char *resp, char **account_id,
 hb_err hb_sync_recover_start_body(const char *email, const char *words,
                                   char **body_out)
 {
-    uint8_t E[32], rc_wrap[32], rc_auth[32];
+    HB_LOCKED(keys, 3 * 32);
+    if (!keys) return HB_ERR_NOMEM;
+    uint8_t *E = keys;
+    uint8_t *rc_wrap = keys + 1 * 32;
+    uint8_t *rc_auth = keys + 2 * 32;
     char *ra_b64;
     cJSON *j;
     hb_err e = HB_ERR_NOMEM;
@@ -503,10 +518,10 @@ hb_err hb_sync_recover_start_body(const char *email, const char *words,
     if (hb_bip39_decode(words, E) != 0)
         return HB_ERR_CRYPTO;
     hb_sync_derive_rc(E, rc_wrap, rc_auth);
-    sodium_memzero(E, sizeof E);
-    sodium_memzero(rc_wrap, sizeof rc_wrap);
-    ra_b64 = b64_enc(rc_auth, sizeof rc_auth);
-    sodium_memzero(rc_auth, sizeof rc_auth);
+    sodium_memzero(E, 32);
+    sodium_memzero(rc_wrap, 32);
+    ra_b64 = b64_enc(rc_auth, 32);
+    sodium_memzero(rc_auth, 32);
     j = json_obj();
     if (!ra_b64 || !j)
         goto out;
@@ -523,8 +538,12 @@ out:
 hb_err hb_sync_recover_start_parse(const char *resp, const char *words,
                                    uint8_t vk[32], char **recovery_token)
 {
+    HB_LOCKED(keys, 3 * 32);
+    if (!keys) return HB_ERR_NOMEM;
     cJSON *j = cJSON_Parse(resp);
-    uint8_t E[32], rc_wrap[32], rc_auth[32];
+    uint8_t *E = keys;
+    uint8_t *rc_wrap = keys + 1 * 32;
+    uint8_t *rc_auth = keys + 2 * 32;
     char *wr;
     uint8_t *pt = NULL;
     size_t pt_len = 0;
@@ -538,13 +557,13 @@ hb_err hb_sync_recover_start_parse(const char *resp, const char *words,
         return HB_ERR_CRYPTO;
     }
     hb_sync_derive_rc(E, rc_wrap, rc_auth);
-    sodium_memzero(E, sizeof E);
-    sodium_memzero(rc_auth, sizeof rc_auth);
+    sodium_memzero(E, 32);
+    sodium_memzero(rc_auth, 32);
     *recovery_token = json_dup_str(j, "recovery_token");
     wr = json_dup_str(j, "wrapped_vk_rc");
     if (*recovery_token && wr)
         e = unseal_b64(rc_wrap, wr, AD_VK_RC, &pt, &pt_len);
-    sodium_memzero(rc_wrap, sizeof rc_wrap);
+    sodium_memzero(rc_wrap, 32);
     free(wr);
     if (e == HB_OK && pt_len != 32)
         e = HB_ERR_CRYPTO;
@@ -569,7 +588,12 @@ hb_err hb_sync_recover_finish_body(const char *recovery_token,
                                    const char *dev_platform,
                                    const uint8_t vk[32], char **body_out)
 {
-    uint8_t salt[HB_SYNC_SALT_LEN], mk[32], auth[32], wrap[32];
+    uint8_t salt[HB_SYNC_SALT_LEN];
+    HB_LOCKED(keys, 3 * 32);
+    if (!keys) return HB_ERR_NOMEM;
+    uint8_t *mk = keys;
+    uint8_t *auth = keys + 1 * 32;
+    uint8_t *wrap = keys + 2 * 32;
     char *s_b64 = NULL, *a_b64 = NULL, *wp_b64 = NULL;
     cJSON *j = NULL, *kdf;
     hb_err e;
@@ -583,7 +607,7 @@ hb_err hb_sync_recover_finish_body(const char *recovery_token,
         goto out;
     hb_sync_derive_mk(mk, auth, wrap);
     s_b64 = b64_enc(salt, sizeof salt);
-    a_b64 = b64_enc(auth, sizeof auth);
+    a_b64 = b64_enc(auth, 32);
     e = seal_to_b64(wrap, vk, 32, AD_VK_PW, &wp_b64);
     if (e != HB_OK)
         goto out;
@@ -610,9 +634,9 @@ hb_err hb_sync_recover_finish_body(const char *recovery_token,
 out:
     cJSON_Delete(j);
     free(s_b64); free(a_b64); free(wp_b64);
-    sodium_memzero(mk, sizeof mk);
-    sodium_memzero(auth, sizeof auth);
-    sodium_memzero(wrap, sizeof wrap);
+    sodium_memzero(mk, 32);
+    sodium_memzero(auth, 32);
+    sodium_memzero(wrap, 32);
     sodium_memzero(salt, sizeof salt);
     return e;
 }
@@ -624,7 +648,12 @@ hb_err hb_sync_change_password_body(const char *old_password,
                                     uint64_t new_ops, uint64_t new_mem,
                                     const uint8_t vk[32], char **body_out)
 {
-    uint8_t mk[32], auth[32], wrap[32], oauth[32];
+    HB_LOCKED(keys, 4 * 32);
+    if (!keys) return HB_ERR_NOMEM;
+    uint8_t *mk = keys;
+    uint8_t *auth = keys + 1 * 32;
+    uint8_t *wrap = keys + 2 * 32;
+    uint8_t *oauth = keys + 3 * 32;
     uint8_t salt[HB_SYNC_SALT_LEN];
     char *s_b64 = NULL, *a_b64 = NULL, *oa_b64 = NULL, *wp_b64 = NULL;
     cJSON *j = NULL, *kdf;
@@ -635,7 +664,7 @@ hb_err hb_sync_change_password_body(const char *old_password,
     if (e != HB_OK)
         goto out;
     crypto_kdf_derive_from_key(oauth, 32, 1, "hbauth01", mk);
-    sodium_memzero(mk, sizeof mk);
+    sodium_memzero(mk, 32);
     new_ops = kdf_ops_or_def(new_ops);
     new_mem = kdf_mem_or_def(new_mem);
     randombytes_buf(salt, sizeof salt);
@@ -644,8 +673,8 @@ hb_err hb_sync_change_password_body(const char *old_password,
         goto out;
     hb_sync_derive_mk(mk, auth, wrap);
     s_b64 = b64_enc(salt, sizeof salt);
-    a_b64 = b64_enc(auth, sizeof auth);
-    oa_b64 = b64_enc(oauth, sizeof oauth);
+    a_b64 = b64_enc(auth, 32);
+    oa_b64 = b64_enc(oauth, 32);
     e = seal_to_b64(wrap, vk, 32, AD_VK_PW, &wp_b64);
     if (e != HB_OK)
         goto out;
@@ -671,10 +700,10 @@ hb_err hb_sync_change_password_body(const char *old_password,
 out:
     cJSON_Delete(j);
     free(s_b64); free(a_b64); free(oa_b64); free(wp_b64);
-    sodium_memzero(mk, sizeof mk);
-    sodium_memzero(auth, sizeof auth);
-    sodium_memzero(oauth, sizeof oauth);
-    sodium_memzero(wrap, sizeof wrap);
+    sodium_memzero(mk, 32);
+    sodium_memzero(auth, 32);
+    sodium_memzero(oauth, 32);
+    sodium_memzero(wrap, 32);
     sodium_memzero(salt, sizeof salt);
     return e;
 }
@@ -682,7 +711,7 @@ out:
 /* ======================== secret map：二进制 <-> JSON ======================== */
 /* 二进制格式同 vault.c：[u16le nlen][name][u32le vlen][value]*，值为文本。 */
 
-static cJSON *secmap_to_json(const uint8_t *pt, size_t len)
+static cJSON *secmap_decode(const uint8_t *pt, size_t len)
 {
     cJSON *m = json_obj();
     size_t pos = 0;
@@ -697,7 +726,7 @@ static cJSON *secmap_to_json(const uint8_t *pt, size_t len)
         pos += 2;
         if (len - pos < nlen + 4)
             break;
-        name = malloc(nlen + 1);
+        name = hb_json_alloc((size_t)nlen + 1);
         if (!name) {
             cJSON_Delete(m);
             return NULL;
@@ -709,12 +738,10 @@ static cJSON *secmap_to_json(const uint8_t *pt, size_t len)
                ((uint32_t)pt[pos + 2] << 16) | ((uint32_t)pt[pos + 3] << 24);
         pos += 4;
         if (len - pos < vlen) {
-            free(name);
             break;
         }
-        val = malloc(vlen + 1);
+        val = hb_json_alloc((size_t)vlen + 1);
         if (!val) {
-            free(name);
             cJSON_Delete(m);
             return NULL;
         }
@@ -722,10 +749,16 @@ static cJSON *secmap_to_json(const uint8_t *pt, size_t len)
         val[vlen] = 0;
         pos += vlen;
         cJSON_AddStringToObject(m, name, val);
-        free(name);
-        free(val);
     }
     return m;
+}
+
+static cJSON *secmap_to_json(const uint8_t *pt, size_t len, hb_json_pool *pool)
+{
+    hb_json_begin(pool);
+    cJSON *map = secmap_decode(pt, len);
+    hb_json_end();
+    return pool->failed ? NULL : map;
 }
 
 /* JSON map → 二进制明文（sodium_malloc'd）。空 map 返回 len=0、*out!=NULL。 */
@@ -992,7 +1025,14 @@ hb_err hb_sync_recovery_rotate_body_vk(const uint8_t vk[32],
                                        uint64_t mem, char **body_out,
                                        char **words_out)
 {
-    uint8_t mk[32], auth[32], wrap[32], E[32], rc_wrap[32], rc_auth[32];
+    HB_LOCKED(keys, 6 * 32);
+    if (!keys) return HB_ERR_NOMEM;
+    uint8_t *mk = keys;
+    uint8_t *auth = keys + 1 * 32;
+    uint8_t *wrap = keys + 2 * 32;
+    uint8_t *E = keys + 3 * 32;
+    uint8_t *rc_wrap = keys + 4 * 32;
+    uint8_t *rc_auth = keys + 5 * 32;
     char *a_b64 = NULL, *ra_b64 = NULL, *wr_b64 = NULL;
     char words[256];
     cJSON *j = NULL;
@@ -1002,7 +1042,7 @@ hb_err hb_sync_recovery_rotate_body_vk(const uint8_t vk[32],
     *words_out = NULL;
     if (!vk || !password)
         return HB_ERR_INVALID;
-    randombytes_buf(E, sizeof E);
+    randombytes_buf(E, 32);
     e = hb_sync_pwhash(password, salt, ops, mem, mk);
     if (e != HB_OK)
         goto out;
@@ -1012,8 +1052,8 @@ hb_err hb_sync_recovery_rotate_body_vk(const uint8_t vk[32],
         e = HB_ERR_NOMEM;
         goto out;
     }
-    a_b64 = b64_enc(auth, sizeof auth);
-    ra_b64 = b64_enc(rc_auth, sizeof rc_auth);
+    a_b64 = b64_enc(auth, 32);
+    ra_b64 = b64_enc(rc_auth, 32);
     e = seal_to_b64(rc_wrap, vk, 32, AD_VK_RC, &wr_b64);
     if (e != HB_OK)
         goto out;
@@ -1033,12 +1073,12 @@ hb_err hb_sync_recovery_rotate_body_vk(const uint8_t vk[32],
 out:
     cJSON_Delete(j);
     free(a_b64); free(ra_b64); free(wr_b64);
-    sodium_memzero(mk, sizeof mk);
-    sodium_memzero(auth, sizeof auth);
-    sodium_memzero(wrap, sizeof wrap);
-    sodium_memzero(E, sizeof E);
-    sodium_memzero(rc_wrap, sizeof rc_wrap);
-    sodium_memzero(rc_auth, sizeof rc_auth);
+    sodium_memzero(mk, 32);
+    sodium_memzero(auth, 32);
+    sodium_memzero(wrap, 32);
+    sodium_memzero(E, 32);
+    sodium_memzero(rc_wrap, 32);
+    sodium_memzero(rc_auth, 32);
     sodium_memzero(words, sizeof words);
     return e;
 }
@@ -1134,6 +1174,7 @@ hb_err hb_sync_get_account(hb_sync *s, char **account_id, char **email,
 /* ============================ 版本结构 & 合并 ============================ */
 
 typedef struct {
+    hb_json_pool secrets;
     cJSON  *data;      /* 含 _fv */
     cJSON  *vv;
     bool    tomb;
@@ -1147,7 +1188,7 @@ static void ver_free(ver_t *x)
 {
     cJSON_Delete(x->data);
     cJSON_Delete(x->vv);
-    cJSON_Delete(x->secret);
+    hb_json_clear(&x->secrets);
     memset(x, 0, sizeof *x);
 }
 
@@ -1169,9 +1210,10 @@ static bool ver_from_row(hb_vault *v, const hb__vault_row *r, ver_t *L)
         return false;
     }
     if (hb__vault_secret_map(v, r->id, &pt, &pt_len) == HB_OK && pt) {
-        L->secret = secmap_to_json(pt, pt_len);
+        L->secret = secmap_to_json(pt, pt_len, &L->secrets);
         sodium_memzero(pt, pt_len);
         sodium_free(pt);
+        if (!L->secret) { ver_free(L); return false; }
     }
     return true;
 }
@@ -1179,19 +1221,22 @@ static bool ver_from_row(hb_vault *v, const hb__vault_row *r, ver_t *L)
 /* 从远端明文 pt JSON 构造 R。 */
 static bool ver_from_pt(const char *pt_json, ver_t *R)
 {
-    cJSON *j = cJSON_Parse(pt_json);
-    cJSON *it;
-    if (!j)
-        return false;
     memset(R, 0, sizeof *R);
-    R->data = cJSON_DetachItemFromObjectCaseSensitive(j, "data");
-    R->vv = cJSON_DetachItemFromObjectCaseSensitive(j, "vv");
+    hb_json_begin(&R->secrets);
+    cJSON *j = cJSON_Parse(pt_json);
+    hb_json_end();
+    cJSON *it;
+    if (!j || R->secrets.failed) {
+        ver_free(R);
+        return false;
+    }
+    R->data = cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(j, "data"), 1);
+    R->vv = cJSON_Duplicate(cJSON_GetObjectItemCaseSensitive(j, "vv"), 1);
     it = cJSON_GetObjectItemCaseSensitive(j, "tomb");
     R->tomb = cJSON_IsTrue(it);
     it = cJSON_GetObjectItemCaseSensitive(j, "updated_at");
     R->updated_at = cJSON_IsNumber(it) ? (int64_t)it->valuedouble : 0;
-    R->secret = cJSON_DetachItemFromObjectCaseSensitive(j, "secret");
-    cJSON_Delete(j);
+    R->secret = cJSON_GetObjectItemCaseSensitive(j, "secret");
     if (!R->data || !R->vv) {
         ver_free(R);
         return false;
@@ -1398,8 +1443,9 @@ static hb_err ver_merge(const ver_t *L, const ver_t *R, const char *type,
         /* 胜方值 */
         if (is_sec) {
             const cJSON *wmap = win ? R->secret : L->secret;
-            cJSON_Delete(out->m.secret);
-            out->m.secret = wmap ? cJSON_Duplicate((cJSON *)wmap, 1) : NULL;
+            hb_json_begin(&out->m.secrets);
+            out->m.secret = wmap ? cJSON_Duplicate(wmap, 1) : NULL;
+            hb_json_end();
         } else if (is_tomb) {
             out->m.tomb = win ? R->tomb : L->tomb;
         } else {
@@ -1425,7 +1471,7 @@ static hb_err ver_merge(const ver_t *L, const ver_t *R, const char *type,
     out->m.data = nd;
     out->m.dirty = L->dirty;
     out->m.sync_seq = L->sync_seq;
-    return HB_OK;
+    return out->m.secrets.failed ? HB_ERR_NOMEM : HB_OK;
 }
 
 /* 合并结果与 R 等价（data、secret、tomb、vv 全同）→ 干净（§5）。
@@ -1785,6 +1831,7 @@ hb_err hb_sync_build_push(hb_sync *s, hb_sync_push **out)
         hb__vault_row *r = &rows[i];
         const char *scope;
         cJSON *data, *pt, *d2;
+        HB_JSON_POOL(plaintext);
         char *pt_str;
         uint8_t *blob, *pt_sec = NULL;
         size_t blob_len = 0, pt_sec_len = 0;
@@ -1818,22 +1865,28 @@ hb_err hb_sync_build_push(hb_sync *s, hb_sync_push **out)
         cJSON_AddNumberToObject(pt, "updated_at", (double)r->updated_at);
         if (hb__vault_secret_map(s->v, r->id, &pt_sec, &pt_sec_len) == HB_OK
             && pt_sec) {
-            cJSON *m = secmap_to_json(pt_sec, pt_sec_len);
+            cJSON *m = secmap_to_json(pt_sec, pt_sec_len, &plaintext);
             sodium_memzero(pt_sec, pt_sec_len);
             sodium_free(pt_sec);
             pt_sec = NULL;
-            if (m && cJSON_GetArraySize(m) > 0)
-                cJSON_AddItemToObject(pt, "secret", m);
-            else
-                cJSON_Delete(m);
+            if (!m || (cJSON_GetArraySize(m) > 0 &&
+                       !cJSON_AddItemReferenceToObject(pt, "secret", m))) {
+                cJSON_Delete(pt);
+                e = HB_ERR_NOMEM;
+                goto fail;
+            }
         }
+        hb_json_begin(&plaintext);
         pt_str = cJSON_PrintUnformatted(pt);
+        hb_json_end();
         cJSON_Delete(pt);
-        if (!pt_str)
-            continue;
+        if (!pt_str || plaintext.failed) {
+            e = HB_ERR_NOMEM;
+            goto fail;
+        }
         blob = hb_sync_blob_seal(s->vk, r->id, r->type, pt_str, &blob_len);
         sodium_memzero(pt_str, strlen(pt_str));
-        free(pt_str);
+        hb_json_clear(&plaintext);
         if (!blob)
             continue;
         b64 = b64_enc(blob, blob_len);
@@ -2064,16 +2117,18 @@ hb_err hb_sync_conflict_take_other(hb_sync *s, const char *id)
             /* 输方 secret map 写入（覆盖现有同名、删除多余）。 */
             uint8_t *pt = NULL;
             size_t pt_len = 0;
+            HB_JSON_POOL(secrets);
             cJSON *lmap = NULL, *cur = NULL;
             const cJSON *e1;
             hb_err se = hb__vault_secret_decrypt(s->v, id, type,
                                                  sec_blob, sec_blob_len,
                                                  &pt, &pt_len);
             if (se == HB_OK && pt) {
-                lmap = secmap_to_json(pt, pt_len);
+                lmap = secmap_to_json(pt, pt_len, &secrets);
                 sodium_memzero(pt, pt_len);
                 sodium_free(pt);
             }
+            if (secrets.failed) { e = HB_ERR_NOMEM; goto out; }
             if (lmap) {
                 cJSON_ArrayForEach(e1, lmap)
                     hb_vault_set_secret(s->v, id, e1->string,
@@ -2085,7 +2140,7 @@ hb_err hb_sync_conflict_take_other(hb_sync *s, const char *id)
                 size_t cpt_len = 0;
                 if (hb__vault_secret_map(s->v, id, &cpt, &cpt_len) == HB_OK
                     && cpt) {
-                    cur = secmap_to_json(cpt, cpt_len);
+                    cur = secmap_to_json(cpt, cpt_len, &secrets);
                     sodium_memzero(cpt, cpt_len);
                     sodium_free(cpt);
                 }
@@ -2095,8 +2150,7 @@ hb_err hb_sync_conflict_take_other(hb_sync *s, const char *id)
                             hb_vault_set_secret(s->v, id, e1->string, NULL);
                 }
             }
-            cJSON_Delete(lmap);
-            cJSON_Delete(cur);
+            if (secrets.failed) { e = HB_ERR_NOMEM; goto out; }
         } else if (!strcmp(f, "$tomb")) {
             /* 输方 tomb 值存于 loser data 的 "_tomb"；推迟到 put 之后应用，
              * 避免先 delete 又被 put 复活。 */

@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include <sodium.h>
+#include "locked.h"
 
 /* ------------------------------------------------------------------ */
 /* 常量                                                                */
@@ -372,18 +373,21 @@ static hb_err cpace_G(uint8_t G[32], const char *share_id,
                       const char code[7], const uint8_t link_secret[16])
 {
     static const char TAG[] = "hb:cpace:v1";
-    uint8_t prs[22];
+    HB_LOCKED(prs, 22);
+    HB_LOCKED(h, 64);
+    if (!prs || !h) return HB_ERR_NOMEM;
     size_t il = strlen(share_id), sl = il + 16;
-    size_t mlen = sizeof(TAG) - 1 + 1 + sizeof prs + 1 + sl;
-    uint8_t *m = malloc(mlen), *p = m;
-    uint8_t h[64];
+    size_t mlen = sizeof(TAG) - 1 + 1 + 22 + 1 + sl;
+    HB_LOCKED(m, mlen);
+    if (!m) return HB_ERR_NOMEM;
+    uint8_t *p = m;
     int rc = -1;
 
     memcpy(prs, code, 6);
     memcpy(prs + 6, link_secret, 16);
     memcpy(p, TAG, sizeof(TAG) - 1);
     p += sizeof(TAG) - 1;
-    lv_put(&p, prs, sizeof prs);
+    lv_put(&p, prs, 22);
     *p++ = (uint8_t)sl;
     memcpy(p, share_id, il);
     p += il;
@@ -392,10 +396,9 @@ static hb_err cpace_G(uint8_t G[32], const char *share_id,
 
     crypto_hash_sha512(h, m, mlen);
     rc = crypto_core_ristretto255_from_hash(G, h);
-    sodium_memzero(h, sizeof h);
+    sodium_memzero(h, 64);
     sodium_memzero(m, mlen);
-    free(m);
-    sodium_memzero(prs, sizeof prs);
+    sodium_memzero(prs, 22);
     return rc == 0 ? HB_OK : HB_ERR_CRYPTO;
 }
 
@@ -451,8 +454,9 @@ hb_err hb__cpace_isk(hb_cpace *c, const uint8_t peer_Y[32],
                      uint8_t isk[64])
 {
     static const char TAG[] = "hb:cpace:isk";
-    uint8_t K[32];
-    uint8_t *m, *p;
+    HB_LOCKED(K, 32);
+    if (!K) return HB_ERR_NOMEM;
+    uint8_t *p;
     size_t mlen;
     hb_err e = HB_ERR_CRYPTO;
 
@@ -462,9 +466,9 @@ hb_err hb__cpace_isk(hb_cpace *c, const uint8_t peer_Y[32],
         return HB_ERR_CRYPTO;      /* -1：恒等元 */
 
     mlen = sizeof(TAG) - 1 + 1 + c->sid_len + 32 + 32 + 32;
-    m = malloc(mlen);
+    HB_LOCKED(m, mlen);
     if (!m) {
-        sodium_memzero(K, sizeof K);
+        sodium_memzero(K, 32);
         return HB_ERR_NOMEM;
     }
     p = m;
@@ -476,9 +480,8 @@ hb_err hb__cpace_isk(hb_cpace *c, const uint8_t peer_Y[32],
     memcpy(p, Yb, 32);      p += 32;
     crypto_hash_sha512(isk, m, mlen);
     e = HB_OK;
-    sodium_memzero(K, sizeof K);
+    sodium_memzero(K, 32);
     sodium_memzero(m, mlen);
-    free(m);
     return e;
 }
 
@@ -617,7 +620,7 @@ static void own_destroy(hb_share_owner *o)
     free(o->share_id);
     outq_free(&o->q);
     pthread_mutex_destroy(&o->mu);
-    free(o);
+    sodium_free(o);
 }
 
 static void own_unref(hb_share_owner *o)
@@ -897,7 +900,9 @@ static void own_pake1(hb_share_owner *o, part *p,
                       const uint8_t *pl, size_t n)
 {
     hb_cpace *cp;
-    uint8_t tag[32], frame[64];
+    HB_LOCKED(frame, 64);
+    if (!frame) return;
+    uint8_t *tag = frame + 32;
     int i;
     bool busy = false;
 
@@ -934,10 +939,9 @@ static void own_pake1(hb_share_owner *o, part *p,
     }
     memcpy(frame, cp->Y, 32);
     cpace_tag(p->isk, "owner", tag);
-    memcpy(frame + 32, tag, 32);
     hb__cpace_free(cp);        /* yb/K 随 cpace 一起擦除 */
     own_send(o, HB_FR_PAKE2, p->id, NULL, frame, 64);
-    sodium_memzero(tag, sizeof tag);
+    sodium_memzero(tag, 32);
     p->pg = 1;
     p->pg_deadline = hb_now_ms() + PAKE_TIMEOUT_MS;
 }
@@ -945,7 +949,8 @@ static void own_pake1(hb_share_owner *o, part *p,
 static void own_pake3(hb_share_owner *o, part *p,
                       const uint8_t *pl, size_t n)
 {
-    uint8_t tag[32], kp[32];
+    HB_LOCKED(tag, 32);
+    if (!tag) { own_pake_fail(o, p); return; }
     if (p->pg != 1 || !p->isk || n != 32) {
         if (n)
             own_pake_fail(o, p);
@@ -953,19 +958,16 @@ static void own_pake3(hb_share_owner *o, part *p,
     }
     cpace_tag(p->isk, "guest", tag);
     if (sodium_memcmp(tag, pl, 32) != 0) {
-        sodium_memzero(tag, sizeof tag);
+        sodium_memzero(tag, 32);
         own_pake_fail(o, p);
         return;
     }
-    sodium_memzero(tag, sizeof tag);
-    hb__share_k_pake(p->isk, kp);
+    sodium_memzero(tag, 32);
+    p->k_pake = hb_locked_alloc(32);
+    if (p->k_pake) hb__share_k_pake(p->isk, p->k_pake);
     sodium_memzero(p->isk, 64);
     sodium_free(p->isk);
     p->isk = NULL;
-    p->k_pake = sodium_malloc(32);
-    if (p->k_pake)
-        memcpy(p->k_pake, kp, 32);
-    sodium_memzero(kp, sizeof kp);
     if (!p->k_pake) {
         own_pake_fail(o, p);
         return;
@@ -1037,7 +1039,8 @@ hb_share_owner *hb_share_owner_new(const char *share_id, const uint8_t vk[32],
     hb_share_owner *o;
     if (hb_core_init() != 0 || !share_id || !vk)
         return NULL;
-    o = calloc(1, sizeof *o);
+    o = hb_locked_alloc(sizeof *o);
+    if (o) memset(o, 0, sizeof *o);
     if (!o)
         return NULL;
     o->share_id = xstrndup(share_id, strlen(share_id));
@@ -1047,7 +1050,7 @@ hb_share_owner *hb_share_owner_new(const char *share_id, const uint8_t vk[32],
         free(o->share_id);
         if (o->vk) sodium_free(o->vk);
         if (o->k_out) sodium_free(o->k_out);
-        free(o);
+        sodium_free(o);
         return NULL;
     }
     memcpy(o->vk, vk, 32);
@@ -1633,12 +1636,14 @@ hb_share_peer *hb_share_peer_new_guest(const char *link, const char *code,
     const char *id0, *id1, *q0, *h0, *s0;
     size_t idl;
     char sid[80];
-    uint8_t nonce_g[16], lsec[16];
+    uint8_t nonce_g[16];
     size_t nl = 0;
 
     if (err) *err = HB_ERR_INVALID;
     if (hb_core_init() != 0 || !link || !code || strlen(code) != 6)
         return NULL;
+    HB_LOCKED(lsec, 16);
+    if (!lsec) { if (err) *err = HB_ERR_NOMEM; return NULL; }
     /* harbor://share/<id>?s=<b64(server)>#<b64(link_secret)> */
     if (strncmp(link, "harbor://share/", 15) != 0)
         return NULL;
@@ -1683,7 +1688,7 @@ hb_share_peer *hb_share_peer_new_guest(const char *link, const char *code,
     }
     randombytes_buf(nonce_g, 16);
     p->pk = hb__cpace_new(p->share_id, nonce_g, code, lsec, NULL);
-    sodium_memzero(lsec, sizeof lsec);
+    sodium_memzero(lsec, 16);
     if (!p->pk || !p->share_id || !p->server_url) {
         hb_share_peer_free(p);
         return NULL;
@@ -1907,18 +1912,18 @@ static void peer_frame(hb_share_peer *p, const uint8_t *data, size_t n)
     if (type == HB_FR_PAKE2) {
         if (p->pg == 1 && p->pk && n == 64) {
             const uint8_t *Yb = data, *tag = data + 32;
-            uint8_t myY[32];
-            memcpy(myY, p->pk->Y, 32);
+            const uint8_t *myY = p->pk->Y;
             p->isk = sodium_malloc(64);
             if (p->isk &&
                 hb__cpace_isk(p->pk, Yb, myY, Yb, p->isk) == HB_OK) {
-                uint8_t tg[32];
+                HB_LOCKED(tg, 32);
+                if (!tg) return;
                 cpace_tag(p->isk, "owner", tg);
                 if (sodium_memcmp(tg, tag, 32) == 0) {
-                    uint8_t tg2[32];
+                    uint8_t *tg2 = tg;
                     cpace_tag(p->isk, "guest", tg2);
                     peer_send(p, HB_FR_PAKE3, NULL, tg2, 32);
-                    sodium_memzero(tg2, sizeof tg2);
+                    sodium_memzero(tg2, 32);
                     /* K_pake 立即派生并保留到 KEY 到达；ISK 用完即擦 */
                     p->k_pake = sodium_malloc(32);
                     if (p->k_pake)
@@ -1940,7 +1945,7 @@ static void peer_frame(hb_share_peer *p, const uint8_t *data, size_t n)
                     outq_ev(&p->q, HB_SH_EV_ENDED, 0, 0,
                             NULL, NULL, "pake_fail");
                 }
-                sodium_memzero(tg, sizeof tg);
+                sodium_memzero(tg, 32);
             }
         }
         pthread_mutex_unlock(&p->mu);
