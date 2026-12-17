@@ -502,13 +502,63 @@ final class RemoteAppLiveTests: XCTestCase {
             try XCTUnwrap(dock.focusRemote)()
             guard waitFor(5,{ panel.isKeyWindow && windows.active==id }) else {return XCTFail("Calculator activation key=\(panel.isKeyWindow) app=\(NSApp.isActive) peer=\(windows.active) id=\(id)")}
             XCTAssertEqual(windows.activateFromProxy(),id)
+            if env["HARBOR_RAIL_PROXY"]=="1" {
+                final class Receiver:NSObject,NSApplicationDelegate {
+                    var receive:((URL)->Void)?
+                    func application(_ application:NSApplication,open urls:[URL]) { urls.forEach { receive?($0) } }
+                }
+                let fm=FileManager.default
+                let root=fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                try fm.createDirectory(at:root,withIntermediateDirectories:true)
+                defer {try? fm.removeItem(at:root)}
+                let favorites=RemoteAppFavorites(dataDir:root,hostID:UUID().uuidString)
+                let alias="||Harbor.Calculator"
+                try favorites.update(alias,add:true)
+                let url=try RemoteAppShortcut.install(alias,favorites:favorites,applications:root,harbor:Bundle.main.bundleURL)
+                let bundle=try XCTUnwrap(Bundle(url:url)?.bundleIdentifier)
+                let receiver=Receiver(),old=NSApp.delegate
+                defer {NSApp.delegate=old}
+                NSApp.delegate=receiver
+                var hits=0
+                receiver.receive={ url in
+                    guard let (host,request)=try? RemoteAppShortcut.resolve(url,dataDir:root),
+                          host==favorites.hostID,request.program==alias else {return}
+                    hits+=1
+                    NSApp.activate(ignoringOtherApps:true)
+                    dock.focusRemote?()
+                }
+                var proxy:NSRunningApplication?
+                defer { proxy?.terminate() }
+                for n in 1...2 {
+                    if n>1 {
+                        let other=try XCTUnwrap(match(titles[0]))
+                        windows.focus(other.state.id,generation:other.generation)
+                        XCTAssertTrue(waitFor(5,{other.window.isKeyWindow && windows.active==other.state.id}))
+                    }
+                    var opened:NSRunningApplication?
+                    NSWorkspace.shared.openApplication(at:url,configuration:.init()) { app,_ in opened=app }
+                    guard waitFor(8,{opened != nil && hits>=n && panel.isKeyWindow && windows.active==id}) else {
+                        return XCTFail("Proxy did not activate calculator opens=\(hits) active=\(windows.active==id) key=\(panel.isKeyWindow)")
+                    }
+                    if let proxy { XCTAssertEqual(proxy.processIdentifier,opened?.processIdentifier) }
+                    proxy=opened
+                }
+                RemoteAppShortcut.stopProxy(String(bundle.dropFirst("app.harbor.remote.".count)))
+                XCTAssertTrue(waitFor(5,{proxy?.isTerminated==true}))
+                XCTAssertTrue(windows.entries[id]?.window === panel)
+                print("LIVE proxy dispatches=\(hits)")
+            }
             for screen in screens {
                 let pos=CGPoint(x:screen.visibleFrame.midX-panel.frame.width/2,y:screen.visibleFrame.midY-panel.frame.height/2)
                 panel.setFrameOrigin(pos)
                 let before=entry.canvas.presentedFrames
                 entry.canvas.needsDisplay=true
                 _=waitFor(1,{false})
-                print("LIVE expected=\(screen.localizedName) actual=\(panel.screen?.localizedName ?? "-") frame=\(panel.frame) peer=\(entry.canvas.state.frame) key=\(panel.isKeyWindow) active=\(windows.active==id)")
+                print("LIVE expected=\(screen.localizedName) actual=\(panel.screen?.localizedName ?? "-") frame=\(panel.frame) peer=\(entry.canvas.state.frame) key=\(panel.isKeyWindow) active=\(windows.active==id) front=\(NSApp.isActive)")
+                XCTAssertTrue(NSApp.isActive)
+                XCTAssertEqual(windows.active,id)
+                XCTAssertEqual(panel.frame.origin.x,pos.x,accuracy:1)
+                XCTAssertEqual(panel.frame.origin.y,pos.y,accuracy:1)
                 XCTAssertEqual(panel.frame.size,original.size)
                 XCTAssertEqual(panel.screen,screen)
                 XCTAssertTrue(panel.isKeyWindow)
