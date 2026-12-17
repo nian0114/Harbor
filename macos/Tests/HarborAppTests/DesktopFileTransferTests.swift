@@ -232,6 +232,93 @@ final class DesktopFileTransferTests:AppControllerTestCase {
 
     func testLiveVNCDirect() throws { try exerciseVNC(tunnel:false) }
     func testLiveVNCTunnel() throws { try exerciseVNC(tunnel:true) }
+    func testGuestVNCTunnelDesktopRoundTrip() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let address = env["HARBOR_GUEST_HOST"] else { throw XCTSkip("Requires a disposable SSH/VNC guest") }
+        let user = try XCTUnwrap(env["HARBOR_GUEST_USER"])
+        let password = try XCTUnwrap(env["HARBOR_GUEST_PASSWORD"])
+        let pin = try XCTUnwrap(env["HARBOR_GUEST_KNOWN_HOST"])
+        let vncPassword = try XCTUnwrap(env["HARBOR_GUEST_VNC_PASSWORD"])
+        func save(_ object:OpaquePointer) throws -> String {
+            guard hb_vault_put(Vault.shared.vault,object) == HB_OK else { throw CocoaError(.fileWriteUnknown) }
+            let id = hb_obj_id(object).str
+            ids.append(id)
+            return id
+        }
+        let known = try XCTUnwrap(hb_obj_new("known"))
+        defer { hb_obj_free(known) }
+        hb_obj_set_str(known,"line",pin)
+        _ = try save(known)
+        func host(_ proto:String,_ address:String,_ port:Int64,_ secret:String,via:String? = nil) throws -> String {
+            let object = try XCTUnwrap(hb_obj_new("host"))
+            defer { hb_obj_free(object) }
+            hb_obj_set_str(object,"name","Guest "+proto)
+            hb_obj_set_str(object,"proto",proto)
+            hb_obj_set_str(object,"address",address)
+            hb_obj_set_int(object,"port",port)
+            hb_obj_set_str(object,"auth","password")
+            if let via {
+                hb_obj_set_str(object,"tunnel","ssh")
+                hb_obj_set_str(object,"via",via)
+            } else {
+                hb_obj_set_str(object,"user",user)
+            }
+            let id = try save(object)
+            XCTAssertEqual(hb_vault_set_secret(Vault.shared.vault,id,"password",secret),HB_OK)
+            return id
+        }
+        let ssh = try host("ssh",address,try XCTUnwrap(Int64(env["HARBOR_GUEST_PORT"] ?? "22")),password)
+        let vnc = try host("vnc","127.0.0.1",5901,vncPassword,via:ssh)
+        let app = App(), previous = NSApp.delegate
+        app.win = MainWindow(startServices:false)
+        NSApp.delegate = app
+        defer {
+            app.win.tabs.forEach { $0.kill() }
+            app.win.close()
+            NSApp.delegate = previous
+        }
+        app.win.makeKeyAndOrderFront(nil)
+        let tab = try XCTUnwrap(app.win.installRestoredTab(.init(kind:.vnc,title:"Guest",hostID:vnc),at:app.win.tabs.count) as? DesktopTab)
+        XCTAssertTrue(tab.restoreWithoutInteraction())
+        settle {
+            let state = try? JSONSerialization.jsonObject(with:Data(tab.devState.utf8)) as? [String:Any]
+            return state?["connected"] as? Bool == true && (state?["frameNotifications"] as? Int ?? 0) > 0
+        }
+        XCTAssertEqual(tab.fileTransferContext()?.target.hostID,ssh)
+        let files = try XCTUnwrap(tab.remoteMenuEntries(.forwarding).first { $0.title == L("远端桌面文件…") })
+        try XCTUnwrap(files.fire)()
+        func find(_ view:NSView) -> DesktopSftpDrawer? {
+            (view as? DesktopSftpDrawer) ?? view.subviews.compactMap(find).first
+        }
+        let panel = try XCTUnwrap(find(try XCTUnwrap(app.win.contentView)))
+        let local = panel.browser.panes[0], pane = panel.browser.panes[1]
+        settle { local.state == .browse && pane.state == .browse }
+        XCTAssertEqual((pane.cwd as NSString?)?.lastPathComponent,"Desktop")
+        local.browseTo(downloads.path,nav:false)
+        func inTestDirectory() -> Bool {
+            guard let path = local.cwd else { return false }
+            return URL(fileURLWithPath:path).resolvingSymlinksInPath().path == downloads.resolvingSymlinksInPath().path
+        }
+        settle { inTestDirectory() }
+        guard inTestDirectory() else { return }
+        let name = "Harbor-"+UUID().uuidString+" \u{6587}\u{4ef6}.bin"
+        let file = root.appendingPathComponent(name)
+        var data = Data()
+        for i in 0..<48 { data.append(Data(repeating:UInt8(i),count:65536)) }
+        data.append(Data(repeating:255,count:17))
+        try data.write(to:file)
+        XCTAssertTrue(tab.dropDesktopFiles([file]))
+        settle { pane.shown.contains { $0.name == name } }
+        let row = try XCTUnwrap(pane.shown.firstIndex { $0.name == name })
+        pane.table.selectRowIndexes(IndexSet(integer:row),byExtendingSelection:false)
+        panel.downloadSelection()
+        settle { !panel.browser.xers.isEmpty }
+        let job = try XCTUnwrap(panel.browser.xers.first)
+        job.notifyResult = false; job.recordResult = false
+        settle { job.state != .run }
+        XCTAssertEqual(job.state,.done,job.err ?? "")
+        XCTAssertEqual(try Data(contentsOf:downloads.appendingPathComponent(name)),data)
+    }
     private func exerciseVNC(tunnel:Bool) throws {
         guard let path = ProcessInfo.processInfo.environment["HARBOR_VNC_FIXTURE"] else {
             throw XCTSkip("Set HARBOR_VNC_FIXTURE to the loopback test server")
