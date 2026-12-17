@@ -20,6 +20,10 @@ typedef struct {
     uint32_t id,owner,style,extended,show,client_width,client_height;
     int32_t x,y,width,height,client_x,client_y;
     int32_t delta_x,delta_y,visible_x,visible_y;
+    uint32_t margin_left,margin_right,margin_top,margin_bottom;
+    bool margins_known,check_move;
+    int32_t moved_x,moved_y;
+    uint64_t moved_policy;
     uint32_t rect_count,visible_count;
     bool rects_known,visibility_known,client_offset_known;
     bool minmax_known;
@@ -27,6 +31,7 @@ typedef struct {
     RECTANGLE_16 rects[RAIL_RECTS],visibility[RAIL_RECTS];
     char title[8193];
 } rail_window;
+static UINT rail_send_move(hb_rd_rail *,const rail_window *,int,int,int,int);
 typedef struct { uint8_t *pixels; uint32_t width,height; } rail_icon;
 typedef struct {
     uint32_t id;
@@ -162,7 +167,8 @@ static void rail_icons_clear(hb_rd_rail *r)
 }
 static void rail_move_event(hb_rd_rail *r,bool start,int x,int y);
 uint32_t hb__rd_rail_client_flags(const hb_rd_opts *options)
-{return options&&options->remote_app&&options->remote_app_local_move?TS_RAIL_CLIENTSTATUS_ALLOWLOCALMOVESIZE:0;}
+{return options&&options->remote_app&&options->remote_app_local_move?
+    TS_RAIL_CLIENTSTATUS_ALLOWLOCALMOVESIZE|TS_RAIL_CLIENTSTATUS_WINDOW_RESIZE_MARGIN_SUPPORTED:0;}
 static void rail_event(hb_rd_rail *r,int stage,uint32_t id,const char *text,int detail)
 {
     hb_rd_event event={.type=HB_RD_EV_RAIL,.code=stage,.id=id,.done=(uint32_t)detail,.text=(char *)text};hb__rd_push(r->rd,&event);
@@ -256,6 +262,14 @@ static BOOL rail_window_update(rdpContext *context,const WINDOW_ORDER_INFO *info
     if(flags&WINDOW_ORDER_FIELD_SHOW){if(state->showState>11)goto bad;next.show=state->showState;}
     if(flags&WINDOW_ORDER_FIELD_TITLE)if(!rail_title(&state->titleInfo,next.title))goto bad;
     if(flags&WINDOW_ORDER_FIELD_WND_OFFSET){next.x=state->windowOffsetX;next.y=state->windowOffsetY;}
+    if(flags&WINDOW_ORDER_FIELD_RESIZE_MARGIN_X){
+        next.margins_known=true;
+        next.margin_left=state->resizeMarginLeft;next.margin_right=state->resizeMarginRight;
+    }
+    if(flags&WINDOW_ORDER_FIELD_RESIZE_MARGIN_Y){
+        next.margins_known=true;
+        next.margin_top=state->resizeMarginTop;next.margin_bottom=state->resizeMarginBottom;
+    }
     if(flags&WINDOW_ORDER_FIELD_WND_SIZE){
         if(state->windowWidth>32768||state->windowHeight>32768)goto bad;
         next.width=(int32_t)state->windowWidth;next.height=(int32_t)state->windowHeight;
@@ -273,6 +287,22 @@ static BOOL rail_window_update(rdpContext *context,const WINDOW_ORDER_INFO *info
        next.client_x < -1000000||next.client_x>1000000||next.client_y < -1000000||next.client_y>1000000||
        next.delta_x < -1000000||next.delta_x>1000000||next.delta_y < -1000000||next.delta_y>1000000||
        next.visible_x < -1000000||next.visible_x>1000000||next.visible_y < -1000000||next.visible_y>1000000)goto bad;
+    /* Some existing windows omit resize margins on reconnect. Only compensate
+       a pure move whose first geometry receipt exactly matches an inset on
+       both sides and the bottom. Never repeat the correction. */
+    if(next.check_move && (flags&(WINDOW_ORDER_FIELD_WND_OFFSET|WINDOW_ORDER_FIELD_WND_SIZE))){
+        const rail_window *old=&r->windows[index];
+        next.check_move=false;
+        int inset=next.x-next.moved_x;
+        if(!next.margins_known && inset>0 && inset<=64 && next.y==next.moved_y &&
+           old->width-next.width==2*inset && old->height-next.height==inset &&
+           old->show==next.show && !(next.style&WS_DISABLED) &&
+           !atomic_load(&r->rd->view_only) && next.moved_policy==atomic_load(&r->rd->rail_control_epoch)){
+            next.margin_left=next.margin_right=next.margin_bottom=inset;
+            next.margins_known=true;
+            rail_send_move(r,&next,next.moved_x,next.moved_y,old->width,old->height);
+        }
+    }
     r->windows[index]=next;if(fresh)r->count++;
     if((next.style&WS_DISABLED)&&r->move_epoch&&r->move_window==next.id&&r->move_generation==next.generation){
         rail_move_event(r,false,0,0);r->move_epoch=0;
@@ -612,9 +642,13 @@ void hb__rd_rail_tick(hb_rd_rail *r,uint64_t now)
 static bool rail_move_bounds(int x,int y,int width,int height)
 {return width>0&&height>0&&x>=INT16_MIN&&x<=INT16_MAX&&y>=INT16_MIN&&y<=INT16_MAX&&
     (int64_t)x+width<=INT16_MAX&&(int64_t)y+height<=INT16_MAX;}
-static UINT rail_send_move(hb_rd_rail *r,uint32_t id,int x,int y,int width,int height)
+static UINT rail_send_move(hb_rd_rail *r,const rail_window *w,int x,int y,int width,int height)
 {
-    RAIL_WINDOW_MOVE_ORDER order={.windowId=id,.left=(INT16)x,.top=(INT16)y,.right=(INT16)(x+width),.bottom=(INT16)(y+height)};
+    /* Window orders describe visible bounds. ClientWindowMove takes the outer frame. */
+    int64_t left=(int64_t)x-w->margin_left,top=(int64_t)y-w->margin_top;
+    int64_t right=(int64_t)x+width+w->margin_right,bottom=(int64_t)y+height+w->margin_bottom;
+    if(left<INT16_MIN||top<INT16_MIN||right>INT16_MAX||bottom>INT16_MAX)return ERROR_INVALID_DATA;
+    RAIL_WINDOW_MOVE_ORDER order={.windowId=w->id,.left=(INT16)left,.top=(INT16)top,.right=(INT16)right,.bottom=(INT16)bottom};
     return r->channel->ClientWindowMove?r->channel->ClientWindowMove(r->channel,&order):ERROR_INVALID_FUNCTION;
 }
 void hb__rd_rail_input(hb_rd_rail *r,const rd_in *input)
@@ -646,14 +680,18 @@ void hb__rd_rail_input(hb_rd_rail *r,const rd_in *input)
                 /* A newer size limit can revoke an already queued finish.
                  * End the matching interaction without applying that resize. */
                 if(r->move_type>=RAIL_WMSZ_KEYMOVE){
-                    if(rail_move_bounds(window->x,window->y,window->width,window->height))status=rail_send_move(r,window->id,window->x,window->y,window->width,window->height);
+                    if(rail_move_bounds(window->x,window->y,window->width,window->height))status=rail_send_move(r,window,window->x,window->y,window->width,window->height);
                     else status=ERROR_INVALID_DATA;
                 }else if(!hb__rd_rdp_rail_release(r->rd,input->pointer_x,input->pointer_y))status=ERROR_INTERNAL_ERROR;
                 r->move_epoch=0;rail_window_event(r,window);
             }
             break;
         }
-        status=rail_send_move(r,window->id,input->x,input->y,input->w,input->h);
+        status=rail_send_move(r,window,input->x,input->y,input->w,input->h);
+        window->check_move=status==CHANNEL_RC_OK && !window->margins_known &&
+            input->w==window->width && input->h==window->height;
+        window->moved_x=input->x;window->moved_y=input->y;
+        window->moved_policy=atomic_load(&r->rd->rail_control_epoch);
         if(input->epoch&&status==CHANNEL_RC_OK){
             if(r->move_type<RAIL_WMSZ_KEYMOVE&&!hb__rd_rdp_rail_release(r->rd,input->pointer_x,input->pointer_y))status=ERROR_INTERNAL_ERROR;
             r->move_epoch=0;
