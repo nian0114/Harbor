@@ -13,7 +13,8 @@ Vault 是通用同步对象库（`core/vault`）。每个对象：`id`(uuid)、`
   （0 = 服务端没有；推送时作 CAS 的 `base_seq`，协议 §7）。
 - 设备本地字段不同步（封装时剥离、合并时保留本地值，协议 §4.4）：
   host `identity_file`/`certificate_file`/`last_connected`，forward `enabled`，
-  settings `font_size`/`line_height`/`font_family`。
+  settings `font_size`/`line_height`/`font_family`/`close_to_tray`/`start_at_login`/
+  `language`/`keep_connected`/`option_meta`。
 
 ## sync_conflicts（合并冲突）
 
@@ -173,7 +174,10 @@ Vault 是通用同步对象库（`core/vault`）。每个对象：`id`(uuid)、`
 不同步）；macOS 终端外观沿用共享键 `theme`/`scrollback`，与 Linux 跨平台同步。
 macOS 早期版本写入的 `term_*` 键在 vault 打开时一次性迁移到上表新键。
 
-## logs / history（本地表，不参与同步）
+## logs / history（本地表；history/logs 默认关闭，可选 E2EE 同步）
+
+本地表保存明文行；开启同步范围 `history`/`logs` 后以 E2EE 对象（§4.5）上传，
+关闭时仅本机删除。默认不开启、不上传。
 
 `logs(id, ts, user, host, host_id, proto, result, reason, duration_s, saved)`
 result: `connecting|ok|auth_failed|unreachable|hostkey_changed|hostkey_rejected|timeout|error|cancelled|skipped|interrupted`；
