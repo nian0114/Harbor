@@ -10,6 +10,7 @@
 
 #include <libssh2.h>
 #include <sodium.h>
+#include "locked.h"
 
 #ifdef ENABLE_NLS
 # include <libintl.h>
@@ -112,6 +113,17 @@ char *hb_secret_strdup(const char *s)
         return NULL;
     memcpy(p, s, n);
     return p;
+}
+
+uint8_t *hb_key_alloc(size_t bytes)
+{
+    if (!bytes || hb_core_init() != 0) return NULL;
+    return hb_locked_alloc(bytes);
+}
+
+void hb_key_free(uint8_t *key)
+{
+    if (key) sodium_free(key);
 }
 
 void hb_secret_free(char *s)
