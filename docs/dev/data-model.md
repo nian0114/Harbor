@@ -12,7 +12,7 @@ Vault 是通用同步对象库（`core/vault`）。每个对象：`id`(uuid)、`
 - `dirty`=1 表示有未推送的本地变更；`sync_seq` 为本地状态所基于的服务端 seq
   （0 = 服务端没有；推送时作 CAS 的 `base_seq`，协议 §7）。
 - 设备本地字段不同步（封装时剥离、合并时保留本地值，协议 §4.4）：
-  host `identity_file`/`certificate_file`/`last_connected`，forward `enabled`，
+  host `identity_file`/`certificate_file`/`rdp_cert_fp`/`last_connected`，forward `enabled`，
   settings `font_size`/`line_height`/`font_family`/`close_to_tray`/`start_at_login`/
   `language`/`keep_connected`/`option_meta`。
 

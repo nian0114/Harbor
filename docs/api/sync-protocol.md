@@ -95,7 +95,7 @@ pt   = UTF-8 JSON:
 
 | type | 字段 |
 |---|---|
-| host | `identity_file`、`certificate_file`、`last_connected` |
+| host | `identity_file`、`certificate_file`、`rdp_cert_fp`、`last_connected` |
 | forward | `enabled` |
 | settings | `font_size`、`line_height`、`font_family`、`close_to_tray`、`start_at_login`、`language`、`keep_connected`、`option_meta` |
 
