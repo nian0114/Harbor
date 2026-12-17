@@ -27,13 +27,14 @@ with Server(sys.argv[1]) as server:
                  server.root / 'server.log', server.data / 'admin/admin.password']
         files.extend(p for p in server.data.rglob('*') if p.is_file() and p not in files)
         for path in files:
-            try:
-                content = path.read_bytes()
-            except FileNotFoundError:
-                if path.name in ('harbor-server.db-wal', 'harbor-server.db-shm'):
+            # Closing a raw db or -shm descriptor here would release this
+            # process's SQLite POSIX locks across server restarts.
+            result = subprocess.run(['cat', path], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            if result.returncode:
+                if path.name in ('harbor-server.db-wal', 'harbor-server.db-shm') and not path.exists():
                     continue
-                raise
-            server.check(not any(marker in content for marker in markers),
+                result.check_returncode()
+            server.check(not any(marker in result.stdout for marker in markers),
                          'factor material in ' + path.name)
     # Exercise an existing v1 database rather than only a clean installation.
     server.stop()
@@ -70,6 +71,7 @@ with Server(sys.argv[1]) as server:
     server.start()
     server.check(scalar("SELECT totp_secret FROM accounts WHERE id='legacy'") == factor,
                  'restart changed migrated factor')
+    server.check(sql('PRAGMA integrity_check') == [('ok',)], 'invalid database after migration and restart')
     server.check(scalar('PRAGMA user_version') == 2, 'v1 migration did not complete')
     server.check(scalar("SELECT disabled FROM accounts WHERE id='legacy'") == 0, 'migration disabled an existing account')
     server.check(scalar("SELECT expires FROM tokens WHERE hash='legacy-token'") == 0, 'migration expired a native token')
