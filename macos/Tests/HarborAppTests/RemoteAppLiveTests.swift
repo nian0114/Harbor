@@ -116,6 +116,65 @@ final class RemoteAppLiveTests: XCTestCase {
         }
     }
 
+    func testDesktopClipboardMatrix() throws {
+        guard ProcessInfo.processInfo.environment["HARBOR_RDP_CLIP_MATRIX"] == "1" else {
+            throw XCTSkip("Requires an isolated Windows desktop with an available Run dialog")
+        }
+        let password = try XCTUnwrap(getpass("Test password: "))
+        defer { memset(password,0,strlen(password)) }
+        let desktop = try openSession(alias:"",secret:UnsafePointer(password))
+        defer { desktop.onEvent=nil; desktop.stopSource(); desktop.close(); desktop.free_() }
+        _ = try XCTUnwrap(desktop.rd)
+        var expected="", received=false, frames=0
+        desktop.onEvent = { event in
+            if event.type == HB_RD_EV_FRAME { frames += 1 }
+            if event.type == HB_RD_EV_CLIPBOARD,let text=event.text,String(cString:text)==expected { received=true }
+            if event.type == HB_RD_EV_ERROR { XCTFail("Desktop disconnected") }
+        }
+        func wait(_ seconds:Double) { RunLoop.main.run(until:Date(timeIntervalSinceNow:seconds)) }
+        func tap(_ key:UInt32,_ modifier:UInt32=0) {
+            if modifier>0 { desktop.key(0,modifier,true) }
+            desktop.key(0,key,true); desktop.key(0,key,false)
+            if modifier>0 { desktop.key(0,modifier,false) }
+            wait(0.2)
+        }
+        func type(_ value:String) {
+            for c in value.unicodeScalars { desktop.key(c.value,0,true); desktop.key(c.value,0,false) }
+            wait(0.3)
+        }
+        wait(6)
+        guard frames>0 else { return XCTFail("No desktop frame") }
+        tap(27,133) // Win+R
+        wait(1)
+        defer { tap(9) }
+        for policy in RemoteDesktopSettings.Clipboard.allCases {
+            let marker="hb"+String(Int.random(in:100000...999999))
+            desktop.setClipboard(policy)
+            wait(0.5)
+            tap(38,37) // Ctrl+A
+            type(marker)
+            tap(38,37)
+            expected=marker; received=false
+            tap(54,37) // Ctrl+C
+            wait(0.8)
+            let inbound=received
+            XCTAssertEqual(inbound,policy.receives)
+            let sent=marker+"42"
+            desktop.clipboard(sent)
+            wait(0.6)
+            tap(38,37)
+            tap(55,37) // Ctrl+V
+            type("7")
+            desktop.setClipboard(.both)
+            wait(0.5)
+            expected=(policy.sends ? sent : marker)+"7"; received=false
+            tap(38,37); tap(54,37)
+            wait(0.8)
+            print("MATRIX clip=\(policy.rawValue) inbound=\(inbound) outboundMatchesPolicy=\(received)")
+            XCTAssertTrue(received)
+        }
+    }
+
     private struct Attempt: Encodable {
         let timing: DesktopConnectionTiming
         let presentedMS: Int?
