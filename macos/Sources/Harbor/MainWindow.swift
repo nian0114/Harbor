@@ -917,9 +917,9 @@ final class MainWindow: NSWindow, NSWindowDelegate {
                 term.session?.applyTerminalPreferences()
                 // 尺寸变化 resize 自己的 session（多 pane 各管各）
                 term.onSizeChange = { [weak term] r, c in
-                    term?.session.map {
-                        hb_session_resize($0.sess, Int32(r), Int32(c))
-                    }
+                    // A queued layout can outlive the underlying PTY.
+                    guard let session = term?.session?.sess else { return }
+                    hb_session_resize(session, Int32(r), Int32(c))
                 }
             }
         }
