@@ -58,7 +58,7 @@ final class RemoteAppLiveTests: XCTestCase {
         XCTAssertEqual(Set(json.keys),["errorCode","elapsedMS"])
     }
 
-    private func openSession(alias:String, secret:UnsafePointer<CChar>) throws -> RdSession {
+    private func openSession(alias:String, secret:UnsafePointer<CChar>, depth:Int32 = 32) throws -> RdSession {
         let env = ProcessInfo.processInfo.environment
         let host = try XCTUnwrap(env["HARBOR_RDP_TEST_HOST"])
         let user = try XCTUnwrap(env["HARBOR_RDP_TEST_USER"])
@@ -69,13 +69,51 @@ final class RemoteAppLiveTests: XCTestCase {
                 var opts = hb_rd_opts()
                 opts.proto = HB_RD_RDP; opts.host = address; opts.user = account; opts.port = 3389
                 opts.cert_fp = fingerprint; opts.noninteractive = true; opts.connect_timeout_s = 12
-                opts.width = 1600; opts.height = 1000; opts.color_depth = 32; opts.quality = HB_RD_Q_HIGH
-                opts.clipboard = HB_RD_CLIP_NONE; opts.remote_app_local_move = true; opts.remote_app = program
-                opts.remote_app_avc420 = env["HARBOR_RAIL_AVC420"] == "1"
+                opts.width = 1600; opts.height = 1000; opts.color_depth = depth; opts.quality = HB_RD_Q_HIGH
+                opts.clipboard = HB_RD_CLIP_NONE; opts.remote_app_local_move = !alias.isEmpty; opts.remote_app = alias.isEmpty ? nil : program
+                opts.remote_app_avc420 = !alias.isEmpty && env["HARBOR_RAIL_AVC420"] == "1"
                 opts.password = secret
                 return RdSession(opts:&opts)
             }
         } } }
+    }
+
+    func testDesktopNegotiation() throws {
+        guard ProcessInfo.processInfo.environment["HARBOR_RDP_MATRIX"] == "1" else {
+            throw XCTSkip("Requires a Windows desktop fixture")
+        }
+        let password = try XCTUnwrap(getpass("Test password: "))
+        defer { memset(password,0,strlen(password)) }
+        for depth:Int32 in [32,16,24] {
+            let desktop = try openSession(alias:"",secret:UnsafePointer(password),depth:depth)
+            defer { desktop.onEvent=nil; desktop.stopSource(); desktop.close(); desktop.free_() }
+            _ = try XCTUnwrap(desktop.rd)
+            var actual:Int32 = 0, connections = 0, frames = 0
+            desktop.onEvent = { e in
+                if e.type == HB_RD_EV_CONNECTED { connections += 1 }
+                if e.type == HB_RD_EV_COLOR_DEPTH { actual=e.code }
+                if e.type == HB_RD_EV_FRAME { frames += 1 }
+                if e.type == HB_RD_EV_ERROR { XCTFail("RDP error \(e.code)") }
+            }
+            for (w,h) in [(1600,1000),(1280,800),(1440,900)] {
+                let start=frames
+                if start>0 { desktop.requestSize(w,h) }
+                let until=Date(timeIntervalSinceNow:16)
+                var seen=false
+                while Date()<until && !desktop.exited {
+                    RunLoop.main.run(until:Date(timeIntervalSinceNow:0.05))
+                    if frames>start,let buffer=desktop.lockFb() {
+                        seen=buffer.w==w && buffer.h==h
+                        desktop.unlockFb()
+                        if seen { break }
+                    }
+                }
+                print("MATRIX depth=\(depth) actual=\(actual) size=\(w)x\(h) frames=\(frames) matched=\(seen)")
+                XCTAssertTrue(seen)
+                XCTAssertEqual(connections,1)
+                XCTAssertTrue(actual==depth || actual==32)
+            }
+        }
     }
 
     private struct Attempt: Encodable {
