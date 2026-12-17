@@ -9,6 +9,7 @@
 #include "team_priv.h"
 
 #include <sodium.h>
+#include "locked_json.h"
 #include <string.h>
 #include <stdio.h>
 
@@ -67,23 +68,23 @@ static cJSON *secret_to_json(const uint8_t *pt, size_t n)
         char *name;
         off += 2;
         if (off + nl + 4 > n || !nl) { cJSON_Delete(j); return NULL; }
-        name = malloc((size_t)nl + 1);
+        name = hb_json_alloc((size_t)nl + 1);
         if (!name) { cJSON_Delete(j); return NULL; }
         memcpy(name, pt + off, nl);
         name[nl] = 0;
         off += nl;
         vl = le32(pt + off);
         off += 4;
-        if (off + vl > n) { free(name); cJSON_Delete(j); return NULL; }
+        if (off + vl > n) {  cJSON_Delete(j); return NULL; }
         {
-            char *val = malloc((size_t)vl + 1);
-            if (!val) { free(name); cJSON_Delete(j); return NULL; }
+            char *val = hb_json_alloc((size_t)vl + 1);
+            if (!val) {  cJSON_Delete(j); return NULL; }
             memcpy(val, pt + off, vl);
             val[vl] = 0;
             cJSON_AddStringToObject(j, name, val);
-            free(val);
+
         }
-        free(name);
+
         off += vl;
     }
     return j;
@@ -97,7 +98,8 @@ hb_err hb_backup_export(hb_vault *v, const char *password,
     uint8_t *padded = NULL, *file = NULL;
     size_t plen_sz = 0;
     size_t json_len, file_len;
-    uint8_t key[32];
+    HB_LOCKED(key, 32);
+    if (!key) return HB_ERR_NOMEM;
     hb_err e = HB_ERR_NOMEM;
     size_t ti;
 
@@ -106,15 +108,20 @@ hb_err hb_backup_export(hb_vault *v, const char *password,
     *out = NULL;
     *out_len = 0;
 
+    HB_JSON_POOL(pool);
+    hb_json_begin(&pool);
     root = cJSON_CreateObject();
     objs = cJSON_CreateArray();
+    hb_json_end();
     if (!root || !objs)
         goto out;
+    hb_json_begin(&pool);
     cJSON_AddStringToObject(root, "format", "harbor-backup");
     cJSON_AddNumberToObject(root, "version", 1);
     cJSON_AddNumberToObject(root, "created", (double)hb_now_ms());
     cJSON_AddStringToObject(root, "device", hb_vault_device_id(v));
     cJSON_AddItemToObject(root, "objects", objs);
+    hb_json_end();
 
     for (ti = 0; ti < (sizeof(BK_TYPES)/sizeof(BK_TYPES[0])); ti++) {
         hb_obj **list = NULL;
@@ -134,8 +141,11 @@ hb_err hb_backup_export(hb_vault *v, const char *password,
             /* A team reference is not an independent personal credential.
              * Back up its account-bound access record exactly once instead. */
             if(!strncmp(hb_obj_id(list[i]),"team:",5))continue;
+            hb_json_begin(&pool);
             cJSON *ent = cJSON_CreateObject();
+            hb_json_end();
             if (!ent) { hb_obj_list_free(list, n); goto out; }
+            hb_json_begin(&pool);
             cJSON_AddStringToObject(ent, "id", hb_obj_id(list[i]));
             cJSON_AddStringToObject(ent, "type", BK_TYPES[ti]);
             {
@@ -143,10 +153,17 @@ hb_err hb_backup_export(hb_vault *v, const char *password,
                 if (d) cJSON_AddItemToObject(ent, "data", d);
             }
             {
+                hb_json_end();
                 uint8_t *spt = NULL;
                 size_t sn = 0;
-                if (hb__vault_secret_map(v, hb_obj_id(list[i]),
-                                         &spt, &sn) == HB_OK && spt) {
+                hb_err se = hb__vault_secret_map(v, hb_obj_id(list[i]), &spt, &sn);
+                if (se != HB_OK && se != HB_ERR_NOT_FOUND) {
+                    hb_obj_list_free(list, n);
+                    e = se;
+                    goto out;
+                }
+                if (spt) {
+                    hb_json_begin(&pool);
                     cJSON *sj = secret_to_json(spt, sn);
                     sodium_memzero(spt, sn);
                     sodium_free(spt);
@@ -154,6 +171,8 @@ hb_err hb_backup_export(hb_vault *v, const char *password,
                         cJSON_AddItemToObject(ent, "secret", sj);
                     else
                         cJSON_Delete(sj);
+                    hb_json_end();
+                    if (!sj || pool.failed) { hb_obj_list_free(list, n); goto out; }
                 }
             }
             cJSON_AddItemToArray(objs, ent);
@@ -161,8 +180,10 @@ hb_err hb_backup_export(hb_vault *v, const char *password,
         hb_obj_list_free(list, n);
     }
 
+    hb_json_begin(&pool);
     json = cJSON_PrintUnformatted(root);
-    if (!json)
+    hb_json_end();
+    if (!json || pool.failed)
         goto out;
     json_len = strlen(json);
 
@@ -170,7 +191,7 @@ hb_err hb_backup_export(hb_vault *v, const char *password,
     file_len = BK_HDR + BK_NONCE + json_len + BK_PAD +
                crypto_aead_xchacha20poly1305_ietf_ABYTES;
     file = malloc(file_len);
-    padded = sodium_malloc(json_len + BK_PAD);
+    padded = hb_locked_alloc(json_len + BK_PAD);
     if (!file || !padded)
         goto out;
     memcpy(file, BK_MAGIC, 4);
@@ -203,11 +224,10 @@ hb_err hb_backup_export(hb_vault *v, const char *password,
     e = HB_OK;
 
 out:
-    sodium_memzero(key, sizeof key);
+    sodium_memzero(key, 32);
     if (padded) { sodium_memzero(padded, plen_sz); sodium_free(padded); }
     free(file);
-    free(json);
-    cJSON_Delete(root);
+
     return e;
 }
 
@@ -216,7 +236,8 @@ out:
 static hb_err open_backup(const uint8_t *data, size_t len,
                           const char *password, uint8_t **pt, size_t *pt_n)
 {
-    uint8_t key[32];
+    HB_LOCKED(key, 32);
+    if (!key) return HB_ERR_NOMEM;
     uint8_t *dec = NULL;
     unsigned long long dn = 0;
     size_t un = 0;
@@ -239,9 +260,9 @@ static hb_err open_backup(const uint8_t *data, size_t len,
     if (hb_sync_pwhash(password, data + 14, ops, mem, key) != HB_OK)
         return HB_ERR_CRYPTO;
 
-    dec = sodium_malloc(len - BK_HDR - BK_NONCE);
+    dec = hb_locked_alloc(len - BK_HDR - BK_NONCE);
     if (!dec) {
-        sodium_memzero(key, sizeof key);
+        sodium_memzero(key, 32);
         return HB_ERR_NOMEM;
     }
     if (crypto_aead_xchacha20poly1305_ietf_decrypt(
@@ -258,7 +279,7 @@ static hb_err open_backup(const uint8_t *data, size_t len,
         sodium_memzero(dec, len - BK_HDR - BK_NONCE);
         sodium_free(dec);
     }
-    sodium_memzero(key, sizeof key);
+    sodium_memzero(key, 32);
     return e;
 }
 
@@ -271,13 +292,6 @@ typedef struct {
     cJSON  *secret;   /* 可为 NULL */
 } bk_ent;
 
-static void bk_ent_free(bk_ent *e)
-{
-    free(e->id);
-    free(e->type);
-    cJSON_Delete(e->data);
-    cJSON_Delete(e->secret);
-}
 
 static bool type_ok(const char *t)
 {
@@ -288,7 +302,7 @@ static bool type_ok(const char *t)
 }
 
 static hb_err parse_backup(hb_vault *vault,const uint8_t *pt, size_t n,
-                           bk_ent **ents, size_t *cnt)
+                           bk_ent **ents, size_t *cnt, hb_json_pool *pool)
 {
     cJSON *root, *arr, *it;
     bk_ent *list = NULL;
@@ -297,15 +311,10 @@ static hb_err parse_backup(hb_vault *vault,const uint8_t *pt, size_t n,
 
     *ents = NULL;
     *cnt = 0;
-    {
-        char *tmp = malloc(n + 1);
-        if (!tmp) return HB_ERR_NOMEM;
-        memcpy(tmp, pt, n);
-        tmp[n] = 0;
-        root = cJSON_Parse(tmp);
-        sodium_memzero(tmp, n + 1);
-        free(tmp);
-    }
+    hb_json_begin(pool);
+    root = cJSON_ParseWithLength((const char *)pt, n);
+    hb_json_end();
+    if (pool->failed) return HB_ERR_NOMEM;
     if (!root)
         return HB_ERR_INVALID;
     arr = cJSON_GetObjectItem(root, "objects");
@@ -328,27 +337,13 @@ static hb_err parse_backup(hb_vault *vault,const uint8_t *pt, size_t n,
         ne = realloc(list, (used + 1) * sizeof *ne);
         if (!ne) { e = HB_ERR_NOMEM; goto out; }
         list = ne;
-        list[used].id = strdup(id->valuestring);
-        list[used].type = strdup(ty->valuestring);
-        list[used].data = da ? cJSON_Duplicate(da, 1) : cJSON_CreateObject();
-        list[used].secret = se ? cJSON_Duplicate(se, 1) : NULL;
-        if (!list[used].id || !list[used].type || !list[used].data ||
-            (se && !list[used].secret)) {
-            bk_ent_free(&list[used]);
-            e = HB_ERR_NOMEM;
-            goto out;
-        }
-        used++;
+        list[used++] = (bk_ent){id->valuestring, ty->valuestring, da, se};
     }
     *ents = list;
     *cnt = used;
     e = HB_OK;
 out:
-    if (e != HB_OK)
-        while (used)
-            bk_ent_free(&list[--used]);
-    free(e == HB_OK ? NULL : list);
-    cJSON_Delete(root);
+    if (e != HB_OK) free(list);
     return e;
 }
 
@@ -358,20 +353,19 @@ hb_err hb_backup_preview(const uint8_t *data, size_t len,
     uint8_t *pt = NULL;
     size_t n = 0;
     bk_ent *ents = NULL;
-    size_t cnt = 0, i;
+    size_t cnt = 0;
     hb_err e;
 
     if (!stat) return HB_ERR_INVALID;
     memset(stat, 0, sizeof *stat);
     e = open_backup(data, len, password, &pt, &n);
     if (e != HB_OK) return e;
-    e = parse_backup(NULL,pt, n, &ents, &cnt);
+    HB_JSON_POOL(pool);
+    e = parse_backup(NULL,pt, n, &ents, &cnt, &pool);
     sodium_memzero(pt, n);
     sodium_free(pt);
     if (e != HB_OK) return e;
     stat->total = cnt;
-    for (i = 0; i < cnt; i++)
-        bk_ent_free(&ents[i]);
     free(ents);
     return HB_OK;
 }
@@ -420,7 +414,8 @@ hb_err hb_backup_import(hb_vault *v, const uint8_t *data, size_t len,
     memset(stat, 0, sizeof *stat);
     e = open_backup(data, len, password, &pt, &n);
     if (e != HB_OK) return e;
-    e = parse_backup(v,pt, n, &ents, &cnt);   /* 先全量校验 */
+    HB_JSON_POOL(pool);
+    e = parse_backup(v,pt, n, &ents, &cnt, &pool);   /* 先全量校验 */
     sodium_memzero(pt, n);
     sodium_free(pt);
     if (e != HB_OK) return e;
@@ -448,8 +443,6 @@ hb_err hb_backup_import(hb_vault *v, const uint8_t *data, size_t len,
         for (i = 0; i < cnt; i++) hb_obj_free(items[i].object);
         free(items);
     }
-    for (i = 0; i < cnt; i++)
-        bk_ent_free(&ents[i]);
     free(ents);
     return e;
 }
