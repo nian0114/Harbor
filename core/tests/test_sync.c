@@ -580,6 +580,21 @@ static void t_merge_cases(void)
     size_t bn;
 
     mv_setup();
+    {
+        size_t size = 0;
+        uint8_t *legacy = craft_blob("legacy-pin", "host",
+            "{\"name\":\"ordinary\",\"rdp_cert_fp\":\"other-device\","
+            "\"_fv\":{\"rdp_cert_fp\":[\"old\",1],\"name\":[\"old\",1]}}",
+            "{\"old\":1}", false, 1, NULL, &size);
+        CHECK(legacy != NULL);
+        if (legacy) {
+            pull_blob("legacy-pin", "host", legacy, size);
+            char *data = row_data(m_v, "legacy-pin");
+            CHECK(data && strstr(data, "ordinary"));
+            CHECK(data && !strstr(data, "rdp_cert_fp"));
+            free(data);
+        }
+    }
 
     /* 本地 L：host {name:"A", port:22} */
     o = hb_obj_new_with_id("host", id);
