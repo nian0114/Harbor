@@ -708,6 +708,11 @@ static void share_ws_connected(SoupServer *server, SoupServerMessage *msg,
     soup_websocket_connection_set_keepalive_interval(conn, SH_PING_S);
     soup_websocket_connection_set_max_incoming_payload_size(conn,
                                                             SH_FRAME_MAX);
+#if SOUP_CHECK_VERSION(3, 8, 0)
+    /* libsoup ≥ 3.8 另有总消息上限（默认小于协议 4 MiB 帧上限）。 */
+    soup_websocket_connection_set_max_total_message_size(conn,
+                                                         SH_FRAME_MAX);
+#endif
     g_signal_connect(conn, "message", G_CALLBACK(on_sh_msg), p);
     g_signal_connect(conn, "closed", G_CALLBACK(on_sh_closed), p);
     g_signal_connect(conn, "error", G_CALLBACK(on_sh_error), p);

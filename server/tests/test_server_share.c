@@ -389,6 +389,10 @@ static Ws *ws_open(const char *rel, const char *token)
         /* 协议帧可达 4 MiB；libsoup 默认入站上限会断大包 */
         soup_websocket_connection_set_max_incoming_payload_size(
             w->conn, (gsize)8 << 20);
+#if SOUP_CHECK_VERSION(3, 8, 0)
+        soup_websocket_connection_set_max_total_message_size(
+            w->conn, (gsize)8 << 20);
+#endif
         g_signal_connect(w->conn, "message", G_CALLBACK(ws_on_msg), w);
         g_signal_connect(w->conn, "closed", G_CALLBACK(ws_on_closed), w);
     }
