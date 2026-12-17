@@ -1195,6 +1195,53 @@ hb_err hb_vault_set_secret(hb_vault *v, const char *id, const char *field,
     return e;
 }
 
+hb_err hb__vault_restore(hb_vault *v, hb_restore_item *items, size_t count,
+                         size_t *overwritten)
+{
+    uint64_t counter = v->counter;
+    size_t existing = 0;
+    hb_err e = txn_begin(v);
+    if (e != HB_OK) return e;
+    for (size_t i = 0; i < count && e == HB_OK; i++) {
+        hb_obj *o = items[i].object, *old = NULL;
+        const cJSON *field;
+        bool team = !strcmp(o->type, "team_access");
+        if (!team && !strncmp(o->id, "team:", 5)) {
+            e = HB_ERR_INVALID;
+            break;
+        }
+        e = load_obj(v, o->id, &old);
+        if (e == HB_OK) {
+            existing++;
+            if (strcmp(old->type, o->type)) e = HB_ERR_INVALID;
+            else if (old->tombstone) e = set_tombstone(v, o->id, 0);
+            hb_obj_free(old);
+        } else if (e == HB_ERR_NOT_FOUND) e = HB_OK;
+        if (e != HB_OK) break;
+        e = put_locked(v, o, NULL);
+        if (e != HB_OK) break;
+        cJSON_ArrayForEach(field, items[i].secret) {
+            if (!field->string || !cJSON_IsString(field) ||
+                (team && strcmp(field->string, "state"))) {
+                e = HB_ERR_INVALID;
+                break;
+            }
+            e = set_secret_locked(v, o->id, field->string, field->valuestring, NULL);
+            if (e != HB_OK) break;
+        }
+    }
+    if (e == HB_OK) e = txn_commit(v);
+    if (e != HB_OK) {
+        txn_rollback(v);
+        v->counter = counter;
+        return e;
+    }
+    *overwritten = existing;
+    for (size_t i = 0; i < count; i++)
+        notify(v, items[i].object->type, items[i].object->id);
+    return HB_OK;
+}
+
 hb_err hb__vault_team_store(hb_vault *v,const hb_obj *object,const char *state,const char *guard_json,bool restore)
 {
     if(!v||!object||strcmp(object->type,"team_access")||!state)return HB_ERR_INVALID;
