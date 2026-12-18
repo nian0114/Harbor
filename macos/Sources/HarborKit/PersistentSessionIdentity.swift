@@ -38,6 +38,11 @@ public struct PersistentSessionIdentity {
         target = identity
     }
     public mutating func didAttach() { create = false; takeover = false }
+    public mutating func resume(_ value: String) -> Bool {
+        // Only the original controller can replace a stale bridge without takeover.
+        if id == value && !create && !takeover { return true }
+        return select(value, takeControl: false)
+    }
     public mutating func select(_ value: String, takeControl: Bool) -> Bool {
         guard Self.valid(value) else { return false }
         id = value; controller = UUID().uuidString.lowercased(); create = false; takeover = takeControl

@@ -2,6 +2,19 @@ import XCTest
 @testable import HarborKit
 
 final class PersistentSessionIdentityTests: XCTestCase {
+    func testResumeKeepsControllerOnlyForOriginalTab() {
+        var original = PersistentSessionIdentity()
+        original.didAttach()
+        let id = original.id, token = original.controller
+        XCTAssertTrue(original.resume(id))
+        XCTAssertTrue(original.controller == token)
+        var restored = PersistentSessionIdentity()
+        XCTAssertTrue(restored.resume(id))
+        XCTAssertTrue(restored.controller != token)
+        XCTAssertFalse(restored.create)
+        XCTAssertFalse(restored.takeover)
+    }
+
     func testRestoreReferenceHashesAllTargetFieldsAndRejectsMalformedMetadata() throws {
         let endpoint = String(repeating:"a",count:64),target = "host\u{0}22\u{0}alice"
         let reference = PersistentSessionReference(id:"original-id",targetIdentity:target,endpoint:endpoint)

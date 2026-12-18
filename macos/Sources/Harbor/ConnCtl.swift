@@ -428,7 +428,7 @@ final class ConnCtl {
         persistentEnabled = mode == .shell && !forceStandard && hb_obj_get_str(h,"session_mode").str == "persistent"
         if let reference = persistentReference {
             guard persistentEnabled,reference.matches(inputTargetIdentity),
-                  persistentIdentity.select(reference.id,takeControl:false) else {
+                  persistentIdentity.resume(reference.id) else {
                 logFinish("error","restored persistent target changed")
                 delegate?.connFailed(self,code:Int(HB_SSH_ERR_PERSISTENT.rawValue),
                     title:L("持久会话不可用；可选择以标准 SSH 新建连接"),details:"RESTORE_TARGET_CHANGED")
