@@ -2578,8 +2578,11 @@ msgid "生成或导入一个私钥用于主机认证"
 msgstr "Generate or import a private key for host auth"
 
 #: linux/src/hb-keychain-view.c:1739
-msgid "未检测到系统密钥环，数据密钥保存在本机 0600 文件中"
-msgstr "No system keyring found — the data key is kept in a local 0600 file"
+msgid "数据密钥保存在用户目录（0700）中的 vault.key（0600），仅靠系统用户权限保护。同时复制数据库和密钥文件即可解密凭据。"
+msgstr "The data key is stored in vault.key (0600) in a private directory (0700). Only OS user permissions protect it. Anyone with copies of both the database and the key file can decrypt the credentials."
+
+msgid "数据密钥由系统密钥环（Secret Service）保护。"
+msgstr "The system keyring (Secret Service) protects the data key."
 
 #: linux/src/hb-keychain-view.c:1744
 msgid ""

@@ -1189,8 +1189,9 @@ static void hb_settings_view_init(HbSettingsView *v)
         gtk_widget_add_css_class(hint, "hintbox");
         gtk_widget_add_css_class(hint, "plain");
         gtk_box_append(GTK_BOX(hint), hb_icon_new("info", 14));
-        txt = gtk_label_new(
-            _("设置保存在本机保险库；账号同步上线后随 E2EE 同步到其它设备。"));
+        txt = gtk_label_new(hb_store_dek_fallback(v->store)
+            ? _("数据密钥保存在用户目录（0700）中的 vault.key（0600），仅靠系统用户权限保护。同时复制数据库和密钥文件即可解密凭据。")
+            : _("数据密钥由系统密钥环（Secret Service）保护。"));
         gtk_label_set_wrap(GTK_LABEL(txt), TRUE);
         gtk_label_set_xalign(GTK_LABEL(txt), 0);
         gtk_box_append(GTK_BOX(hint), txt);

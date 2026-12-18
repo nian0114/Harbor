@@ -1209,7 +1209,10 @@ static void hb_application_startup(GApplication *app)
 
     G_APPLICATION_CLASS(hb_application_parent_class)->startup(app);
 
-    hb_store_default();          /* vault 打开 + 首次播种 */
+    if (!hb_store_vault(hb_store_default())) {
+        g_application_quit(app);
+        return;
+    }
     apply_language_setting();    /* 必须在首个 UI 字符串渲染之前 */
     hb_notify_default();
     hb_ssh_agent_start_configured();
@@ -1507,6 +1510,7 @@ static void on_quick_connect(GtkWidget *hv, const char *text, gpointer ud)
 
 static void hb_application_activate(GApplication *app)
 {
+    if (!hb_store_vault(hb_store_default())) return;
     HbWindow *win;
     GtkWidget *vp;
     GtkWindow *cur = gtk_application_get_active_window(

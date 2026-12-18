@@ -1757,7 +1757,7 @@ GtkWidget *hb_keychain_view_new(HbStore *st)
         gtk_widget_add_css_class(hint, "hintbox");
         gtk_widget_add_css_class(hint, "amber");
         hl = gtk_label_new(
-            _("未检测到系统密钥环，数据密钥保存在本机 0600 文件中"));
+            _("数据密钥保存在用户目录（0700）中的 vault.key（0600），仅靠系统用户权限保护。同时复制数据库和密钥文件即可解密凭据。"));
     } else {
         gtk_widget_add_css_class(hint, "hintbox");
         gtk_widget_add_css_class(hint, "plain");
