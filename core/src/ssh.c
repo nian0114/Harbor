@@ -1768,6 +1768,9 @@ static int target_shell(hb_ssh *h, hop *hp, int64_t dl)
         h->ka_next = hb_now_ms() + (int64_t)h->keepalive_s * 1000;
         h->ka_last_in = hb_now_ms();
     }
+    /* Startup success and prompt can share a socket read. libssh2 may
+     * still have undecoded bytes outside the channel packet queue. */
+    h->shell_initial_read = true;
     if(!h->persistent)hb__session_emit(h->s, HB_SESS_EV_CONNECTED, hp->mark, 0, NULL, NULL);
     return 0;
 }
@@ -1849,6 +1852,7 @@ ssize_t hb__ssh_stream_read(void *ctx, char *buf, size_t len)
         errno = EAGAIN;
         return -1;
     }
+    h->shell_initial_read = false;
     n = libssh2_channel_read(hp->chan, buf, len);
     shell_note(h, STX_RD);
     if (n == LIBSSH2_ERROR_EAGAIN && !h->persistent) {
@@ -2037,7 +2041,8 @@ static bool shell_buffered(void *ctx)
     hb_ssh *h = ctx;
     LIBSSH2_CHANNEL *ch = hb__ssh_target(h)->chan;
     return ch && shell_try(h, STX_RD) &&
-           (libssh2_poll_channel_read(ch, 0) || libssh2_poll_channel_read(ch, 1));
+           (h->shell_initial_read || libssh2_poll_channel_read(ch, 0) ||
+            libssh2_poll_channel_read(ch, 1));
 }
 
 int hb__ssh_stream_tick(void *ctx)
