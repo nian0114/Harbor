@@ -515,7 +515,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     }
     @objc private func hostRecordsChanged(_ notification: Notification) {
         guard notification.userInfo?["type"] as? String == "host" else { return }
-        selectView.reload()
+        selectView.invalidateHosts()
     }
 
     // ---------- conn（prototype sftpConnectPanel） ----------
