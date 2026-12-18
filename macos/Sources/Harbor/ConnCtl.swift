@@ -853,11 +853,19 @@ final class ConnCtl {
             || code == Int32(HB_SSH_ERR_PERSISTENT.rawValue)
         // Finalize this failed attempt before retry/EXIT can relabel it as OK.
         logFinish(hb_ssh_err_name(code).str, msg)
-        if wasConnected && !credErr {
-            delegate?.connDisconnected(self)
+        // start() resets wasConnected for each handshake. Keep the existing
+        // shell recovery active across transient failures of later attempts.
+        let retryingShell = mode == .shell && retryCount > 0 && [
+            HB_SSH_ERR_RESOLVE, HB_SSH_ERR_REFUSED, HB_SSH_ERR_UNREACHABLE,
+            HB_SSH_ERR_TIMEOUT, HB_SSH_ERR_HANDSHAKE, HB_SSH_ERR_DISCONNECTED,
+            HB_SSH_ERR_CHANNEL
+        ].contains { Int32($0.rawValue) == code }
+        if (wasConnected && !credErr) || retryingShell {
+            if wasConnected { delegate?.connDisconnected(self) }
             scheduleReconnect()
             return
         }
+        retryCount = 0
         /* linux SIG_FAILED(code, ev->text, ev->text2)：title = 核心
          * 面向用户的中文消息（远程拒绝含 AllowTcpForwarding/GatewayPorts
          * 说明）；details = text2（libssh2 原始诊断）。 */
