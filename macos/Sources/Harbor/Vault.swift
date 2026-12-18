@@ -6,6 +6,23 @@ import HarborKit
 
 /// 数据目录 + vault + DEK（普通设备本地 Keychain；兼容旧硬件包装及文件密钥）。
 final class Vault {
+    // Main-thread imports write synchronously. Post one host invalidation
+    // per turn, retaining the ID only when all writes concern the same host.
+    private static var pendingHostID: String?
+    private static func enqueueHostChange(_ id: String) {
+        if let pendingHostID {
+            if pendingHostID != id { self.pendingHostID = "" }
+            return
+        }
+        pendingHostID = id
+        DispatchQueue.main.async {
+            guard let changed = pendingHostID else { return }
+            pendingHostID = nil
+            NotificationCenter.default.post(name: .hbVaultChanged, object: nil,
+                                            userInfo: ["type": "host", "id": changed])
+        }
+    }
+
     static let shared = Vault()
     let dataDir: URL
     private(set) var vault: OpaquePointer?
@@ -49,6 +66,10 @@ final class Vault {
             hb_vault_set_change_cb(v, { _, tp, idp, _ in
                 let t = tp.map { String(cString: $0) } ?? ""
                 let i = idp.map { String(cString: $0) } ?? ""
+                if t == "host", Thread.isMainThread {
+                    Vault.enqueueHostChange(i)
+                    return
+                }
                 DispatchQueue.main.async {
                     NotificationCenter.default.post(
                         name: .hbVaultChanged, object: nil,
