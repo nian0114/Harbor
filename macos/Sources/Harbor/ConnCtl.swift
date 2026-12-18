@@ -88,11 +88,8 @@ final class ConnCtl {
     func newPersistentSession() { persistentReference=nil;forceStandard=false;persistentOperation=HB_PERSIST_ATTACH; persistentIdentity.newSession() }
 
 
-    // 待“记住”的凭据
-    private var pendKeyId: String?
+    private weak var secretModal: HModal?
     private var hopIds: [String?] = []
-    private var promptField: NSSecureTextField?
-    private var rememberSw: VSwitch?
 
     // 借给 hb_ssh_opts 的分配：secrets 用完 wipe+free；allocs 仅 free
     private var secrets: [UnsafeMutablePointer<CChar>] = []
@@ -734,40 +731,45 @@ final class ConnCtl {
         }
         teamCredential = teamCredential || targetId?.hasPrefix("team:") == true
         if teamCredential { mayRemember=false }
-        pendKeyId = isPass && promptKind == "passphrase" && mayRemember ? targetId : nil
         let title = ev.pointee.text.str.isEmpty ? "Password:" : ev.pointee.text.str
-        if let inlineSecret, let session = sess {
-            let generation = attempt
-            var answered = false
-            let metadata = ev.pointee.extra.str.split(separator:":",maxSplits:1)
-            let kind = metadata.first.map(String.init) ?? "challenge"
-            let number = metadata.count == 2 ? Int(metadata[1]) ?? 1 : 1
-            var challenge = SecretChallenge(passphrase:isPass,target:idx == hopIds.count-1,
-                               password:kind == "password",title:title,attempt:number,identitySelection:kind == "identity")
-            if let targetId = pendKeyId {
-                challenge.remember = { [weak self, weak session] value in
-                    guard let self, let session, !self.stopped, self.attempt == generation,
-                          self.sess === session, !answered, let vault = self.v.vault,
-                          let object = self.v.get(targetId) else { return false }
-                    defer { hb_obj_free(object) }
-                    guard !hb_obj_tombstone(object) else { return false }
-                    return hb_vault_set_secret(vault,targetId,"passphrase",value) == HB_OK
-                }
-            }
-            inlineSecret(challenge) { [weak self, weak session] value in
+        guard let session = sess else { return }
+        let generation = attempt
+        var answered = false
+        let metadata = ev.pointee.extra.str.split(separator:":",maxSplits:1)
+        let kind = metadata.first.map(String.init) ?? "challenge"
+        let number = metadata.count == 2 ? Int(metadata[1]) ?? 1 : 1
+        var challenge = SecretChallenge(passphrase:isPass,target:idx == hopIds.count-1,
+                           password:kind == "password",title:title,attempt:number,identitySelection:kind == "identity")
+        if isPass, promptKind == "passphrase", mayRemember, let targetId {
+            challenge.remember = { [weak self, weak session] value in
                 guard let self, let session, !self.stopped, self.attempt == generation,
-                      self.sess === session, !answered else { return }
-                answered = true; self.awaitingReply = false
-                let secret = value.flatMap { hb_secret_strdup($0) }
-                hb_session_prompt_reply(session.sess,secret)
-                if let secret { hb_secret_free(secret) }
-                self.pendKeyId = nil
-                if value == nil { self.logFinish("cancelled","prompt cancelled") }
+                      self.sess === session, !answered, let vault = self.v.vault,
+                      let object = self.v.get(targetId) else { return false }
+                defer { hb_obj_free(object) }
+                guard !hb_obj_tombstone(object) else { return false }
+                return hb_vault_set_secret(vault,targetId,"passphrase",value) == HB_OK
             }
-            return
         }
-        let m = HModal(title: title, icon: "key", width: 440)
+        let reply: (String?) -> Void = { [weak self, weak session] value in
+            guard let self, let session, !self.stopped, self.attempt == generation,
+                  self.sess === session, !answered else { return }
+            answered = true; self.awaitingReply = false
+            let secret = value.flatMap { hb_secret_strdup($0) }
+            hb_session_prompt_reply(session.sess,secret)
+            if let secret { hb_secret_free(secret) }
+            if value == nil { self.logFinish("cancelled","prompt cancelled") }
+        }
+        if let inlineSecret {
+            inlineSecret(challenge, reply)
+        } else {
+            secretModal = Self.presentSecret(challenge, pin: promptKind == "security-key-pin",
+                                             in: window, reply: reply)
+        }
+    }
 
+    static func presentSecret(_ challenge: SecretChallenge, pin: Bool, in window: NSWindow?,
+                              reply: @escaping (String?) -> Void) -> HModal {
+        let m = HModal(title: challenge.title, icon: "key", width: 440)
         let f = NSSecureTextField()
         f.isBordered = false
         f.drawsBackground = false
@@ -777,47 +779,38 @@ final class ConnCtl {
         f.translatesAutoresizingMaskIntoConstraints = false
         f.setAccessibilityIdentifier("prompt-secret")
         let box = formField(f)
-        m.addBody(formLabeledGroup(promptKind == "security-key-pin" ? L("安全密钥 PIN") : isPass ? L("私钥口令") : L("密码"), input: box))
+        m.addBody(formLabeledGroup(pin ? L("安全密钥 PIN") : challenge.passphrase ? L("私钥口令") : L("密码"), input: box))
 
-        let remRow = NSStackView()
-        remRow.orientation = .horizontal; remRow.spacing = 8; remRow.alignment = .centerY
-        let remLbl = NSTextField(labelWithString: L("记住（加密）"))
-        remLbl.font = .systemFont(ofSize: 13); remLbl.hbText = "text"
-        let rem = VSwitch(frame: .zero)
-        rem.isEnabled = pendKeyId != nil
-        if teamCredential { rem.toolTip=L("团队凭据仅可在团队库中更新") }
-        rem.setAccessibilityIdentifier("prompt-remember")
-        rem.translatesAutoresizingMaskIntoConstraints = false
-        rem.widthAnchor.constraint(equalToConstant: 38).isActive = true
-        rem.heightAnchor.constraint(equalToConstant: 22).isActive = true
-        remRow.addArrangedSubview(remLbl)
-        remRow.addArrangedSubview(NSView())
-        remRow.addArrangedSubview(rem)
-        if rem.isEnabled { m.addBody(remRow) }
+        if challenge.passphrase, !pin, let save = challenge.remember {
+            let rem = VSwitch(frame: .zero)
+            rem.setAccessibilityIdentifier("prompt-remember")
+            rem.translatesAutoresizingMaskIntoConstraints = false
+            rem.widthAnchor.constraint(equalToConstant: 38).isActive = true
+            rem.heightAnchor.constraint(equalToConstant: 22).isActive = true
+            let label = NSTextField(labelWithString: L("记住（加密）"))
+            label.font = .systemFont(ofSize: 13); label.hbText = "text"
+            let row = NSStackView(views: [label, NSView(), rem])
+            row.orientation = .horizontal; row.spacing = 8; row.alignment = .centerY
+            m.addBody(row)
+            let error = vWrappedLabel(L("无法保存私钥口令，请重试"), font: .systemFont(ofSize: 12), token: "red")
+            error.isHidden = true
+            m.addBody(error)
+            m.permitsDismissal = { [weak m] accepting in
+                guard accepting, rem.isOn, !save(f.stringValue) else { return true }
+                error.isHidden = false
+                m?.refitToContent()
+                return false
+            }
+        }
 
         m.addFootBtn(L("取消"), style: .gray, accept: false)
         m.addFootBtn(L("确定"), style: .primary, accept: true)
-        promptField = f; rememberSw = rem
-        m.present(kind: "prompt", in: window) { [weak self] ok in
-            guard let self, let s = self.sess?.sess else { return }
-            self.awaitingReply = false
-            let secStr = self.promptField?.stringValue ?? ""
-            self.promptField?.stringValue = ""     // 清空对话框中的明文
-            let remember = self.rememberSw?.isEnabled == true && self.rememberSw?.isOn == true
-            self.promptField = nil; self.rememberSw = nil
-            if ok {
-                let buf = secStr.withCString { strdup($0) }
-                hb_session_prompt_reply(s, buf)
-                if let buf { memset(buf, 0, strlen(buf)); free(buf) }
-                if remember, let pid = self.pendKeyId {
-                    self.v.setSecret(pid, "passphrase", secStr)
-                }
-            } else {
-                hb_session_prompt_reply(s, nil)
-                self.logFinish("cancelled", "prompt cancelled")
-            }
-            self.pendKeyId = nil
+        m.present(kind: "prompt", in: window) { accepted in
+            let value = accepted ? f.stringValue : nil
+            f.stringValue = ""
+            reply(value)
         }
+        return m
     }
 
     // ---------- CONNECTED / ERROR / EXIT ----------
@@ -841,7 +834,7 @@ final class ConnCtl {
         let msg = ev.pointee.text.str
         delegate?.conn(self, stage: -1,
                        line: msg.isEmpty ? L("连接失败") : msg, mark: "e")
-        pendKeyId = nil
+        secretModal?.dismiss(false)
         let code = ev.pointee.code
         let credErr = code == Int32(HB_SSH_ERR_CANCELLED.rawValue)
             || code == Int32(HB_SSH_ERR_AUTH.rawValue)
@@ -874,7 +867,7 @@ final class ConnCtl {
 
     private func onExit(_ ev: UnsafePointer<hb_sess_event>) {
         // 对齐 linux：未连接即退出 → cancelled；已连接 → ok。
-        if !wasConnected { pendKeyId = nil }
+        secretModal?.dismiss(false)
         logFinish(wasConnected ? "ok" : "cancelled",
                   ev.pointee.text.str)
         delegate?.connExited(self, code: Int(ev.pointee.code),
@@ -918,6 +911,7 @@ final class ConnCtl {
         if let quickPassword { hb_secret_free(quickPassword); self.quickPassword = nil }
         logFinish(wasConnected ? "ok" : "cancelled", nil)
         stopped = true
+        secretModal?.dismiss(false)
         usernames.removeAll(); usernameModal?.dismiss(false); usernameModal = nil
         reconnectPending = false
         reconnectTimer?.invalidate()
