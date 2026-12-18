@@ -2169,6 +2169,8 @@ int hb__ssh_probe(hb_ssh *h, hop *hp, const char *cmd,
                  ch, w);
     if (w || !ch)
         goto out;
+    /* Only stdout is probe data. Unconsumed stderr can mask channel EOF. */
+    libssh2_channel_handle_extended_data2(ch, LIBSSH2_CHANNEL_EXTENDED_DATA_IGNORE);
     {
         SSH_LOOP(h, hp, dl,
                  libssh2_channel_process_startup(
@@ -2185,7 +2187,8 @@ int hb__ssh_probe(hb_ssh *h, hop *hp, const char *cmd,
                 len += (size_t)n;
                 continue;
             }
-            if (n == 0 && libssh2_channel_eof(ch))
+            if ((n == 0 || n == LIBSSH2_ERROR_EAGAIN) &&
+                (libssh2_channel_eof(ch) || libssh2_channel_get_exit_status(ch) != 0))
                 break;
             if (n == LIBSSH2_ERROR_EAGAIN || n == 0) {
                 /* EAGAIN，或 libssh2 在 EOF 前偶发的 0 → 继续等到预算尽 */
