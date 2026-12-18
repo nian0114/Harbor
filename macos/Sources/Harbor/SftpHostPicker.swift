@@ -107,6 +107,11 @@ final class SftpHostPicker: NSView, NSTextFieldDelegate {
         reload()
     }
     required init?(coder: NSCoder) { nil }
+    private lazy var hostRefresh = VisiblePageRefresh(owner: self) { [weak self] in self?.reload() }
+    func invalidateHosts() { hostRefresh.invalidate() }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); hostRefresh.resume() }
+    override func viewDidUnhide() { super.viewDidUnhide(); hostRefresh.resume() }
+    override func viewDidHide() { super.viewDidHide(); hostRefresh.suspend() }
     func reload() {
         let store = HostStore(); store.reload()
         targets = [.init(id: nil, name: "Local · " + NSHomeDirectory(), subtitle: L("本机文件系统"), group: L("本地"), os: "local")]
