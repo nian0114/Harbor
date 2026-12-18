@@ -2081,6 +2081,7 @@ final class DevServer {
                         "user": hb_obj_get_str(o, "user").str,
                         "group": hb_obj_get_str(o, "group").str,
                         "os": hb_obj_get_str(o, "os").str,
+                        "os_pretty": hb_obj_get_str(o, "os_pretty").str,
                         "auth": hb_obj_get_str(o, "auth").str,
                         "key_id": hb_obj_get_str(o, "key_id").str,
                         "identity_file": hb_obj_get_str(o, "identity_file").str,
