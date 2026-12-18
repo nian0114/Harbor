@@ -489,6 +489,31 @@ static void test_units(void)
     }
     hb_watch_free(w);
 
+    /* zle repaints a highlighted paste after moving back, sometimes across a wrap. */
+    const struct { const char *echo, *expected; } echoes[] = {
+        { "\033[7mmake\033[27m\033[A\b\033[27mm\033[27ma\033[27mk\033[27me", "make" },
+        { "\033[7mmake -j8\033[27m\033[8Dmake -j8", "make -j8" },
+        { "echo \033[7mfoo\033[27m\b\b\bfoo", "echo foo" },
+        { "echo foofoo", "echo foofoo" },
+        { "make\033[27mmake", "makemake" },
+    };
+    for (size_t i = 0; i < sizeof echoes / sizeof echoes[0]; i++) {
+        w = hb_watch_new(&c);
+        hb_watch_osc133(w, 'B', -1, 10);
+        hb_watch_input(w, 50);
+        for (const char *p = echoes[i].echo; *p; p++)
+            hb_watch_feed(w, p, 1, 60);
+        hb_watch_feed(w, "\r\r\n", 3, 70);
+        hb_watch_osc133(w, 'C', -1, 100);
+        hb_watch_osc133(w, 'D', 2, 7000);
+        t = 7000; memset(&h, 0, sizeof h);
+        CHECK(wait_hit(w, &t, 1000, &h));
+        CHECK(h.signal == HB_WATCH_SIG_OSC133 && !h.ok && h.exit_code == 2);
+        CHECK_EQ_STR(h.command, echoes[i].expected);
+        hb_watch_hit_clear(&h);
+        hb_watch_free(w);
+    }
+
     /* 用户规则生效；坏 regex → hb_watch_new NULL */
     {
         hb_watch_rule ur  = { "mine", "^DONE$", NULL };
