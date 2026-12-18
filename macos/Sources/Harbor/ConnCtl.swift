@@ -90,7 +90,6 @@ final class ConnCtl {
 
     // 待“记住”的凭据
     private var pendKeyId: String?
-    private var pendIsPass = false
     private var hopIds: [String?] = []
     private var promptField: NSSecureTextField?
     private var rememberSw: VSwitch?
@@ -735,7 +734,7 @@ final class ConnCtl {
         }
         teamCredential = teamCredential || targetId?.hasPrefix("team:") == true
         if teamCredential { mayRemember=false }
-        pendKeyId = targetId; pendIsPass = isPass
+        pendKeyId = isPass && promptKind == "passphrase" && mayRemember ? targetId : nil
         let title = ev.pointee.text.str.isEmpty ? "Password:" : ev.pointee.text.str
         if let inlineSecret, let session = sess {
             let generation = attempt
@@ -745,7 +744,7 @@ final class ConnCtl {
             let number = metadata.count == 2 ? Int(metadata[1]) ?? 1 : 1
             var challenge = SecretChallenge(passphrase:isPass,target:idx == hopIds.count-1,
                                password:kind == "password",title:title,attempt:number,identitySelection:kind == "identity")
-            if isPass, mayRemember, let targetId {
+            if let targetId = pendKeyId {
                 challenge.remember = { [weak self, weak session] value in
                     guard let self, let session, !self.stopped, self.attempt == generation,
                           self.sess === session, !answered, let vault = self.v.vault,
@@ -785,7 +784,7 @@ final class ConnCtl {
         let remLbl = NSTextField(labelWithString: L("记住（加密）"))
         remLbl.font = .systemFont(ofSize: 13); remLbl.hbText = "text"
         let rem = VSwitch(frame: .zero)
-        rem.isEnabled = mayRemember
+        rem.isEnabled = pendKeyId != nil
         if teamCredential { rem.toolTip=L("团队凭据仅可在团队库中更新") }
         rem.setAccessibilityIdentifier("prompt-remember")
         rem.translatesAutoresizingMaskIntoConstraints = false
@@ -794,7 +793,7 @@ final class ConnCtl {
         remRow.addArrangedSubview(remLbl)
         remRow.addArrangedSubview(NSView())
         remRow.addArrangedSubview(rem)
-        m.addBody(remRow)
+        if rem.isEnabled { m.addBody(remRow) }
 
         m.addFootBtn(L("取消"), style: .gray, accept: false)
         m.addFootBtn(L("确定"), style: .primary, accept: true)
@@ -811,9 +810,7 @@ final class ConnCtl {
                 hb_session_prompt_reply(s, buf)
                 if let buf { memset(buf, 0, strlen(buf)); free(buf) }
                 if remember, let pid = self.pendKeyId {
-                    self.v.setSecret(pid,
-                                     self.pendIsPass ? "passphrase" : "password",
-                                     secStr)
+                    self.v.setSecret(pid, "passphrase", secStr)
                 }
             } else {
                 hb_session_prompt_reply(s, nil)
