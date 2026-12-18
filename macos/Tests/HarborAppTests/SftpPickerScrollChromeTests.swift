@@ -244,7 +244,10 @@ final class SftpPickerScrollChromeTests: XCTestCase {
             Theme.mode = mode; Theme.reapply()
             for style: NSScroller.Style in [.legacy, .overlay] {
                 scroll.scrollerStyle = style; settle(view)
-                XCTAssertEqual(scroll.verticalScroller?.scrollerStyle, style)
+                // SftpFilesScroll pins both the scroll view and its scroller
+                // to overlay even when AppKit requests a legacy gutter.
+                XCTAssertEqual(scroll.scrollerStyle, .overlay)
+                XCTAssertEqual(scroll.verticalScroller?.scrollerStyle, .overlay)
                 if style == .legacy {
                     let corner = try XCTUnwrap(pane.table.cornerView)
                     let cornerRect = corner.convert(corner.bounds, to: scroll)
