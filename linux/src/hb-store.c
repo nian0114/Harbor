@@ -1,4 +1,5 @@
 #include "hb-store.h"
+#include "hb-dek.h"
 
 #include <sodium.h>
 #include <libsecret/secret.h>
@@ -29,80 +30,35 @@ static const SecretSchema VAULT_SCHEMA = {
     0, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
 };
 
-/* 生成新 DEK；尝试 Secret Service，失败/不可用时退到 vault.key 文件。 */
-static gboolean load_dek(HbStore *st, uint8_t dek[32])
+static enum hb_keyring_result lookup_dek(uint8_t *dek)
 {
     GError *err = NULL;
-    gchar *b64;
-
-    /* 1. Secret Service 读取 */
-    b64 = secret_password_lookup_sync(&VAULT_SCHEMA, NULL, &err,
-                                      "purpose", "vault-dek", NULL);
-    if (b64) {
-        gsize len = 0;
-        guchar *raw = g_base64_decode(b64, &len);
-        secret_password_free(b64);
-        if (len == 32) {
-            memcpy(dek, raw, 32);
-            sodium_memzero(raw, len);
-            g_free(raw);
-            return TRUE;
-        }
-        sodium_memzero(raw, len);
-        g_free(raw);
-    }
-    if (err) {          /* 服务不可用 → 走文件 */
+    gchar *value = secret_password_lookup_sync(&VAULT_SCHEMA, NULL, &err,
+                                                "purpose", "vault-dek", NULL);
+    if (err) {
+        gboolean absent = g_error_matches(err, G_DBUS_ERROR, G_DBUS_ERROR_SERVICE_UNKNOWN) ||
+                          g_error_matches(err, G_DBUS_ERROR, G_DBUS_ERROR_NAME_HAS_NO_OWNER);
         g_error_free(err);
-        err = NULL;
+        return absent ? HB_NO_SERVICE : HB_KEY_ERROR;
     }
+    if (!value) return HB_KEY_MISSING;
 
-    /* 2. vault.key 文件 */
-    {
-        char *path = g_build_filename(st->data_dir, "vault.key", NULL);
-        gchar *raw = NULL;
-        gsize len = 0;
-        gboolean ok = g_file_get_contents(path, &raw, &len, NULL);
-        if (ok && len == 32) {
-            memcpy(dek, raw, 32);
-            sodium_memzero(raw, len);
-            g_free(raw);
-            g_free(path);
-            st->dek_fallback = TRUE;
-            return TRUE;
-        }
-        if (raw) { sodium_memzero(raw, len); g_free(raw); }
-        g_free(path);
-    }
+    size_t size = 0;
+    int rc = sodium_base642bin(dek, 32, value, strlen(value), NULL, &size, NULL,
+                               sodium_base64_VARIANT_ORIGINAL);
+    secret_password_free(value);
+    return rc == 0 && size == 32 ? HB_KEY_FOUND : HB_KEY_ERROR;
+}
 
-    /* 3. 首次运行：生成新 DEK，优先存 Secret Service */
-    randombytes_buf(dek, 32);
-    b64 = g_base64_encode(dek, 32);
-    if (secret_password_store_sync(&VAULT_SCHEMA, SECRET_COLLECTION_DEFAULT,
-                                   "Harbor vault key", b64,
-                                   NULL, &err,
-                                   "purpose", "vault-dek", NULL)) {
-        secret_password_free(b64);
-        return TRUE;
-    }
-    if (err) { g_error_free(err); err = NULL; }
-    secret_password_free(b64);
-
-    /* 文件兜底：raw 32 字节，0600 */
-    {
-        char *path = g_build_filename(st->data_dir, "vault.key", NULL);
-        int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
-        gboolean ok = fd >= 0;
-        if (ok) {
-            ok = write(fd, dek, 32) == 32;
-            close(fd);
-        }
-        g_free(path);
-        if (ok) {
-            st->dek_fallback = TRUE;
-            return TRUE;
-        }
-    }
-    return FALSE;
+static bool store_dek(const uint8_t *dek)
+{
+    gchar *value = g_base64_encode(dek, 32);
+    gboolean ok = secret_password_store_sync(&VAULT_SCHEMA, SECRET_COLLECTION_DEFAULT,
+                                              "Harbor vault key", value, NULL, NULL,
+                                              "purpose", "vault-dek", NULL);
+    sodium_memzero(value, strlen(value));
+    g_free(value);
+    return ok;
 }
 
 /* ------------------------------ 种子 -------------------------------- */
@@ -211,12 +167,14 @@ static void hb_store_init(HbStore *st)
         : g_build_filename(g_get_user_data_dir(), "harbor", NULL);
     if (g_mkdir_with_parents(st->data_dir, 0700) != 0)
         g_warning("hb-store: mkdir %s failed: %m", st->data_dir);
-    chmod(st->data_dir, 0700);
+
 
     hb_core_init();     /* sodium_init（幂等） */
 
     vault_path = g_build_filename(st->data_dir, "vault.db", NULL);
-    if (!load_dek(st, dek)) {
+    enum hb_dek_source source = hb_dek_load(st->data_dir, dek, lookup_dek, store_dek);
+    st->dek_fallback = source == HB_DEK_FILE;
+    if (source == HB_DEK_FAILED) {
         g_free(vault_path);
         g_warning("hb-store: cannot provision vault key");
         sodium_memzero(dek, 32);

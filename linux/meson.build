@@ -17,6 +17,7 @@ hb_ui_sources = files(
     'src/hb-window.c',
     'src/hb-icons.c',
     'src/hb-store.c',
+    'src/hb-dek.c',
     'src/hb-sync.c',
     'src/hb-share.c',
     'src/hb-share-dialog.c',
@@ -87,6 +88,9 @@ install_subdir('data/icons/hicolor',
     install_dir: get_option('datadir') / 'icons')
 
 if get_option('tests')
+    test_dek = executable('test_linux_dek', 'tests/test_dek.c', 'src/hb-dek.c',
+        include_directories: include_directories('src'), dependencies: sodium_dep)
+    test('linux-dek', test_dek)
     test_linux_agent = executable('test_linux_agent','tests/test_agent_backend.c','src/hb-agent-backend.c',
         include_directories:include_directories('src'),
         c_args:'-DAGENT_KEY_FIXTURE="' + meson.project_source_root() / 'core/tests/data/agent/encrypted-ed25519' + '"',
