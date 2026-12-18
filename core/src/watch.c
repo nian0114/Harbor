@@ -114,7 +114,7 @@ struct hb_watch {
 
     /* 133 B..C 回显捕获 */
     bool    in_bc, c_seen;
-    char   *cmd; size_t cmd_len, cmd_cap;
+    char   *cmd; size_t cmd_len, cmd_cap, cmd_rewind;
     char   *last_cmd;
 
     /* pending 规则命中 */
@@ -566,6 +566,8 @@ static void commit_line(hb_watch *w, int64_t now)
 static void csi_final(hb_watch *w, char fin, int64_t now)
 {
     w->csi_param[w->csi_plen] = 0;
+    if (w->in_bc && strchr("ADGHf", fin) && w->csi_param[0] != '?')
+        w->cmd_rewind = w->cmd_len;
     if (w->csi_plen && w->csi_param[0] == '?') {
         if (fin == 'h' || fin == 'l') {
             char *p = w->csi_param + 1, *e;
@@ -616,7 +618,11 @@ void hb_watch_feed(hb_watch *w, const char *bytes, size_t len, int64_t now_ms)
             if (c == 0x1b) { w->st = ST_ESC; break; }
             if (c == '\r') { w->pos = 0; break; }
             if (c == '\n') { commit_line(w, now_ms); break; }
-            if (c == '\b') { if (w->pos) w->pos--; break; }
+            if (c == '\b') {
+                if (w->in_bc) w->cmd_rewind = w->cmd_len;
+                if (w->pos) w->pos--;
+                break;
+            }
             if (c == '\t') { put_ch(w, ' ', now_ms); break; }
             if (c < 0x20 || c == 0x7f) break;
             put_ch(w, (char)c, now_ms);
@@ -687,6 +693,12 @@ static char *extract_command(hb_watch *w)
         const char *ls = s;
         const char *ts; size_t tn;
         while (ls > e && ls[-1] != '\n') ls--;
+        /* zle may repaint a highlighted paste without CR. Keep the prefix
+         * and drop only an exact replay after a cursor rewind. */
+        const char *rewind = w->cmd + w->cmd_rewind;
+        if (rewind > ls && rewind < s && s - rewind <= rewind - ls &&
+            !memcmp(rewind, rewind - (s - rewind), (size_t)(s - rewind)))
+            s = rewind;
         trim_span(ls, (size_t)(s - ls), &ts, &tn);
         if (tn) return dup_n(ts, tn > HB_HIT_LINE_CAP ? HB_HIT_LINE_CAP : tn);
         s = ls;
@@ -705,7 +717,7 @@ void hb_watch_osc133(hb_watch *w, char mark, int code, int64_t now_ms)
         break;
     case 'B':
         w->in_bc = true;
-        w->cmd_len = 0;
+        w->cmd_len = w->cmd_rewind = 0;
         break;
     case 'C': {
         w->task_id = next_task_id();
