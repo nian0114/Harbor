@@ -6,7 +6,7 @@ import XCTest
 
 final class KeySigningRowTests: XCTestCase {
     private func views(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(views) }
-    private func check(available: Bool, turnOff: Bool = false) throws {
+    private func check(available: Bool, turnOn: Bool = false) throws {
         let oldCapability = Biometric.canEvaluate
         let oldReason = Biometric.unavailableReason
         Biometric.canEvaluate = { available }
@@ -27,7 +27,7 @@ final class KeySigningRowTests: XCTestCase {
         for _ in 0..<5 { modal.layoutSubtreeIfNeeded() }
         let all = views(modal)
         let toggle = try XCTUnwrap(all.first { $0.accessibilityIdentifier() == "kgen-confirm" } as? VSwitch)
-        XCTAssertEqual(toggle.isOn, available)
+        XCTAssertFalse(toggle.isOn)
         XCTAssertEqual(toggle.isEnabled, available)
         XCTAssertEqual(toggle.bounds.size, NSSize(width: 38, height: 22))
         let row = try XCTUnwrap(toggle.superview)
@@ -36,7 +36,7 @@ final class KeySigningRowTests: XCTestCase {
         XCTAssertEqual(detail.font?.pointSize, 11.5)
         XCTAssertEqual(detail.stringValue, available ? "macOS Touch ID" : Biometric.unavailableReason())
         XCTAssertLessThan(detail.convert(detail.bounds, to: row).maxX, toggle.frame.minX)
-        if turnOff { XCTAssertTrue(toggle.accessibilityPerformPress()); XCTAssertFalse(toggle.isOn) }
+        if turnOn { XCTAssertTrue(toggle.accessibilityPerformPress()); XCTAssertTrue(toggle.isOn) }
         if !available { XCTAssertFalse(toggle.accessibilityPerformPress()); XCTAssertFalse(toggle.isOn) }
         let type = try XCTUnwrap(all.first { $0.accessibilityIdentifier() == "kgen-type" } as? NSPopUpButton)
         XCTAssertTrue(try XCTUnwrap(type.item(at: 4)).isEnabled)
@@ -47,9 +47,9 @@ final class KeySigningRowTests: XCTestCase {
         defer { keys.forEach { hb_obj_free($0) } }
         let saved = try XCTUnwrap(keys.first { hb_obj_get_str($0, "name").str == name })
         defer { Vault.shared.delete(hb_obj_id(saved).str) }
-        XCTAssertEqual(hb_obj_get_bool(saved, "confirm", false), available && !turnOff)
+        XCTAssertEqual(hb_obj_get_bool(saved, "confirm", false), available && turnOn)
     }
-    func testAvailableDeviceDefaultsOnAndPersistsConfirmation() throws { try check(available: true) }
-    func testAvailableDeviceCanOptOutAndPersistsOff() throws { try check(available: true, turnOff: true) }
+    func testAvailableDeviceDefaultsOffAndPersistsOff() throws { try check(available: true) }
+    func testAvailableDeviceCanOptInAndPersistsConfirmation() throws { try check(available: true, turnOn: true) }
     func testUnavailableDeviceExplainsAndCannotEnableConfirmation() throws { try check(available: false) }
 }
