@@ -1,5 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "hb-dek.h"
+#include <harbor/vault.h>
 #include <sodium.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -45,6 +46,31 @@ int main(void)
     CHECK(stat("vault.key", &st) == 0 && (st.st_mode & 0777) == 0600);
     CHECK(hb_dek_load(dir, next, lookup, store) == HB_DEK_FILE);
     CHECK(!memcmp(key, next, 32));
+    hb_vault *vault = NULL;
+    CHECK(hb_vault_open("vault.db", key, &vault) == HB_OK);
+    hb_obj *host = hb_obj_new("host");
+    CHECK(host && hb_vault_put(vault, host) == HB_OK);
+    CHECK(hb_vault_set_secret(vault, hb_obj_id(host), "password", "fixture") == HB_OK);
+    hb_obj_free(host);
+    hb_vault_close(vault);
+    CHECK(hb_dek_load(dir, next, lookup, store) == HB_DEK_FILE);
+    memcpy(saved, key, 32);
+    saved[0] ^= 1;
+    status = HB_KEY_FOUND;
+    CHECK(hb_dek_load(dir, next, lookup, store) == HB_DEK_FAILED);
+    CHECK(sodium_is_zero(next, 32) && !writes);
+    status = HB_NO_SERVICE;
+    FILE *file = fopen("vault.key", "r+b");
+    CHECK(file && fputc(saved[0], file) != EOF && fclose(file) == 0);
+    CHECK(hb_dek_load(dir, next, lookup, store) == HB_DEK_FAILED);
+    CHECK(sodium_is_zero(next, 32) && !writes);
+    file = fopen("vault.key", "r+b");
+    CHECK(file && fputc(key[0], file) != EOF && fclose(file) == 0);
+    CHECK(hb_dek_load(dir, next, lookup, store) == HB_DEK_FILE);
+    CHECK(!memcmp(key, next, 32));
+    CHECK(unlink("vault.db") == 0);
+    unlink("vault.db-wal");
+    unlink("vault.db-shm");
     status = HB_KEY_ERROR;
     CHECK(hb_dek_load(dir, next, lookup, store) == HB_DEK_FAILED);
     CHECK(truncate("vault.key", 1) == 0);

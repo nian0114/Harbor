@@ -89,7 +89,7 @@ install_subdir('data/icons/hicolor',
 
 if get_option('tests')
     test_dek = executable('test_linux_dek', 'tests/test_dek.c', 'src/hb-dek.c',
-        include_directories: include_directories('src'), dependencies: sodium_dep)
+        include_directories: include_directories('src'), dependencies: harbor_core_dep)
     test('linux-dek', test_dek)
     test_linux_agent = executable('test_linux_agent','tests/test_agent_backend.c','src/hb-agent-backend.c',
         include_directories:include_directories('src'),
