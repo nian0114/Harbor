@@ -91,6 +91,7 @@ typedef struct {
     hb_ssh_mode mode;          /* SHELL / SFTP / FORWARD */
     void       *sftp_eng;      /* SFTP 引擎（sftp.c 所有；SHELL 为 NULL） */
     void       *pf_eng;        /* 转发引擎（pf.c 所有；非 FORWARD 为 NULL） */
+    bool        shell_initial_read;
     int         stx;           /* 目标会话挂起出站包属主（STX_*，见 ssh.c） */
     int         rsz_rows, rsz_cols;  /* 待补发的 pty 尺寸（>0 = 未送达） */
     bool        command_hints;
