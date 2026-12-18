@@ -405,7 +405,12 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         completion = UUID(); failure = true; busy = false; phase = .failed
         pendingTrust = nil; pendingSecret = nil; stagedPassword = nil; automaticPassword = nil; saveRequested = false
         passwordBox.stringValue = ""; passwordBox.caption = L("密码"); passwordBox.hasError = false
-        errorLabel.stringValue = message; detailsLabel.stringValue = details ?? ""; logHidden = false
+        errorLabel.stringValue = message
+        detailsLabel.stringValue = ""
+        if let details, !details.isEmpty, details != message {
+            detailsLabel.stringValue = "\(message) (\(details))"
+        }
+        logHidden = false
         refresh(); focusInitial(); animateBody()
     }
     func askHostKey(_ challenge: ConnCtl.HostKeyChallenge, reply: @escaping (ConnCtl.HostKeyDecision) -> Void) {
