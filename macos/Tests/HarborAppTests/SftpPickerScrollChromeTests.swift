@@ -5,6 +5,41 @@ import XCTest
 @testable import Harbor
 
 final class SftpPickerScrollChromeTests: XCTestCase {
+    func testLargePickerOnlyMountsNearbyRowsAndPicksAfterScrolling() throws {
+        let vault = try XCTUnwrap(Vault.shared.vault)
+        var ids: [String] = []
+        defer { for id in ids { _ = hb_vault_delete(vault, id) } }
+        for index in 0..<1000 {
+            let host = try XCTUnwrap(hb_obj_new("host"))
+            defer { hb_obj_free(host) }
+            hb_obj_set_str(host, "name", "picker-fixture-\(index)")
+            hb_obj_set_str(host, "address", "localhost")
+            hb_obj_set_str(host, "proto", "ssh")
+            XCTAssertEqual(hb_vault_put(vault, host), HB_OK)
+            ids.append(hb_obj_id(host).str)
+        }
+        let picker = SftpHostPicker(side: 0)
+        picker.frame = NSRect(x: 0, y: 0, width: 500, height: 500)
+        picker.layoutSubtreeIfNeeded()
+        let document = try XCTUnwrap(picker.scroll.documentView)
+        func rows() -> [SftpHostRow] { document.subviews.compactMap { $0 as? SftpHostRow } }
+        XCTAssertGreaterThanOrEqual(picker.visibleTargets.count, 1001)
+        XCTAssertLessThan(rows().count, 20)
+        let last = try XCTUnwrap(picker.visibleTargets.last?.id)
+        document.scroll(NSPoint(x: 0, y: document.bounds.height - picker.scroll.contentSize.height))
+        let row = try XCTUnwrap(rows().first { $0.identifier?.rawValue == last })
+        var selected: String?
+        picker.onPick = { selected = $0 }
+        row.onTap?()
+        XCTAssertEqual(selected, last)
+        XCTAssertLessThan(rows().count, 20)
+        picker.search.stringValue = "picker-fixture-999"
+        picker.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+        picker.layoutSubtreeIfNeeded()
+        XCTAssertEqual(rows().map { $0.identifier?.rawValue }, [ids.last])
+        XCTAssertEqual(picker.scroll.contentView.bounds.minY, 0)
+    }
+
     private func descendants(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(descendants) }
     private func settle(_ view: NSView, until: () -> Bool = { true }) {
         let end = Date(timeIntervalSinceNow: 4)

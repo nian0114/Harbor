@@ -42,7 +42,8 @@ final class SftpHostPicker: NSView, NSTextFieldDelegate {
     private let emptyOutline = CAShapeLayer()
     private let hintLine = NSView()
     private let clearEmpty = HBtn(L("清除过滤"), sm: true)
-    private var rows: [SftpHostRow] = []
+    private var rows: [Int: SftpHostRow] = [:]
+    private let rowStride: CGFloat = 32
     private var targets: [Target] = []
     private(set) var visibleTargets: [Target] = []
     private let side: Int
@@ -79,6 +80,9 @@ final class SftpHostPicker: NSView, NSTextFieldDelegate {
         scroll.drawsBackground = false; scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true; scroll.scrollerStyle = .overlay
         scroll.documentView = document; document.setAccessibilityIdentifier("sftp-hostlist-\(side)")
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(updateRows),
+            name: NSView.boundsDidChangeNotification, object: scroll.contentView)
         emptyTitle.font = .systemFont(ofSize: 12); emptyTitle.hbText = "text3"; emptyTitle.alignment = .center
         emptyDetail.font = .systemFont(ofSize: 11.5); emptyDetail.hbText = "text3"; emptyDetail.alignment = .center
         emptyIcon.image = hbIcon("search", size: 13, tint: Theme.dyn("text3"))
@@ -107,7 +111,9 @@ final class SftpHostPicker: NSView, NSTextFieldDelegate {
         reload()
     }
     required init?(coder: NSCoder) { nil }
-    private lazy var hostRefresh = VisiblePageRefresh(owner: self) { [weak self] in self?.reload() }
+    private lazy var hostRefresh = VisiblePageRefresh(isVisible: { [weak self] in
+        self?.isHiddenOrHasHiddenAncestor == false
+    }, refresh: { [weak self] in self?.reload() })
     func invalidateHosts() { hostRefresh.invalidate() }
     override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); hostRefresh.resume() }
     override func viewDidUnhide() { super.viewDidUnhide(); hostRefresh.resume() }
@@ -130,19 +136,40 @@ final class SftpHostPicker: NSView, NSTextFieldDelegate {
         let query = search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         visibleTargets = targets.filter { query.isEmpty || ($0.name + " " + $0.subtitle + " " + $0.group)
             .range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
-        rows.forEach { $0.removeFromSuperview() }
-        rows = visibleTargets.map { target in
+        rows.values.forEach { $0.removeFromSuperview() }
+        rows.removeAll()
+        searchBox.count.stringValue = "\(visibleTargets.count)/\(targets.count)"
+        searchBox.clear.isHidden = query.isEmpty
+        empty.isHidden = !visibleTargets.isEmpty
+        scroll.contentView.scroll(to: .zero); scroll.reflectScrolledClipView(scroll.contentView)
+        updateRows()
+        needsLayout = true; searchBox.needsLayout = true
+    }
+
+    @objc private func updateRows() {
+        let viewport = scroll.contentView.bounds
+        let start = max(0, Int(floor(viewport.minY / rowStride)) - 2)
+        let end = min(visibleTargets.count, Int(ceil(viewport.maxY / rowStride)) + 2)
+        let range = start..<max(start, end)
+        for index in rows.keys where !range.contains(index) {
+            rows.removeValue(forKey: index)?.removeFromSuperview()
+        }
+        for index in range {
+            let frame = NSRect(x: 6, y: CGFloat(index) * rowStride,
+                               width: max(0, document.bounds.width - 12), height: 30)
+            if let row = rows[index] {
+                if row.frame != frame { row.frame = frame }
+                continue
+            }
+            let target = visibleTargets[index]
             let row = SftpHostRow(target)
             row.setAccessibilityIdentifier(target.id == nil ? "sftp-local-\(side)" : "sftp-host-\(side)")
             row.identifier = target.id.map { NSUserInterfaceItemIdentifier($0) }
             row.onTap = { [weak self] in self?.onPick?(target.id) }
-            document.addSubview(row); return row
+            row.frame = frame
+            rows[index] = row
+            document.addSubview(row)
         }
-        searchBox.count.stringValue = "\(visibleTargets.count)/\(targets.count)"
-        searchBox.clear.isHidden = query.isEmpty
-        empty.isHidden = !rows.isEmpty
-        scroll.contentView.scroll(to: .zero); scroll.reflectScrolledClipView(scroll.contentView)
-        needsLayout = true; searchBox.needsLayout = true
     }
     func controlTextDidChange(_ notification: Notification) { filterChanged() }
     override func setFrameSize(_ size: NSSize) { super.setFrameSize(size); needsLayout = true }
@@ -174,8 +201,9 @@ final class SftpHostPicker: NSView, NSTextFieldDelegate {
         let detailHeight = max(16, ceil(emptyDetail.intrinsicContentSize.height))
         let buttonSize = clearEmpty.paddedContentSize
         let emptyHeight = 46+13+titleHeight+detailHeight+buttonSize.height+18
-        document.frame = NSRect(x: 0, y: 0, width: width, height: rows.isEmpty ? emptyHeight+16 : max(0, CGFloat(rows.count)*32-2+8))
-        for (index,row) in rows.enumerated() { row.frame = NSRect(x: 6, y: CGFloat(index)*32, width: max(0,width-12), height: 30) }
+        let height = visibleTargets.isEmpty ? emptyHeight + 16 : CGFloat(visibleTargets.count) * rowStride + 6
+        document.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        updateRows()
         empty.frame = NSRect(x: 12, y: 4, width: max(0,width-24), height: emptyHeight)
         emptyOutline.path = empty.bounds.width > 1 ? CGPath(roundedRect: empty.bounds.insetBy(dx:0.5,dy:0.5),cornerWidth:10,cornerHeight:10,transform:nil) : nil
         emptyOutline.strokeColor = Theme.c("line-strong").color.cgColor
