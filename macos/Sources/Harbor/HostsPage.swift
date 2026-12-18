@@ -1140,20 +1140,35 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         ctxDel()
         return true
     }
-    /// dev hook：滚动计时 —— N 步滚动耗时（毫秒）
-    func devScrollTest(steps: Int = 40) -> Double {
+    #if DEBUG
+    func devHostScroll() -> NSScrollView? {
+        layoutSubtreeIfNeeded()
         let cv: NSView = cardMode ? grid : table
-        guard let clip = cv.enclosingScrollView?.contentView else { return -1 }
-        let maxY = max(0, cv.bounds.height - clip.bounds.height)
+        guard let scroll = cv.enclosingScrollView, scroll.window != nil,
+              !scroll.isHiddenOrHasHiddenAncestor else { return nil }
+        scroll.layoutSubtreeIfNeeded()
+        cv.layoutSubtreeIfNeeded()
+        return scroll
+    }
+
+    func devScrollTest(steps: Int = 40) -> Double? {
+        guard let scroll = devHostScroll(), let cv = scroll.documentView, steps > 0 else { return nil }
+        let clip = scroll.contentView
+        let maxY = cv.bounds.height - clip.bounds.height
+        guard clip.bounds.height > 0, maxY >= CGFloat(steps) else { return nil }
+        clip.scroll(to: .zero)
         let t0 = CACurrentMediaTime()
-        for i in 0..<steps {
-            clip.scroll(to: NSPoint(x: 0,
-                y: maxY * CGFloat(i) / CGFloat(steps)))
+        for i in 1...steps {
+            let before = clip.bounds.minY
+            clip.scroll(to: NSPoint(x: 0, y: maxY * CGFloat(i) / CGFloat(steps)))
+            scroll.reflectScrolledClipView(clip)
             cv.layoutSubtreeIfNeeded()
-            enclosingScrollView?.displayIfNeeded()
+            scroll.displayIfNeeded()
+            guard clip.bounds.minY > before else { return nil }
         }
         return (CACurrentMediaTime() - t0) * 1000 / Double(steps)
     }
+    #endif
 
     private func refilter() {
         cancelHostInteraction()

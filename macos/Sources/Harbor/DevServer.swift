@@ -1,6 +1,7 @@
 #if DEBUG
 import Foundation
 import AppKit
+import QuartzCore
 import ScreenCaptureKit
 import CHarbor
 import HarborKit
@@ -28,6 +29,7 @@ final class DevServer {
         }
     }()
     private var screenShotState = "idle"
+    private var scrollState = "idle"
     private var recoveryClipboard: NSPasteboard?
     private var recoveryExpected: String?
     private var trackedMenu: NSMenu?
@@ -452,6 +454,8 @@ final class DevServer {
         case "host-group": return cmdHostGroup(arg)
         case "host-del": return cmdHostDel(arg)
         case "scroll-test": return cmdScrollTest()
+        case "scroll-frames": return cmdScrollFrames(stationary: arg == "stationary")
+        case "scroll-result": return scrollState
         // ---- M2a dev hooks（split/broadcast/focus 走 action 菜单 id） ----
         case "pal-open":
             if let win { Palette.open(in: win) }; return "OK"
@@ -1875,8 +1879,14 @@ final class DevServer {
         f.size = NSSize(width: w, height: h)
         // A fresh GUI session may place the app on a smaller primary screen.
         // Select a real fitting display instead of accepting AppKit's silent clamp.
-        guard let area = Self.captureScreenFrame(current:win.screen?.visibleFrame,
-            available:NSScreen.screens.map(\.visibleFrame),size:f.size) else {
+        let screens = NSScreen.screens
+        let target = ProcessInfo.processInfo.environment["HARBOR_DEV_DISPLAY_ID"]
+        let preferred = screens.first { screen in
+            let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber
+            return target != nil && number?.stringValue == target
+        }
+        guard let area = Self.captureScreenFrame(current: (preferred ?? win.screen)?.visibleFrame,
+            available:screens.map(\.visibleFrame),size:f.size) else {
             return "ERR no-screen-fits-requested-viewport"
         }
         f.origin.x = max(area.minX, min(f.minX, area.maxX-f.width))
@@ -2488,7 +2498,19 @@ final class DevServer {
     /// `scroll-test`：40 步滚动平均耗时（ms）
     private func cmdScrollTest() -> String {
         guard let p = page(HostsPage.self) else { return "ERR no page" }
-        return "OK \(String(format: "%.2f", p.devScrollTest()))"
+        guard let ms = p.devScrollTest() else { return "ERR scroll did not advance" }
+        return "OK \(String(format: "%.2f", ms))"
+    }
+
+    private func cmdScrollFrames(stationary: Bool) -> String {
+        guard #available(macOS 14.0, *), scrollState != "running",
+              let scroll = page(HostsPage.self)?.devHostScroll(),
+              let screen = scroll.window?.screen else { return "ERR scroll unavailable" }
+        scrollState = "running"
+        ScrollSample(scroll: scroll, hz: screen.maximumFramesPerSecond, stationary: stationary) { [weak self] result in
+            self?.scrollState = result
+        }.start()
+        return "OK"
     }
     private func cmdDismissModal() -> String {
         for w in NSApp.windows where w !== win && w.isVisible {
@@ -2501,8 +2523,68 @@ final class DevServer {
         return "OK"
     }
 }
-// ================= M7 share dev =================
+@available(macOS 14.0, *)
+private final class ScrollSample: NSObject {
+    private weak var scroll: NSScrollView?
+    private let hz: Int
+    private let finish: (String) -> Void
+    private var link: CADisplayLink?
+    private var startTime: CFTimeInterval?
+    private var frames = 0
+    private let stationary: Bool
+    private var previous: CFTimeInterval?
+    private var longest: CFTimeInterval = 0
 
+    init(scroll: NSScrollView, hz: Int, stationary: Bool, finish: @escaping (String) -> Void) {
+        self.scroll = scroll
+        self.hz = hz
+        self.stationary = stationary
+        self.finish = finish
+    }
+
+    func start() {
+        guard let scroll else { return finish("ERR no scroll view") }
+        scroll.contentView.scroll(to: .zero)
+        let link = scroll.displayLink(target: self, selector: #selector(tick))
+        self.link = link
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, Float(hz)),
+            maximum: Float(hz), preferred: Float(hz))
+        link.add(to: .main, forMode: .common)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in
+            self?.stop("ERR display timeout")
+        }
+    }
+
+    private func stop(_ result: String) {
+        link?.invalidate()
+        link = nil
+        finish(result)
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        guard let scroll, !scroll.isHiddenOrHasHiddenAncestor,
+              scroll.window?.occlusionState.contains(.visible) == true else {
+            return stop("ERR scroll hidden")
+        }
+        let clip = scroll.contentView
+        if let previous { longest = max(longest, link.timestamp - previous) }
+        previous = link.timestamp
+        if let startTime, frames == 180 {
+            let seconds = link.timestamp - startTime
+            return stop(String(format: "OK %.4f fps %d frames %.6f seconds %d Hz %.0f pt max %.3f ms",
+                               Double(frames) / seconds, frames, seconds, hz, clip.bounds.minY, longest * 1000))
+        }
+        if startTime == nil { startTime = link.timestamp }
+        frames += 1
+        if stationary { return }
+        let before = clip.bounds.minY
+        clip.scroll(to: NSPoint(x: 0, y: before + 48))
+        scroll.reflectScrolledClipView(clip)
+        guard clip.bounds.minY > before else { return stop("ERR scroll stalled") }
+    }
+}
+
+// ================= M7 share dev =================
 extension DevServer {
     /// dev_active_sess：当前 tab 焦点叶 session。
     private func devActiveLeaf() -> TermTab? {
