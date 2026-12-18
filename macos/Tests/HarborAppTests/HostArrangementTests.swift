@@ -5,6 +5,43 @@ import SQLite3
 import XCTest
 @testable import Harbor
 
+@MainActor
+final class HostChangeNotificationTests: XCTestCase {
+    private var received: [String] = []
+    func testBatchThenSingleWrite() throws {
+        let vault = try XCTUnwrap(Vault.shared.vault)
+        var ids: [String] = []
+        defer { for id in ids { _ = hb_vault_delete(vault, id) } }
+        func writeHost() throws {
+            let host = try XCTUnwrap(hb_obj_new("host"))
+            defer { hb_obj_free(host) }
+            hb_obj_set_str(host, "name", UUID().uuidString)
+            XCTAssertEqual(hb_vault_put(vault, host), HB_OK)
+            ids.append(hb_obj_id(host).str)
+        }
+        func drain() {
+            let done = expectation(description: "main queue drained")
+            DispatchQueue.main.async { done.fulfill() }
+            wait(for: [done], timeout: 2)
+        }
+        drain()
+        let observer = NotificationCenter.default.addObserver(forName: .hbVaultChanged,
+            object: nil, queue: .main) { note in
+            if note.userInfo?["type"] as? String == "host" {
+                let id = note.userInfo?["id"] as? String ?? "missing"
+                MainActor.assumeIsolated { self.received.append(id) }
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        for _ in 0..<50 { try writeHost() }
+        drain()
+        XCTAssertEqual(received, [""])
+        try writeHost()
+        drain()
+        XCTAssertEqual(received, ["", try XCTUnwrap(ids.last)])
+    }
+}
+
 final class HostArrangementTests:XCTestCase {
     private var directory:URL!,vault:OpaquePointer!,ids:[String] = []
     override func setUpWithError() throws {
