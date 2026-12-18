@@ -232,24 +232,62 @@ final class HostColorDot: NSView {
     override func hitTest(_ point:NSPoint) -> NSView? { nil }
 }
 
+final class HostListActions: NSView {
+    let connect = HBtn(L("连接"), sm: true)
+    let edit = VIconBtn(icon: "edit", kind: .plain, role: .table)
+    let trash = VIconBtn(icon: "trash", kind: .del, role: .table)
+
+    init(rowHeight: CGFloat) {
+        super.init(frame: .zero)
+        connect.minimumContentHeight = 17
+        connect.usesMeasuredContent = true
+        let size = connect.paddedContentSize
+        connect.frame = NSRect(origin: NSPoint(x: 14, y: (rowHeight-size.height)/2), size: size)
+        addSubview(connect)
+        var x = connect.frame.maxX + 4
+        for (button,title) in [(edit,L("编辑")), (trash,L("删除"))] {
+            button.toolTip = title
+            button.setAccessibilityLabel(title)
+            button.frame = NSRect(x: x, y: (rowHeight-26)/2, width: 26, height: 26)
+            addSubview(button)
+            x += 30
+        }
+    }
+    required init?(coder: NSCoder) { nil }
+}
+
 final class HostListCell: NSView {
     let label=InheritingTextField(labelWithString: "")
     private var tile: NSView?
-    init(text: String,mono: Bool=false,dim: Bool=false,host: HostRec?=nil) {
+    private var icon: NSImageView?
+    private var dot: HostColorDot?
+    init(column: NSUserInterfaceItemIdentifier) {
         super.init(frame: .zero)
-        label.stringValue=text;label.font = mono ? .monospacedSystemFont(ofSize: 12.5,weight: .regular) : .systemFont(ofSize: 13,weight: host == nil ? .regular : .bold)
-        label.hbText=dim ? "text3" : "inherit";label.lineBreakMode = .byTruncatingTail
-        label.toolTip=text;label.setAccessibilityIdentifier("host-cell-text")
+        identifier = column
+        label.font = column.rawValue == "port" ? .monospacedSystemFont(ofSize: 12.5,weight: .regular) : .systemFont(ofSize: 13,weight: column.rawValue == "name" ? .bold : .regular)
+        label.lineBreakMode = .byTruncatingTail
+        label.setAccessibilityIdentifier("host-cell-text")
         addSubview(label)
-        if let host {
-            let system=HostPresentation.systemName(host)
-            if !system.isEmpty { label.toolTip = text + " · " + system }
+        if column.rawValue == "name" {
             let tile=PassView();tile.wantsLayer=true;tile.layer?.cornerRadius=6
-            let style=osTile(host.os);tile.layer?.backgroundColor=style.bg.color.cgColor
-            let image=NSImageView(image: hbIcon(style.icon,size: 20,tint: .white));image.frame=NSRect(x: 1,y: 1,width: 20,height: 20)
+            let image=NSImageView(frame:NSRect(x: 1,y: 1,width: 20,height: 20))
             tile.addSubview(image);addSubview(tile);self.tile=tile
-            let dot = HostColorDot(frame:NSRect(x:17,y:0,width:8,height:8)); dot.apply(host.color); tile.addSubview(dot)
+            let dot = HostColorDot(frame:NSRect(x:17,y:0,width:8,height:8)); tile.addSubview(dot)
+            self.icon = image
+            self.dot = dot
         }
+    }
+    func configure(_ text: String, dim: Bool = false, host: HostRec? = nil) {
+        label.stringValue = text
+        label.hbText = dim ? "text3" : "inherit"
+        label.toolTip = text
+        guard let host else { return }
+        let system = HostPresentation.systemName(host)
+        if !system.isEmpty { label.toolTip = text + " · " + system }
+        let style = osTile(host.os)
+        tile?.layer?.backgroundColor = style.bg.color.cgColor
+        icon?.image = hbIcon(style.icon,size: 20,tint: .white)
+        dot?.apply(host.color)
     }
     required init?(coder: NSCoder) { nil }
     override func layout() {

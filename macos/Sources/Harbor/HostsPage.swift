@@ -1458,33 +1458,27 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
     func tableView(_ t: NSTableView,viewFor column: NSTableColumn?,row: Int) -> NSView? {
         guard filtered.indices.contains(row),let column else { return nil }
         let host=filtered[row]
+        let reused = t.makeView(withIdentifier: column.identifier, owner: self)
+        lazy var cell = reused as? HostListCell ?? HostListCell(column: column.identifier)
         switch column.identifier.rawValue {
-        case "name":return HostListCell(text: host.label,host: host)
-        case "user":return HostListCell(text: host.user.isEmpty ? "—" : host.user,dim: host.user.isEmpty)
-        case "port":return HostListCell(text: host.port>0 ? String(host.port) : "—",mono: true)
-        case "proto":return HostListCell(text: host.proto.uppercased())
+        case "name": cell.configure(host.label, host: host)
+        case "user": cell.configure(host.user.isEmpty ? "—" : host.user, dim: host.user.isEmpty)
+        case "port": cell.configure(host.port > 0 ? String(host.port) : "—")
+        case "proto": cell.configure(host.proto.uppercased())
         case "group":
             let text = ([host.group].filter { !$0.isEmpty } + host.tags).joined(separator:" · ")
-            return HostListCell(text:text.isEmpty ? "—" : text,dim:text.isEmpty)
+            cell.configure(text.isEmpty ? "—" : text, dim: text.isEmpty)
         default:
-            let cell=NSView()
-            let button=HBtn(L("连接"),sm: true)
-            button.minimumContentHeight=17
-            button.usesMeasuredContent=true
-            button.frame=NSRect(origin: NSPoint(x: 14,y: (table.rowHeight-button.paddedContentSize.height)/2),size: button.paddedContentSize)
-            button.onTap={ [weak self] in self?.connectBrowserHost(host) };cell.addSubview(button)
-            var x = button.frame.maxX+4
-            let actions: [(String,String,() -> Void)] = [("edit",L("编辑"),{ [weak self] in self?.editHost(host) }),
-                ("trash",L("删除"),{ [weak self] in self?.deleteHost(host) })]
-            for (icon,title,action) in actions {
-                let actionButton = VIconBtn(icon:icon,kind:icon == "trash" ? .del : .plain,role:.table)
-                actionButton.toolTip = title; actionButton.setAccessibilityLabel(title)
-                actionButton.setAccessibilityIdentifier("host-"+icon+"-"+host.id)
-                actionButton.frame = NSRect(x:x,y:(table.rowHeight-26)/2,width:26,height:26)
-                actionButton.onTap = action; cell.addSubview(actionButton); x += 30
-            }
-            return cell
+            let actions = reused as? HostListActions ?? HostListActions(rowHeight: t.rowHeight)
+            actions.identifier = column.identifier
+            actions.connect.onTap = { [weak self] in self?.connectBrowserHost(host) }
+            actions.edit.onTap = { [weak self] in self?.editHost(host) }
+            actions.trash.onTap = { [weak self] in self?.deleteHost(host) }
+            actions.edit.setAccessibilityIdentifier("host-edit-"+host.id)
+            actions.trash.setAccessibilityIdentifier("host-trash-"+host.id)
+            return actions
         }
+        return cell
     }
 
     // MARK: collection（卡片网格）
