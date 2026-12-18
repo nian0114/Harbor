@@ -154,6 +154,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         fingerprintBox.addSubview(randomart)
         [trustTitle,trustDesc,fingerprintBox,trustConfirmation].forEach { trustBox.addSubview($0) }
         errorLabel.font = .systemFont(ofSize:13.5,weight:.semibold); errorLabel.hbText = "pillErrFg"
+        detailsLabel.setAccessibilityIdentifier("ssh-technical-details")
         detailsLabel.font = .systemFont(ofSize:11); detailsLabel.hbText = "text3"; detailsLabel.isSelectable = true
         logBox.wantsLayer = true; logBox.layer?.cornerRadius = 10; logBox.layer?.hbBg = "subtle"
         logBox.layer?.borderWidth = 1; logBox.layer?.hbBorder = "line"
