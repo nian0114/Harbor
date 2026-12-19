@@ -255,12 +255,14 @@ final class PerformanceRun {
         recordScreen("cat-start")
         watch(["HB_START_", "HB_END_", "HB_FAIL_", "HB_LAUNCH_"].map { $0 + token })
         phase = "cat"; deadline = Self.now+90
-        report["catBytes"] = bytes.intValue*3
+        let single = ProcessInfo.processInfo.environment["HARBOR_PERF_CAT_ONCE"] == "1"
+        report["catBytes"] = bytes.intValue * (single ? 1 : 3)
         // Keep the login shell input short. Format the markers in the child
         // so the echoed command never contains an actual marker. Pass the
         // fixture as one positional argument, never as shell source.
         let quoted = "'"+path.replacingOccurrences(of:"'",with:"'\\''")+"'"
-        let script = #"printf "HB_START_%s\n" "$0" && { if /bin/cat "$1" "$1" "$1"; then printf "HB_END_%s\n" "$0"; else printf "HB_FAIL_%s\n" "$0"; fi; }"#
+        let inputs = single ? #""$1""# : #""$1" "$1" "$1""#
+        let script = #"printf "HB_START_%s\n" "$0" && { if /bin/cat \#(inputs); then printf "HB_END_%s\n" "$0"; else printf "HB_FAIL_%s\n" "$0"; fi; }"#
         write("/bin/sh -c '\(script)' \(token) \(quoted) || /usr/bin/printf 'HB_LAUNCH_%s\\n' \(token)\n")
     }
     private func beginShare() {

@@ -36,17 +36,17 @@ def host_time_seconds():
     return library.mach_absolute_time() * ratio.numer / ratio.denom / 1_000_000_000
 
 
-def cat_bytes_verified(sample, size, newlines):
+def cat_bytes_verified(sample, size, newlines, copies=3):
     # The fixture contains one CR per LF. Darwin PTYs can emit repeated
     # CRs before a single LF. Count LF and non-CR bytes independently.
-    payload = 3 * size
+    payload = copies * size
     actual = sample.get('catBetweenMarkersBytes')
     cr = sample.get('catBetweenMarkersCR')
     lf = sample.get('catBetweenMarkersLF')
     return (sample.get('catBytes') == payload and
             isinstance(actual, int) and isinstance(cr, int) and
-            lf == 3 * newlines + 1 and cr >= 3 * newlines and
-            actual - cr == payload - 3 * newlines + 1)
+            lf == copies * newlines + 1 and cr >= copies * newlines and
+            actual - cr == payload - copies * newlines + 1)
 
 
 def main():
@@ -54,6 +54,7 @@ def main():
     parser.add_argument('--app', type=Path, default=ROOT / '.cache/macos-build/Harbor.app')
     parser.add_argument('--output', type=Path, default=ROOT / '.cache/performance-macos')
     parser.add_argument('--runs', type=int, default=5)
+    parser.add_argument('--cat-once', action='store_true', help='Read 100 MiB once for FR-03 timing')
     parser.add_argument('--core-benchmark', type=Path, help='Matching Release bench_vt binary for a nondefault app build directory')
     parser.add_argument('--share-server', help='Optional real relay; needs HARBOR_PERF_SHARE_TOKEN, _VK, _DEVICE in environment')
     parser.add_argument('--verify-metal', action='store_true', help='Run GPU pixel regressions first; missing Metal is a failure')
@@ -122,6 +123,7 @@ def main():
             # Reuse each run's isolated directory on reruns to avoid accumulating
             # unnecessary Keychain entries; never use the user's normal vault.
             env = dict(os.environ, HARBOR_DATA_DIR=str(data_dir), HARBOR_PERF_FIXTURE=str(fixture))
+            env['HARBOR_PERF_CAT_ONCE'] = '1' if args.cat_once else '0'
             env.pop('HARBOR_DEK_FILE', None); env.pop('HARBOR_DEV_ACTIONS', None)
             if args.share_server:
                 env['HARBOR_PERF_SHARE_SERVER'] = args.share_server
@@ -142,7 +144,10 @@ def main():
                     code = -1
             sample = json.loads(report.read_text()) if report.exists() else {'error': 'No report; inspect process.log'}
             sample['exitCode'] = code
-            sample['catBytesVerified'] = cat_bytes_verified(sample, fixture_size, newlines)
+            sample['catBytesVerified'] = cat_bytes_verified(sample, fixture_size, newlines, 1 if args.cat_once else 3)
+            if args.cat_once:
+                sample['fr03CatTimingPassed'] = (code == 0 and sample['catBytesVerified'] and
+                                                 0 < sample.get('catSeconds', 0) <= 2)
             result['samples'].append(sample)
             status = 'collected' if code == 0 else 'failed: ' + sample.get('error', 'process exit ' + str(code))
             print('run %d/%d: %s' % (i + 1, args.runs, status), flush=True)
@@ -160,7 +165,7 @@ def main():
             # idle measurements. Missing or invalid samples still fail closed.
             'G1_local_shell_launch': complete and all(0 < s.get('launchToPresentedShellMs', float('inf')) <= 1500 for s in samples),
             'G6_app_idle_footprint': complete and len(footprints) == args.runs and 0 < min(footprints) <= max(footprints) <= 150 * 1048576,
-            'G2_cat_120Hz': eligible and all(s.get('screenMaximumHz', 0) >= 120 and
+            'G2_cat_120Hz': not args.cat_once and eligible and all(s.get('screenMaximumHz', 0) >= 120 and
                 s.get('displayVerified') is True and
                 s['catBytesVerified'] and
                 s.get('catPresentation', {}).get('targetHz', 0) >= 120 and
