@@ -56,3 +56,10 @@
 +  state->ascii_callback = callback;
 +  state->ascii_user = user;
 +}
+--- a/src/encoding/DECdrawing.inc
++++ b/src/encoding/DECdrawing.inc
+@@ -29,2 +29,2 @@
+-    [0x79] = 0x2A7D,
+-    [0x7a] = 0x2A7E,
++    [0x79] = 0x2264,
++    [0x7a] = 0x2265,
