@@ -88,6 +88,32 @@ static uint32_t cp_at(hb_vt *v, int row, int col)
     return c.chars[0];
 }
 
+static void test_dec_controls(void)
+{
+    for (int chunk = 0; chunk < 2; chunk++) {
+        reset();
+        hb_vt *v = mkvt(24, 80, 10);
+        const char data[] = "old\e[?3h\e[3;100HX\e[4;20r\e[?6h\e[5;1H\e[6n"
+                            "\e[?6l\e[0x\e[1x\e[=c\e[?2l\eY!!V\eZ\e<";
+        if (chunk) {
+            for (size_t i = 0; i < sizeof data - 1; i++) hb_vt_feed(v, data + i, 1);
+        } else hb_vt_feed(v, data, sizeof data - 1);
+        int cols;
+        hb_vt_size(v, NULL, &cols);
+        CHECK_EQ_INT(cols, 132);
+        CHECK_EQ_INT(cp_at(v, 2, 99), 'X');
+        CHECK_EQ_INT(cp_at(v, 1, 1), 'V');
+        CHECK(strcmp(g_out, "\e[5;1R\e[2;1;1;112;112;1;0x\e[3;1;1;112;112;1;0x"
+                            "\eP!|00000000\e\\\e/Z") == 0);
+        hb_vt_feed(v, "\e[?3lA", 6);
+        hb_vt_size(v, NULL, &cols);
+        CHECK_EQ_INT(cols, 80);
+        CHECK_EQ_INT(cp_at(v, 0, 0), 'A');
+        CHECK(cp_at(v, 1, 1) != 'V');
+        hb_vt_free(v);
+    }
+}
+
 static void test_text_and_sgr(void)
 {
     hb_vt *v = mkvt(10, 20, 100);
@@ -1117,6 +1143,7 @@ int main(void)
     test_ascii_run_transport_equivalence();
     test_snapshot_restores_current_pen();
     test_detached_search_snapshot();
+    test_dec_controls();
     test_text_and_sgr();
     test_bulk_viewport();
     test_faint_sgr();

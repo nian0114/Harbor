@@ -92,6 +92,8 @@ struct hb_vt {
     /* libvterm 0.3 has no faint pen attribute. Track its missing bit without
      * changing the library's ownership of rendering or other SGR attributes. */
     faint_scan faint_scan;
+    bool origin, vt52;
+    int margin_top, vt52_step, vt52_row;
     char faint_csi[256];
     size_t faint_len;
     bool faint_bad, faint_saved;
@@ -1440,6 +1442,8 @@ static void vt_write_stream(hb_vt *v, const char *bytes, size_t len)
 }
 
 enum { FAINT_ON = 1, FAINT_OFF, FAINT_SAVE, FAINT_RESTORE, FAINT_RESET };
+enum { COLS_80 = 10, COLS_132, ENTER_VT52, REPORT_PARAMS, REPORT_PARAMS_SOL,
+       REPORT_ID, REPORT_CURSOR };
 
 static int faint_csi_action(hb_vt *v, unsigned char final)
 {
@@ -1447,6 +1451,13 @@ static int faint_csi_action(hb_vt *v, unsigned char final)
     bool sub[64];
     size_t n = 0, p = 0;
     bool private = v->faint_len && v->faint_csi[0] == '?';
+    if (final == 'c' && v->faint_len && v->faint_csi[0] == '=' &&
+        (v->faint_len == 1 || (v->faint_len == 2 && v->faint_csi[1] == '0')))
+        return REPORT_ID;
+    if (final == 'p' && v->faint_len == 1 && v->faint_csi[0] == '!') {
+        v->origin = false;
+        v->margin_top = 0;
+    }
     if (private) p++;
     do {
         unsigned value = 0;
@@ -1462,10 +1473,28 @@ static int faint_csi_action(hb_vt *v, unsigned char final)
         sub[n++] = colon;
     } while (p++ < v->faint_len);
     if (private && (final == 'h' || final == 'l')) {
+        int mode = 0;
+        for (size_t i = 0; i < n; i++) {
+            if (sub[i]) continue;
+            if (values[i] == 6) v->origin = final == 'h';
+            if (values[i] == 3) mode = final == 'h' ? COLS_132 : COLS_80;
+            if (values[i] == 2 && final == 'l') mode = ENTER_VT52;
+        }
+        if (mode) return mode;
         for (size_t i = 0; i < n; i++)
             if (!sub[i] && (values[i] == 1048 || values[i] == 1049))
                 return final == 'h' ? FAINT_SAVE : FAINT_RESTORE;
         return 0;
+    }
+    if (!private && final == 'r' && n <= 2 && !sub[0] && (n == 1 || !sub[1])) {
+        int top = values[0] ? (int)values[0] : 1;
+        int bottom = n == 2 && values[1] ? (int)values[1] : v->rows;
+        if (top < bottom && bottom <= v->rows) v->margin_top = top - 1;
+    }
+    if (!private && n == 1 && !sub[0]) {
+        if (final == 'x' && values[0] <= 1)
+            return values[0] ? REPORT_PARAMS_SOL : REPORT_PARAMS;
+        if (final == 'n' && values[0] == 6 && v->origin) return REPORT_CURSOR;
     }
     if (private || final != 'm') return 0;
     int action = 0;
@@ -1528,10 +1557,79 @@ static int faint_byte(hb_vt *v, unsigned char c)
     }
 }
 
+static void vt_control(hb_vt *v, int action)
+{
+    char reply[64];
+    VTermPos pos;
+    switch (action) {
+    case COLS_80: case COLS_132:
+        vterm_set_size(v->vt, v->rows, action == COLS_132 ? 132 : 80);
+        v->margin_top = 0;
+        vt_write_stream(v, "\033[r\033[2J\033[H", 10);
+        return;
+    case ENTER_VT52:
+        v->vt52 = true;
+        return;
+    case REPORT_CURSOR:
+        vterm_state_get_cursorpos(v->state, &pos);
+        snprintf(reply, sizeof reply, "\033[%d;%dR",
+                 pos.row >= v->margin_top ? pos.row - v->margin_top + 1 : 1, pos.col + 1);
+        break;
+    case REPORT_ID:
+        strcpy(reply, "\033P!|00000000\033\\");
+        break;
+    default:
+        snprintf(reply, sizeof reply, "\033[%d;1;1;112;112;1;0x", action == REPORT_PARAMS ? 2 : 3);
+    }
+    out_cb(reply, strlen(reply), v);
+}
+
+/* Translate VT52 addressing and graphics to the same grid as ANSI output. */
+static void vt52_byte(hb_vt *v, unsigned char c)
+{
+    const char *seq = NULL;
+    char cup[32];
+    if (c == 0x1b) { v->vt52_step = 1; return; }
+    if (c == 0x18 || c == 0x1a) { v->vt52_step = 0; return; }
+    if (!v->vt52_step || c < 32) { vt_write_stream(v, (const char *)&c, 1); return; }
+    if (v->vt52_step == 2) {
+        v->vt52_row = c - 31;
+        v->vt52_step = 3;
+        return;
+    }
+    if (v->vt52_step == 3) {
+        snprintf(cup, sizeof cup, "\033[%d;%dH", v->vt52_row, c - 31);
+        seq = cup;
+    } else switch (c) {
+    case 'Y': v->vt52_step = 2; return;
+    case 'A': seq = "\033[A"; break;
+    case 'B': seq = "\033[B"; break;
+    case 'C': seq = "\033[C"; break;
+    case 'D': seq = "\033[D"; break;
+    case 'F': seq = "\033(0"; break;
+    case 'G': seq = "\033(B"; break;
+    case 'H': seq = "\033[H"; break;
+    case 'I': seq = "\033M"; break;
+    case 'J': seq = "\033[J"; break;
+    case 'K': seq = "\033[K"; break;
+    case 'Z': out_cb("\033/Z", 3, v); break;
+    case '=': seq = "\033="; break;
+    case '>': seq = "\033>"; break;
+    case '<': v->vt52 = false; seq = "\033(B"; break;
+    }
+    v->vt52_step = 0;
+    if (seq) vt_write_stream(v, seq, strlen(seq));
+}
+
 static void vt_write_styled(hb_vt *v, const char *bytes, size_t len)
 {
     size_t off = 0, i = 0;
     while (i < len) {
+        if (v->vt52) {
+            vt52_byte(v, (unsigned char)bytes[i++]);
+            off = i;
+            continue;
+        }
         if (v->faint_scan == FAINT_TEXT) {
             const char *esc = memchr(bytes + i, 0x1b, len - i);
             if (!esc) break; /* ordinary output stays batched */
@@ -1544,8 +1642,14 @@ static void vt_write_styled(hb_vt *v, const char *bytes, size_t len)
         if (action == FAINT_OFF && !(v->pen.attrs & HB_ATTR_DIM)) continue;
         /* Apply only after the preceding glyphs/control sequence reached VT,
          * and before any following glyph: never pre-scan a batch into its pen. */
-        vt_write_stream(v, bytes + off, i - off);
+        if (action >= REPORT_PARAMS) {
+            /* Cancel the pending CSI so libvterm cannot send a second reply. */
+            vt_write_stream(v, bytes + off, i - off - 1);
+            vt_write_stream(v, "\030", 1);
+        } else vt_write_stream(v, bytes + off, i - off);
         off = i;
+        if (action >= COLS_80) { vt_control(v, action); continue; }
+        if (action == FAINT_RESET) { v->origin = false; v->margin_top = 0; }
         if (action == FAINT_RESET) { v->current_link = 0; v->faint_saved = false; }
         if (action == FAINT_SAVE) v->faint_saved = !!(v->pen.attrs & HB_ATTR_DIM);
         else if (action == FAINT_ON || (action == FAINT_RESTORE && v->faint_saved))
@@ -2107,6 +2211,8 @@ void hb_vt_hard_reset(hb_vt *v)
     lock(v);
     v->utf8_tail_len = 0;
     v->faint_scan = FAINT_TEXT;
+    v->origin = v->vt52 = false;
+    v->margin_top = v->vt52_step = 0;
     v->faint_saved = false;
     links_clear(v);
     vterm_state_reset(v->state, 1);
