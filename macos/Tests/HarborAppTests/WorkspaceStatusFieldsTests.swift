@@ -48,7 +48,8 @@ final class WorkspaceStatusFieldsTests:XCTestCase {
         XCTAssertTrue(tab.ws.closeLeaf(picker.wsLeafId))
         XCTAssertTrue(tab.ws.closeLeaf(second.wsLeafId));tab.ws.layoutNow()
         XCTAssertEqual(try control("terminal-status",in:tab.view,as:NSView.self).frame.height,27)
-        for field in ["state","term","encoding","watch"] {
+        XCTAssertTrue(try control("terminal-status-watch",in:tab.view,as:NSTextField.self).isHiddenOrHasHiddenAncestor)
+        for field in ["state","term","encoding"] {
             XCTAssertFalse(try control("terminal-status-"+field,in:tab.view,as:NSTextField.self).isHiddenOrHasHiddenAncestor,field)
         }
         XCTAssertTrue(try control("workspace-broadcast",in:tab.view,as:NSButton.self).isHiddenOrHasHiddenAncestor)
