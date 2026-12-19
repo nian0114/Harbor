@@ -294,10 +294,12 @@ final class DevServer {
             let parts=arg.split(separator:" ").map(String.init)
             guard parts.count >= 4,let number=Int(parts[1]),let x=Double(parts[2]),let y=Double(parts[3]),
                   let window=NSApp.windows.first(where: { $0.windowNumber == number && $0.isVisible }) else { return "ERR expected phase window x y [clicks]" }
-            let types:[String:NSEvent.EventType] = ["down":.leftMouseDown,"drag":.leftMouseDragged,"up":.leftMouseUp]
+            let types:[String:NSEvent.EventType] = ["down":.leftMouseDown,"drag":.leftMouseDragged,"up":.leftMouseUp,
+                                                    "right-down":.rightMouseDown,"right-up":.rightMouseUp]
             guard let type=types[parts[0]],let event=NSEvent.mouseEvent(with:type,location:NSPoint(x:x,y:y),modifierFlags:[],
                 timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:number,context:nil,eventNumber:0,
-                clickCount:parts.count > 4 ? Int(parts[4]) ?? 1 : 1,pressure:type == .leftMouseUp ? 0 : 1) else { return "ERR phase" }
+                clickCount:parts.count > 4 ? Int(parts[4]) ?? 1 : 1,
+                pressure:(type == .leftMouseUp || type == .rightMouseUp) ? 0 : 1) else { return "ERR phase" }
             NSApp.postEvent(event,atStart:false);return "OK"
         case "ui-hover": return cmdUIHover(arg)
         case "ui-focus":
