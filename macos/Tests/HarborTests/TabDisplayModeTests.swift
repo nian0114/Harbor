@@ -7,7 +7,12 @@ final class TabDisplayModeTests: XCTestCase {
         XCTAssertEqual(TabDisplayMode.auto.collapsed(widths:widths,available:400,selected:2,pinned:2),[0,1,3])
         XCTAssertEqual(TabDisplayMode.never.collapsed(widths:widths,available:400,selected:2,pinned:2),[0,1])
         XCTAssertEqual(TabDisplayMode.always.collapsed(widths:widths,available:900,selected:2,pinned:2),[0,1,3])
-        XCTAssertEqual(TabDisplayMode.auto.collapsed(widths:[156,80],available:900,selected:0,pinned:2),[])
+        for mode in TabDisplayMode.allCases {
+            for selected in 0...1 {
+                XCTAssertEqual(mode.collapsed(widths:[156,80],available:900,selected:selected,pinned:2),[0,1])
+                XCTAssertTrue(mode.collapsed(widths:widths,available:400,selected:selected,pinned:2).isSuperset(of:[0,1]))
+            }
+        }
         XCTAssertEqual(TabDisplayMode(setting:"bad"),.auto)
     }
     func testRetiredShortcutRowsDoNotChangeExistingOverrideKeys() {
