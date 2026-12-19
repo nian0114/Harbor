@@ -304,11 +304,16 @@ final class TabStrip: NSView {
                             cell.frame = NSRect(x:target.minX-6,y:target.minY,width:0,height:target.height)
                             if terminalDragSource != tab.id { cell.alphaValue = 0;cell.animator().alphaValue = 1 }
                         }
-                        cell.animator().frame = target
+                        cell.transition(to: target, duration: context.duration,
+                                        timing: context.timingFunction)
                         #if DEBUG
                         frameAnimationCount += 1
                         #endif
-                    } else { cell.frame = target }
+                    } else {
+                        cell.layer?.removeAnimation(forKey: "bounds")
+                        cell.layer?.removeAnimation(forKey: "position")
+                        cell.frame = target
+                    }
                     frameTargets[tab.id] = target
                 }
                 if terminalDragSource == tab.id { applyDragOpacity(cell,id:tab.id) }
@@ -632,6 +637,26 @@ private final class TabClip: NSView {
 }
 
 final class TabCell: FocusVisibleButton, TactileTarget, NSTextFieldDelegate, PointerHoverAppearance {
+    // Commit layout immediately for hit testing. AppKit can discard implicit
+    // frame animations when a button redraws after its bounds change.
+    func transition(to target: NSRect, duration: TimeInterval, timing: CAMediaTimingFunction?) {
+        guard let layer else { frame = target; return }
+        let visible = layer.presentation() ?? layer
+        let oldBounds = visible.bounds, oldPosition = visible.position
+        frame = target
+        func animate(_ key: String, from: NSValue, to: NSValue) {
+            guard from != to else { layer.removeAnimation(forKey: key); return }
+            let animation = CABasicAnimation(keyPath: key)
+            animation.duration = duration
+            animation.timingFunction = timing
+            animation.fromValue = from
+            animation.toValue = to
+            layer.add(animation, forKey: key)
+        }
+        animate("bounds", from: NSValue(rect: oldBounds), to: NSValue(rect: layer.bounds))
+        animate("position", from: NSValue(point: oldPosition), to: NSValue(point: layer.position))
+    }
+
     private struct Configuration:Equatable {
         let model:ObjectIdentifier, title:String, icon:String
         let selected:Bool, collapsed:Bool, terminal:Bool, closable:Bool, shared:Bool, watching:Bool, leafShared:Bool
