@@ -1443,7 +1443,7 @@ static void vt_write_stream(hb_vt *v, const char *bytes, size_t len)
 
 enum { FAINT_ON = 1, FAINT_OFF, FAINT_SAVE, FAINT_RESTORE, FAINT_RESET };
 enum { COLS_80 = 10, COLS_132, ENTER_VT52, REPORT_PARAMS, REPORT_PARAMS_SOL,
-       REPORT_ID, REPORT_CURSOR };
+       REPORT_ID, REPORT_CURSOR, IGNORE_CSI };
 
 static int faint_csi_action(hb_vt *v, unsigned char final)
 {
@@ -1489,7 +1489,10 @@ static int faint_csi_action(hb_vt *v, unsigned char final)
     if (!private && final == 'r' && n <= 2 && !sub[0] && (n == 1 || !sub[1])) {
         int top = values[0] ? (int)values[0] : 1;
         int bottom = n == 2 && values[1] ? (int)values[1] : v->rows;
-        if (top < bottom && bottom <= v->rows) v->margin_top = top - 1;
+        /* DECSTBM requires at least two rows. Ignore invalid margins before
+         * libvterm moves the cursor or starts scrolling a single line. */
+        if (top >= bottom || bottom > v->rows) return IGNORE_CSI;
+        v->margin_top = top - 1;
     }
     if (!private && n == 1 && !sub[0]) {
         if (final == 'x' && values[0] <= 1)
@@ -1562,6 +1565,8 @@ static void vt_control(hb_vt *v, int action)
     char reply[64];
     VTermPos pos;
     switch (action) {
+    case IGNORE_CSI:
+        return;
     case COLS_80: case COLS_132:
         vterm_set_size(v->vt, v->rows, action == COLS_132 ? 132 : 80);
         v->margin_top = 0;

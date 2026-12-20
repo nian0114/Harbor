@@ -91,6 +91,14 @@ static uint32_t cp_at(hb_vt *v, int row, int col)
 
 static void test_dec_controls(void)
 {
+    hb_vt *region = mkvt(24, 80, 0);
+    const char margins[] = "\e[3;20r\e[?6h\e[2;1HA\e[0;1rB\e[20;10rC\e[1;25rD\e[6n";
+    reset();
+    for (size_t i = 0; i < sizeof margins - 1; i++)
+        hb_vt_feed(region, margins + i, 1);
+    CHECK_EQ_INT(cp_at(region, 3, 3), 'D');
+    CHECK(strcmp(g_out, "\e[2;5R") == 0);
+    hb_vt_free(region);
 #ifdef VTERM_HARBOR_ASCII_RUN
     hb_vt *graphics = mkvt(24, 80, 0);
     const char drawing[] = "\e8A\e)0\016q\e7\017\e)B\e8qyz\017q";
