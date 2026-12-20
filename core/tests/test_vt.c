@@ -99,6 +99,14 @@ static void test_dec_controls(void)
     CHECK_EQ_INT(cp_at(region, 3, 3), 'D');
     CHECK(strcmp(g_out, "\e[2;5R") == 0);
     hb_vt_free(region);
+    hb_vt *rom = mkvt(24, 80, 0);
+    const char sets[] = "\e(2q\e(1q\e[?2l\eFahjt~\eGq\eF\e<q";
+    for (size_t i = 0; i < sizeof sets - 1; i++)
+        hb_vt_feed(rom, sets + i, 1);
+    const unsigned expected[] = {0x2500, 'q', 0x2588, 0x2192, 0xf7, 0x2080, 0xb6, 'q', 'q'};
+    for (size_t i = 0; i < sizeof expected / sizeof *expected; i++)
+        CHECK_EQ_INT(cp_at(rom, 0, i), expected[i]);
+    hb_vt_free(rom);
 #ifdef VTERM_HARBOR_ASCII_RUN
     hb_vt *graphics = mkvt(24, 80, 0);
     const char drawing[] = "\e8A\e)0\016q\e7\017\e)B\e8qyz\017q";

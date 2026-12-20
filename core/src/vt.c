@@ -92,7 +92,7 @@ struct hb_vt {
     /* libvterm 0.3 has no faint pen attribute. Track its missing bit without
      * changing the library's ownership of rendering or other SGR attributes. */
     faint_scan faint_scan;
-    bool origin, vt52;
+    bool origin, vt52, vt52_graphics, designate;
     int margin_top, vt52_step, vt52_row;
     char faint_csi[256];
     size_t faint_len;
@@ -1443,7 +1443,7 @@ static void vt_write_stream(hb_vt *v, const char *bytes, size_t len)
 
 enum { FAINT_ON = 1, FAINT_OFF, FAINT_SAVE, FAINT_RESTORE, FAINT_RESET };
 enum { COLS_80 = 10, COLS_132, ENTER_VT52, REPORT_PARAMS, REPORT_PARAMS_SOL,
-       REPORT_ID, REPORT_CURSOR, IGNORE_CSI };
+       REPORT_ID, REPORT_CURSOR, IGNORE_CSI, DESIGNATE_ASCII, DESIGNATE_GRAPHICS };
 
 static int faint_csi_action(hb_vt *v, unsigned char final)
 {
@@ -1539,7 +1539,10 @@ static int faint_byte(hb_vt *v, unsigned char c)
             v->faint_len = 0; v->faint_bad = false;
         } else if (c == ']' || c == 'P' || c == 'X' || c == '^' || c == '_')
             v->faint_scan = FAINT_STRING;
-        else if (c >= 0x20 && c <= 0x2f) v->faint_scan = FAINT_INTERMED;
+        else if (c >= 0x20 && c <= 0x2f) {
+            v->faint_scan = FAINT_INTERMED;
+            v->designate = c >= '(' && c <= '+';
+        }
         else if (c == '7') return FAINT_SAVE;
         else if (c == '8') return FAINT_RESTORE;
         else if (c == 'c') return FAINT_RESET;
@@ -1554,7 +1557,11 @@ static int faint_byte(hb_vt *v, unsigned char c)
         else v->faint_bad = true;
         return 0;
     case FAINT_INTERMED:
-        if (c >= 0x30) v->faint_scan = FAINT_TEXT;
+        if (c < 0x30) { v->designate = false; return 0; }
+        v->faint_scan = FAINT_TEXT;
+        /* Alternate ROMs use the standard glyphs when no ROM is installed. */
+        if (v->designate && c == '1') return DESIGNATE_ASCII;
+        if (v->designate && c == '2') return DESIGNATE_GRAPHICS;
         return 0;
     default: return 0;
     }
@@ -1596,6 +1603,18 @@ static void vt52_byte(hb_vt *v, unsigned char c)
     char cup[32];
     if (c == 0x1b) { v->vt52_step = 1; return; }
     if (c == 0x18 || c == 0x1a) { v->vt52_step = 0; return; }
+    if (!v->vt52_step && v->vt52_graphics && c >= '^' && c <= '~') {
+        /* VT52 uses a different ROM from VT100. Use single-cell Unicode
+         * approximations for the numerator and paired scan-line glyphs. */
+        static const char *const graphics[] = {
+            " ", " ", " ", "█", "⅟", "³", "⁵", "⁷", "°", "±", "→", "…", "÷", "↓",
+            "⎺", "⎺", "⎻", "⎻", "─", "─", "⎼", "⎼",
+            "₀", "₁", "₂", "₃", "₄", "₅", "₆", "₇", "₈", "₉", "¶"
+        };
+        seq = graphics[c - '^'];
+        vt_write_stream(v, seq, strlen(seq));
+        return;
+    }
     if (!v->vt52_step || c < 32) { vt_write_stream(v, (const char *)&c, 1); return; }
     if (v->vt52_step == 2) {
         v->vt52_row = c - 31;
@@ -1611,8 +1630,8 @@ static void vt52_byte(hb_vt *v, unsigned char c)
     case 'B': seq = "\033[B"; break;
     case 'C': seq = "\033[C"; break;
     case 'D': seq = "\033[D"; break;
-    case 'F': seq = "\033(0"; break;
-    case 'G': seq = "\033(B"; break;
+    case 'F': v->vt52_graphics = true; break;
+    case 'G': v->vt52_graphics = false; break;
     case 'H': seq = "\033[H"; break;
     case 'I': seq = "\033M"; break;
     case 'J': seq = "\033[J"; break;
@@ -1620,7 +1639,7 @@ static void vt52_byte(hb_vt *v, unsigned char c)
     case 'Z': out_cb("\033/Z", 3, v); break;
     case '=': seq = "\033="; break;
     case '>': seq = "\033>"; break;
-    case '<': v->vt52 = false; seq = "\033(B"; break;
+    case '<': v->vt52 = v->vt52_graphics = false; seq = "\033(B"; break;
     }
     v->vt52_step = 0;
     if (seq) vt_write_stream(v, seq, strlen(seq));
@@ -1647,6 +1666,12 @@ static void vt_write_styled(hb_vt *v, const char *bytes, size_t len)
         if (action == FAINT_OFF && !(v->pen.attrs & HB_ATTR_DIM)) continue;
         /* Apply only after the preceding glyphs/control sequence reached VT,
          * and before any following glyph: never pre-scan a batch into its pen. */
+        if (action == DESIGNATE_ASCII || action == DESIGNATE_GRAPHICS) {
+            vt_write_stream(v, bytes + off, i - off - 1);
+            vt_write_stream(v, action == DESIGNATE_ASCII ? "B" : "0", 1);
+            off = i;
+            continue;
+        }
         if (action >= REPORT_PARAMS) {
             /* Cancel the pending CSI so libvterm cannot send a second reply. */
             vt_write_stream(v, bytes + off, i - off - 1);
@@ -2216,7 +2241,7 @@ void hb_vt_hard_reset(hb_vt *v)
     lock(v);
     v->utf8_tail_len = 0;
     v->faint_scan = FAINT_TEXT;
-    v->origin = v->vt52 = false;
+    v->origin = v->vt52 = v->vt52_graphics = false;
     v->margin_top = v->vt52_step = 0;
     v->faint_saved = false;
     links_clear(v);
