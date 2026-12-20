@@ -107,6 +107,21 @@ static void test_dec_controls(void)
     for (size_t i = 0; i < sizeof expected / sizeof *expected; i++)
         CHECK_EQ_INT(cp_at(rom, 0, i), expected[i]);
     hb_vt_free(rom);
+    hb_vt *keys = mkvt(24, 80, 0);
+    reset();
+    const char enter[] = "\e[?2l";
+    for (size_t i = 0; i < sizeof enter - 1; i++)
+        hb_vt_feed(keys, enter + i, 1);
+    hb_vt_key(keys, HB_KEY_UP, 0);
+    hb_vt_key(keys, HB_KEY_DOWN, 0);
+    hb_vt_key(keys, HB_KEY_RIGHT, 0);
+    hb_vt_key(keys, HB_KEY_LEFT, 0);
+    for (int i = 0; i < 4; i++)
+        hb_vt_key(keys, (hb_key)(HB_KEY_F1 + i), 0);
+    hb_vt_feed(keys, "\e<", 2);
+    hb_vt_key(keys, HB_KEY_UP, 0);
+    CHECK(strcmp(g_out, "\eA\eB\eC\eD\eP\eQ\eR\eS\e[A") == 0);
+    hb_vt_free(keys);
 #ifdef VTERM_HARBOR_ASCII_RUN
     hb_vt *graphics = mkvt(24, 80, 0);
     const char drawing[] = "\e8A\e)0\016q\e7\017\e)B\e8qyz\017q";
