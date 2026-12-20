@@ -49,6 +49,19 @@ def cat_bytes_verified(sample, size, newlines, copies=3):
             actual - cr == payload - copies * newlines + 1)
 
 
+def cat_timing_passed(sample):
+    # FR-03 times visible rendering on the selected display. G2 separately
+    # requires a 120 Hz display and a longer sustained workload.
+    screens = [s for s in sample.get('screenSamples', []) if s.get('phase') in ('cat-start', 'cat-end')]
+    display = sample.get('expectedDisplayID')
+    return (sample.get('exitCode') == 0 and sample.get('catBytesVerified') is True and
+            display is not None and display > 0 and
+            [s['phase'] for s in screens] == ['cat-start', 'cat-end'] and
+            all(s.get('displayID') == display and s.get('windowOverlapFraction', 0) >= 0.99 for s in screens) and
+            sample.get('catPresentation', {}).get('presentations', 0) > 0 and
+            0 < sample.get('catSeconds', 0) <= sample.get('catPresentedSeconds', 0) <= 2)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--app', type=Path, default=ROOT / '.cache/macos-build/Harbor.app')
@@ -146,8 +159,7 @@ def main():
             sample['exitCode'] = code
             sample['catBytesVerified'] = cat_bytes_verified(sample, fixture_size, newlines, 1 if args.cat_once else 3)
             if args.cat_once:
-                sample['fr03CatTimingPassed'] = (code == 0 and sample['catBytesVerified'] and
-                                                 0 < sample.get('catSeconds', 0) <= 2)
+                sample['fr03CatTimingPassed'] = cat_timing_passed(sample)
             result['samples'].append(sample)
             status = 'collected' if code == 0 else 'failed: ' + sample.get('error', 'process exit ' + str(code))
             print('run %d/%d: %s' % (i + 1, args.runs, status), flush=True)

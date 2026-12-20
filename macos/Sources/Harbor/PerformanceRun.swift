@@ -222,6 +222,7 @@ final class PerformanceRun {
                 report["launchToPresentedShellMs"] = (presented-launch)*1000
                 phase = "idle"; deadline = now+3.0
             } else if phase == "cat-present" {
+                report["catPresentedSeconds"] = presented - workloadStart
                 recordScreen("cat-end")
                 let workloadScreens = screenSamples.filter { ["cat-start","cat-end"].contains($0["phase"] as? String ?? "") }
                 report["displayVerified"] = !displayChangedDuringCat && workloadScreens.count == 2
