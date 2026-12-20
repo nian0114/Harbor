@@ -2306,7 +2306,24 @@ void hb_vt_key(hb_vt *v, hb_key key, int mods)
     if (vk == VTERM_KEY_NONE)
         return;
     lock(v);
-    vterm_keyboard_key(v->vt, vk, (VTermModifier)mods);
+    char final = 0;
+    if (v->vt52 && !mods) {
+        switch (key) {
+        case HB_KEY_UP:    final = 'A'; break;
+        case HB_KEY_DOWN:  final = 'B'; break;
+        case HB_KEY_RIGHT: final = 'C'; break;
+        case HB_KEY_LEFT:  final = 'D'; break;
+        default:
+            if (key >= HB_KEY_F1 && key < HB_KEY_F1 + 4)
+                final = (char)('P' + key - HB_KEY_F1);
+        }
+    }
+    if (final) {
+        const char seq[] = { '\033', final };
+        out_cb(seq, sizeof seq, v);
+    } else {
+        vterm_keyboard_key(v->vt, vk, (VTermModifier)mods);
+    }
     unlock(v);
 }
 
