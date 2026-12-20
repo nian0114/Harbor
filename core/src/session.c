@@ -18,6 +18,7 @@
 #include <unistd.h>
 #ifdef __APPLE__
 #include <libproc.h>
+#include <pthread/qos.h>
 #include <sys/select.h>
 #elif defined(__linux__)
 #include <dirent.h>
@@ -1057,6 +1058,11 @@ static int pty_wait(struct pollfd pf[2], int timeout_ms)
 static void *sess_thread(void *arg)
 {
     hb_session *s = arg;
+#ifdef __APPLE__
+    /* Local PTY reads and VT feeds are on the interactive input path. */
+    if (s->tr.fd == pty_fd_op)
+        pthread_set_qos_class_self_np(QOS_CLASS_USER_INITIATED, 0);
+#endif
     char *buf = malloc(READ_CHUNK);
     bool eof = false;
     bool out_dirty = false;
