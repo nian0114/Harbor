@@ -1,0 +1,28 @@
+--- a/src/vterm_internal.h
++++ b/src/vterm_internal.h
+@@ -142,2 +142,4 @@
+     VTermPos pos;
++    VTermEncodingInstance encoding[4];
++    int gl_set, gr_set;
+     struct VTermPen pen;
+--- a/src/state.c
++++ b/src/state.c
+@@ -603,2 +603,5 @@
+     state->saved.pos = state->pos;
++    memcpy(state->saved.encoding, state->encoding, sizeof state->encoding);
++    state->saved.gl_set = state->gl_set;
++    state->saved.gr_set = state->gr_set;
+     state->saved.mode.cursor_visible = state->mode.cursor_visible;
+@@ -609,2 +612,7 @@
+   else {
++    if(state->saved.encoding[0].enc) {
++      memcpy(state->encoding, state->saved.encoding, sizeof state->encoding);
++      state->gl_set = state->saved.gl_set;
++      state->gr_set = state->saved.gr_set;
++    }
+     VTermPos oldpos = state->pos;
+@@ -2152,2 +2160,4 @@
+   state->gl_set = 0;
++  if(hard)
++    state->saved.encoding[0].enc = NULL;
+   state->gr_set = 1;
