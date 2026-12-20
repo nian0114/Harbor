@@ -1,6 +1,7 @@
 #include "test.h"
 
 #include "harbor/vt.h"
+#include <vterm.h>
 
 #include <stdlib.h>
 #include <string.h>
@@ -90,6 +91,19 @@ static uint32_t cp_at(hb_vt *v, int row, int col)
 
 static void test_dec_controls(void)
 {
+#ifdef VTERM_HARBOR_ASCII_RUN
+    hb_vt *graphics = mkvt(24, 80, 0);
+    const char drawing[] = "\e8A\e)0\016q\e7\017\e)B\e8qyz\017q";
+    for (size_t i = 0; i < sizeof drawing - 1; i++)
+        hb_vt_feed(graphics, drawing + i, 1);
+    CHECK_EQ_INT(cp_at(graphics, 0, 0), 'A');
+    CHECK_EQ_INT(cp_at(graphics, 0, 1), 0x2500);
+    CHECK_EQ_INT(cp_at(graphics, 0, 2), 0x2500);
+    CHECK_EQ_INT(cp_at(graphics, 0, 3), 0x2264);
+    CHECK_EQ_INT(cp_at(graphics, 0, 4), 0x2265);
+    CHECK_EQ_INT(cp_at(graphics, 0, 5), 'q');
+    hb_vt_free(graphics);
+#endif
     for (int chunk = 0; chunk < 2; chunk++) {
         reset();
         hb_vt *v = mkvt(24, 80, 10);
