@@ -16,6 +16,7 @@ struct TransferRoute {
     let sourceSession: Session?, targetSession: Session?
     let sourceLocal: Bool, targetLocal: Bool
     let sourceStorage, targetStorage: TransferLocation.Storage
+    let sourceEndpoint, targetEndpoint: String?
     let sourceLabel, targetLabel: String
     let logUser: String, logHostID: String?
     let destinationDirectory: String
@@ -30,6 +31,8 @@ struct TransferRoute {
         sourceLocal = sp?.isLocal ?? true; targetLocal = dp.isLocal
         sourceStorage = sourceLocal ? .local : .remote(sp!.hostId!)
         targetStorage = targetLocal ? .local : .remote(dp.hostId!)
+        sourceEndpoint = sourceLocal ? nil : sp?.ctl?.verifiedEndpointIdentity
+        targetEndpoint = targetLocal ? nil : dp.ctl?.verifiedEndpointIdentity
         sourceLabel = sourceLocal ? L("本地") : sp!.hname
         targetLabel = targetLocal ? L("本地") : dp.hname
         logHostID = targetLocal ? (sourceLocal ? nil : sp?.hostId) : dp.hostId
@@ -2559,6 +2562,7 @@ final class SftpView: NSView {
     /// 对齐 linux ConfCtx/stat_cb/conf_ask 流程。
     private struct ConfCtx {
         let id = UUID()
+        let retry: Xfer?
         var todo: [TransferWork]
         var policyAll: Int32   // -1 未选
         let route: TransferRoute
@@ -2648,7 +2652,7 @@ final class SftpView: NSView {
             toast(L("传输目标连接未成功，未创建传输任务"))
         }
     }
-    private func queueTransfer(_ items: [FsEntry], route: TransferRoute, policy: Int32) {
+    private func queueTransfer(_ items: [FsEntry], route: TransferRoute, policy: Int32, retry: Xfer? = nil) {
         guard route.isCurrent else { toast(L("原传输连接已变化，请重新选择文件")); return }
         var work: [TransferWork] = []
         for entry in items {
@@ -2659,7 +2663,7 @@ final class SftpView: NSView {
             } else { work.append(TransferWork(entry: entry, owner: owner)) }
         }
         guard !work.isEmpty else { return }
-        confQueue.append(ConfCtx(todo: work, policyAll: policy, route: route))
+        confQueue.append(ConfCtx(retry: retry, todo: work, policyAll: policy, route: route))
         if activeConf == nil { confNext() }
     }
     private func confNext() {
@@ -2683,7 +2687,10 @@ final class SftpView: NSView {
             guard let self, let current = self.activeConf, current.id == cc.id,
                   self.confCurrent?.owner == work.owner else { return }
             guard cc.route.isCurrent else { self.cancelConflicts(); return }
-            if r.ok && !r.entries.isEmpty {
+            if cc.retry != nil {
+                self.enqOne(work, cc: cc, policy: cc.policyAll)
+                self.confNext()
+            } else if r.ok && !r.entries.isEmpty {
                 if cc.policyAll >= 0 {
                     self.enqOne(work, cc: cc, policy: cc.policyAll)
                     self.confNext()
@@ -2787,6 +2794,10 @@ final class SftpView: NSView {
             toast(L("原传输连接已变化，请重新选择文件")); return
         }
         let it = work.entry, route = cc.route
+        if let old = cc.retry {
+            xers.removeAll { $0 === old }
+            if let row = old.row { xlist.removeArrangedSubview(row); row.removeFromSuperview() }
+        }
         let x = Xfer()
         x.route = route; x.entry = it; x.claimOwner = work.owner
         nextXid += 1
@@ -2831,21 +2842,23 @@ final class SftpView: NSView {
             }
             return
         }
+        // Core appends the source basename to an existing directory. A failed
+        // directory copy may already have created the destination root.
+        let target = cc.retry != nil && it.isDir && (it.path as NSString).lastPathComponent == it.name
+            ? x.dstDir : SftpKit.pathJoin(x.dstDir, x.name)
         switch x.kind {
         case .up:
             guard let ds = route.targetSession else {
                 finishXfer(x, .fail, L("连接已断开")); return
             }
-            let t = SftpKit.pathJoin(x.dstDir, x.name)
-            x.req = hb_sftp_upload(ds.sess, x.srcPath, t,
+            x.req = hb_sftp_upload(ds.sess, x.srcPath, target,
                                    hb_sftp_conflict(x.policy))
             x.sess = ds
         case .down:
             guard let ss = route.sourceSession else {
                 finishXfer(x, .fail, L("连接已断开")); return
             }
-            let t = SftpKit.pathJoin(x.dstDir, x.name)
-            x.req = hb_sftp_download(ss.sess, x.srcPath, t,
+            x.req = hb_sftp_download(ss.sess, x.srcPath, target,
                                      hb_sftp_conflict(x.policy))
             x.sess = ss
         case .direct:
@@ -3452,14 +3465,16 @@ final class SftpView: NSView {
             resumeTransfer(x);return
         }
         if x.state == .fail {
-            // 重试：同 policy 重入队；移除旧行
-            guard let route = x.route, let entry = x.entry, route.isCurrent else {
+            guard let original = x.route, let entry = x.entry else { return }
+            guard let route = TransferRoute(sp: original.sp, dp: original.dp,
+                                            destinationDirectory: original.destinationDirectory) else {
+                toast(L("请先在原栏重新连接原主机，再重试传输")); return
+            }
+            guard route.sourceStorage == original.sourceStorage, route.targetStorage == original.targetStorage,
+                  route.sourceEndpoint == original.sourceEndpoint, route.targetEndpoint == original.targetEndpoint else {
                 toast(L("原传输连接已变化，请重新选择文件")); return
             }
-            xers.removeAll { $0 === x }
-            if let row = x.row { xlist.removeArrangedSubview(row); row.removeFromSuperview() }
-            xheadSync()
-            queueTransfer([entry], route: route, policy: x.policy)
+            queueTransfer([entry], route: route, policy: x.policy, retry: x)
         }
     }
     @objc private func clearDone() {
