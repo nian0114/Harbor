@@ -1808,12 +1808,30 @@ static int xfer_step(eng *e, sfreq *r)
         }
         if (up) {
             xent *d = &x->dirs[x->di];
-            if (ctl_do(e, r, CTL_MKDIR, d->rp, NULL,
-                       (long)(d->mode ? (d->mode & 0777) : 0755),
-                       NULL, NULL) == ST_BLK)
-                return ST_BLK;
-            if (e->ctl.rc < 0 && last_err(e, e->ctl.sf) != HB_SFTP_ERR_EXISTS)
-                return xfer_fail(e, r, last_err(e, e->ctl.sf), NULL);
+            if (!r->wsub) {
+                if (ctl_do(e, r, CTL_MKDIR, d->rp, NULL,
+                           (long)(d->mode ? (d->mode & 0777) : 0755),
+                           NULL, NULL) == ST_BLK)
+                    return ST_BLK;
+                if (e->ctl.rc < 0) {
+                    hb_sftp_status err = last_err(e, e->ctl.sf);
+                    if (err != HB_SFTP_ERR_EXISTS && err != HB_SFTP_ERR_IO)
+                        return xfer_fail(e, r, err, NULL);
+                    /* OpenSSH SFTP v3 reports generic FAILURE for EEXIST.
+                     * Verify a real directory before merging a retried tree. */
+                    r->wsub = 1;
+                    return ST_WORK;
+                }
+            } else {
+                if (ctl_do(e, r, CTL_LSTAT, d->rp, NULL, 0, NULL, NULL) == ST_BLK)
+                    return ST_BLK;
+                if (e->ctl.rc < 0)
+                    return xfer_fail(e, r, last_err(e, e->ctl.sf), NULL);
+                if (!(e->ctl.att.flags & LIBSSH2_SFTP_ATTR_PERMISSIONS) ||
+                    !LIBSSH2_SFTP_S_ISDIR(e->ctl.att.permissions))
+                    return xfer_fail(e, r, HB_SFTP_ERR_EXISTS, NULL);
+                r->wsub = 0;
+            }
         } else {
             xent *d = &x->dirs[x->di];
             /* 纵深防御：目标必须仍在下载根内（名字已校验，双保险） */

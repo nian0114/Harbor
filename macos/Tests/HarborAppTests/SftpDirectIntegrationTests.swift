@@ -7,6 +7,83 @@ import XCTest
 
 /// Real libssh2 sessions -> SSH exec -> embedded helpers -> pinned TLS -> destination.
 final class SftpDirectIntegrationTests: XCTestCase {
+    func testDirectoryRetryRequiresOriginalHostAndReusesOriginalPath() throws {
+        var status: Int32 = 0
+        guard let fixture = hb_test_sshd_start(&status) else {
+            if status == 77 { throw XCTSkip("Isolated sshd unavailable") }
+            return XCTFail("Could not start isolated sshd: \(status)")
+        }
+        defer { hb_test_sshd_stop(fixture) }
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let source = root.appendingPathComponent("input")
+        let output = root.appendingPathComponent("output")
+        let destination = output.appendingPathComponent("input")
+        try fm.createDirectory(at: output, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let browser = SftpView(notifications: NotifyCenter(system: NoopSystemNotifier()))
+        let pane = browser.panes[1]
+        var sessions: [Session] = []
+        defer {
+            browser.teardown(recordResults: false)
+            sessions.forEach { $0.free_() }
+        }
+        func settle(_ ready: () -> Bool) {
+            let deadline = Date(timeIntervalSinceNow: 8)
+            while !ready() && Date() < deadline { RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01)) }
+            XCTAssertTrue(ready())
+        }
+        func connect(_ host: String) throws {
+            var options = hb_ssh_opts()
+            hb_test_sshd_options(fixture, &options)
+            let session = Session(sshOpts: &options, rows: 24, cols: 80, scrollback: 0)
+            sessions.append(session)
+            let connected = expectation(description: host)
+            session.onEvent = { event in
+                if event.type == HB_SESS_EV_CONNECTED { connected.fulfill() }
+                if event.type == HB_SESS_EV_HOSTKEY { hb_session_hostkey_reply(session.sess, false) }
+            }
+            session.drain()
+            wait(for: [connected], timeout: 12)
+            pane.pick(host)
+            let controller = try XCTUnwrap(pane.ctl)
+            pane.connSession(controller, session)
+            pane.connConnected(controller)
+            settle { pane.state == .browse && pane.cwd != nil }
+        }
+        try connect("fixture-original")
+        pane.browseTo(output.path, nav: true)
+        settle { pane.cwd == output.path }
+        // A missing source produces a deterministic ordinary queue failure.
+        let entry = FsEntry(name: "input", path: source.path, size: 0, mtime: 0, mode: 0o40700, isDir: true, isLink: false)
+        browser.xferEnqueue(sp: nil, items: [entry], dp: pane)
+        settle { browser.xers.first?.state == .fail }
+        let failed = try XCTUnwrap(browser.xers.first)
+        pane.connDisconnected(try XCTUnwrap(pane.ctl))
+        browser.devXfer(failed.id)
+        XCTAssertTrue(browser.xers.first === failed)
+        try connect("fixture-other")
+        browser.devXfer(failed.id)
+        XCTAssertTrue(browser.xers.first === failed)
+        XCTAssertEqual(browser.xers.count, 1)
+
+        try fm.createDirectory(at: source, withIntermediateDirectories: true)
+        try fm.createDirectory(at: destination, withIntermediateDirectories: true)
+        let payload = Data("retry".utf8)
+        try payload.write(to: source.appendingPathComponent("file"))
+        try connect("fixture-original")
+        XCTAssertNotEqual(pane.cwd, output.path)
+        browser.devXfer(failed.id)
+        settle { browser.xers.first !== failed && browser.xers.first?.state != .run }
+        let retry = try XCTUnwrap(browser.xers.first)
+        XCTAssertEqual(retry.dstDir, output.path)
+        XCTAssertEqual(retry.state, .done, retry.err ?? "")
+        XCTAssertEqual(browser.xers.count, 1)
+        XCTAssertNotEqual(browser.xers.first?.id, failed.id)
+        XCTAssertEqual(try fm.contentsOfDirectory(atPath: destination.path), ["file"])
+        XCTAssertEqual(try Data(contentsOf: destination.appendingPathComponent("file")), payload)
+    }
+
     func testRemoteToRemoteDirectoryUsesBothAuthenticatedControlsWithoutLocalRelay() throws {
         var status:Int32=0
         guard let fixture=hb_test_sshd_start(&status) else {
