@@ -1,0 +1,23 @@
+--- a/src/encoding.c
++++ b/src/encoding.c
+@@ -207,2 +207,16 @@
+ #include "encoding/DECdrawing.inc"
++
++/* DEC alternate graphics ROM on macOS uses the Apple glyph at 0x7e. */
++static void decode_mac_rom(VTermEncoding *enc, void *data,
++                           uint32_t cp[], int *cpi, int cplen,
++                           const char bytes[], size_t *pos, size_t bytelen)
++{
++  (void)enc;
++  int first = *cpi;
++  decode_table((VTermEncoding *)&encoding_DECdrawing, data, cp, cpi, cplen, bytes, pos, bytelen);
++  for(int i = first; i < *cpi; i++)
++    if(cp[i] == 0x00b7) cp[i] = 0xf8ff;
++}
++
++static VTermEncoding encoding_mac_rom = { .decode = &decode_mac_rom };
+ #include "encoding/uk.inc"
+@@ -217,2 +231,3 @@
+   { ENC_SINGLE_94, '0', (VTermEncoding*)&encoding_DECdrawing },
++  { ENC_SINGLE_94, '2', &encoding_mac_rom },
+   { ENC_SINGLE_94, 'A', (VTermEncoding*)&encoding_uk },
