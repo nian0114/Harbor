@@ -7,6 +7,29 @@ final class TerminalAccessibilityTests: XCTestCase {
     private func feed(_ text: String, to vt: OpaquePointer) {
         text.withCString { hb_vt_feed(vt, $0, text.utf8.count) }
     }
+    func testSoftWrapRetainsScreenRowOffsetsWithoutAnExtraNewline() throws {
+        let vt = try XCTUnwrap(hb_vt_new(3, 8, 0))
+        defer { hb_vt_free(vt) }
+        feed("12345678ab\r\nend", to: vt)
+        let screen = TerminalAccessibleScreen(vt: vt, visibleRows: 3, scrollOffset: 0)
+        XCTAssertEqual(screen.text, "12345678ab\nend")
+        XCTAssertEqual(screen.offset(row: 0, column: 8), 8)
+        XCTAssertEqual(screen.position(at: 8)?.row, 1)
+        XCTAssertEqual(screen.range(forLine: 1), NSRange(location: 8, length: 3))
+    }
+    func testTabSpanPreservesPrintedSpacesAndOverwrites() throws {
+        let vt = try XCTUnwrap(hb_vt_new(2, 16, 0))
+        defer { hb_vt_free(vt) }
+        feed("a\tb\r\na       b", to: vt)
+        let screen = TerminalAccessibleScreen(vt: vt, visibleRows: 2, scrollOffset: 0)
+        XCTAssertEqual(screen.text, "a\tb\na       b")
+        XCTAssertEqual(screen.position(at: 1)?.width, 7)
+        XCTAssertEqual(screen.position(at: 2)?.column, 8)
+        XCTAssertEqual(screen.offset(row: 0, column: 8), 2)
+        feed("\u{1b}[1;5HX", to: vt)
+        XCTAssertEqual(TerminalAccessibleScreen(vt: vt, visibleRows: 2, scrollOffset: 0).text,
+                       "a   X   b\na       b")
+    }
     private func window() -> NSWindow {
         _ = NSApplication.shared
         let result = NSWindow(contentRect: NSRect(x: 50, y: 50, width: 800, height: 400),

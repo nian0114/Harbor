@@ -38,6 +38,7 @@ enum {
 typedef struct {
     uint32_t chars[HB_VT_MAX_CHARS];
     uint8_t  width;
+    uint8_t  tab_span; /* Original HT width on the first skipped blank, otherwise zero. */
     uint16_t attrs;
     hb_color fg, bg;
     uint32_t hyperlink; /* VT-local OSC 8 identifier; 0 means no link. */

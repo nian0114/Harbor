@@ -45,6 +45,7 @@ struct TerminalAccessibleScreen {
         let copied = snapshot.withUnsafeMutableBufferPointer {
             hb_vt_copy_cells(vt, first, Int32(count), cols, $0.baseAddress, $0.count)
         }
+        let wraps = (0..<count).map { hb_vt_line_wrapped(vt, first + Int32($0)) }
         hb_vt_unlock(vt)
         var result = "", ranges: [NSRange] = [], cells: [Glyph] = []
         var resultLength = 0
@@ -52,11 +53,16 @@ struct TerminalAccessibleScreen {
             let start = resultLength
             var line = "", rowGlyphs: [Glyph] = []
             var lineLength = 0
-            for column in 0..<Int(cols) {
+            var column = 0
+            while column < Int(cols) {
                 guard copied else { break }
-                let cell = snapshot[(row - firstRow) * columns + column]
-                guard cell.width != 0 else { continue }
-                let width = Int(cell.width)
+                let index = (row - firstRow) * columns + column
+                let cell = snapshot[index]
+                guard cell.width != 0 else { column += 1; continue }
+                let span = Int(cell.tab_span)
+                let tab = span > 0 && column + span <= columns &&
+                    snapshot[index..<(index + span)].allSatisfy { $0.width == 1 && $0.chars.0 == 0 }
+                let width = tab ? span : Int(cell.width)
                 let characters = (cell.chars.0, cell.chars.1, cell.chars.2,
                                   cell.chars.3, cell.chars.4, cell.chars.5)
                 // Concealed output is also hidden from assistive clients.
@@ -67,12 +73,13 @@ struct TerminalAccessibleScreen {
                         if let scalar = UnicodeScalar(cp) { value.unicodeScalars.append(scalar) }
                     }
                 }
-                let content = value.isEmpty ? " " : value
+                let content = tab ? "\t" : (value.isEmpty ? " " : value)
                 rowGlyphs.append(Glyph(range: NSRange(location: start + lineLength,
                                                       length: content.utf16.count),
                                        row: row, column: column, width: width))
                 line += content
                 lineLength += content.utf16.count
+                column += tab ? span : 1
             }
             while line.last == " " { line.removeLast(); lineLength -= 1 }
             let end = start + lineLength
@@ -82,7 +89,9 @@ struct TerminalAccessibleScreen {
             }
             result += line
             resultLength += lineLength
-            if row < firstRow + count - 1 { result += "\n"; resultLength += 1 }
+            if row < firstRow + count - 1 && !wraps[row - firstRow] {
+                result += "\n"; resultLength += 1
+            }
             ranges.append(NSRange(location: start, length: resultLength - start))
         }
         text = result; lines = ranges; glyphs = cells
@@ -112,7 +121,7 @@ struct TerminalAccessibleScreen {
             return glyph.range.location
         }
         // Do not put the caret after a line's newline.
-        let newline = index < lines.count - 1 ? 1 : 0
+        let newline = line.length > 0 && (text as NSString).character(at: NSMaxRange(line) - 1) == 10 ? 1 : 0
         return line.location + line.length - newline
     }
     func position(at index: Int) -> (row: Int, column: Int, width: Int)? {
