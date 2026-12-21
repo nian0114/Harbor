@@ -230,7 +230,7 @@ build_libssh2() {
 # 接口不兼容）—— 直接编译 src/*.c 打静态库，等价于 libtool 产物。
 build_vterm() {
     # Upgrade existing sysroots without discarding other dependency stamps.
-    if [ ! -f "$PREFIX/.vterm-dec-graphics-v3" ]; then rm -f "$PREFIX/.stamp-vterm"; fi
+    if [ ! -f "$PREFIX/.vterm-ascii-blocks-v4" ]; then rm -f "$PREFIX/.stamp-vterm"; fi
     if stamp_done vterm && [ -f "$PREFIX/.vterm-codegen-o3-lto-v1" ]; then return 0; fi
     fetch "$LIBVTERM_FILE" "$LIBVTERM_URL" "$LIBVTERM_SHA"
     log "libvterm $LIBVTERM_VER [$ARCH]"
@@ -265,7 +265,7 @@ Cflags: -I\${includedir}
 EOF
     stamp_hit vterm
     touch "$PREFIX/.vterm-codegen-o3-lto-v1"
-    touch "$PREFIX/.vterm-dec-graphics-v3"
+    touch "$PREFIX/.vterm-ascii-blocks-v4"
 }
 
 # libjpeg-turbo（cmake；无 nasm → WITH_SIMD=0）

@@ -89,6 +89,24 @@ static uint32_t cp_at(hb_vt *v, int row, int col)
     return c.chars[0];
 }
 
+static void test_ascii_block_boundaries(void)
+{
+    for (int n = 7; n <= 17; n++) {
+        hb_vt *v = mkvt(4, 24, 0);
+        char buf[64];
+        memset(buf, 'a', n);
+        strcpy(buf + n, "\xcc\x81\xe4\xb8\xad" "12345678");
+        hb_vt_feed(v, buf, strlen(buf));
+        hb_cell c;
+        CHECK(hb_vt_get_cell(v, 0, n - 1, &c));
+        CHECK_EQ_INT(c.chars[0], 'a');
+        CHECK_EQ_INT(c.chars[1], 0x301);
+        CHECK_EQ_INT(cp_at(v, 0, n), 0x4e2d);
+        CHECK_EQ_INT(cp_at(v, (n + 9) / 24, (n + 9) % 24), '8');
+        hb_vt_free(v);
+    }
+}
+
 static void test_dec_controls(void)
 {
     hb_vt *region = mkvt(24, 80, 0);
@@ -1188,6 +1206,7 @@ int main(void)
     test_ascii_run_transport_equivalence();
     test_snapshot_restores_current_pen();
     test_detached_search_snapshot();
+    test_ascii_block_boundaries();
     test_dec_controls();
     test_text_and_sgr();
     test_bulk_viewport();
