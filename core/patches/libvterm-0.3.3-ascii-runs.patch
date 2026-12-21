@@ -16,7 +16,7 @@
 @@ -75,0 +76,2 @@
 +  state->ascii_callback = NULL;
 +  state->ascii_user = NULL;
-@@ -347,0 +350,32 @@
+@@ -347,0 +350,41 @@
 +    /* Batch decoded ASCII only when no editing or line-size semantics need
 +     * per-glyph handling. Leave a base before combining marks to the normal
 +     * path, including marks split across parser writes. */
@@ -25,6 +25,15 @@
 +       !state->lineinfo[state->pos.row].doubleheight) {
 +      int end = i;
 +      int available = THISROWWIDTH(state) - state->pos.col;
++      /* Check eight decoded cells together. The scalar tail below finds
++       * the exact boundary if any lane is outside printable ASCII. */
++      while(npoints - end >= 8 && available - (end - i) >= 8) {
++        unsigned invalid = 0;
++        for(int j = 0; j < 8; j++)
++          invalid |= (codepoints[end + j] - 0x20u) >= 0x5fu;
++        if(invalid) break;
++        end += 8;
++      }
 +      while(end < npoints && end - i < available &&
 +            codepoints[end] >= 0x20 && codepoints[end] < 0x7f)
 +        end++;
