@@ -1579,7 +1579,9 @@ static int faint_byte(hb_vt *v, unsigned char c)
         v->faint_scan = FAINT_TEXT;
         /* Alternate ROMs use the standard glyphs when no ROM is installed. */
         if (v->designate && c == '1') return DESIGNATE_ASCII;
+#ifndef __APPLE__
         if (v->designate && c == '2') return DESIGNATE_GRAPHICS;
+#endif
         return 0;
     default: return 0;
     }

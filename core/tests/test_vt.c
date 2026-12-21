@@ -157,6 +157,14 @@ static void test_dec_controls(void)
     CHECK(hb_vt_get_cell(variants, 0, 0, &scan));
     CHECK_EQ_INT(scan.chars[1], 0);
     hb_vt_free(variants);
+    hb_vt *alternate = mkvt(2, 16, 0);
+    const char banks[] = "\e(0~\e)2\016q~\e7\017\e8~\017~\e(B~";
+    for (size_t i = 0; i < sizeof banks - 1; i++)
+        hb_vt_feed(alternate, banks + i, 1);
+    const unsigned symbols[] = {0xb7, 0x2500, 0xf8ff, 0xf8ff, 0xb7, '~'};
+    for (size_t i = 0; i < sizeof symbols / sizeof *symbols; i++)
+        CHECK_EQ_INT(cp_at(alternate, 0, i), symbols[i]);
+    hb_vt_free(alternate);
 #endif
     hb_vt *keys = mkvt(24, 80, 0);
     reset();
