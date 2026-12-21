@@ -138,6 +138,26 @@ static void test_dec_controls(void)
     for (size_t i = 0; i < sizeof expected / sizeof *expected; i++)
         CHECK_EQ_INT(cp_at(rom, 0, i), expected[i]);
     hb_vt_free(rom);
+#ifdef __APPLE__
+    hb_vt *variants = mkvt(2, 16, 0);
+    const char fractions[] = "\e[?2l\eFcde lm\eG\e<";
+    hb_vt_feed(variants, fractions, sizeof fractions - 1);
+    for (int i = 0; i < 3; i++) {
+        hb_cell glyph;
+        CHECK(hb_vt_get_cell(variants, 0, i, &glyph));
+        CHECK_EQ_INT(glyph.width, 1);
+        CHECK_EQ_INT(glyph.chars[0], '3' + 2 * i);
+        CHECK_EQ_INT(glyph.chars[1], 0x2044);
+        CHECK_EQ_INT(glyph.chars[2], 0xf87f);
+    }
+    hb_cell scan;
+    CHECK(hb_vt_get_cell(variants, 0, 5, &scan));
+    CHECK_EQ_INT(scan.chars[1], 0xf87f);
+    hb_vt_feed(variants, "\rX", 2);
+    CHECK(hb_vt_get_cell(variants, 0, 0, &scan));
+    CHECK_EQ_INT(scan.chars[1], 0);
+    hb_vt_free(variants);
+#endif
     hb_vt *keys = mkvt(24, 80, 0);
     reset();
     const char enter[] = "\e[?2l";

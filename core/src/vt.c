@@ -94,6 +94,9 @@ struct hb_vt {
     faint_scan faint_scan;
     bool origin, vt52, vt52_graphics, designate;
     int margin_top, vt52_step, vt52_row;
+#ifdef __APPLE__
+    unsigned char vt52_symbol;
+#endif
     char faint_csi[256];
     size_t faint_len;
     bool faint_bad, faint_saved;
@@ -576,6 +579,9 @@ static int cb_putglyph(VTermGlyphInfo *info, VTermPos pos, void *user)
     if (col > r->used)
         row_gap(v, r, col);
     bool simple = info->width == 1 && info->chars[0] && !info->chars[1];
+#ifdef __APPLE__
+    if (v->vt52_symbol) simple = false;
+#endif
     bool same = simple && row_style_matches(r, v) && col <= r->ascii_prefix;
     if (same && col < r->ascii_prefix) {
         r->cells[col].chars[0] = info->chars[0];
@@ -595,6 +601,18 @@ static int cb_putglyph(VTermGlyphInfo *info, VTermPos pos, void *user)
     n = 0;
     for (i = 0; info->chars[i] && n < HB_VT_MAX_CHARS; i++, n++)
         c->chars[n] = info->chars[i];
+#ifdef __APPLE__
+    /* The Mac legacy glyph variants use the U+F87F transcoding hint.
+     * Keep the entire sequence in one VT cell, including the fraction slash. */
+    unsigned char symbol = v->vt52_symbol;
+    if (symbol >= 'c' && symbol <= 'e') {
+        c->chars[0] = '3' + 2 * (symbol - 'c');
+        c->chars[1] = 0x2044;
+        c->chars[2] = 0xf87f;
+    } else if (symbol == 'm' || symbol == 'o' || symbol == 'q' || symbol == 's') {
+        c->chars[1] = 0xf87f;
+    }
+#endif
     c->width = (uint8_t)(info->width > 0 ? info->width : 1);
     c->attrs = v->pen.attrs;
     c->fg = v->pen.fg;
@@ -1612,7 +1630,13 @@ static void vt52_byte(hb_vt *v, unsigned char c)
             "₀", "₁", "₂", "₃", "₄", "₅", "₆", "₇", "₈", "₉", "¶"
         };
         seq = graphics[c - '^'];
+#ifdef __APPLE__
+        v->vt52_symbol = c;
+#endif
         vt_write_stream(v, seq, strlen(seq));
+#ifdef __APPLE__
+        v->vt52_symbol = 0;
+#endif
         return;
     }
     if (!v->vt52_step || c < 32) { vt_write_stream(v, (const char *)&c, 1); return; }
