@@ -13,10 +13,13 @@ class CatByteTests(unittest.TestCase):
         screens = [dict(phase=p, displayID=2, windowOverlapFraction=1, modeHz=60)
                    for p in ('cat-start', 'cat-end')]
         sample = dict(exitCode=0, catBytesVerified=True, expectedDisplayID=2, catSeconds=1.9,
+                      catOccluded=False, catDisplayChanged=False,
                       screenSamples=screens, catPresentation=dict(presentations=114))
         self.assertFalse(check(sample))
         self.assertFalse(check(dict(sample, catPresentedSeconds=1.8)))
         self.assertTrue(check(dict(sample, catPresentedSeconds=2)))
+        self.assertFalse(check(dict(sample, catPresentedSeconds=2, catOccluded=True)))
+        self.assertFalse(check(dict(sample, catPresentedSeconds=2, catDisplayChanged=True)))
         self.assertFalse(check(dict(sample, catPresentedSeconds=2.01)))
         self.assertFalse(check(dict(sample, catPresentedSeconds=2, expectedDisplayID=3)))
         self.assertFalse(check(dict(sample, catPresentedSeconds=2, screenSamples=screens[:1])))

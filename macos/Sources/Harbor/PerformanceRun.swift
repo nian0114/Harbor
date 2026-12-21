@@ -56,6 +56,9 @@ final class PerformanceRun {
         return (builtIn.isEmpty ? screens : builtIn).max { $0.maximumFramesPerSecond < $1.maximumFramesPerSecond }
     }
     static func positionWindow(_ window:MainWindow) {
+        // Keep the isolated benchmark drawable visible across app switches.
+        window.level = .floating
+        window.hidesOnDeactivate = false
         guard let screen = benchmarkScreen() else { return }
         let frame = screen.visibleFrame
         window.setFrameOrigin(NSPoint(x:frame.midX-window.frame.width/2,
@@ -209,8 +212,14 @@ final class PerformanceRun {
             waitingForSubmission = terminal.submittedFrames+1; phase = "cat-present"; deadline = Self.now+5; terminal.poke()
         }
     }
+    private var catOccluded = false
     private func poll() {
         let now = Self.now
+        if phase == "cat" || phase == "cat-present" {
+            if terminal.window?.occlusionState.contains(.visible) != true {
+                catOccluded = true
+            }
+        }
         if now > deadline, phase != "idle", phase != "share-gap" { finish(error:"Timed out in "+phase); return }
         if let serial = waitingForSubmission, let presented = terminal.frameStatistics?.firstPresentation(atOrAfter:serial) {
             waitingForSubmission = nil
@@ -256,6 +265,7 @@ final class PerformanceRun {
         recordScreen("cat-start")
         watch(["HB_START_", "HB_END_", "HB_FAIL_", "HB_LAUNCH_"].map { $0 + token })
         phase = "cat"; deadline = Self.now+90
+        catOccluded = terminal.window?.occlusionState.contains(.visible) != true
         let single = ProcessInfo.processInfo.environment["HARBOR_PERF_CAT_ONCE"] == "1"
         report["catBytes"] = bytes.intValue * (single ? 1 : 3)
         // Keep the login shell input short. Format the markers in the child
@@ -338,6 +348,8 @@ final class PerformanceRun {
             report["shareScope"] = "two real WebSocket peers on this Mac through configured relay; encoded input API to other peer drawable presentation; not a cross-device same-city acceptance"
         }
         report["terminalDisplay"] = terminal.presentationDiagnostics
+        report["catOccluded"] = catOccluded
+        report["catDisplayChanged"] = displayChangedDuringCat
         if let waitingForSubmission { report["waitingForSubmission"] = waitingForSubmission }
         if let error { report["error"] = error }
         func saveAndExit() {

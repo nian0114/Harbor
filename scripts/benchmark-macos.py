@@ -55,6 +55,7 @@ def cat_timing_passed(sample):
     screens = [s for s in sample.get('screenSamples', []) if s.get('phase') in ('cat-start', 'cat-end')]
     display = sample.get('expectedDisplayID')
     return (sample.get('exitCode') == 0 and sample.get('catBytesVerified') is True and
+            sample.get('catOccluded') is False and sample.get('catDisplayChanged') is False and
             display is not None and display > 0 and
             [s['phase'] for s in screens] == ['cat-start', 'cat-end'] and
             all(s.get('displayID') == display and s.get('windowOverlapFraction', 0) >= 0.99 for s in screens) and
