@@ -1742,7 +1742,40 @@ void hb_vt_feed(hb_vt *v, const char *bytes, size_t len)
             p = q < end ? q + 1 : end;
         }
     }
-    vt_write_styled(v, bytes, len);
+    /* Only the parser knows the active tab stops and double-width margin.
+     * Preserve the actual motion without replacing printed spaces or glyphs. */
+    while (len) {
+        const char *tab = memchr(bytes, '\t', len);
+        if (!tab) { vt_write_styled(v, bytes, len); break; }
+        size_t before = (size_t)(tab - bytes);
+        if (before) vt_write_styled(v, bytes, before);
+        VTermPos from, to;
+        vterm_state_get_cursorpos(v->state, &from);
+        vt_write_styled(v, tab, 1);
+        vterm_state_get_cursorpos(v->state, &to);
+        int span = to.col - from.col;
+        /* HT can clamp to the last column without reaching a tab stop.
+         * Export that clipped movement as its actual number of spaces. */
+        if (to.row == from.row && from.row >= 0 && from.row < v->rows &&
+            from.col >= 0 && span > 0 && span <= UINT8_MAX && to.col < v->cols - 1) {
+            row_t *r = v->buf[from.row];
+            if (r) {
+                row_ensure(r, to.col);
+                if (r->cap >= to.col) {
+                    row_gap(v, r, to.col);
+                    int col = from.col;
+                    while (col < to.col && r->cells[col].width == 1 &&
+                           !r->cells[col].chars[0]) col++;
+                    if (col == to.col) {
+                        r->ascii_prefix = 0;
+                        r->cells[from.col].tab_span = (uint8_t)span;
+                    }
+                }
+            }
+        }
+        len -= before + 1;
+        bytes = tab + 1;
+    }
     unlock(v);
 }
 

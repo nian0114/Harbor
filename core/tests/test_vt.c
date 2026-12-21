@@ -109,6 +109,19 @@ static void test_ascii_block_boundaries(void)
 
 static void test_dec_controls(void)
 {
+    hb_vt *tabs = mkvt(2, 16, 0);
+    const char tab_text[] = "a\tb\r\na       b";
+    hb_vt_feed(tabs, tab_text, sizeof tab_text - 1);
+    hb_cell cells[32];
+    CHECK(hb_vt_copy_cells(tabs, 0, 2, 16, cells, 32));
+    CHECK_EQ_INT(cells[1].tab_span, 7);
+    CHECK_EQ_INT(cells[8].chars[0], 'b');
+    CHECK_EQ_INT(cells[17].tab_span, 0);
+    hb_vt_feed(tabs, "\tZ", 2);
+    CHECK(hb_vt_copy_cells(tabs, 0, 2, 16, cells, 32));
+    CHECK_EQ_INT(cells[25].tab_span, 0);
+    CHECK_EQ_INT(cells[31].chars[0], 'Z');
+    hb_vt_free(tabs);
     hb_vt *region = mkvt(24, 80, 0);
     const char margins[] = "\e[3;20r\e[?6h\e[2;1HA\e[0;1rB\e[20;10rC\e[1;25rD\e[6n";
     reset();
