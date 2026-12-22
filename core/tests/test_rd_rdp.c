@@ -116,6 +116,14 @@ static BOOL activate(freerdp_peer *peer)
     UINT32 depth = freerdp_settings_get_uint32(c->settings, FreeRDP_ColorDepth);
     BYTE pixels[TILE * TILE * 4];
     UINT32 bytes = (depth + 7) / 8;
+    if (depth == 8) {
+        /* xrdp primes the color table cache before the first indexed bitmap. */
+        CACHE_COLOR_TABLE_ORDER table = { .cacheIndex = 0, .numberColors = 256 };
+        if (!c->update->BeginPaint(c) ||
+            !c->update->secondary->CacheColorTable(c, &table) ||
+            !c->update->EndPaint(c))
+            return FALSE;
+    }
     for (size_t i = 0; i < TILE * TILE; i++) {
         BYTE *p = pixels + i * bytes;
         /* The peer API has no Palette sender; use the initial black entry.

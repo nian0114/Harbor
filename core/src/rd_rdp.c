@@ -915,6 +915,13 @@ static BOOL rdp_post_connect(freerdp *instance)
     rd_rdp *be = bep(rd);
     if (!gdi_init(instance, PIXEL_FORMAT_BGRX32))
         return FALSE;
+    /* xrdp sends Cache Color Table even when its order capabilities omit
+     * MemBlt. FreeRDP gates this palette order on MemBlt support. */
+    if (freerdp_settings_get_uint32(context->settings, FreeRDP_ColorDepth) == 8) {
+        BYTE *orders = freerdp_settings_get_pointer_writable(context->settings, FreeRDP_OrderSupport);
+        if (orders && context->update->primary->MemBlt)
+            orders[NEG_MEMBLT_INDEX] = TRUE;
+    }
     context->update->BeginPaint = rdp_begin_paint;
     context->update->EndPaint = rdp_end_paint;
     context->update->DesktopResize = rdp_desktop_resize;
