@@ -6,15 +6,17 @@
 
 ## 功能证据
 
+2026-12-22，用户确认 FR-03、FR-04、FR-05 的 macOS 全量复测均已通过。表中用例数沿用 2026-12-17 审计基线。
+
 下表链接到 PRD 原文和测试源码。数字为本轮通过的用例数，查阅项仅提供入口。部分验证表示有相关回归，仍需按原文补证。增量通过只沿用已签收的增量范围。末列列出关键复核点和已知限制，未发现证据不等于功能缺失。FR-03 的两个第 8 条及 FR-07 重复编号的第 6 至 9 条均保留在链接范围内。
 
 | 需求 | 优先级 | 证据状态 | 测试或实现 | 发布前复核与边界 |
 |---|---|---|---|---|
 | [FR-01](../PRD.md#L80-L137) 主机管理 | P0 | 部分验证 | [HostRoutes](../../macos/Tests/HarborTests/HostRoutesTests.swift) ×5、[HostGroups](../../macos/Tests/HarborTests/HostGroupsTests.swift) ×4、[HostPresentation](../../macos/Tests/HarborTests/HostPresentationTests.swift) ×3、[HostArrangement](../../macos/Tests/HarborAppTests/HostArrangementTests.swift) ×3 | 两级跳板与速连、50 条配置导入、三类失败、千台主机滚动及搜索性能、默认图标。 |
 | [FR-02](../PRD.md#L138-L177) 凭据库 | P0 | 硬件待验 | [VaultDEKStore](../../macos/Tests/HarborTests/VaultDEKStoreTests.swift) ×14、[VaultKeyVerification](../../macos/Tests/HarborTests/VaultKeyVerificationTests.swift) ×6、[KeyStorage](../../macos/Tests/HarborTests/KeyStorageTests.swift) ×7、[LocalSecretStore](../../macos/Tests/HarborTests/LocalSecretStoreTests.swift) ×4、[SharedPasswordCredential](../../macos/Tests/HarborAppTests/SharedPasswordCredentialTests.swift) ×1 | OpenSSH 实登、Touch ID 每次签名、FIDO2、存储迁移和恢复、SSH Agent、三账号团队权限。仅 Linux 的第 8 条另测。 |
-| [FR-03](../PRD.md#L178-L274) SSH 与工作台 | P0 | 部分验证 | [TerminalInputDelivery](../../macos/Tests/HarborAppTests/TerminalInputDeliveryTests.swift) ×3 | vttest ≥95%、分屏广播、拖动与宽字符、标签动画和菜单。终端吞吐见 G2，拔网 30 秒见 G7。 |
-| [FR-04](../PRD.md#L275-L290) 本地终端 | P0 | 部分验证 | [TerminalFileDrop](../../macos/Tests/HarborAppTests/TerminalFileDropTests.swift) ×4 | 本地 shell 环境、与 SSH 混合分屏广播隔离。第 2 条只适用 Android。 |
-| [FR-05](../PRD.md#L291-L321) SFTP 文件管理 | P1 | 部分验证 | [SftpCheckpoint](../../macos/Tests/HarborTests/SftpCheckpointTests.swift) ×2 | 历史 1 GiB 传输见基线。补 A→B 双主机、权限修改、断网续传和活动标签交互。 |
+| [FR-03](../PRD.md#L178-L274) SSH 与工作台 | P0 | 全量复测通过 | [TerminalInputDelivery](../../macos/Tests/HarborAppTests/TerminalInputDeliveryTests.swift) ×3 | vttest ≥95%、分屏广播、拖动与宽字符、标签动画和菜单。终端吞吐见 G2，拔网 30 秒见 G7。 |
+| [FR-04](../PRD.md#L275-L290) 本地终端 | P0 | 全量复测通过 | [TerminalFileDrop](../../macos/Tests/HarborAppTests/TerminalFileDropTests.swift) ×4 | 本地 shell 环境、与 SSH 混合分屏广播隔离。第 2 条只适用 Android。 |
+| [FR-05](../PRD.md#L291-L321) SFTP 文件管理 | P1 | 全量复测通过 | [SftpCheckpoint](../../macos/Tests/HarborTests/SftpCheckpointTests.swift) ×2 | 1 GiB 传输、A→B 直传、权限修改、断网重试与续传、活动标签交互。普通队列重试修复见 `c8840fb9`。 |
 | [FR-06](../PRD.md#L322-L338) 端口转发 | P1 | 部分验证 | [ForwardBatch](../../macos/Tests/HarborAppTests/ForwardBatchTests.swift) ×5 | 真实 Local、Dynamic SOCKS5、端口冲突和 SSH 中断清理，计时开关 ≤1 秒。 |
 | [FR-07](../PRD.md#L339-L438) 远程桌面 | P1 | 增量通过 | [DesktopFileTransfer](../../macos/Tests/HarborAppTests/DesktopFileTransferTests.swift)（查阅） | 增量 8/8。补 Wi-Fi 1080p 交互、关页 5 秒内释放端口及不支持 RemoteApp 的真实主机。L3 已有受控事件。 |
 | [FR-08](../PRD.md#L439-L455) 片段与历史 | P1 | 部分验证 | [SnippetWrite](../../macos/Tests/HarborAppTests/SnippetWriteTests.swift) ×3 | 模板参数、跨端 5 秒同步、密码输入排除及历史记录抽检。 |
