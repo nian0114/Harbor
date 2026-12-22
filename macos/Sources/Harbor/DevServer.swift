@@ -10,6 +10,7 @@ import HarborKit
 /// $HARBOR_DATA_DIR/dev.sock 上的行协议。配合 scripts/dev-mac.sh。
 final class DevServer {
     private var fd: Int32 = -1
+    private var boundSocket: stat?
     private var src: DispatchSourceRead?
     private let ioQueue = DispatchQueue(label: "harbor.dev.io")
     /// 可在 IO 线程直接执行的命令（仅触 DialogRegistry 的 sheet 控件）。
@@ -94,7 +95,9 @@ final class DevServer {
         let ok = withUnsafePointer(to: &addr) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
                 bind(fd, $0, len) } } == 0 && listen(fd, 4) == 0
-        guard ok else { close(fd); return nil }
+        guard ok else { return nil }
+        var info = stat()
+        if lstat(path, &info) == 0 { boundSocket = info }
         // 读/accept 走后台队列，命令再经 CFRunLoopPerformBlock(AllModes) 上主线程。
         // 不能用 .main 派发队列：NSApp.terminate 的 _shouldTerminate 嵌套事件循环
         // 和 sheet 模态期都不 drain 主派发队列，dev 命令会饿死（quit 确认无法驱动）。
@@ -106,10 +109,20 @@ final class DevServer {
         s.resume()
         src = s
     }
+    // AppKit can terminate without releasing the delegate or the active quit command.
+    func removeSocket() {
+        guard let boundSocket else { return }
+        self.boundSocket = nil
+        var current = stat()
+        if lstat(path, &current) == 0, current.st_dev == boundSocket.st_dev,
+           current.st_ino == boundSocket.st_ino, current.st_mode & S_IFMT == S_IFSOCK {
+            unlink(path)
+        }
+    }
     deinit {
         for observer in menuObservers { NotificationCenter.default.removeObserver(observer) }
         ClipboardCopy.endDevCapture()
-        src?.cancel(); if fd >= 0 { close(fd) }; unlink(path)
+        src?.cancel(); if fd >= 0 { close(fd) }; removeSocket()
     }
 
     private func accept() {
