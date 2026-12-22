@@ -55,10 +55,14 @@ final class RemoteAppRenderingTests: XCTestCase {
         CATransaction.flush()
         let visibleDeadline = Date().addingTimeInterval(2)
         while !window.occlusionState.contains(.visible), Date()<visibleDeadline {
+            // The XCTest host needs both event dispatch and main queue progress.
             if let event = NSApp.nextEvent(matching:.any,until:Date().addingTimeInterval(0.01),
                                            inMode:.default,dequeue:true) { NSApp.sendEvent(event) }
+            try await Task.sleep(nanoseconds:1_000_000)
         }
-        XCTAssertTrue(window.occlusionState.contains(.visible))
+        guard window.occlusionState.contains(.visible) else {
+            return XCTFail("RAIL sample window never became visible")
+        }
         try await Task.sleep(nanoseconds:150_000_000)
         let width = shared ? 2048 : 1920, height = shared ? 1100 : 1080
         var pixels = [UInt8](repeating:0,count:width*height*4)
