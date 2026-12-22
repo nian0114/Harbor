@@ -372,6 +372,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         ForwardMgr.shared.stopAll()   /* 摘掉转发会话；enabled 不动 */
         mainWindows.forEach { $0.tabs.forEach { $0.kill() } }
         #if DEBUG
+        dev?.removeSocket()
         PairedFrameSample.flushReports()
         #endif
     }
