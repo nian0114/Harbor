@@ -5,6 +5,37 @@ import HarborKit
 @testable import Harbor
 
 final class TerminalInputDeliveryTests: XCTestCase {
+    func testSnippetsPageKeepsOnlyTheLastSelectedTerminalSession() throws {
+        let window = MainWindow(startServices: false)
+        window.isReleasedWhenClosed = false
+        let first = session(), second = session()
+        defer { window.close(); first.close(); second.close() }
+        guard waitForReady([first, second]) else { return }
+        window.showSectionByName("snippets")
+        XCTAssertNil(window.captureSnippetDelivery())
+        let a = TermTab(title: "A", view: NSView())
+        let b = TermTab(title: "B", view: NSView())
+        a.session = first
+        b.session = second
+        window.tabs.append(contentsOf: [a, b])
+        window.strip.tabs = window.tabs
+        window.select(window.tabs.count - 1)
+        window.select(window.tabs.count - 2)
+        window.showSectionByName("snippets")
+        let delivery = try XCTUnwrap(window.captureSnippetDelivery())
+        XCTAssertEqual(delivery.scope.contexts.map(\.pane), [a.wsLeafId])
+        XCTAssertTrue(delivery.valid)
+        window.select(window.tabs.count - 1)
+        window.showSectionByName("snippets")
+        XCTAssertFalse(delivery.valid)
+        let next = try XCTUnwrap(window.captureSnippetDelivery())
+        XCTAssertEqual(next.scope.contexts.map(\.pane), [b.wsLeafId])
+        b.session = nil
+        b.session = second
+        XCTAssertFalse(next.valid)
+        XCTAssertNil(window.captureSnippetDelivery())
+    }
+
     func testSessionChangesNotifyWorkspaceObserverWithNewIdentity() {
         let leaf = TermTab(title: "fixture", view: NSView())
         let first = session(), second = session()

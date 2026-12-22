@@ -23,6 +23,9 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     var sessionLayoutID = UUID()
     let localClosedSessions = ClosedSessionStack()
     private var selectionRevision: UInt64 = 0
+    private weak var lastSnippetTab: TermTab?
+    private weak var lastSnippetLeaf: TermTab?
+    private var lastSnippetSessionRevision: UInt64?
     var selTab = 0 { didSet { if oldValue != selTab { selectionRevision &+= 1; SessionLayoutEvents.changed() } } }
     private var contentCard: NSView?
     private var windowChrome: WindowChromeBar?
@@ -292,6 +295,12 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         if VMenu.isOpen(in: self) { VMenu.close() }
         closeNotifs(notifPanel, restoreFocus: false)
         if selTab >= 0 && selTab < tabs.count {
+            let previous = tabs[selTab]
+            if previous is WsTab || previous.session != nil {
+                lastSnippetTab = previous
+                lastSnippetLeaf = (previous as? WsTab).map { $0.ws.focusedLeaf } ?? previous
+                lastSnippetSessionRevision = lastSnippetLeaf?.sessionRevision
+            }
             let focus = FocusBookmark(window: self)
             if focus.belongs(to: tabs[selTab].view) { tabFocus[tabs[selTab].id] = focus }
             tabs[selTab].dismissOverlays()
@@ -810,11 +819,21 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     private func snippetFeedback(_ message: String) {
         if let view = contentView { terminalInputFeedback(message, in: view) }
     }
-    private func captureSnippetDelivery() -> TerminalInputDelivery? {
+    private var snippetTarget: TermTab? {
         guard tabs.indices.contains(selTab) else { return nil }
-        let tab = tabs[selTab]
+        let selected = tabs[selTab]
+        guard selected === vaultTab else { return selected }
+        // The Snippets page owns the selection while its terminal is hidden.
+        guard vaultTab.snippetsRef != nil, let tab = lastSnippetTab,
+              tabs.contains(where: { $0 === tab }), let leaf = lastSnippetLeaf,
+              leaf.sessionRevision == lastSnippetSessionRevision,
+              ((tab as? WsTab)?.ws.focusedLeaf ?? tab) === leaf else { return nil }
+        return tab
+    }
+    func captureSnippetDelivery() -> TerminalInputDelivery? {
+        guard let tab = snippetTarget else { return nil }
         let selection = selectionRevision
-        let workspace = selWs
+        let workspace = (tab as? WsTab)?.ws
         let focusRevision = workspace?.focusRevision
         let wasBroadcast = workspace?.broadcast == true
         let revision = workspace?.broadcastRevision
@@ -828,11 +847,10 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         guard panes.count == targets.count, !panes.isEmpty else { return nil }
         let sessionRevisions = targets.map { $0.sessionRevision }
         return TerminalInputDelivery(panes: panes) { [weak self, weak tab, weak workspace] in
-            guard let self, let tab, self.tabs.indices.contains(self.selTab),
-                  self.tabs[self.selTab] === tab, self.selectionRevision == selection,
+            guard let self, let tab, self.snippetTarget === tab, self.selectionRevision == selection,
                   targets.map({ $0.sessionRevision }) == sessionRevisions else { return false }
             if let workspace {
-                guard self.selWs === workspace, workspace.broadcast == wasBroadcast,
+                guard (tab as? WsTab)?.ws === workspace, workspace.broadcast == wasBroadcast,
                       workspace.broadcastRevision == revision else { return false }
                 let current = wasBroadcast ? workspace.broadcastTargets
                     : workspace.focusedLeaf.map { [$0] } ?? []
@@ -843,7 +861,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
                     a === b && a.session === panes.first(where: { $0.0 == a.wsLeafId })?.1
                 }
             }
-            return self.selWs == nil && tab.session === panes[0].1
+            return tab.session === panes[0].1
         }
     }
     /// Busy/unknown input always requires an explicit confirmation, including
