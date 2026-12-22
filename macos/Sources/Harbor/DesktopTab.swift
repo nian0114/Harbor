@@ -1578,6 +1578,9 @@ final class DesktopTab: TermTab, ConnDelegate {
         }
         page.onClose = { [weak self] in self?.closeSelf() }
         page.onReset = { [weak self] in
+            #if DEBUG
+            self?.devLastRdError = 0
+            #endif
             self?.gen += 1; self?.forceCloseOwnAlert(); self?.detachSession()
             self?.stageLines = ""; self?.stopBackoff()
         }
