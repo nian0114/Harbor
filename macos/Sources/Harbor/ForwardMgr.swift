@@ -168,15 +168,13 @@ final class ForwardMgr {
             failPermanent(r, L("经由主机须为可用的 SSH 主机"), details: nil)
             hb_obj_free(o); return
         }
-        r.ensureCtl(via: via, window: window)
-        r.via = via
+        r.configure(o, via: via, window: window)
         r.cfg = FwdKit.cfgKey(kind: hb_obj_get_str(o, "kind").str,
             bindAddr: hb_obj_get_str(o, "bind_addr").str,
             bindPort: Int(hb_obj_get_int(o, "bind_port", 0)),
             destAddr: hb_obj_get_str(o, "dest_addr").str,
             destPort: Int(hb_obj_get_int(o, "dest_port", 0)),
             via: via)
-        r.applyRule(o)
         r.wantRun = true
         if persist { persistEnabled(id, true) }
         r.resetSnap()
@@ -187,9 +185,7 @@ final class ForwardMgr {
     }
     private func runStop(_ r: FwdRun, persist: Bool) {
         r.wantRun = false
-        r.retryTimer?.invalidate(); r.retryTimer = nil; r.retryAt = nil
-        r.sess = nil
-        r.ctl?.cancel()
+        r.shutdown()
         r.state = .stopped
         if persist { persistEnabled(r.id, false) }
         emit(r.id)
@@ -201,12 +197,8 @@ final class ForwardMgr {
             failPermanent(r, L("经由主机须为可用的 SSH 主机"), details: nil)
             return
         }
-        r.via = via
-        r.ensureCtl(via: via, window: window)
-        r.applyRule(o)
-        r.retryTimer?.invalidate(); r.retryTimer = nil; r.retryAt = nil
-        r.sess = nil
-        r.ctl?.cancel()
+        r.shutdown()
+        r.configure(o, via: via, window: window)
         r.resetSnap()
         r.state = .connecting
         r.startConn()
@@ -214,11 +206,9 @@ final class ForwardMgr {
     }
     /// 不可重试失败：FAILED + enabled=false + 一条通知。
     func failPermanent(_ r: FwdRun, _ title: String, details: String?) {
-        r.retryTimer?.invalidate(); r.retryTimer = nil; r.retryAt = nil
-        r.sess = nil
         r.wantRun = false
         r.state = .failed
-        r.ctl?.cancel()
+        r.shutdown()
         /* message 取面向用户的中文说明（ev->text=title）；details 为
          * libssh2 原始诊断时附括号 —— 远程拒绝因此带
          * AllowTcpForwarding/GatewayPorts 说明（FR-06 验收点）。 */
@@ -344,23 +334,16 @@ final class FwdRun: ConnDelegate {
         boundPort = 0; up = 0; down = 0; active = 0; total = 0
         message = nil; boIdx = 0
     }
-    func ensureCtl(via: String, window: NSWindow?) {
-        if ctl == nil {
-            let c = ConnCtl(mode: .forward, hostId: via,
-                            window: window)
-            c.delegate = self
-            ctl = c
-        } else {
-            ctl?.hostId = via
-            ctl?.window = window
-        }
-    }
     /// vault 对象 → ConnCtl 规则（linux rule_from_obj + set_forward）。
-    func applyRule(_ o: OpaquePointer) {
+    func configure(_ o: OpaquePointer, via: String, window: NSWindow?) {
+        self.via = via
+        let c = ConnCtl(mode: .forward, hostId: via, window: window)
+        c.delegate = self
+        ctl = c
         let k = hb_obj_get_str(o, "kind").str
         let kind: hb_pf_kind = k == "remote" ? HB_PF_REMOTE :
                                k == "dynamic" ? HB_PF_DYNAMIC : HB_PF_LOCAL
-        ctl?.setForward(kind,
+        c.setForward(kind,
             bindAddr: hb_obj_get_str(o, "bind_addr").str,
             bindPort: Int32(hb_obj_get_int(o, "bind_port", 0)),
             destAddr: hb_obj_get_str(o, "dest_addr").str,
@@ -369,12 +352,14 @@ final class FwdRun: ConnDelegate {
     func startConn() {
         ctl?.start(rows: 24, cols: 80)
     }
-    /// 彻底摘除（规则被删）：定时器 + 会话一并停。
+    /// cancel 后 ConnCtl 不可复用。等旧会话释放监听端口再允许重启。
     func shutdown() {
-        retryTimer?.invalidate(); retryTimer = nil
+        retryTimer?.invalidate(); retryTimer = nil; retryAt = nil
         sess = nil
+        ctl?.delegate = nil
         ctl?.cancel()
         ctl?.join()
+        ctl = nil
     }
 
     // ---------- 重连退避 ----------

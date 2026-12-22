@@ -3443,8 +3443,46 @@ def verify_mac_forward_batch(dev, data, variables):
         raise RuntimeError('Superseded batch published a stale completion')
     if not all(rule + ' stopped' in dev('fwd-mgr') for rule in rules):
         raise RuntimeError('Superseded start restarted a stopped forward')
-    return {'forward_batch_real_mixed_results_survive_page_navigation': 'passed',
+    dev('select-sidebar 2')
+    verify_mac_forward_restart(dev, rules[0])
+    return {'forward_restart_after_stop_edit_and_bind_failure': 'passed',
+            'forward_batch_real_mixed_results_survive_page_navigation': 'passed',
             'forward_batch_stop_closes_real_listeners_and_suppresses_late_start': 'passed'}
+
+
+def verify_mac_forward_restart(dev, rule):
+    import socket
+
+    def listening(port=None):
+        pattern = rf'^{re.escape(rule)}: .*state=listening port=({port or "[0-9]+"}) '
+        raw = wait_state(dev, 'fwd', lambda text: re.search(pattern, text, re.M))
+        return int(re.search(pattern, raw, re.M)[1])
+
+    def released(port):
+        with socket.socket() as probe:
+            probe.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            probe.bind(('127.0.0.1', port))
+
+    dev(f'fwd-sw {rule} on')
+    old = listening()
+    with socket.socket() as reservation:
+        reservation.bind(('127.0.0.1', 0))
+        new = reservation.getsockname()[1]
+    dev(f'setfield {rule}|bind_port={new}#i')
+    listening(new)
+    released(old)
+    dev(f'fwd-sw {rule} off')
+    with socket.socket() as conflict:
+        conflict.bind(('127.0.0.1', new))
+        conflict.listen()
+        dev(f'fwd-sw {rule} on')
+        wait_state(dev, 'fwd-mgr', lambda raw: rule + ' failed' in raw)
+    dev(f'fwd-sw {rule} on')
+    listening(new)
+    with socket.create_connection(('127.0.0.1', new), timeout=1):
+        pass
+    dev(f'fwd-sw {rule} off')
+    released(new)
 
 
 def verify_mac_host_write_results(dev, data):
