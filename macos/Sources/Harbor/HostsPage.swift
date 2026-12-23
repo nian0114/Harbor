@@ -1376,6 +1376,11 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         guard let h = contextHost(item) else { return }
         deleteHost(h)
     }
+    private func closeSessions(forHost id: String) {
+        let windows = (NSApp.delegate as? App)?.mainWindows
+            ?? [window as? MainWindow].compactMap { $0 }
+        for main in windows { main.closeSessions(forHost: id) }
+    }
     private func deleteHost(_ h: HostRec) {
         let a = NSAlert()
         a.messageText = L("删除主机")
@@ -1389,7 +1394,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
             DeletionFeedback.delete(id: h.id, type: "host", title: h.label, from: self,
                 onDeleted: {
                     self.closeDrawer()
-                    (self.window as? MainWindow)?.closeSessions(forHost: h.id)
+                    self.closeSessions(forHost: h.id)
                 }, didChange: { [weak self] in self?.reload() })
         }
     }
@@ -2167,8 +2172,7 @@ extension HostsPage {
             for host in hosts {
                 if let transaction = try? VaultDeletion(vault:vault,id:host.id,type:"host",deferUndoWindow:true) {
                     transactions.append(transaction); removed.append(host.id)
-                    let windows = (NSApp.delegate as? App)?.mainWindows ?? [window as? MainWindow].compactMap { $0 }
-                    for main in windows { main.closeSessions(forHost:host.id) }
+                    self.closeSessions(forHost: host.id)
                 }
             }
             self.reload(); self.setHostSelection(self.selectedHostIDs.filter { !removed.contains($0) })
