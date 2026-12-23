@@ -1282,6 +1282,8 @@ void hb_share_owner_kick(hb_share_owner *o, uint32_t participant_id)
                      participant_id);
             own_text(o, t);
             own_remove(o, i);
+            outq_ev(&o->q, HB_SH_EV_LEFT, participant_id, 0,
+                    NULL, NULL, NULL);
             own_presence(o);
             break;
         }
