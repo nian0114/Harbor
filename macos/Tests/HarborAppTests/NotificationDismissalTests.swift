@@ -63,4 +63,38 @@ final class NotificationDismissalTests:AppControllerTestCase {
             XCTAssertEqual(NotifyCenter.shared.unread,1)
         }
     }
+    func testEveryWindowBellTracksChangesAndClosingOnePanelKeepsTheOther() throws {
+        NotifyCenter.shared.clear()
+        let reduce = ViewEntrance.devReduceMotion; ViewEntrance.devReduceMotion = true
+        let first = MainWindow(), second = MainWindow()
+        for window in [first, second] {
+            window.isReleasedWhenClosed = false; window.alphaValue = 0; window.orderBack(nil)
+        }
+        defer {
+            first.close(); second.close(); NotifyCenter.shared.clear()
+            ViewEntrance.devReduceMotion = reduce
+        }
+        let root1 = try XCTUnwrap(first.contentView), root2 = try XCTUnwrap(second.contentView)
+        func badge(_ root: NSView) throws -> UnreadBadge {
+            try XCTUnwrap(all(root).compactMap { $0 as? UnreadBadge }.first)
+        }
+        let badge1 = try badge(root1), badge2 = try badge(root2)
+        let bell1 = try XCTUnwrap(all(root1).compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier() == "bell" })
+        let bell2 = try XCTUnwrap(all(root2).compactMap { $0 as? NSButton }.first { $0.accessibilityIdentifier() == "bell" })
+        NotifyCenter.shared.post(kind:"ok",title:"first",body:"",targetID:nil)
+        XCTAssertEqual(badge1.count,1); XCTAssertEqual(badge2.count,1)
+        bell1.performClick(nil); bell2.performClick(nil)
+        let panel1 = try XCTUnwrap(root1.subviews.compactMap { $0 as? NotifyPanel }.first)
+        let panel2 = try XCTUnwrap(root2.subviews.compactMap { $0 as? NotifyPanel }.first)
+        NotifyCenter.shared.post(kind:"ok",title:"both viewing",body:"",targetID:nil)
+        XCTAssertEqual(badge1.count,0); XCTAssertEqual(badge2.count,0)
+        bell1.performClick(nil)
+        XCTAssertNil(panel1.superview); XCTAssertTrue(panel2.superview === root2)
+        NotifyCenter.shared.post(kind:"ok",title:"second still viewing",body:"",targetID:nil)
+        XCTAssertEqual(badge1.count,0); XCTAssertEqual(badge2.count,0)
+        bell2.performClick(nil)
+        XCTAssertNil(panel2.superview)
+        NotifyCenter.shared.post(kind:"ok",title:"background",body:"",targetID:nil)
+        XCTAssertEqual(badge1.count,1); XCTAssertEqual(badge2.count,1)
+    }
 }

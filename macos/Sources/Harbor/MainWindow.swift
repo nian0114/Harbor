@@ -88,9 +88,8 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         bell.setAccessibilityLabel(L("通知中心"))
         bell.toolTip = L("通知中心")
         bell.addSubview(bellBadge)
-        NotifyCenter.shared.onChange = { [weak self] in
-            self?.refreshBellBadge()
-        }
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshBellBadge),
+                                               name: .init("hb-notif-changed"), object: nil)
         refreshBellBadge()
 
         // body：Vault/SFTP pinned + 会话 tab 全宽；侧栏属 Vault tab 内部
@@ -142,6 +141,8 @@ final class MainWindow: NSWindow, NSWindowDelegate {
             self.lastBeat = Date()
         }
     }
+
+    deinit { NotificationCenter.default.removeObserver(self) }
 
     @objc private func vaultWiped() {
         // The wipe is committed before this event. No tab may retain sessions,
@@ -493,7 +494,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         notificationFocus = nil
         if restoreFocus, bookmark?.restore(in: self) != true { restoreFocusToTab() }
     }
-    private func refreshBellBadge() {
+    @objc private func refreshBellBadge() {
         let n = NotifyCenter.shared.unread
         bellBadge.setCount(n)
         bell.setAccessibilityHelp(String(format: L("%d 条未读通知"),n))
