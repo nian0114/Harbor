@@ -70,25 +70,28 @@ final class SyncKitTests: XCTestCase {
         XCTAssertEqual(SyncKit.wsRetry, [1, 2, 4, 8, 15, 30])
     }
 
-    // ---------- 错误 JSON 解析（{"error":{code,message}}）----------
+    // ---------- 错误 JSON 解析 ----------
     func testParseErr() {
         let j = """
-        {"error":{"code":"invalid_credentials","message":"bad"}}
+        {"error":"invalid_credentials","message":"bad"}
         """
         let e = SyncKit.parseErr(j)
         XCTAssertEqual(e?.code, "invalid_credentials")
         XCTAssertEqual(e?.msg, "bad")
-        let t = SyncKit.parseErr(
-            "{\"error\":{\"code\":\"totp_required\"}}")
+        XCTAssertEqual(e?.retryAfter, 0)
+        let t = SyncKit.parseErr(#"{"error":"totp_required","message":"required"}"#)
         XCTAssertEqual(t?.code, "totp_required")
         XCTAssertEqual(t?.msg, L("需要两步验证码"))
+        let invalid = SyncKit.parseErr(#"{"error":"totp_invalid","message":"invalid"}"#)
+        XCTAssertEqual(invalid?.msg, L("两步验证码错误"))
+        XCTAssertNil(SyncKit.parseErr(#"{"error":{"code":"bad"}}"#))
         XCTAssertNil(SyncKit.parseErr("{}"))
         XCTAssertNil(SyncKit.parseErr("not json"))
     }
     func testParseErrRetryAfter() {
         let e = SyncKit.parseErr(
-            "{\"error\":{\"code\":\"rate_limited\"," +
-            "\"retry_after\":30}}")
+            #"{"error":"rate_limited","message":"slow down","retry_after":30}"#)
+        XCTAssertEqual(e?.code, "rate_limited")
         XCTAssertEqual(e?.retryAfter, 30)
     }
 

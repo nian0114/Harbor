@@ -68,20 +68,17 @@ public enum SyncKit {
         ProcessInfo.processInfo.hostName
     }
 
-    /// 服务器错误 JSON {"error":{code,message}} 解析（对齐 post_json 的错误分支）。
+    /// 解析同步协议的顶层错误字段。
     public static func parseErr(_ resp: String) -> (code: String, msg: String, retryAfter: Int)? {
         guard let d = resp.data(using: .utf8),
               let o = (try? JSONSerialization.jsonObject(with: d)) as? [String: Any],
-              let e = o["error"] as? [String: Any]
+              let code = o["error"] as? String
         else { return nil }
-        var code = (e["code"] as? String) ?? "server_error"
-        var msg = (e["message"] as? String) ?? L("服务器错误")
+        var msg = (o["message"] as? String) ?? L("服务器错误")
         if code == "totp_required" { msg = L("需要两步验证码") }
-        if code == "totp_invalid" {
-            code = "totp_invalid"; msg = L("两步验证码错误")
-        }
-        let retry = (e["retry_after"] as? Int)
-            ?? Int((e["retry_after"] as? String) ?? "") ?? 0
+        if code == "totp_invalid" { msg = L("两步验证码错误") }
+        let retry = (o["retry_after"] as? Int)
+            ?? Int((o["retry_after"] as? String) ?? "") ?? 0
         return (code, msg, retry)
     }
 
