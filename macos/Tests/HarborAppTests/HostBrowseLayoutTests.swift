@@ -200,7 +200,11 @@ final class HostBrowseLayoutTests: XCTestCase {
             let object=try XCTUnwrap(page.store.apply(host));ids.append(String(cString: hb_obj_id(object)))
         }
         page.reload()
-        defer { for id in ids { _=page.devDelete(id: id) } }
+        defer {
+            page.closeDrawer()
+            ids.forEach { Vault.shared.delete($0) }
+            window.close()
+        }
         for width: CGFloat in [1400,901,900,640,1400] {
             window.setContentSize(NSSize(width: width,height: 900))
             for list in [true,false,true] {
