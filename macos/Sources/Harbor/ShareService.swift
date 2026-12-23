@@ -22,6 +22,7 @@ final class ShareService {
 
     private static let wsPingSec: TimeInterval = 5
     private static let reqTimeout: TimeInterval = 30
+    private static let stopAckTimeout: TimeInterval = 2
 
     /// hb_share_event 的 Swift 快照（字符串已拷贝，可安全持有）。
     struct ShareEv {
@@ -70,6 +71,7 @@ final class ShareService {
 
     private var owners: [String: OwnerCtx] = [:]
     private var pendingStops: [String: ShareStopOperation] = [:]
+    private var stoppingOwners: [String: OwnerCtx] = [:]
     private(set) var peers: [PeerCtx] = []
     /// Session 对象 → share_id（对齐 by_sess）。
     private var bySess: [ObjectIdentifier: String] = [:]
@@ -98,6 +100,7 @@ final class ShareService {
         var stopping = false
         var parts: [UInt32: Part] = [:]
         var cb: ((String?, String?) -> Void)?
+        var stopFallback: DispatchWorkItem?
         var dead = false                 // ctx 已释放 → 迟到回调丢弃
 
         init(id: String, title: String, host: String, eng: OpaquePointer,
@@ -285,7 +288,7 @@ final class ShareService {
             c.created = st == 200
             // Closing a session can cancel creation before POST completes.
             // Do not race DELETE ahead of POST or leave a late-created share behind.
-            if c.dead {
+            if c.stopping || c.dead {
                 if c.created { self.deleteStoppedShare(c.shareId) }
                 else { self.finishStop(c.shareId, status: 0) }
                 return
@@ -465,17 +468,22 @@ final class ShareService {
             execute: w)
     }
 
-    private func ownerCtxFree(_ c: OwnerCtx) {
-        c.dead = true
+    private func ownerRevoke(_ c: OwnerCtx) {
+        c.active = false
         c.fdSrc?.cancel(); c.fdSrc = nil
         c.tickWork?.cancel(); c.tickWork = nil
         c.pingTimer?.invalidate(); c.pingTimer = nil
+        if let eng = c.eng { hb_share_owner_free(eng); c.eng = nil }
+    }
+
+    private func ownerCtxFree(_ c: OwnerCtx) {
+        c.dead = true
+        ownerRevoke(c)
         if let ws = c.ws {
             ws.cancel(with: .normalClosure, reason: nil)
             c.ws = nil
         }
         c.wsOpen = false
-        if let eng = c.eng { hb_share_owner_free(eng); c.eng = nil }
     }
 
     /// Revoke local access immediately, then report the actual DELETE result.
@@ -488,12 +496,19 @@ final class ShareService {
         let pending = ShareStopOperation()
         pending.observe(completion)
         pendingStops[shareId] = pending
+        stoppingOwners[shareId] = c
         if let s = c.sess { bySess.removeValue(forKey: ObjectIdentifier(s)) }
         owners.removeValue(forKey: shareId)
         let startCallback = c.cb; c.cb = nil
-        ownerCtxFree(c)
+        ownerRevoke(c)
         postChanged(shareId)
         startCallback?(nil, L("共享已取消"))
+        let fallback = DispatchWorkItem { [weak self, weak c] in
+            guard let self, let c, self.stoppingOwners[shareId] === c else { return }
+            self.finishStop(shareId, status: 0)
+        }
+        c.stopFallback = fallback
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.stopAckTimeout, execute: fallback)
         if c.created { deleteStoppedShare(shareId) }
         // Otherwise the in-flight POST owns the eventual DELETE/completion.
     }
@@ -505,6 +520,10 @@ final class ShareService {
     }
 
     private func finishStop(_ shareId: String, status: Int) {
+        if let c = stoppingOwners.removeValue(forKey: shareId) {
+            c.stopFallback?.cancel(); c.stopFallback = nil
+            ownerCtxFree(c)
+        }
         let pending = pendingStops.removeValue(forKey: shareId)
         pending?.finish(status: status)
     }
