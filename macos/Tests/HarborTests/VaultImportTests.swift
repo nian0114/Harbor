@@ -23,6 +23,9 @@ final class VaultImportTests: XCTestCase {
         try text.write(to: url, atomically: true, encoding: .utf8)
         return url
     }
+    private func text(_ object: OpaquePointer, _ key: String) -> String {
+        hb_obj_get_str(object, key).map { String(cString: $0) } ?? ""
+    }
     func testSSHReceiptCopiesWarningsCountsAndRealJumpIdentityMappings() throws {
         let identity = directory.appendingPathComponent("identity-file").path
         let url = try file("""
@@ -119,6 +122,81 @@ final class VaultImportTests: XCTestCase {
         XCTAssertNil(report.failure); XCTAssertEqual(report.created, 1); XCTAssertFalse(report.warnings.isEmpty)
         let again = VaultImport(vault: vault, kind: .knownHosts, url: url)
         XCTAssertNil(again.failure); XCTAssertEqual(again.created, 0); XCTAssertEqual(again.skipped, 1)
+    }
+    func testExportedHostJSONRestoresFieldsGroupsAndJumpReferencesInAFreshVault() throws {
+        let jump = try XCTUnwrap(hb_obj_new("host")); defer { hb_obj_free(jump) }
+        hb_obj_set_str(jump, "name", "export jump"); hb_obj_set_str(jump, "address", "jump.invalid")
+        hb_obj_set_str(jump, "proto", "ssh"); hb_obj_set_str(jump, "auth", "auto")
+        XCTAssertEqual(hb_vault_put(vault, jump), HB_OK)
+        let jumpID = String(cString: hb_obj_id(jump))
+        let target = try XCTUnwrap(hb_obj_new("host")); defer { hb_obj_free(target) }
+        hb_obj_set_str(target, "name", "export target"); hb_obj_set_str(target, "address", "target.invalid")
+        hb_obj_set_str(target, "proto", "ssh"); hb_obj_set_str(target, "user", "deploy")
+        hb_obj_set_int(target, "port", 2222); hb_obj_set_str(target, "group", "Prod")
+        hb_obj_set_int(target, "order", 5); hb_obj_set_str(target, "auth", "ask")
+        let jumps = [strdup(jumpID)!]; defer { jumps.forEach { free($0) } }
+        hb_obj_set_strv(target, "jump", jumps.map { UnsafePointer($0) }, 1)
+        let tags = [strdup("ops")!, strdup("prod")!]; defer { tags.forEach { free($0) } }
+        hb_obj_set_strv(target, "tags", tags.map { UnsafePointer($0) }, 2)
+        XCTAssertEqual(hb_vault_put(vault, target), HB_OK)
+        let targetID = String(cString: hb_obj_id(target))
+        let local = try XCTUnwrap(hb_obj_new("host")); defer { hb_obj_free(local) }
+        hb_obj_set_str(local, "name", "export local"); hb_obj_set_str(local, "proto", "local")
+        XCTAssertEqual(hb_vault_put(vault, local), HB_OK)
+        let group = try XCTUnwrap(hb_obj_new("group")); defer { hb_obj_free(group) }
+        hb_obj_set_str(group, "name", "Prod"); hb_obj_set_int(group, "order", 2)
+        XCTAssertEqual(hb_vault_put(vault, group), HB_OK)
+
+        let exported = try VaultExport(vault: vault, kind: .hosts)
+        XCTAssertEqual(exported.count, 2)
+        let url = try file(exported.text, name: "roundtrip-hosts.json")
+        let otherDirectory = directory.appendingPathComponent("fresh")
+        try FileManager.default.createDirectory(at: otherDirectory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: otherDirectory) }
+        var otherVault: OpaquePointer?
+        let rawKey = [UInt8](repeating: 0x42, count: 32)
+        XCTAssertEqual(rawKey.withUnsafeBufferPointer {
+            hb_vault_open(otherDirectory.appendingPathComponent("vault.db").path, $0.baseAddress, &otherVault)
+        }, HB_OK)
+        let fresh = try XCTUnwrap(otherVault); defer { hb_vault_close(fresh) }
+
+        let report = VaultImport(vault: fresh, kind: .hosts, url: url)
+        XCTAssertNil(report.failure)
+        XCTAssertEqual(report.created, 2); XCTAssertEqual(report.skipped, 0)
+        var objects: UnsafeMutablePointer<OpaquePointer?>?; var count = 0
+        XCTAssertEqual(hb_vault_list(fresh, "host", &objects, &count), HB_OK)
+        let hosts = (0..<count).compactMap { objects?[$0] }.map { object -> (OpaquePointer, String, String) in
+            (object, String(cString: hb_obj_id(object)), text(object, "name"))
+        }
+        defer { hosts.forEach { hb_obj_free($0.0) }; free(objects) }
+        XCTAssertEqual(Set(hosts.map(\.2)), ["export jump", "export target"])
+        let newJump = try XCTUnwrap(hosts.first { $0.2 == "export jump" })
+        let newTarget = try XCTUnwrap(hosts.first { $0.2 == "export target" })
+        XCTAssertNotEqual(newJump.1, jumpID); XCTAssertNotEqual(newTarget.1, targetID)
+        XCTAssertEqual(text(newTarget.0, "address"), "target.invalid")
+        XCTAssertEqual(text(newTarget.0, "user"), "deploy")
+        XCTAssertEqual(hb_obj_get_int(newTarget.0, "port", 0), 2222)
+        XCTAssertEqual(hb_obj_get_int(newTarget.0, "order", 0), 5)
+        XCTAssertEqual(text(newTarget.0, "group"), "Prod")
+        var jumpList: UnsafeMutablePointer<UnsafePointer<CChar>?>?
+        let jumpCount = hb_obj_get_strv(newTarget.0, "jump", &jumpList)
+        let restoredJumps = (0..<jumpCount).compactMap { jumpList?[$0].map { String(cString: $0) } }
+        free(jumpList)
+        XCTAssertEqual(restoredJumps, [newJump.1])
+        var tagList: UnsafeMutablePointer<UnsafePointer<CChar>?>?
+        let tagCount = hb_obj_get_strv(newTarget.0, "tags", &tagList)
+        let restoredTags = (0..<tagCount).compactMap { tagList?[$0].map { String(cString: $0) } }
+        free(tagList)
+        XCTAssertEqual(restoredTags, ["ops", "prod"])
+        var groups: UnsafeMutablePointer<OpaquePointer?>?; var groupCount = 0
+        XCTAssertEqual(hb_vault_list(fresh, "group", &groups, &groupCount), HB_OK)
+        defer { hb_obj_list_free(groups, groupCount) }
+        XCTAssertTrue((0..<groupCount).contains { index in
+            groups?[index].map { text($0, "name") == "Prod" } == true
+        })
+
+        let again = VaultImport(vault: fresh, kind: .hosts, url: url)
+        XCTAssertNil(again.failure); XCTAssertEqual(again.created, 0); XCTAssertEqual(again.skipped, 2)
     }
     func testUnreadableAndNonUTF8JSONCannotSilentlySucceed() throws {
         let missing = directory.appendingPathComponent("absent.json")

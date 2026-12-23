@@ -56,6 +56,113 @@ final class VaultDeletionTests: XCTestCase {
     private func transaction(_ id: String, type: String) throws -> VaultDeletion {
         try VaultDeletion(vault: vault, id: id, type: type, clock: { self.now })
     }
+    private func reopen() {
+        hb_vault_close(vault); vault = nil
+        let key = [UInt8](repeating: 0x35, count: 32)
+        XCTAssertEqual(key.withUnsafeBufferPointer {
+            hb_vault_open(directory.appendingPathComponent("vault.db").path, $0.baseAddress, &vault)
+        }, HB_OK)
+    }
+    private func strings(_ id: String, _ key: String) -> [String] {
+        let value = object(id); defer { hb_obj_free(value) }
+        var list: UnsafeMutablePointer<UnsafePointer<CChar>?>?
+        let count = hb_obj_get_strv(value, key, &list)
+        defer { free(list) }
+        return (0..<count).compactMap { index in list?[index].map { String(cString: $0) } }
+    }
+    private func setStrings(_ id: String, _ key: String, _ values: [String]) {
+        let value = object(id); defer { hb_obj_free(value) }
+        let copies = values.map { strdup($0)! }
+        defer { copies.forEach { free($0) } }
+        hb_obj_set_strv(value, key, copies.map { UnsafePointer($0) }, copies.count)
+        XCTAssertEqual(hb_vault_put(vault, value), HB_OK)
+    }
+
+    func testUndoAndReferencesSurviveVaultRestart() throws {
+        let key = create("key", ["name": "restart key"])
+        let jump = create("host", ["name": "restart jump", "address": "jump.invalid"])
+        let snippet = create("snippet", ["title": "restart snippet", "body": "printf ok"])
+        let group = "Restart Group " + UUID().uuidString
+        let groupID = create("group", ["name": group])
+        let host = create("host", ["name": "restart target", "address": "example.invalid",
+            "proto": "ssh", "user": "deploy", "group": group, "auth": "key",
+            "key_id": key, "startup_snippet": snippet])
+        let value = object(host); hb_obj_set_int(value, "order", 17); hb_vault_put(vault, value); hb_obj_free(value)
+        setStrings(host, "tags", ["ops", "prod"])
+        setStrings(host, "jump", [jump])
+        XCTAssertEqual(hb_vault_set_secret(vault, host, "password", "restart secret"), HB_OK)
+        let dependent = create("host", ["name": "dependent", "address": "dependent.invalid",
+            "proto": "ssh", "auth": "auto"])
+        setStrings(dependent, "jump", [host])
+
+        let deletion = try transaction(host, type: "host")
+        XCTAssertTrue(deleted(host))
+        try deletion.undo()
+        XCTAssertFalse(deleted(host))
+
+        reopen()
+        XCTAssertEqual(field(host, "name"), "restart target")
+        XCTAssertEqual(field(host, "group"), group)
+        XCTAssertEqual(field(host, "key_id"), key)
+        XCTAssertEqual(field(host, "startup_snippet"), snippet)
+        XCTAssertEqual(strings(host, "tags"), ["ops", "prod"])
+        XCTAssertEqual(strings(host, "jump"), [jump])
+        XCTAssertEqual(strings(dependent, "jump"), [host])
+        let restored = object(host); defer { hb_obj_free(restored) }
+        XCTAssertEqual(hb_obj_get_int(restored, "order", 0), 17)
+        let secretPtr = try XCTUnwrap(hb_vault_get_secret(vault, host, "password"))
+        let secret = String(cString: secretPtr); hb_secret_free(secretPtr)
+        XCTAssertEqual(secret, "restart secret")
+        XCTAssertFalse(deleted(key)); XCTAssertFalse(deleted(jump)); XCTAssertFalse(deleted(snippet))
+        XCTAssertFalse(deleted(groupID))
+
+        // After a real delete and restart, the deleted host stays gone while
+        // existing jump references remain stored and resolve as unavailable.
+        let second = try transaction(host, type: "host")
+        second.expire()
+        reopen()
+        XCTAssertTrue(deleted(host))
+        var objects: UnsafeMutablePointer<OpaquePointer?>?; var count = 0
+        XCTAssertEqual(hb_vault_list(vault, "host", &objects, &count), HB_OK)
+        defer { hb_obj_list_free(objects, count) }
+        XCTAssertFalse((0..<count).contains { index in
+            objects?[index].map { String(cString: hb_obj_id($0)) } == host
+        })
+        XCTAssertEqual(strings(dependent, "jump"), [host])
+        var target = HostRec(id: dependent)
+        target.proto = "ssh"; target.address = "dependent.invalid"; target.port = 22
+        target.jumps = [host]
+        XCTAssertEqual(HostRoutes.validate([host], targetID: dependent, hosts: [target]), .unavailable(host))
+    }
+
+    func testKeyCascadeRestartKeepsClearedReferencesAndUndoRestoresThem() throws {
+        let key = create("key", ["name": "cascade restart key"])
+        XCTAssertEqual(hb_vault_set_secret(vault, key, "private", "restart private"), HB_OK)
+        let cleared = create("host", ["name": "cleared", "auth": "key", "key_id": key])
+        let retained = create("host", ["name": "retained", "auth": "key", "key_id": key])
+        _ = try transaction(key, type: "key")
+        XCTAssertTrue(deleted(key))
+        XCTAssertNil(field(cleared, "key_id")); XCTAssertEqual(field(cleared, "auth"), "auto")
+        XCTAssertNil(field(retained, "key_id")); XCTAssertEqual(field(retained, "auth"), "auto")
+
+        reopen()
+        XCTAssertTrue(deleted(key))
+        XCTAssertNil(field(cleared, "key_id")); XCTAssertEqual(field(cleared, "auth"), "auto")
+        XCTAssertNil(field(retained, "key_id")); XCTAssertEqual(field(retained, "auth"), "auto")
+
+        let undoKey = create("key", ["name": "undo restart key"])
+        XCTAssertEqual(hb_vault_set_secret(vault, undoKey, "private", "undo restart private"), HB_OK)
+        let linked = create("host", ["name": "linked", "auth": "key", "key_id": undoKey])
+        let undo = try transaction(undoKey, type: "key")
+        try undo.undo()
+        reopen()
+        XCTAssertFalse(deleted(undoKey))
+        XCTAssertEqual(field(linked, "key_id"), undoKey)
+        XCTAssertEqual(field(linked, "auth"), "key")
+        let secretPtr = try XCTUnwrap(hb_vault_get_secret(vault, undoKey, "private"))
+        let secret = String(cString: secretPtr); hb_secret_free(secretPtr)
+        XCTAssertEqual(secret, "undo restart private")
+    }
 
     func testUndoRestoresIdentityFieldsOrderAndEncryptedSecretExactlyOnce() throws {
         let id = create("host", ["name": "original", "address": "127.0.0.1", "group": "production"])
