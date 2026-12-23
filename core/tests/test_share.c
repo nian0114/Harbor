@@ -748,7 +748,7 @@ static void t_owner_relay(void)
     }
     CHECK(hb_share_peer_input(m, "x", 1) == HB_ERR_INVALID);
 
-    /* kick → member ended */
+    /* kick → member ended + owner receives LEFT and drops participant */
     hb_share_owner_kick(o, mid);
     relay_pump(o, &r);
     {
@@ -759,6 +759,17 @@ static void t_owner_relay(void)
             hb_share_event_clear(&ev);
         }
         CHECK(ended);
+    }
+    {
+        int left = 0;
+        while (hb_share_owner_next_event(o, &ev)) {
+            if (ev.type == HB_SH_EV_LEFT &&
+                ev.id == (uint32_t)mid)
+                left++;
+            hb_share_event_clear(&ev);
+        }
+        CHECK_EQ_INT(left, 1);
+        CHECK_EQ_INT(hb_share_owner_count(o), 0);
     }
 
     free(meta);
