@@ -1,4 +1,5 @@
 import AppKit
+import CHarbor
 import XCTest
 @testable import Harbor
 
@@ -49,6 +50,14 @@ final class SleepPolicyTests: AppControllerTestCase {
 
     private func pump(_ seconds: TimeInterval = 0.2) {
         RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+    }
+
+    private func waitUntil(timeout: TimeInterval = 10, _ condition: () -> Bool) {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !condition(), Date() < deadline {
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+        XCTAssertTrue(condition())
     }
 
     func testDefaultSleepDisconnectsAndWakeReconnectsOnlyOnlineReconnectables() {
@@ -176,6 +185,40 @@ final class SleepPolicyTests: AppControllerTestCase {
             XCTAssertTrue(tab.online)
             SleepPolicy.shared.refreshAssertion()
             XCTAssertTrue(SleepPolicy.shared.devAssertionHeld)
+        }
+    }
+
+    func testLocalTerminalSleepWakeClearsStaleInputModes() {
+        withApp { app in
+            let leaf = TermTab.local(rows: 24, cols: 80)
+            let workspace = WsTab(leaf: leaf)
+            app.win.appendTransferredTab(workspace)
+            leaf.startSession()
+            waitUntil { leaf.session?.alive == true }
+            let old = leaf.session!
+            let vt = old.vt!
+            let setup = "\u{1b}[?1049h\u{1b}[?1003h\u{1b}[?1006h\u{1b}[?1h\u{1b}=\u{1b}[?2004hTUI"
+            setup.withCString { hb_vt_feed(vt, $0, setup.utf8.count) }
+            XCTAssertTrue(hb_vt_altscreen(vt))
+            XCTAssertEqual(hb_vt_mouse_mode(vt), 3)
+            XCTAssertTrue(hb_vt_bracketed_paste(vt))
+            XCTAssertTrue(hb_vt_app_cursor(vt))
+            XCTAssertTrue(hb_vt_app_keypad(vt))
+
+            SleepPolicy.shared.devSleep()
+            XCTAssertEqual(leaf.onlineCount, 0)
+            waitUntil { old.exited }
+
+            SleepPolicy.shared.devWake()
+            waitUntil { leaf.session !== old && leaf.session?.alive == true }
+            let newVt = leaf.session?.vt
+            XCTAssertEqual(newVt, vt)
+            XCTAssertFalse(hb_vt_altscreen(vt))
+            XCTAssertEqual(hb_vt_mouse_mode(vt), 0)
+            XCTAssertFalse(hb_vt_bracketed_paste(vt))
+            XCTAssertFalse(hb_vt_app_cursor(vt))
+            XCTAssertFalse(hb_vt_app_keypad(vt))
+            leaf.kill()
         }
     }
 

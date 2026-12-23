@@ -1278,6 +1278,7 @@ hb_session *hb_session_new_transport(hb_session_transport *tr,
     s->input_connected = tr->connect == NULL;
     if (reuse_vt) {
         s->vt = reuse_vt;
+        hb_vt_reset_for_reuse(s->vt);
         hb_vt_resize(s->vt, rows, cols);
     } else {
         s->vt = hb_vt_new(rows, cols, scrollback_lines);

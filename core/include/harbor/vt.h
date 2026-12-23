@@ -81,6 +81,7 @@ void hb_vt_set_osc52_allowed(hb_vt *v, bool allowed);   /* default false */
 void hb_vt_feed(hb_vt *v, const char *bytes, size_t len);
 /* 回到出厂态：清两屏、scrollback、模式与光标（FR-12：重放快照前复位） */
 void hb_vt_hard_reset(hb_vt *v);
+void hb_vt_reset_for_reuse(hb_vt *v);
 void hb_vt_resize(hb_vt *v, int rows, int cols);
 void hb_vt_size(hb_vt *v, int *rows, int *cols);
 

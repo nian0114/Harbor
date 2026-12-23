@@ -2331,6 +2331,37 @@ void hb_vt_hard_reset(hb_vt *v)
     unlock(v);
 }
 
+void hb_vt_reset_for_reuse(hb_vt *v)
+{
+    if (!v)
+        return;
+    lock(v);
+    v->utf8_tail_len = 0;
+    v->faint_scan = FAINT_TEXT;
+    v->faint_len = 0;
+    v->faint_bad = false;
+    v->faint_saved = false;
+    v->origin = v->vt52 = v->vt52_graphics = false;
+    v->margin_top = v->vt52_step = 0;
+    v->designate = false;
+    v->scan = SCAN_TEXT;
+    v->scan_pend = 0;
+    v->scan_have = false;
+    if (v->alt_active)
+        hb_vt_feed(v, "\x1b[?1049l", 8);
+    vterm_state_reset(v->state, 0);
+    hb_vt_feed(v, "\x1b[?1006l", 8);
+    v->alt_active = false;
+    v->buf = v->prim;
+    v->mouse_mode = 0;
+    v->bracketed_paste = false;
+    v->app_cursor = false;
+    v->app_keypad = false;
+    v->pg_row = -1;
+    v->gen++;
+    unlock(v);
+}
+
 /* ------------------------- 输入 ------------------------- */
 
 static VTermKey map_key(hb_key k)
