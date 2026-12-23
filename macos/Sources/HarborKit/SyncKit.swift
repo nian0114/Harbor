@@ -125,7 +125,7 @@ public enum SyncKit {
             DeviceInfo(id: ($0["id"] as? String) ?? "",
                        name: ($0["name"] as? String) ?? "",
                        platform: ($0["platform"] as? String) ?? "",
-                       created: int64($0["created_at"]),
+                       created: int64($0["created"]),
                        lastSeen: int64($0["last_seen"]),
                        current: ($0["current"] as? Bool) ?? false)
         }
