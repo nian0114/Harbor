@@ -202,6 +202,69 @@ static void test_vt_reuse(void)
     hb_session_free(sa);
 }
 
+static void test_vt_reuse_resets_modes(void)
+{
+    hb_pty_opts o = { .shell = "/bin/sh",
+                      .command = "printf 'BEFORE\\n\\033[?1049h\\033[?1003h\\033[?1006h\\033[?1h\\033=\\033[?2004hTUI'",
+                      .rows = 10, .cols = 40 };
+    hb_session *sa = hb_session_new_local(&o, 100);
+    hb_session *sb;
+    hb_vt *vt;
+    hb_sess_event ev;
+    char *line;
+    int ok;
+
+    CHECK(sa != NULL);
+    if (!sa)
+        return;
+    ok = wait_for(sa, HB_SESS_EV_EXIT, &ev, NULL, 3000);
+    CHECK(ok);
+    hb_sess_event_clear(&ev);
+
+    vt = hb_session_steal_vt(sa);
+    CHECK(vt != NULL);
+    if (!vt) {
+        hb_session_free(sa);
+        return;
+    }
+    CHECK(hb_vt_altscreen(vt));
+    CHECK_EQ_INT(hb_vt_mouse_mode(vt), 3);
+    CHECK(hb_vt_bracketed_paste(vt));
+    CHECK(hb_vt_app_cursor(vt));
+    CHECK(hb_vt_app_keypad(vt));
+
+    {
+        hb_pty_opts o2 = { .shell = "/bin/sh",
+                           .command = "printf 'SECOND\\n'",
+                           .rows = 10, .cols = 40 };
+        sb = hb_session_new_local_vt(&o2, vt, 100);
+    }
+    CHECK(sb != NULL);
+    if (!sb) {
+        hb_vt_free(vt);
+        hb_session_free(sa);
+        return;
+    }
+    CHECK(!hb_vt_altscreen(vt));
+    CHECK_EQ_INT(hb_vt_mouse_mode(vt), 0);
+    CHECK(!hb_vt_bracketed_paste(vt));
+    CHECK(!hb_vt_app_cursor(vt));
+    CHECK(!hb_vt_app_keypad(vt));
+
+    ok = wait_for(sb, HB_SESS_EV_EXIT, &ev, NULL, 3000);
+    CHECK(ok);
+    hb_sess_event_clear(&ev);
+    line = hb_vt_get_text(vt, 0, 0, 0, 39, false);
+    CHECK(line && strncmp(line, "BEFORE", 6) == 0);
+    free(line);
+    line = hb_vt_get_text(vt, 1, 0, 1, 39, false);
+    CHECK(line && strncmp(line, "SECOND", 6) == 0);
+    free(line);
+
+    hb_session_free(sb);
+    hb_session_free(sa);
+}
+
 /* FR-13：watch 引擎接入 session。
  * 用 sh 脚本在一条命令里输出 aider 完成行、响铃并 exit 3 ——
  * 期望：rule hit → （可选 BEL）→ EOF hit(exit_code 3, ok=false) → EXIT，
@@ -926,6 +989,7 @@ int main(void)
     test_local_exit();
     test_local_interactive();
     test_vt_reuse();
+    test_vt_reuse_resets_modes();
     test_watch_session();
     test_watch_off();
     test_tui_focus_notification();
