@@ -290,6 +290,7 @@ class TermTab: NSObject {
     }
     /// SSH 叶（watch 默认开、SSH 图标）；SSHTab 覆盖为 true。
     var isSSHLeaf: Bool { false }
+    var watchHost: String { L("本地") }
     /// 会话已死（pane-head 出重连钮）。
     var wsDead: Bool { terminalExitCode != nil || (session.map { !$0.alive } ?? false) }
     /// 全部终端（WsTab 覆盖 → 各 pane）。

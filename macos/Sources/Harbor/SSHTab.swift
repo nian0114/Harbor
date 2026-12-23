@@ -664,6 +664,7 @@ final class SSHTab: TermTab, ConnDelegate {
 
     // ---- Workspace 叶钩子 ----
     override var isSSHLeaf: Bool { true }
+    override var watchHost: String { hostDisplayName }
     override var wsIconName: String { onboarding != nil ? "server" : osTile(conn.hostOS).icon }
     override var wsHeadIconName:String { "ubuntu" }
     override var wsBarTitle: String {

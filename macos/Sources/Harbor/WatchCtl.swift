@@ -275,7 +275,7 @@ enum WatchRoute {
         let tabIdx = win?.tabs.firstIndex {
             $0 === wsTab || $0 === leaf
         } ?? -1
-        let notice = WatchNotice(hit: hit, host: leaf.wsTitle,
+        let notice = WatchNotice(hit: hit, host: leaf.watchHost,
                                  hostOnly: WatchSettings.str("notify_body") == "host")
         let fdnd = WatchSettings.bool_("watch_focus_dnd", true)
         let snd = WatchSettings.bool_("watch_sound", false)
