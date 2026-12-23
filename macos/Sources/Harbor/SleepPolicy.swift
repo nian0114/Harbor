@@ -44,9 +44,13 @@ final class SleepPolicy {
                 assertID = id
             }
         } else if !want && assertID != 0 {
-            IOPMAssertionRelease(assertID)
-            assertID = 0
+            releaseAssertion()
         }
+    }
+    func releaseAssertion() {
+        guard assertID != 0 else { return }
+        IOPMAssertionRelease(assertID)
+        assertID = 0
     }
     var devAssertionHeld: Bool { assertID != 0 }
 
