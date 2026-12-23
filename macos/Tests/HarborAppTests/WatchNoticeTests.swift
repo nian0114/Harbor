@@ -138,4 +138,34 @@ final class WatchNoticeTests: XCTestCase {
         XCTAssertEqual(recorder.calls.count, 2); XCTAssertFalse(recorder.calls.last!.contains("PRIVATE_COMMAND"))
         XCTAssertFalse(center.items.first!.body.contains("OSC 133"))
     }
+    func testRoutedNoticesUseStableHostIdentityAndLocalLabel() throws {
+        _ = NSApplication.shared
+        let oldBody = WatchSettings.str("notify_body") ?? "full"
+        let oldFocus = WatchSettings.bool_("watch_focus_dnd", true)
+        let oldQuiet = WatchSettings.str("watch_dnd") ?? ""
+        let oldSound = WatchSettings.bool_("watch_sound", false)
+        defer {
+            WatchSettings.save("notify_body", str: oldBody); WatchSettings.save("watch_focus_dnd", bool: oldFocus)
+            WatchSettings.save("watch_dnd", str: oldQuiet); WatchSettings.save("watch_sound", bool: oldSound)
+            WatchRoute.devForceFocused = nil
+        }
+        WatchSettings.save("watch_sound", bool: false); WatchSettings.save("watch_dnd", str: "")
+        WatchSettings.save("watch_focus_dnd", bool: false); WatchSettings.save("notify_body", str: "full")
+        let recorder = RecordingSystemNotifier(); let center = NotifyCenter(system: recorder)
+        var h = hit(HB_WATCH_SIG_RULES, rule: "fixture")
+        defer { hb_watch_hit_clear(&h) }
+        WatchRoute.devForceFocused = false
+        let ssh = SSHTab(hostId: nil, quickTarget: nil, window: nil, title: "Display host")
+        defer { ssh.kill() }
+        ssh.title = "vim /secret/path"
+        WatchRoute.route(leaf: ssh, hit: h, center: center)
+        XCTAssertTrue(center.items.first?.title.contains("Display host") == true, center.items.first?.title ?? "")
+        XCTAssertFalse(center.items.first?.title.contains("vim /secret/path") == true)
+        XCTAssertTrue(recorder.calls.last?.contains("Display host") == true)
+        XCTAssertFalse(recorder.calls.last?.contains("vim /secret/path") == true)
+        let local = TermTab(title: "osc shell title", view: NSView())
+        WatchRoute.route(leaf: local, hit: h, center: center)
+        XCTAssertTrue(center.items.first?.title.contains(L("本地")) == true, center.items.first?.title ?? "")
+        XCTAssertFalse(center.items.first?.title.contains("osc shell title") == true)
+    }
 }
