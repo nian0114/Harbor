@@ -120,14 +120,16 @@ final class SyncKitTests: XCTestCase {
     func testParseDevices() {
         let j = """
         {"devices":[{"id":"d1","name":"m1","platform":"macos",
-         "created_at":1000,"last_seen":2000,"current":true},
+         "created":1000,"last_seen":2000,"current":true},
         {"id":"d2","name":"l1","platform":"linux",
-         "created_at":1000,"last_seen":3000,"current":false}]}
+         "created":1500,"last_seen":3000,"current":false}]}
         """
         let ds = SyncKit.parseDevices(j)
         XCTAssertEqual(ds.count, 2)
         XCTAssertEqual(ds[0].id, "d1")
+        XCTAssertEqual(ds[0].created, 1000)
         XCTAssertTrue(ds[0].current)
+        XCTAssertEqual(ds[1].created, 1500)
         XCTAssertEqual(ds[1].lastSeen, 3000)
         XCTAssertFalse(ds[1].current)
         XCTAssertEqual(SyncKit.parseDevices("{}").count, 0)
