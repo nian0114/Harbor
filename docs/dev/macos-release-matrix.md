@@ -36,7 +36,7 @@
 | [FR-22](../PRD.md#L754-L775) Markdown 阅读 | P2 | 增量通过 | [MarkdownDocument](../../macos/Tests/HarborTests/MarkdownDocumentTests.swift) ×3、[MarkdownPreview](../../macos/Tests/HarborAppTests/MarkdownPreviewTests.swift) ×15 | 增量 2/2。候选版复核命令区域、预览与 Raw、胶囊关闭和真实 SFTP。 |
 | [FR-23](../PRD.md#L776-L819) 多 Agent 协作 | P2 | L1 通过，L2 暂缓 | [CollaborationBoard](../../macos/Tests/HarborTests/CollaborationBoardTests.swift)（查阅） | 增量 10/10 限 L1。L2 按约定 pending，补登录后 CLI、真实 NFS 及独立主机交接；模拟 429 单列。 |
 | [FR-24](../PRD.md#L820-L856) 会话恢复 | P1 | 增量通过 | [SessionLayout](../../macos/Tests/HarborTests/SessionLayoutTests.swift) ×14、[SessionReopen](../../macos/Tests/HarborAppTests/SessionReopenTests.swift) ×11 | 增量 4/4。SIGKILL、混合 DPI 和双全屏有历史证据。移屏为模拟，实际拔插待验。 |
-| [FR-25](../PRD.md#L857-L901) 文件拖放 | P1 | 增量通过 | [TerminalFileDrop](../../macos/Tests/HarborAppTests/TerminalFileDropTests.swift) ×4、[DesktopFileTransfer](../../macos/Tests/HarborAppTests/DesktopFileTransferTests.swift)（查阅） | 增量 5/5。资源管理器与 Finder、Helper 落盘已测，反向用剪贴板。VNC 用独立客机调用拖入处理方法，未测物理双机鼠标手势。 |
+| [FR-25](../PRD.md#L857-L901) 文件拖放 | P1 | 增量通过 | [TerminalFileDrop](../../macos/Tests/HarborAppTests/TerminalFileDropTests.swift) ×4、[DesktopFileTransfer](../../macos/Tests/HarborAppTests/DesktopFileTransferTests.swift)（查阅） | 增量 5/5。PROMPT31 [RDP 文件往返](rdp-file-roundtrip.md#prompt31-rdp-文件往返通过)通过，首轮超时后连续 7 轮通过。Helper 落盘已测，反向用剪贴板。VNC 用独立客机调用拖入处理方法，未测物理双机鼠标手势。 |
 
 ## 发布指标
 
