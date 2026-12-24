@@ -136,6 +136,7 @@ extension MainWindow {
         let index = min(tabs.count,max(2,index))
         tabs.insert(tab,at:index)
         tab.onChange = { [weak self] in self?.strip.scheduleMetadataRefresh() }
+        applySettings()
         strip.tabs = tabs; select(index)
         (tab as? WsTab)?.ws.layoutNow()
         return tab
