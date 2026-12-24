@@ -137,7 +137,7 @@ final class TerminalMarkdownPreview {
         guard !loading,MarkdownDocument.isMarkdownPath(path),let leaf else { return }
         let resolved:String
         if path.hasPrefix("/") { resolved = path }
-        else if let cwd = leaf.session?.currentDirectory,cwd.hasPrefix("/") { resolved = (cwd as NSString).appendingPathComponent(path) }
+        else if let cwd = leaf.session?.shellDirectory,cwd.hasPrefix("/") { resolved = (cwd as NSString).appendingPathComponent(path) }
         else {
             terminalInputFeedback(L("无法确定当前目录，请使用 Markdown 文件的绝对路径"),in:leaf.view); return
         }

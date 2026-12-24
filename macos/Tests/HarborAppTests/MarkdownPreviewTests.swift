@@ -210,6 +210,29 @@ final class MarkdownPreviewTests:AppControllerTestCase {
         wait(for:[shown],timeout:3)
         XCTAssertEqual(leaf.markdown.drawer?.document.source,"# Second")
     }
+    func testRelativePreviewAfterShellChangesDirectoryWithoutOSC7() throws {
+        let session = try XCTUnwrap(leaf.session), native = try XCTUnwrap(session.sess)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
+        defer { try? FileManager.default.removeItem(at:dir) }
+        let source = "# Relative preview\n"
+        try source.write(to:dir.appendingPathComponent("notes.md"),atomically:true,encoding:.utf8)
+        let script = "cd '\(dir.path)'\n"
+        hb_session_write(native,script,script.utf8.count)
+        let shown = expectation(description:"relative file loaded from shell directory")
+        var opened = false
+        let timer = Timer.scheduledTimer(withTimeInterval:0.05,repeats:true) { [weak self] timer in
+            guard let self else { return }
+            if !opened, session.shellDirectory?.hasSuffix(dir.lastPathComponent) == true {
+                opened = true
+                self.leaf.markdown.openPath("notes.md")
+            }
+            if self.leaf.markdown.drawer != nil { timer.invalidate(); shown.fulfill() }
+        }
+        defer { timer.invalidate() }
+        wait(for:[shown],timeout:5)
+        XCTAssertEqual(leaf.markdown.drawer?.document.source,source)
+    }
     func testExplicitLocalPathLoadsExactFileAndOversizedOrBinaryFilesFail() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at:dir,withIntermediateDirectories:true)
