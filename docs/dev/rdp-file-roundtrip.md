@@ -35,6 +35,12 @@ python3 scripts/test-macos-controllers.py --build-dir .cache/prd-macos-audit --f
 
 两轮 Finder 实际粘贴通过，目录清单、空子目录、空文件、中文和空格路径、3 MiB 加 17 字节内容均一致。中间一轮 Windows 资源管理器未消费文件而超时，增加首帧和远端画面更新检查后，`0ba5ddc1` 复测通过（13.009 秒）。画面更新不能保证窗口已就绪，慢速桌面仍可能超时。
 
+### PROMPT31 RDP 文件往返通过
+
+2026-12-24，基于 `b6ca9a70`，运行 `SafeDesktopRestorationTests.testOptInExplorerDirectoryRoundTrip` 共 8 轮。首轮 Windows 资源管理器未读取目录，等待超时，原因未确定。随后连续 7 轮通过，Finder 接收的目录结构、中文及空格路径、空目录、空文件和 3,145,745 字节文件均与源样本一致。首轮日志为本机 `.cache/g31-fr25/real-1.log`，后续为 `real-2.log` 至 `real-8.log`。
+
+本轮直接调用拖放处理方法，反向通过剪贴板粘贴到 Finder。实际鼠标拖放、同名冲突和中断清理仍待实机验证。
+
 ## 手工扩展测试
 
 用 `python3 scripts/check-rdp-roundtrip.py --fixture SOURCE --mib 2048` 创建新的测试目录。拖到 RDP 画布，在 Windows 资源管理器按 Ctrl+V。选中落盘目录按 Ctrl+C，在 Finder 另一目录按 ⌘V。用 `python3 scripts/check-rdp-roundtrip.py --compare SOURCE RETURNED` 核对两个不同路径。再按相反方向重复，记录剪贴板方向、取消、断开及同名冲突的实际结果。Core 回环不经过 Windows Shell、网络和 Finder，不能替代这些证据。
