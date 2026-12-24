@@ -24,6 +24,18 @@ final class Session {
     var exited = false
     private var remote=false
     var isLocal: Bool { !remote }
+    // A local shell can change directories without emitting OSC 7.
+    var shellDirectory: String? {
+        guard isLocal, let process = foregroundProcess, process.isShell,
+              let pid = pid_t(exactly: process.pid) else { return currentDirectory }
+        var info = proc_vnodepathinfo()
+        let size = Int32(MemoryLayout.size(ofValue: info))
+        guard proc_pidinfo(pid, PROC_PIDVNODEPATHINFO, 0, &info, size) == size else { return currentDirectory }
+        return withUnsafeBytes(of: &info.pvi_cdir.vip_path) { bytes in
+            guard bytes.first == 47, let end = bytes.firstIndex(of: 0) else { return currentDirectory }
+            return String(bytes: bytes[..<end], encoding: .utf8)
+        }
+    }
     var foregroundProcess:AgentProcessObservation? {
         guard isLocal,let sess else { return nil }
         var info=hb_session_process_info()
