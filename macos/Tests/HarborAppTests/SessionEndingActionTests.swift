@@ -69,7 +69,9 @@ final class SessionEndingActionTests: XCTestCase {
         let details = try XCTUnwrap(views(page).first { $0.accessibilityIdentifier() == "ssh-onboarding-details" } as? NSButton)
         details.performClick(nil)
         for _ in 0..<6 { tab.view.layoutSubtreeIfNeeded() }
-        let detail = try XCTUnwrap(views(page).compactMap { $0 as? NSTextField }.first { $0.stringValue == long })
+        let detail = try XCTUnwrap(views(page).first { $0.accessibilityIdentifier() == "ssh-technical-details" } as? NSTextField)
+        XCTAssertFalse(detail.isHidden)
+        XCTAssertEqual(detail.stringValue, "Connection failed (\(long))")
         let log = try XCTUnwrap(views(page).compactMap { $0 as? SSHLogView }.first)
         let scroll = page
         let document = try XCTUnwrap(scroll.documentView)
