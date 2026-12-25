@@ -596,21 +596,37 @@ function restoreViewLayer(layer) {
   setTimeout(() => layer.previous.remove(), 220);
 }
 
-function parseQuickSSH(raw) {
-  const s = (raw || "").trim().replace(/^ssh\s+/i, "");
-  const m = s.match(/^(?:([\w.\-]+)@)?([a-zA-Z0-9.\-]+)(?::(\d{1,5}))?$/);
+const quickPlaceholder = "搜索主机，或输入 user@host[:port] / ssh user@host -p 端口 / rdp:// / vnc://";
+const quickFormat = "格式：user@host[:port]、ssh user@host -p 端口、rdp://host 或 vnc://host";
+
+function parseQuickTarget(raw) {
+  const text = raw.trim();
+  if (/^(rdp|vnc):\/\//i.test(text)) {
+    if (/\s|[?#\\]|:\/?$/.test(text) || text.split("@").length > 2) return null;
+    try {
+      const url = new URL(text);
+      const type = url.protocol.slice(0, -1);
+      if (!url.hostname || (url.pathname && url.pathname !== "/") || url.port === "0") return null;
+      const user = decodeURIComponent(url.username);
+      if (/[\x00-\x1f\x7f]/.test(user + decodeURIComponent(url.password))) return null;
+      return { type, user, host: url.hostname, port: Number(url.port) || (type === "rdp" ? 3389 : 5900),
+        hasPassword: !!url.password };
+    } catch { return null; }
+  }
+  const s = text.replace(/^ssh[ \t]+(\S+)[ \t]+-p[ \t]+(\d+)$/i, "$1:$2").replace(/^ssh\s+/i, "");
+  const m = s.match(/^(?:([\w.\-]+)@)?([a-zA-Z0-9.\-]+|\[[\da-f:]+\])(?::(\d{1,5}))?$/i);
   if (!m) return null;
   const port = m[3] ? +m[3] : 22;
   if (port < 1 || port > 65535) return null;
-  return { user: m[1] || "", host: m[2], port };
+  return { type: "ssh", user: m[1] || "", host: m[2], port };
 }
 
 function newTabView() {
   const query = S.newQuery.trim().toLowerCase();
   const recents = S.hosts.filter((host) => !query || [host.name, host.user, host.group, host.type, host.sub || ""].join(" ").toLowerCase().includes(query));
-  const quickTarget = query && !recents.length ? parseQuickSSH(S.newQuery) : null;
+  const quickTarget = query && !recents.length ? parseQuickTarget(S.newQuery) : null;
   return `<div class="newtab-view">
-    <div class="newtab-search">${I("search", "lg")}<input id="newTabSearch" type="text" name="field" placeholder="搜索主机，或输入 ssh user@host" value="${esc(S.newQuery)}" oninput="A.newTabSearch(this.value)" onkeydown="A.newTabKey(event)" autocomplete="off" spellcheck="false"><kbd>esc</kbd></div>
+    <div class="newtab-search">${I("search", "lg")}<input id="newTabSearch" type="text" name="field" placeholder="${quickPlaceholder}" value="${esc(S.newQuery)}" oninput="A.newTabSearch(this.value)" onkeydown="A.newTabKey(event)" autocomplete="off" spellcheck="false"><kbd>esc</kbd></div>
     <div class="newtab-section"><div class="newtab-heading">快速开始</div><div class="newtab-actions">
       <button class="newtab-action" onclick="A.openLocal(true)"><span class="newtab-action-ico">${I("terminal", "lg")}</span><span><b>Local 终端</b><small>在本机打开 zsh</small></span></button>
       <button class="newtab-action" onclick="A.openWorkspace(true)"><span class="newtab-action-ico">${I("cols", "lg")}</span><span><b>Workspace</b><small>并排连接多台主机</small></span></button>
@@ -621,8 +637,8 @@ function newTabView() {
       ${recents.length ? `<div class="newtab-recents">${recents.map((host) => `<button class="newtab-host" onclick="A.openHost('${host.id}')">
         <span class="os-ico ${host.os}">${osIco[host.os]}</span><span class="newtab-host-meta"><b>${esc(host.name)}</b><small>${esc(host.sub || `${host.user}@${host.name}:${host.port}`)}</small></span>
         ${host.via ? '<span class="tag tun">隧道</span>' : ""}<span class="newtab-host-arrow">${I("chev", "sm")}</span></button>`).join("")}</div>`
-        : quickTarget ? `<div class="newtab-recents"><button class="newtab-host" onclick="A.quickConnectUnsaved('${esc(S.newQuery.trim())}')">
-        <span class="os-ico unsaved">${osIco.unsaved}</span><span class="newtab-host-meta"><b>${esc(quickTarget.host)}</b><small>SSH ${quickTarget.user ? esc(quickTarget.user) + "@" : ""}${esc(quickTarget.host)}:${quickTarget.port} · 输入账号密码连接</small></span>
+        : quickTarget ? `<div class="newtab-recents"><button class="newtab-host" onclick="A.quickConnectUnsaved()">
+        <span class="os-ico unsaved">${osIco[quickTarget.type] || osIco.unsaved}</span><span class="newtab-host-meta"><b>${esc(quickTarget.host)}</b><small>${quickTarget.type.toUpperCase()} ${quickTarget.user ? esc(quickTarget.user) + "@" : ""}${esc(quickTarget.host)}:${quickTarget.port}</small></span>
         <span class="newtab-host-arrow">${I("chev", "sm")}</span></button></div>`
         : `<div class="newtab-empty">${I("search", "xl")}<b>没有匹配的主机</b><span>试试 IP、用户名或主机分组</span><button class="btn sm" onclick="A.clearNewTabSearch()">清除搜索</button></div>`}
     </div>
@@ -950,7 +966,13 @@ function completeSSHToTerminal(tab) {
   }, 320));
 }
 
-function startUnsavedSSH(parsed) {
+function startQuickTarget(parsed) {
+  if (parsed.type !== "ssh") {
+    return openRemote({
+      id: nid("h"), name: parsed.host, addr: parsed.host, user: parsed.user,
+      type: parsed.type, os: parsed.type, port: parsed.port, unsaved: true, auth: "ask",
+    }, true, null, parsed.hasPassword);
+  }
   startSSHFlow({
     id: nid("h"),
     name: parsed.host,
@@ -1076,14 +1098,14 @@ function remoteResText(cfg, mode) {
   return cfg.resolution.replace("x", "×");
 }
 
-function openRemote(host, morph = false, existingTab = null) {
+function openRemote(host, morph = false, existingTab = null, hasPassword = false) {
   const via = hostById(host.via);
   const localPort = host.type === "rdp" ? 53389 : 55901;
   const current = existingTab || tabById(S.activeTab);
   const fromNewTab = !existingTab && morph && current?.type === "new";
   const remote = defaultRemoteCfg(host);
-  const needsAuth = host.auth === "ask" || !host.user;
-  const initialStep = !host.user ? "username" : "tcp";
+  const needsAuth = !hasPassword && (host.auth === "ask" || !host.user);
+  const initialStep = !host.user && !(host.unsaved && host.type === "vnc") ? "username" : "tcp";
   const state = {
     type: "remote",
     title: host.name,
@@ -1601,7 +1623,7 @@ function hostsView() {
   const selSet = new Set(selectedHostObjs().map((h) => h.id));
   const tags = [["all", "全部"], ...S.groups.map((g) => [g, g]), ["tun", "SSH 隧道"]];
   return `<div class="quickbar"><div class="quickbar-inner">
-      <input id="quickInput" placeholder="Find a host or ssh user@hostname…" value="${esc(S.filters.hosts)}" oninput="A.filt('hosts',this.value)" onkeydown="A.quickConnect(event)">
+      <input id="quickInput" placeholder="${quickPlaceholder}" autocomplete="off" spellcheck="false" value="${esc(S.filters.hosts)}" oninput="A.filt('hosts',this.value)" onkeydown="A.quickConnect(event)">
       <button class="kbd pal-kbd" onclick="A.palette()" title="全局命令面板">⌘K</button>
       <button class="btn sm" onclick="A.quickConnectBtn()">Connect</button></div></div>
     <div class="toolbar">
@@ -3353,19 +3375,19 @@ window.A = {
       S.filters.hosts = "";
       return openHost(found.id);
     }
-    const parsed = parseQuickSSH(v);
+    const parsed = parseQuickTarget(v);
     if (parsed) {
       ev.target.value = "";
       S.filters.hosts = "";
-      startUnsavedSSH(parsed);
-    } else toastInfo("格式：[ssh ]user@hostname[:port] 或 hostname[:port]");
+      startQuickTarget(parsed);
+    } else toastInfo(quickFormat);
   },
   quickConnectBtn() { const i = $("#quickInput"); A.quickConnect({ key: "Enter", target: i }); },
-  quickConnectUnsaved(raw) {
-    const parsed = parseQuickSSH(raw);
-    if (!parsed) return;
+  quickConnectUnsaved() {
+    const parsed = parseQuickTarget(S.newQuery);
+    if (!parsed) return toastInfo(quickFormat);
     S.newQuery = "";
-    startUnsavedSSH(parsed);
+    startQuickTarget(parsed);
   },
   newHostModal, newHostMenu(ev) {
     ev.stopPropagation();
@@ -5713,8 +5735,7 @@ Object.assign(A, {
       const query = S.newQuery.trim().toLowerCase();
       const host = S.hosts.find((item) => [item.name, item.user, item.group, item.type, item.sub || ""].join(" ").toLowerCase().includes(query));
       if (host) return A.openHost(host.id);
-      const parsed = parseQuickSSH(S.newQuery);
-      if (parsed) { S.newQuery = ""; startUnsavedSSH(parsed); }
+      if (query) A.quickConnectUnsaved();
     }
   },
   /* connect view */
@@ -11567,6 +11588,7 @@ function captureTabSnapshot(t, idx) {
     };
   }
   if (t.type === "remote" && t.host) {
+    if (t.host.unsaved) return null;
     const c = t.remote || {};
     return {
       type: "remote",
