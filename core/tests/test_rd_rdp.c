@@ -18,6 +18,8 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <netinet/in.h>
+#include <arpa/inet.h>
+#include <sys/socket.h>
 #include <time.h>
 #include <sodium.h>
 
@@ -364,10 +366,52 @@ static void unattended_scenario(const char *cert,const char *key,int pin_mode)
     hb_rd_free(rd);stop(&fx);
 }
 
+/* Raw TCP accept but never answer RDP negotiation: connect_timeout_s must bound
+ * the whole handshake, not just the TCP connect. */
+static void handshake_timeout(void)
+{
+    int ls = socket(AF_INET, SOCK_STREAM, 0);
+    int one = 1;
+    setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    struct sockaddr_in sa = { .sin_family = AF_INET, .sin_port = 0,
+                              .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+    CHECK(ls >= 0 && bind(ls, (struct sockaddr *)&sa, sizeof sa) == 0 && listen(ls, 4) == 0);
+    socklen_t sl = sizeof sa;
+    getsockname(ls, (struct sockaddr *)&sa, &sl);
+    int port = ntohs(sa.sin_port);
+    hb_rd_opts opts = { .proto = HB_RD_RDP, .host = "127.0.0.1", .port = port,
+        .user = "u", .password = "p", .view_only = true, .width = SIDE, .height = SIDE,
+        .connect_timeout_s = 1 };
+    double t0 = now();
+    hb_rd *rd = hb_rd_new(&opts);
+    CHECK(rd != NULL);
+    int error = 0, exited = 0;
+    if (rd) {
+        double deadline = now() + 4;
+        while (now() < deadline && !error && !exited) {
+            struct pollfd p = { .fd = hb_rd_event_fd(rd), .events = POLLIN };
+            poll(&p, 1, 20);
+            hb_rd_event ev;
+            while (hb_rd_next_event(rd, &ev)) {
+                if (ev.type == HB_RD_EV_ERROR) error = ev.code;
+                if (ev.type == HB_RD_EV_EXIT) exited = true;
+                hb_rd_event_clear(&ev);
+            }
+        }
+        double elapsed = now() - t0;
+        printf("  handshake_timeout error=%d elapsed=%.2fs\n", error, elapsed);
+        CHECK_EQ_INT(error, HB_RD_ERR_TIMEOUT);
+        CHECK(elapsed < 3.0);
+        hb_rd_free(rd);
+    }
+    close(ls);
+}
+
 int main(void)
 {
     CHECK_EQ_INT(hb_core_init(), 0);
     CHECK(winpr_InitializeSSL(WINPR_SSL_INIT_DEFAULT));
+    handshake_timeout();
     char *cert = NULL, *key = NULL;
     if (!certificate(&cert, &key)) { fprintf(stderr, "Cannot generate fixture certificate\n"); return 1; }
     for (int i = 0; i < 4; i++) {

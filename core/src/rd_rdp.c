@@ -298,6 +298,7 @@ static bool cert_prompt(hb_rd *rd, int changed, const char *fp,
     snprintf(sum, sizeof sum, HB_TR("CN=%s\n颁发者: %s\n主机: %s"),
              subj && *subj ? subj : "?", issuer && *issuer ? issuer : "?",
              host ? host : "?");
+    hb__rd_conn_guard_pause(rd);
     hb__rd_arm_cert(rd);
     hb_rd_event ev = { .type = HB_RD_EV_CERT,
                        .code = changed ? 1 : 0,
@@ -305,6 +306,7 @@ static bool cert_prompt(hb_rd *rd, int changed, const char *fp,
                        .text2 = sum };
     hb__rd_push(rd, &ev);
     bool acc = hb__rd_wait_cert(rd);
+    hb__rd_conn_guard_resume(rd);
     if (acc)
         snprintf(be->accepted_fp, sizeof be->accepted_fp, "%s", fp);
     if (!acc)
@@ -387,13 +389,16 @@ static BOOL rdp_authenticate(freerdp *instance, char **username, char **password
     }
     if (rd->o.noninteractive || be->prompt_used) /* No unattended challenges or repeated rejected credentials. */
         return FALSE;
+    hb__rd_conn_guard_pause(rd);
     hb__rd_arm_prompt(rd);
     hb_rd_event ev = { .type = HB_RD_EV_PROMPT,
                        .code = 1,
                        .text = (char *)HB_TR("需要 RDP 凭据（用户名 / 密码 / 域）") };
     hb__rd_push(rd, &ev);
     char *u = NULL, *p = NULL, *d = NULL;
-    if (!hb__rd_wait_prompt(rd, &u, &p, &d)) {
+    bool prompted = hb__rd_wait_prompt(rd, &u, &p, &d);
+    hb__rd_conn_guard_resume(rd);
+    if (!prompted) {
         free(u);
         free(d);
         return FALSE;
@@ -1321,6 +1326,11 @@ static bool rdp_run_attempt(hb_rd *rd, bool force_32)
     freerdp_settings_set_bool(s, FreeRDP_GfxAVC444v2, FALSE);
     freerdp_settings_set_bool(s, FreeRDP_SupportDynamicChannels, TRUE);
     freerdp_settings_set_bool(s, FreeRDP_AutoReconnectionEnabled, FALSE);
+    {
+        int64_t tmo_ms = (int64_t)(rd->o.connect_timeout_s > 0 ? rd->o.connect_timeout_s : 15) * 1000;
+        if (tmo_ms > 0xFFFFFFFFLL) tmo_ms = 0xFFFFFFFFLL;
+        freerdp_settings_set_uint32(s, FreeRDP_TcpConnectTimeout, (UINT32)tmo_ms);
+    }
 #ifdef __APPLE__
     freerdp_settings_set_bool(s, FreeRDP_AudioPlayback, TRUE);
 #else
@@ -1364,15 +1374,20 @@ static bool rdp_run_attempt(hb_rd *rd, bool force_32)
         be->rail=hb__rd_rail_new(rd,context);
         if(!be->rail){hb__rd_error(rd,HB_RD_ERR_PROTOCOL,HB_TR("无法创建 FreeRDP 上下文"),"RAIL initialization failed");goto out;}
     }
+    hb__rd_conn_guard_start(rd);
     int r = freerdp_client_start(context);
+    hb__rd_conn_guard_stop(rd);
     if (r != 0 || !be->connected) {
-        if (rdp_can_retry_depth(rd)) {
+        bool timed_out = hb__rd_conn_timed_out(rd);
+        if (!timed_out && rdp_can_retry_depth(rd)) {
             retry = true;
             goto out;
         }
         char det[512] = { 0 };
         hb_rd_err err;
-        if (*be->fp && rd->closing)
+        if (timed_out)
+            err = HB_RD_ERR_TIMEOUT, snprintf(det, sizeof det, "handshake timeout");
+        else if (*be->fp && rd->closing)
             err = HB_RD_ERR_CERT_REJECTED,
             snprintf(det, sizeof det, "certificate rejected");
         else if (rd->closing)
