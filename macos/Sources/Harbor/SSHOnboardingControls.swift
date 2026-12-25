@@ -52,9 +52,9 @@ final class SSHFlowButton: FocusVisibleButton {
         return .systemFont(ofSize:kind == .clipboard ? 12.5 : 13,
             weight:kind == .primary || kind == .segment || kind == .clipboard ? .semibold : .medium)
     }
-    var measuredWidth: CGFloat { ceil((text as NSString).size(withAttributes:[.font:contentFont]).width) + (glyph == nil ? 0 : text.isEmpty ? 16 : 22) + (kind == .menu ? 24 : 30) }
+    var measuredWidth: CGFloat { ceil(CJKFontFallback.attributed(text, font: contentFont).size().width) + (glyph == nil ? 0 : text.isEmpty ? 16 : 22) + (kind == .menu ? 24 : 30) }
     private var menuLineBox: (height:CGFloat,descent:CGFloat) {
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string:text,attributes:[.font:contentFont]))
+        let line = CTLineCreateWithAttributedString(CJKFontFallback.attributed(text, font: contentFont))
         var ascent: CGFloat = 0, descent: CGFloat = 0
         CTLineGetTypographicBounds(line,&ascent,&descent,nil)
         // Include the shaped fallback runs: 15pt Latin or 18pt CJK at 13pt.
@@ -186,7 +186,9 @@ final class SSHFlowButton: FocusVisibleButton {
             NSGraphicsContext.restoreGraphicsState()
         }
         if kind == .menu, let context = NSGraphicsContext.current?.cgContext {
-            let line = CTLineCreateWithAttributedString(NSAttributedString(string:text,attributes:[.font:font,.foregroundColor:foreground]))
+            let value = CJKFontFallback.attributed(text, font: font)
+            value.addAttribute(.foregroundColor, value: foreground, range: NSRange(location: 0, length: value.length))
+            let line = CTLineCreateWithAttributedString(value)
             let box = menuLineBox
             context.saveGState()
             if isFlipped { context.translateBy(x:0,y:bounds.height); context.scaleBy(x:1,y:-1) }
