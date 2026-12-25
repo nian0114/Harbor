@@ -1,7 +1,7 @@
 import AppKit
 import HarborKit
 
-final class SSHRecoveryBanner: NSView {
+final class SSHRecoveryBanner: TabNoticeBar {
     private let message = NSTextField(labelWithString: "")
     private let send = NSButton(title: L("发送缓冲输入"), target: nil, action: nil)
     private let discard = NSButton(title: L("丢弃"), target: nil, action: nil)
@@ -11,18 +11,12 @@ final class SSHRecoveryBanner: NSView {
     init() {
         super.init(frame: .zero)
         wantsLayer = true
-        message.font = .systemFont(ofSize: 11.5); message.hbText = "text"
-        message.lineBreakMode = .byTruncatingTail
-        message.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        message.hbText = "text"
         for (button, action) in [(send,#selector(sendInput)),(discard,#selector(discardInput)),(recoveryHelp,#selector(showRecoveryHelp))] {
             button.bezelStyle = .rounded; button.controlSize = .small
             button.target = self; button.action = action
         }
-        let row = NSStackView(views: [message, send, discard, recoveryHelp])
-        row.spacing = 6; row.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(row)
-        NSLayoutConstraint.activate([row.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
-            row.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8), row.centerYAnchor.constraint(equalTo: centerYAnchor)])
+        installRow(message:message, trailing:[send,discard,recoveryHelp])
         setAccessibilityIdentifier("ssh-recovery-banner")
     }
     required init?(coder: NSCoder) { nil }

@@ -455,36 +455,21 @@ class TermTab: NSObject {
 
     func showExit(code: Int32, reason: String = "") {
         guard recordExit(code: code, reason: reason), wsLeaf == nil, let term, exitBar == nil else { return }
-        let bar = NSView()
+        guard let host = term.superview else { return }
+        let bar = TabNoticeBar(frame:.zero)
         bar.setAccessibilityIdentifier("term-exit-bar")
         bar.wantsLayer = true
         bar.layer?.hbBg = "subtle"
-        let lbl = NSTextField(labelWithString:
+        let label = NSTextField(labelWithString:
             L("已结束") + " (\(code))" + (reason.isEmpty ? "" : " · " + reason))
-        lbl.font = .systemFont(ofSize: 12)
-        lbl.hbText = "text"
-        let btn = HBtn(L("重新启动"), style: .primary)
-        btn.target = self; btn.action = #selector(restart)
-        btn.setAccessibilityIdentifier("term-restart")
-        btn.constrainToContent(minimumWidth: 72)
-        bar.translatesAutoresizingMaskIntoConstraints = false
-        lbl.translatesAutoresizingMaskIntoConstraints = false
-        btn.translatesAutoresizingMaskIntoConstraints = false
-        bar.addSubview(lbl); bar.addSubview(btn)
-        term.superview?.addSubview(bar)
-        NSLayoutConstraint.activate([
-            bar.leadingAnchor.constraint(equalTo: term.superview!.leadingAnchor),
-            bar.trailingAnchor.constraint(equalTo: term.superview!.trailingAnchor),
-            bar.bottomAnchor.constraint(equalTo: term.superview!.bottomAnchor),
-            bar.heightAnchor.constraint(equalToConstant: 48),
-            lbl.leadingAnchor.constraint(equalTo: bar.leadingAnchor,
-                                         constant: 12),
-            lbl.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
-            lbl.trailingAnchor.constraint(lessThanOrEqualTo: btn.leadingAnchor, constant: -12),
-            btn.trailingAnchor.constraint(equalTo: bar.trailingAnchor,
-                                          constant: -12),
-            btn.centerYAnchor.constraint(equalTo: bar.centerYAnchor),
-        ])
+        label.toolTip = label.stringValue
+        label.hbText = "text"
+        let button = HBtn(L("重新启动"), style:.primary, sm:true)
+        button.target = self
+        button.action = #selector(restart)
+        button.setAccessibilityIdentifier("term-restart")
+        bar.installRow(message:label, trailing:[button])
+        bar.pin(to:host, atBottom:true)
         exitBar = bar
     }
     @objc func restart() {

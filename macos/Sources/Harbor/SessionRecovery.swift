@@ -204,13 +204,10 @@ final class SessionRecoveryCoordinator {
     }
 }
 
-final class SessionRecoveryBar: NSView {
+final class SessionRecoveryBar: TabNoticeBar {
     private let primary: TBtn
     private let performPrimary: () -> Void
     private let ignore: (() -> Void)?
-    override var intrinsicContentSize: NSSize {
-        NSSize(width:NSView.noIntrinsicMetric, height:primary.intrinsicContentSize.height + 13)
-    }
 
     static func pending(message:String, count:Int, connect:@escaping () -> Void) -> SessionRecoveryBar {
         let bar = SessionRecoveryBar(message:message, primaryTitle:L("全部连接") + " (\(count))", action:connect)
@@ -239,34 +236,17 @@ final class SessionRecoveryBar: NSView {
         let ink = Theme.RGBA(0xcfe4ff).color
         let clock = NSImageView(image:hbIcon("clock", size:14, tint:ink))
         let label = NSTextField(labelWithString:message)
-        label.font = primary.contentFont
         label.toolTip = message
         label.textColor = ink
-        label.lineBreakMode = .byTruncatingTail
-        label.setContentCompressionResistancePriority(.defaultLow, for:.horizontal)
         primary.target = self
         primary.action = #selector(runPrimary)
-        let row = NSStackView(views:[clock,label,NSView(),primary])
+        var actions = [primary]
         if ignore != nil {
             let dismiss = TBtn(L("忽略"), target:self, action:#selector(runIgnore))
             dismiss.setAccessibilityIdentifier("session-recovery-ignore")
-            row.addArrangedSubview(dismiss)
+            actions.append(dismiss)
         }
-        row.spacing = 8
-        row.alignment = .centerY
-        for child in [row,line] {
-            child.translatesAutoresizingMaskIntoConstraints = false
-            addSubview(child)
-        }
-        NSLayoutConstraint.activate([
-            row.leadingAnchor.constraint(equalTo:leadingAnchor,constant:14),
-            row.trailingAnchor.constraint(equalTo:trailingAnchor,constant:-14),
-            row.centerYAnchor.constraint(equalTo:centerYAnchor,constant:-0.5),
-            line.leadingAnchor.constraint(equalTo:leadingAnchor),
-            line.trailingAnchor.constraint(equalTo:trailingAnchor),
-            line.bottomAnchor.constraint(equalTo:bottomAnchor),
-            line.heightAnchor.constraint(equalToConstant:1)
-        ])
+        installRow(message:label, icon:clock, trailing:actions, line:line)
     }
     required init?(coder:NSCoder) { nil }
     @objc private func runPrimary() { performPrimary() }
