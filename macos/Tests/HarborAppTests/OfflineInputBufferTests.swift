@@ -1,9 +1,30 @@
 import AppKit
+import HarborKit
 import CHarbor
 import XCTest
 @testable import Harbor
 
 final class OfflineInputBufferTests: XCTestCase {
+    func testRecoveryBannerUsesThemeColors() {
+        let old = Theme.appThemeID
+        defer { Theme.appThemeID = old; Theme.reapply() }
+        let banner = SSHRecoveryBanner()
+        let buffer = OfflineInputBuffer(limit: 8)
+        banner.update(connected:false, buffer:buffer)
+        for theme in ["harbor-light", "midnight-slate"] {
+            Theme.appThemeID = theme
+            Theme.reapply()
+            XCTAssertEqual(banner.layer?.backgroundColor, Theme.pillWaitBg.color.cgColor)
+            banner.update(connected:true, buffer:buffer)
+            XCTAssertEqual(banner.layer?.backgroundColor, Theme.greenPillBg.color.cgColor)
+            XCTAssertNotEqual(banner.layer?.backgroundColor, Theme.pillWaitBg.color.cgColor)
+            banner.update(connected:false, buffer:buffer)
+        }
+        XCTAssertFalse(buffer.append(.paste("123456789")))
+        banner.update(connected:true, buffer:buffer)
+        XCTAssertEqual(banner.layer?.backgroundColor, Theme.pillWaitBg.color.cgColor)
+    }
+
     func testBoundedPasteIsAtomicAndDiscardClearsState() {
         let buffer = OfflineInputBuffer(limit: 8)
         XCTAssertTrue(buffer.append(.paste("abc")))
