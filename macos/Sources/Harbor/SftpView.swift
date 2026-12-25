@@ -3284,7 +3284,7 @@ final class SftpView: NSView {
                 let outcome: TransferLog.Outcome = st == .done ? (x.skipped ? .skipped : .completed)
                     : st == .cancel ? .cancelled : .failed
                 let log = TransferLog(user: x.route?.logUser ?? x.finderUser,
-                    host: x.name + " · " + x.srcLabel + " → " + x.dstLabel,
+                    host: x.srcLabel + " → " + x.dstLabel,
                     hostID: x.route?.logHostID ?? x.finderHostID ?? x.checkpoint?.hostID,
                     paths: x.srcPath + " → " + (x.actualDestination ?? SftpKit.pathJoin(x.dstDir, x.name)))
                 if log.append(to: vault, outcome: outcome,

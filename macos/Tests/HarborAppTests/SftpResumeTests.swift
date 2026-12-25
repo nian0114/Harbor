@@ -50,10 +50,12 @@ final class SftpResumeTests: XCTestCase {
         XCTAssertEqual(hb_vault_log_export_json(vault,&json),HB_OK)
         let text=try XCTUnwrap(json);defer { free(text) }
         let rows=try XCTUnwrap(JSONSerialization.jsonObject(with:Data(String(cString:text).utf8)) as? [[String:Any]])
-        let entry=try XCTUnwrap(rows.first { ($0["host"] as? String)?.contains(task.name)==true })
+        let entry=try XCTUnwrap(rows.first { ($0["host"] as? String)=="Remote → Local" })
         XCTAssertEqual(entry["user"] as? String,"remote-user")
         XCTAssertEqual(entry["host_id"] as? String,task.checkpoint?.hostID)
         XCTAssertEqual(entry["result"] as? String,"ok")
         XCTAssertEqual(entry["proto"] as? String,"SFTP/Transfer")
+        XCTAssertEqual(entry["reason"] as? String,"… → …")
+        XCTAssertFalse(String(cString:text).contains(task.name))
     }
 }

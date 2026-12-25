@@ -89,4 +89,16 @@ final class ConnectionLogTests: XCTestCase {
         XCTAssertEqual(LogFormat.result("cancelled", durationS: 0).1, "off")
         XCTAssertEqual(LogFormat.result("interrupted", durationS: 9).1, "wait")
     }
+    func testFailureReasonRedactsSensitivePaths() throws {
+        try withVault { vault in
+            let log = ConnectionLog(vault: vault, user: "u", host: "h", hostID: "stable", proto: "SSH")
+            log.finish("error", reason: "cannot open '/Users/alice/N36_SECRET_PATH/key'")
+            let rows = try records(vault)
+            XCTAssertEqual(rows.count, 1)
+            let reason = try XCTUnwrap(rows[0]["reason"] as? String)
+            XCTAssertFalse(reason.contains("/Users/alice"))
+            XCTAssertFalse(reason.contains("N36_SECRET_PATH"))
+            XCTAssertEqual(reason, "cannot open '…'")
+        }
+    }
 }
