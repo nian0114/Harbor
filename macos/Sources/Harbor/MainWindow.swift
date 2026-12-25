@@ -19,7 +19,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     var tabs: [TermTab] = [] { didSet { SessionLayoutEvents.changed() } }
     private(set) var sessionWindowClosed = false
     var suspendsRestoredActivation = false
-    private var recoveryBanner: NSView?
+    private var recoveryBanner: SessionRecoveryBar?
     var sessionLayoutID = UUID()
     let localClosedSessions = ClosedSessionStack()
     private var selectionRevision: UInt64 = 0
@@ -989,14 +989,14 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         }
         isRemoteImmersed = desktop != nil
         windowChrome.isHidden = isRemoteImmersed
-        let bannerHeight = recoveryBanner.map { $0.intrinsicContentSize.height > 0 ? $0.intrinsicContentSize.height : 64 } ?? 0
+        let bannerHeight = recoveryBanner?.intrinsicContentSize.height ?? 0
         let frame = NSRect(x:0,y:0,width:body.bounds.width,height:max(0,body.bounds.height-(isRemoteImmersed ? 0 : 52)-bannerHeight))
         if content.frame != frame { content.frame = frame }
         if let recoveryBanner { recoveryBanner.frame = NSRect(x:0,y:frame.maxY,width:body.bounds.width,height:bannerHeight) }
         alignTrafficLights()
     }
     func windowDidMove(_ n:Notification) { SessionLayoutEvents.changed() }
-    func setRecoveryBanner(_ banner:NSView?) {
+    func setRecoveryBanner(_ banner:SessionRecoveryBar?) {
         let restoreFocus = recoveryBanner.map { (firstResponder as? NSView)?.isDescendant(of:$0) == true } ?? false
         recoveryBanner?.removeFromSuperview(); recoveryBanner = banner
         if let banner { contentView?.addSubview(banner) }

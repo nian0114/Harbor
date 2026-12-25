@@ -9,7 +9,7 @@ final class SessionRecoveryTests: AppControllerTestCase {
         let window = MainWindow(startServices:false)
         defer { window.close() }
         var clicks = 0
-        let bar = PendingSessionsBar(message:"17 sessions pending", count:17) { clicks += 1 }
+        let bar = SessionRecoveryBar.pending(message:"17 sessions pending", count:17) { clicks += 1 }
         for width:CGFloat in [640,2560] {
             window.setContentSize(NSSize(width:width,height:640))
             let original = window.content.frame
@@ -82,7 +82,7 @@ final class SessionRecoveryTests: AppControllerTestCase {
         let terminal=try XCTUnwrap(app.win.tabs[app.win.selTab].term)
         let ignore=try XCTUnwrap(descendants(app.win.contentView!).first {
             $0.accessibilityIdentifier()=="session-recovery-ignore"
-        } as? HBtn)
+        } as? TBtn)
         XCTAssertTrue(app.win.makeFirstResponder(ignore))
         XCTAssertTrue(app.win.firstResponder === ignore)
         ignore.performClick(nil)
@@ -98,18 +98,19 @@ final class SessionRecoveryTests: AppControllerTestCase {
         Lang.apply(locale,bundle:try XCTUnwrap(Bundle(url:root.appendingPathComponent("Harbor.app"))))
         let state=layout(),recovery=try start(state)
         let banner=try XCTUnwrap(descendants(app.win.contentView!).first { $0.accessibilityIdentifier()=="session-recovery-banner" })
-        let buttons=descendants(banner).compactMap { $0 as? HBtn }
+        let buttons=descendants(banner).compactMap { $0 as? TBtn }
         if locale=="en" {
             let message=try XCTUnwrap(descendants(banner).compactMap { $0 as? NSTextField }.first)
             XCTAssertTrue(message.stringValue.contains("previous tab and its split layout"))
         }
         XCTAssertEqual(buttons.count,2)
-        try ThemeCapture.run(in:app.win,widths:[900]) { name in
+        try ThemeCapture.run(in:app.win,widths:[640,900]) { name in
             for button in buttons {
                 let rect=button.convert(button.bounds,to:banner)
                 XCTAssertTrue(banner.bounds.contains(rect),name)
                 XCTAssertGreaterThanOrEqual(rect.width,button.intrinsicContentSize.width,name)
-                XCTAssertGreaterThanOrEqual(rect.height,28,name)
+                XCTAssertEqual(button.contentFont.pointSize,12,name)
+                XCTAssertEqual(rect.height+13,banner.bounds.height,name)
                 let center=button.convert(NSPoint(x:button.bounds.midX,y:button.bounds.midY),to:banner.superview)
                 XCTAssertTrue(banner.hitTest(center)?.isDescendant(of:button) == true,name)
             }
