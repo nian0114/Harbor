@@ -115,23 +115,12 @@ class ModalWindow: NSWindow {
     // Borderless sheets do not get the titled-window keyboard handling. Route
     // editing to this sheet's native editor before application/session menus.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
-        if attachedSheet == nil, modifiers == .command, let editor = firstResponder as? NSTextView {
-            let selectors: [String: Selector] = ["a": #selector(NSText.selectAll(_:)),
-                "c": #selector(NSText.copy(_:)), "x": #selector(NSText.cut(_:)),
-                "v": #selector(NSText.paste(_:))]
-            if let action = selectors[event.charactersIgnoringModifiers?.lowercased() ?? ""],
-               editor.tryToPerform(action, with: self) { return true }
-        }
-        return super.performKeyEquivalent(with: event)
+        FormKeyboardNavigation.editText(event,in:self,fieldsOnly:false) || super.performKeyEquivalent(with:event)
     }
 
     override func sendEvent(_ event: NSEvent) {
         KeyboardFocusVisibility.observe(event, in: self)
-        let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])
-        if event.type == .keyDown, modifiers == .command,
-           ["a", "c", "x", "v"].contains(event.charactersIgnoringModifiers?.lowercased() ?? ""),
-           performKeyEquivalent(with: event) { return }
+        if FormKeyboardNavigation.editText(event,in:self,fieldsOnly:false) { return }
         if FormKeyboardNavigation.handle(event,in:self) { return }
         super.sendEvent(event)
     }

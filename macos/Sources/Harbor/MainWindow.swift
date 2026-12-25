@@ -640,8 +640,12 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         return handled
     }
 
+    override func performKeyEquivalent(with event:NSEvent) -> Bool {
+        FormKeyboardNavigation.editText(event,in:self,fieldsOnly:true) || super.performKeyEquivalent(with:event)
+    }
     override func sendEvent(_ event: NSEvent) {
         guard KeyboardFocusVisibility.routeEvent(event,in:self) != nil else { return }
+        if FormKeyboardNavigation.editText(event,in:self,fieldsOnly:true) { return }
         if [.leftMouseDown,.rightMouseDown,.otherMouseDown].contains(event.type), let panel = notifPanel {
             let hit = WindowOverlay.hit(in:self,at:event.locationInWindow)
             let inside = hit === panel || hit?.isDescendant(of:panel) == true

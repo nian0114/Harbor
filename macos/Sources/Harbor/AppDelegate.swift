@@ -425,6 +425,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         em.addItem(.separator())
         // Standard selectors give the native field editor first refusal.
         // The delegate remains the fallback for the focused terminal pane.
+        em.addItem(item(L("剪切"), #selector(NSText.cut(_:)), "x"))
         em.addItem(item(L("拷贝"), #selector(NSText.copy(_:)), "c", id: "copy"))
         em.addItem(item(L("粘贴"), #selector(NSText.paste(_:)), "v", id: "paste"))
         em.addItem(item(L("全选"), #selector(selectAll), "a", id: "select-all"))

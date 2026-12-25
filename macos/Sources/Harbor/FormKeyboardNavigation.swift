@@ -10,6 +10,22 @@ protocol FormKeyboardRegion: AnyObject {}
 /// Rebuild form traversal from the mounted controls, rather than relying on a
 /// key-view loop computed before a page, authentication mode or sheet changed.
 enum FormKeyboardNavigation {
+    static func editText(_ event:NSEvent, in window:NSWindow, fieldsOnly:Bool) -> Bool {
+        guard event.type == .keyDown, window.attachedSheet == nil,
+              event.modifierFlags.intersection([.command,.shift,.option,.control]) == .command,
+              let editor = window.firstResponder as? NSTextView,
+              !fieldsOnly || editor.isFieldEditor else { return false }
+        let action: Selector
+        switch event.charactersIgnoringModifiers?.lowercased() {
+        case "a": action = #selector(NSText.selectAll(_:))
+        case "c": action = #selector(NSText.copy(_:))
+        case "x": action = #selector(NSText.cut(_:))
+        case "v": action = #selector(NSText.paste(_:))
+        default: return false
+        }
+        return editor.tryToPerform(action, with:window)
+    }
+
     private struct PositionedControl {
         let view: NSView
         let rect: NSRect
