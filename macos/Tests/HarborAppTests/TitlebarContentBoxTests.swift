@@ -4,6 +4,15 @@ import XCTest
 @testable import Harbor
 
 final class TitlebarContentBoxTests:AppControllerTestCase {
+    func testFullScreenHidesSystemToolbarAboveCustomTabs() {
+        let window = MainWindow(startServices:false)
+        defer { window.close() }
+        let proposed: NSApplication.PresentationOptions = [.fullScreen, .autoHideDock]
+        let options = window.window(window, willUseFullScreenPresentationOptions:proposed)
+        XCTAssertTrue(options.isSuperset(of:proposed))
+        XCTAssertTrue(options.contains([.autoHideToolbar, .autoHideMenuBar]))
+        XCTAssertFalse(window.strip.isHiddenOrHasHiddenAncestor)
+    }
     private func all(_ view:NSView)->[NSView] { [view]+view.subviews.flatMap(all) }
     func testPublicTitlebarCentersTabsAndControlsAboveItsOnePointBottomBorder() throws {
         let old=Theme.appThemeID,mode=Theme.mode,reduce=ViewEntrance.devReduceMotion;ViewEntrance.devReduceMotion=true
