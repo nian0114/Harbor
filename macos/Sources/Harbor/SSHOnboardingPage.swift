@@ -56,6 +56,8 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate, FormKeyboardRe
     private(set) var savedConnection = false
     var onReset: (() -> Void)?
     private let errorLabel = NSTextField(wrappingLabelWithString:"")
+    private let connectionStatus = NSTextField(labelWithString:"")
+    var restoring = false
     private let detailsButton = SSHFlowButton(L("技术详情"),kind:.ghost,glyph:"chevron-r")
     private let detailsLabel = NSTextField(wrappingLabelWithString:"")
     private let logBox = NSView(), logLabel = SSHLogView(frame:.zero)
@@ -116,6 +118,11 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate, FormKeyboardRe
         segments.wantsLayer = true; segments.layer?.cornerRadius = 10
         segments.layer?.hbBg = "surface3"
         segments.addSubview(passwordButton); segments.addSubview(keyButton)
+        connectionStatus.font = .systemFont(ofSize:13)
+        connectionStatus.hbText = "text2"
+        connectionStatus.lineBreakMode = .byTruncatingTail
+        connectionStatus.setAccessibilityIdentifier("ssh-connection-status")
+        actions.addSubview(connectionStatus)
         [closeButton,editButton,split,trustButton,trustOnce,restartButton,remoteSettingsButton].forEach { actions.addSubview($0) }
         remoteSettingsButton.setAccessibilityIdentifier("rd-onboarding-settings")
         remoteSettingsButton.fire = { [weak self] in self?.onRemoteSettings?() }
@@ -502,7 +509,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate, FormKeyboardRe
             var list: [Node] = [.init(key:"plug",icon:"stepPlug",done:true,pulse:phase == .connecting)]
             if hadTofu { list.append(.init(key:"tofu",icon:"stepFingerprint",done:true,pulse:phase == .hostKey)) }
             list.append(.init(key:"term",icon:phase == .failed ? "stepFail" : "stepTerm")); model = list
-            ratio = phase == .failed ? 1 : hadTofu ? 0.5 : 0.18
+            ratio = phase == .failed ? 1 : hadTofu ? 0.5 : networkStage == 2 ? 0.36 : networkStage == 0 ? 0.08 : 0.18
         } else {
             var list: [Node] = [.init(key:"plug",icon:"stepPlug",done:true)]
             if hadTofu { list.append(.init(key:"tofu",icon:"stepFingerprint",done:true)) }
@@ -510,7 +517,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate, FormKeyboardRe
                 list.append(.init(key:"auth-\(attempt)",icon:method == "key" ? "stepKey" : "stepPass",done:true,pulse:attempt == max(1,authAttempt) && phase == .connecting))
             }
             list.append(.init(key:"term",icon:phase == .failed ? "stepFail" : "stepTerm",done:phase == .connected))
-            model = list; ratio = phase == .failed || phase == .connected ? 1 : CGFloat(list.count-2)/CGFloat(list.count-1)
+            model = list; ratio = phase == .failed || phase == .connected ? 1 : (CGFloat(list.count-2) + (networkStage == 4 ? 0.65 : 0))/CGFloat(list.count-1)
         }
         // Descriptions follow the real stage model on the retained node views.
         let usesJump = isRemote && ((!host.via.isEmpty && host.tunnel == "ssh") || tunnelStarted)
@@ -604,6 +611,16 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate, FormKeyboardRe
         // A rapid submit/completion must not inherit its previous form motion.
         if phase == .connecting || phase == .connected { body.layer?.removeAnimation(forKey:"ssh-flow-body") }
         nameLabel.stringValue = host.label
+        connectionStatus.isHidden = isRemote || phase != .connecting || !started
+        if !connectionStatus.isHidden {
+            switch networkStage {
+            case 0: connectionStatus.stringValue = L("正在解析主机地址…")
+            case 2: connectionStatus.stringValue = L("SSH 握手…")
+            case 3: connectionStatus.stringValue = L("正在验证身份…")
+            case 4: connectionStatus.stringValue = L("正在启动终端…")
+            default: connectionStatus.stringValue = restoring ? L("正在重新连接 SSH…") : L("正在连接…")
+            }
+        }
         addressLabel.stringValue = isRemote ? (host.proto.uppercased()+" · "+(host.tunnel == "ssh" && !host.via.isEmpty ? L("经由 SSH 隧道") : "\(host.address):\(host.port)")) : "SSH \(host.address):\(host.port)"
         let usernameStep = phase == .username, auth = phase == .authentication, secret = phase == .secret
         userBox.isHidden = !usernameStep; segments.isHidden = !auth || authAttempt > 1 || isRemote
@@ -687,6 +704,8 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate, FormKeyboardRe
         let wrapped = !split.isHidden && required > column
         actions.frame = NSRect(x:0,y:bottom+(phase == .failed ? 16 : 24),width:column,height:wrapped ? 82 : 36)
         closeButton.frame = NSRect(x:0,y:wrapped ? 46 : 0,width:closeButton.measuredWidth,height:36)
+        let statusX = closeButton.frame.maxX + 12
+        layoutSingleLineField(connectionStatus,in:NSRect(x:statusX,y:8,width:max(0,column-statusX),height:20))
         split.frame = NSRect(x:max(0,column-splitWidth),y:0,width:min(column,splitWidth),height:36)
         splitSurface.frame = split.bounds
         split.layer?.shadowPath = CGPath(roundedRect:split.bounds,cornerWidth:9,cornerHeight:9,transform:nil)
