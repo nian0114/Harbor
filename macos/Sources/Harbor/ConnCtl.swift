@@ -732,14 +732,18 @@ final class ConnCtl {
         teamCredential = teamCredential || targetId?.hasPrefix("team:") == true
         if teamCredential { mayRemember=false }
         let title = ev.pointee.text.str.isEmpty ? "Password:" : ev.pointee.text.str
-        guard let session = sess else { return }
-        let generation = attempt
-        var answered = false
         let metadata = ev.pointee.extra.str.split(separator:":",maxSplits:1)
         let kind = metadata.first.map(String.init) ?? "challenge"
         let number = metadata.count == 2 ? Int(metadata[1]) ?? 1 : 1
         var challenge = SecretChallenge(passphrase:isPass,target:idx == hopIds.count-1,
                            password:kind == "password",title:title,attempt:number,identitySelection:kind == "identity")
+        guard let session = sess else {
+            secretModal = Self.presentSecret(challenge, pin: promptKind == "security-key-pin",
+                                             in: window, reply: { _ in })
+            return
+        }
+        let generation = attempt
+        var answered = false
         if isPass, promptKind == "passphrase", mayRemember, let targetId {
             challenge.remember = { [weak self, weak session] value in
                 guard let self, let session, !self.stopped, self.attempt == generation,
