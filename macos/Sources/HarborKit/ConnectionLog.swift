@@ -31,7 +31,8 @@ public final class ConnectionLog {
     public func finish(_ result: String, reason: String?) {
         guard id > 0 else { return }
         let duration = max(0, clock() - started)
-        _ = hb_vault_log_finish(vault, id, result, reason, Int64(duration))
+        _ = hb_vault_log_finish(vault, id, result,
+            reason.map(LogRedaction.text), Int64(duration))
         id = 0
     }
 
