@@ -50,8 +50,10 @@ def main():
         env.update(HARBOR_DATA_DIR=data_dir, HARBOR_DEK_FILE='1', HARBOR_DEMO='1')
         products = Path(run([swift, 'build', '--show-bin-path', *common], env=env, capture=True).stdout.strip())
         test_bundle = products / 'HarborAppTests.xctest'
+        if not test_bundle.is_dir():
+            test_bundle = products / 'HarborPackageTests.xctest'
         # SwiftPM does not track archives supplied via -Xlinker as build inputs.
-        binary = test_bundle / 'Contents/MacOS/HarborAppTests'
+        binary = test_bundle / 'Contents/MacOS' / test_bundle.stem
         if binary.is_file():
             built = binary.stat().st_mtime_ns
             if any(Path(flag).stat().st_mtime_ns > built for flag in flags
@@ -82,7 +84,8 @@ def main():
         env['DYLD_FRAMEWORK_PATH'] = ':'.join(frameworks + ([env['DYLD_FRAMEWORK_PATH']] if env.get('DYLD_FRAMEWORK_PATH') else []))
         env['DYLD_LIBRARY_PATH'] = str((runner.parent / '../../../usr/lib').resolve()) + (':' + env['DYLD_LIBRARY_PATH'] if env.get('DYLD_LIBRARY_PATH') else '')
         print(f'Running {len(tests)} selected controller test(s) in an isolated app host', flush=True)
-        run([str(executable), '-XCTest', ','.join(tests), str(test_bundle)], env=env)
+        specs = [t.split('.', 1)[1] if t.startswith('HarborAppTests.') else t for t in tests]
+        run([str(executable), '-XCTest', ','.join(specs), str(test_bundle)], env=env)
 
 
 if __name__ == '__main__':
