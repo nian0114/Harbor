@@ -7295,7 +7295,7 @@ msgid "用户名（可选）"
 msgstr "Username (optional)"
 
 msgid "留空则连接时输入"
-msgstr "Leave blank to enter when connecting"
+msgstr "Leave blank to be prompted"
 
 msgid "密码（可选，留空仍可在连接时输入）"
 msgstr "Password (optional; leave blank to enter when connecting)"
