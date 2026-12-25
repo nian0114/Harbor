@@ -5003,6 +5003,9 @@ msgstr "Open Local forward 127.0.0.1:%d → %@:%d"
 msgid "当前会话不允许 Keychain 交互（errSecInteractionNotAllowed）"
 msgstr "Keychain interaction not allowed in this session (errSecInteractionNotAllowed)"
 
+msgid "剪切"
+msgstr "Cut"
+
 msgid "拷贝"
 msgstr "Copy"
 
