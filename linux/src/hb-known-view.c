@@ -1,3 +1,4 @@
+#include <harbor/platform.h>
 /* hb-known-view — Known Hosts 页（FR-09）
  *
  * 工具栏：导入（默认 ~/.ssh/known_hosts + 选择文件…）、导出、
@@ -36,7 +37,7 @@ static void fill_rows(HbKnownView *v);
 
 static char *default_kh_path(void)
 {
-    return g_build_filename(g_get_home_dir(), ".ssh", "known_hosts", NULL);
+    return g_build_filename(hb_platform_path("home"), ".ssh", "known_hosts", NULL);
 }
 
 /* ============================ 导入 ============================ */

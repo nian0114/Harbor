@@ -1,3 +1,4 @@
+#include <harbor/platform.h>
 #include "hb-term-page.h"
 #include "hb-ssh-agent.h"
 #include "hb-terminal.h"
@@ -507,7 +508,7 @@ static void hb_term_page_init(HbTermPage *p)
     gtk_widget_add_css_class(GTK_WIDGET(p), "hb-term-view");
 
     p->shell_base = g_path_get_basename(
-        g_getenv("SHELL") ? g_getenv("SHELL") : "/bin/sh");
+        hb_platform_path("shell") ? hb_platform_path("shell") : "/bin/sh");
     p->disp_title = g_strdup_printf("Local · %s", p->shell_base);
     p->sb_lines = 10000;
 

@@ -1,3 +1,4 @@
+#include <harbor/platform.h>
 #include "hb-fs.h"
 
 #include <glib/gstdio.h>
@@ -213,7 +214,7 @@ static void l_realpath(LOp *o, Fres *f)
 {
     char *rp;
     if (!o->a || !*o->a || !strcmp(o->a, "."))
-        rp = g_strdup(g_get_home_dir());
+        rp = g_strdup(hb_platform_path("home"));
     else {
         rp = realpath(o->a, NULL);
         if (!rp) { *f = *fres_errno(errno); return; }

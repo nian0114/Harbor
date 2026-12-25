@@ -9,7 +9,7 @@
 #include "hb-terminal.h"
 #include "hb-term-theme.h"
 #include "hb-application.h"
-#include "hb-login.h"
+#include <harbor/platform.h>
 #include "hb-dialogs.h"
 
 #include <adwaita.h>
@@ -953,17 +953,15 @@ static GtkWidget *build_shortcuts_panel(HbSettingsView *v)
 static void on_login_sw(GObject *sw, GParamSpec *ps, gpointer ud)
 {
     HbSettingsView *v = ud;
-    GError *err = NULL;
     gboolean want = gtk_switch_get_active(GTK_SWITCH(sw));
     (void)ps;
-    if (v->updating)
-        return;
-    if (!hb_login_set_enabled(want, &err)) {
+    if (v->updating) return;
+    hb_err rc = hb_platform_autostart_set_enabled(want);
+    if (rc != HB_OK) {
         v->updating = TRUE;
-        gtk_switch_set_active(GTK_SWITCH(sw), FALSE);
+        gtk_switch_set_active(GTK_SWITCH(sw), !want);
         v->updating = FALSE;
-        hb_toast(GTK_WIDGET(v), err ? err->message : _("写入自启动项失败"));
-        g_clear_error(&err);
+        hb_toast(GTK_WIDGET(v), _("写入自启动项失败"));
         return;
     }
     schedule_save(v);

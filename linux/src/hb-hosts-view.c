@@ -1,3 +1,4 @@
+#include <harbor/platform.h>
 #include "hb-hosts-view.h"
 #include "hb-host-actions.h"
 #include "hb-host-form.h"
@@ -760,7 +761,7 @@ static void host_sub(const HbHostItem *h, char *buf, size_t buflen)
                                h->proto ? h->proto : "",
                                h->via_name ? h->via_name : "?");
     } else if (h->local) {
-        const char *sh = g_getenv("SHELL");
+        const char *sh = hb_platform_path("shell");
         const char *base = sh ? g_strrstr(sh, "/") : NULL;
         base = base ? base + 1 : (sh && *sh ? sh : "sh");
         off = (size_t)snprintf(buf, buflen, _("本机 shell · %s"), base);
@@ -1451,7 +1452,7 @@ static void act_import_cfg(GSimpleAction *a, GVariant *p, gpointer ud)
 
     g_signal_connect(u->dlg, "closed", G_CALLBACK(imp_closed), u);
 
-    path = g_build_filename(g_get_home_dir(), ".ssh", "config", NULL);
+    path = g_build_filename(hb_platform_path("home"), ".ssh", "config", NULL);
     if (g_file_test(path, G_FILE_TEST_IS_REGULAR))
         imp_set_file(u, path);
 

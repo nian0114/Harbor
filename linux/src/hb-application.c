@@ -14,10 +14,9 @@
 #include "hb-host-actions.h"
 #include "hb-sync.h"
 #include "hb-account-view.h"
-#include "hb-tray.h"
+#include "hb-linux-platform.h"
 #include "hb-forward-mgr.h"
 #include "hb-share.h"
-#include "hb-login.h"
 #include "hb-palette.h"
 #include "hb-host-form.h"
 #include "hb-ssh-agent.h"
@@ -25,7 +24,6 @@
 #include "hb-settings-view.h"
 #ifndef NDEBUG
 #include "hb-share.h"
-#include "hb-login.h"
 #include "hb-palette.h"
 #include "hb-host-form.h"
 #include "hb-shortcuts.h"
@@ -58,7 +56,6 @@ char *hb_opt_open_local;    /* "" = 只开页；非空 = 启动后注入 CMD\n *
 char *hb_opt_connect;       /* --connect=user@host[:port] 启动即快速连接 */
 int   hb_opt_background;    /* --background：托盘可用时不开窗（自启动用） */
 
-static HbTray *app_tray;
 static gboolean tray_notify_shown;
 
 /* ------------------------------ 截图 ------------------------------ */
@@ -841,7 +838,7 @@ static void tray_disconnect_all(void *ud)
         if (HB_IS_WINDOW(l->data))
             hb_window_disconnect_all(HB_WINDOW(l->data));
     hb_forward_mgr_stop_all(hb_forward_mgr_default());
-    hb_tray_sessions_changed(app_tray);
+    hb_linux_tray_changed();
 }
 
 static void tray_quit(void *ud)
@@ -852,13 +849,13 @@ static void tray_quit(void *ud)
 
 gboolean hb_application_tray_available(void)
 {
-    return hb_tray_available(app_tray);
+    return hb_linux_tray_available();
 }
 
 /* 会话状态变化的统一上报点（窗口/页面在加删 tab、改 dot 时调）。 */
 void hb_app_note_sessions(void)
 {
-    hb_tray_sessions_changed(app_tray);
+    hb_linux_tray_changed();
 }
 
 /* 读 settings 的 close_to_tray（默认 TRUE）。 */
@@ -952,19 +949,14 @@ static void apply_language_setting(void)
 /* 关窗 → 托盘可用时隐窗保活，一次性通知提示。返回 TRUE 吞掉关闭。 */
 static gboolean on_close_request(GtkWindow *win, gpointer ud)
 {
-    GNotification *n;
     (void)ud;
-    if (!want_close_to_tray() || !hb_tray_available(app_tray))
+    if (!want_close_to_tray() || !hb_linux_tray_available())
         return FALSE;
     gtk_widget_set_visible(GTK_WIDGET(win), FALSE);
-    g_application_hold(g_application_get_default());
     if (!tray_notify_shown) {
         tray_notify_shown = TRUE;
-        n = g_notification_new(_("Harbor 仍在托盘中运行"));
-        g_notification_set_body(n, _("会话保持连接；点托盘图标可重新打开窗口。"));
-        g_application_send_notification(
-            g_application_get_default(), "tray-alive", n);
-        g_object_unref(n);
+        hb_linux_notify(_("Harbor 仍在托盘中运行"), _("会话保持连接；点托盘图标可重新打开窗口。"),
+                        "tray-alive", NULL, FALSE);
     }
     return TRUE;
 }
@@ -977,8 +969,7 @@ static gboolean bg_check(gpointer ud)
 {
     GtkWidget *win = ud;
     static int ticks;
-    if (hb_tray_available(app_tray)) {
-        g_application_hold(g_application_get_default());
+    if (hb_linux_tray_available()) {
         return G_SOURCE_REMOVE;
     }
     if (++ticks >= 12) {          /* ~3s */
@@ -1209,7 +1200,12 @@ static void hb_application_startup(GApplication *app)
 
     G_APPLICATION_CLASS(hb_application_parent_class)->startup(app);
 
-    if (!hb_store_vault(hb_store_default())) {
+    /* Detached session cleanup can outlive GTK shutdown. The path snapshot
+     * stays registered for process lifetime, only the tray is shut down. */
+    HbTrayHooks hooks = {tray_count_online, tray_activate, tray_disconnect_all, tray_quit, NULL};
+    hb_err rc = hb_linux_platform_register(&hooks);
+    if (rc != HB_OK || !hb_store_vault(hb_store_default())) {
+        if (rc != HB_OK) g_printerr("Harbor platform: %s\n", hb_strerror(rc));
         g_application_quit(app);
         return;
     }
@@ -1242,11 +1238,7 @@ static void hb_application_startup(GApplication *app)
     gtk_application_set_accels_for_action(GTK_APPLICATION(app),
         "app.quit", (const char *[]){ "<Ctrl>q", NULL });
 
-    {
-        HbTrayHooks hooks = { tray_count_online, tray_activate,
-                              tray_disconnect_all, tray_quit, NULL };
-        app_tray = hb_tray_new(&hooks);
-    }
+    hb_platform_tray_set_visible(true);
 
 #ifndef NDEBUG
 
@@ -1578,6 +1570,7 @@ static void hb_application_activate(GApplication *app)
 
 static void hb_application_shutdown(GApplication *application)
 {
+    hb_platform_tray_set_visible(false);
     hb_ssh_agent_shutdown();
     G_APPLICATION_CLASS(hb_application_parent_class)->shutdown(application);
 }
@@ -1598,6 +1591,6 @@ HbApplication *hb_application_new(void)
 {
     return g_object_new(HB_TYPE_APPLICATION,
         "application-id", "dev.harbor.Harbor",
-        "flags", G_APPLICATION_DEFAULT_FLAGS,
+        "flags", g_getenv("HARBOR_DATA_DIR") ? G_APPLICATION_NON_UNIQUE : G_APPLICATION_DEFAULT_FLAGS,
         NULL);
 }

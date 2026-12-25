@@ -14,6 +14,7 @@ hb_res = gnome.compile_resources('hb-resources',
 
 hb_ui_sources = files(
     'src/hb-application.c',
+    'src/hb-linux-platform.c',
     'src/hb-window.c',
     'src/hb-icons.c',
     'src/hb-store.c',
@@ -111,6 +112,13 @@ endif
 if get_option('tests')
     test_agent_service = executable('test_linux_agent_service', 'tests/test_agent_service.c',
         link_whole: hb_ui, include_directories: 'src', c_args: hb_ui_args, dependencies: hb_ui_deps)
-    # Requires an isolated D-Bus session and display: dbus-run-session -- xvfb-run ...
-    test('linux-agent-service',test_agent_service,timeout:60,env:['GTK_A11Y=none'])
+    gtk_runner = find_program('tests/run-gtk.sh')
+    test('linux-agent-service', gtk_runner, args: [test_agent_service], timeout: 60)
+    foreach name : ['platform']
+        gtk_test = executable('test_linux_' + name, 'tests/test-' + name + '.c',
+            link_with: hb_ui, include_directories: 'src',
+            c_args: hb_ui_args + ['-DTEST_STYLE_PATH="' + meson.current_source_dir() / 'data/style.css' + '"'],
+            dependencies: hb_ui_deps)
+        test('linux-' + name, gtk_runner, args: [gtk_test], timeout: 60)
+    endforeach
 endif

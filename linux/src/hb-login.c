@@ -5,11 +5,14 @@
 #include "hb-login.h"
 
 #include <stdlib.h>
+#include <errno.h>
+#include <harbor/platform.h>
 #include <unistd.h>
 
 gboolean hb_login_set_enabled(gboolean on, GError **err)
 {
-    const char *cfg = g_get_user_config_dir();
+    const char *cfg = hb_platform_path("config");
+    if (!cfg) return FALSE;
     char *udir, *unit, *wdir, *link, *exe = NULL;
     gboolean ok;
 
@@ -20,10 +23,10 @@ gboolean hb_login_set_enabled(gboolean on, GError **err)
     link = g_build_filename(wdir, "dev.harbor.Harbor.service", NULL);
 
     if (!on) {
-        unlink(link);
-        unlink(unit);
+        ok = (unlink(link) == 0 || errno == ENOENT) &&
+             (unlink(unit) == 0 || errno == ENOENT);
         g_free(udir); g_free(unit); g_free(wdir); g_free(link);
-        return TRUE;
+        return ok;
     }
     if (g_getenv("APPIMAGE"))
         exe = g_strdup(g_getenv("APPIMAGE"));

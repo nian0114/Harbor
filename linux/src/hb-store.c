@@ -4,7 +4,7 @@
 #include "hb-dek.h"
 
 #include <sodium.h>
-#include <libsecret/secret.h>
+#include "hb-linux-platform.h"
 #include <sys/stat.h>
 #include <fcntl.h>
 #include <unistd.h>
@@ -23,41 +23,24 @@ static guint sigs[N_SIGS];
 
 /* ------------------------------- DEK -------------------------------- */
 
-static const SecretSchema VAULT_SCHEMA = {
-    "dev.harbor.Harbor.VaultKey", SECRET_SCHEMA_NONE,
-    {
-        { "purpose", SECRET_SCHEMA_ATTRIBUTE_STRING },
-        { "NULL", 0 },
-    },
-    0, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-};
-
 static enum hb_keyring_result lookup_dek(uint8_t *dek)
 {
-    GError *err = NULL;
-    gchar *value = secret_password_lookup_sync(&VAULT_SCHEMA, NULL, &err,
-                                                "purpose", "vault-dek", NULL);
-    if (err) {
-        gboolean absent = g_error_matches(err, G_DBUS_ERROR, G_DBUS_ERROR_SERVICE_UNKNOWN) ||
-                          g_error_matches(err, G_DBUS_ERROR, G_DBUS_ERROR_NAME_HAS_NO_OWNER);
-        g_error_free(err);
-        return absent ? HB_NO_SERVICE : HB_KEY_ERROR;
-    }
-    if (!value) return HB_KEY_MISSING;
-
+    char *value = NULL;
+    hb_err err = hb_platform_credential_get(HB_VAULT_SERVICE, "vault-dek", &value);
+    if (err == HB_ERR_UNSUPPORTED) return HB_NO_SERVICE;
+    if (err == HB_ERR_NOT_FOUND) return HB_KEY_MISSING;
+    if (err != HB_OK) return HB_KEY_ERROR;
     size_t size = 0;
     int rc = sodium_base642bin(dek, 32, value, strlen(value), NULL, &size, NULL,
                                sodium_base64_VARIANT_ORIGINAL);
-    secret_password_free(value);
+    hb_secret_free(value);
     return rc == 0 && size == 32 ? HB_KEY_FOUND : HB_KEY_ERROR;
 }
 
 static bool store_dek(const uint8_t *dek)
 {
     gchar *value = g_base64_encode(dek, 32);
-    gboolean ok = secret_password_store_sync(&VAULT_SCHEMA, SECRET_COLLECTION_DEFAULT,
-                                              "Harbor vault key", value, NULL, NULL,
-                                              "purpose", "vault-dek", NULL);
+    gboolean ok = hb_platform_credential_set(HB_VAULT_SERVICE, "vault-dek", value) == HB_OK;
     sodium_memzero(value, strlen(value));
     g_free(value);
     return ok;
@@ -159,22 +142,18 @@ static void hb_store_class_init(HbStoreClass *klass)
 
 static void hb_store_init(HbStore *st)
 {
-    const char *env = hb_platform_registered() ? hb_platform_path("data") : g_getenv("HARBOR_DATA_DIR");
-    if (hb_platform_registered() && !env) return;
     char *vault_path;
     uint8_t dek[32];
     hb_err rc;
-
-    st->data_dir = env && *env
-        ? g_strdup(env)
-        : g_build_filename(g_get_user_data_dir(), "harbor", NULL);
+    st->data_dir = g_strdup(hb_platform_path("data"));
+    if (!st->data_dir) return;
     if (g_mkdir_with_parents(st->data_dir, 0700) != 0)
         g_warning("hb-store: mkdir %s failed: %m", st->data_dir);
 
 
     hb_core_init();     /* sodium_init（幂等） */
 
-    if (hb_vault_db_path(st->data_dir, &vault_path) != HB_OK) return;
+    if (hb_vault_db_path(NULL, &vault_path) != HB_OK) return;
     enum hb_dek_source source = hb_dek_load(st->data_dir, dek, lookup_dek, store_dek);
     st->dek_fallback = source == HB_DEK_FILE;
     if (source == HB_DEK_FAILED) {

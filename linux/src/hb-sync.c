@@ -15,7 +15,7 @@
 
 #include <libsoup/soup.h>
 #include <json-glib/json-glib.h>
-#include <libsecret/secret.h>
+#include "hb-linux-platform.h"
 #include <sodium.h>
 
 #include <fcntl.h>
@@ -135,16 +135,6 @@ static char *nfkc(const char *pw)
 
 /* ============================ 凭据存储 ============================ */
 
-static const SecretSchema SYNC_SCHEMA = {
-    "dev.harbor.Harbor.Sync", SECRET_SCHEMA_NONE,
-    {
-        { "purpose",  SECRET_SCHEMA_ATTRIBUTE_STRING },
-        { "data_dir", SECRET_SCHEMA_ATTRIBUTE_STRING },
-        { "NULL", 0 },
-    },
-    0, NULL, NULL, NULL, NULL, NULL, NULL, NULL,
-};
-
 static char *creds_path(HbSyncService *s)
 {
     return g_build_filename(hb_store_data_dir(s->store), "sync.key", NULL);
@@ -154,28 +144,17 @@ static char *creds_path(HbSyncService *s)
 static void creds_save(HbSyncService *s, const uint8_t vk[32],
                        const char *token)
 {
-    GError *err = NULL;
-    char *b64, *payload, *path;
-    gboolean stored;
-    b64 = g_base64_encode(vk, 32);
-    payload = g_strdup_printf("%s.%s", b64, token);
-    stored = secret_password_store_sync(
-        &SYNC_SCHEMA, SECRET_COLLECTION_DEFAULT,
-        "Harbor sync credentials", payload, NULL, &err,
-        "purpose", "sync-creds",
-        "data_dir", hb_store_data_dir(s->store), NULL);
-    if (!stored) {
-        if (err) { g_error_free(err); }
-        path = creds_path(s);
-        {
-            int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC, 0600);
-            if (fd >= 0) {
-                if (write(fd, payload, strlen(payload)) < 0)
-                    g_warning("sync.key write failed");
-                close(fd);
-            }
-        }
-        g_free(path);
+    char *b64 = g_base64_encode(vk, 32);
+    char *payload = g_strdup_printf("%s.%s", b64, token);
+    g_autofree char *path = creds_path(s);
+    hb_err rc = hb_platform_credential_set(HB_SYNC_CREDENTIALS, hb_store_data_dir(s->store), payload);
+    if (rc == HB_OK) {
+        unlink(path);
+    } else if (rc == HB_ERR_UNSUPPORTED) {
+        if (!g_file_set_contents_full(path, payload, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0600, NULL))
+            g_warning("sync.key write failed");
+    } else {
+        g_warning("Harbor sync credentials: %s", hb_strerror(rc));
     }
     sodium_memzero(payload, strlen(payload));
     sodium_memzero(b64, strlen(b64));
@@ -186,15 +165,9 @@ static void creds_save(HbSyncService *s, const uint8_t vk[32],
 static gboolean creds_load(HbSyncService *s, uint8_t vk[32],
                            char **token_out)
 {
-    GError *err = NULL;
-    gchar *payload;
-
-    payload = secret_password_lookup_sync(&SYNC_SCHEMA, NULL, &err,
-                                        "purpose", "sync-creds",
-                                        "data_dir",
-                                        hb_store_data_dir(s->store),
-                                        NULL);
-    if (err) { g_error_free(err); err = NULL; }
+    char *payload = NULL;
+    hb_err rc = hb_platform_credential_get(HB_SYNC_CREDENTIALS, hb_store_data_dir(s->store), &payload);
+    if (rc != HB_OK && rc != HB_ERR_NOT_FOUND && rc != HB_ERR_UNSUPPORTED) return FALSE;
     {
         gboolean from_secret = TRUE;
         if (!payload) {
@@ -229,7 +202,7 @@ static gboolean creds_load(HbSyncService *s, uint8_t vk[32],
             if (raw) { sodium_memzero(raw, vn); g_free(raw); }
             sodium_memzero(payload, plen);
             if (from_secret)
-                secret_password_free(payload);
+                hb_secret_free(payload);
             else
                 g_free(payload);
             return ok;
@@ -240,10 +213,9 @@ static gboolean creds_load(HbSyncService *s, uint8_t vk[32],
 static void creds_wipe(HbSyncService *s)
 {
     g_autofree char *path = creds_path(s);
-    secret_password_clear_sync(&SYNC_SCHEMA, NULL, NULL,
-                               "purpose", "sync-creds",
-                               "data_dir", hb_store_data_dir(s->store),
-                               NULL);
+    hb_err rc = hb_platform_credential_delete(HB_SYNC_CREDENTIALS, hb_store_data_dir(s->store));
+    if (rc != HB_OK && rc != HB_ERR_NOT_FOUND && rc != HB_ERR_UNSUPPORTED)
+        g_warning("Harbor sync credential removal: %s", hb_strerror(rc));
     unlink(path);
 }
 
