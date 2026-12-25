@@ -1,6 +1,7 @@
 /* rd.c — FR-07 远程桌面公共管线：事件队列、帧缓冲、输入队列、答复通道、worker 管理 */
 
 #include "rd_priv.h"
+#include "harbor/common.h"
 #ifdef __APPLE__
 #include "agent_identity.h"
 #include <Security/Security.h>
@@ -868,37 +869,33 @@ static void *conn_guard_thread(void *arg)
             pthread_cond_wait(&rd->conn_cv, &rd->conn_mu);
             continue;
         }
-        int64_t ms = (int64_t)(rd->o.connect_timeout_s > 0 ? rd->o.connect_timeout_s : 15) * 1000;
-        struct timespec ts;
-        clock_gettime(CLOCK_REALTIME, &ts);
-        ts.tv_sec += (time_t)(ms / 1000);
-        ts.tv_nsec += (long)((ms % 1000) * 1000000L);
-        if (ts.tv_nsec >= 1000000000L) {
-            ts.tv_sec++;
-            ts.tv_nsec -= 1000000000L;
-        }
-        int rc = pthread_cond_timedwait(&rd->conn_cv, &rd->conn_mu, &ts);
-        if (rd->conn_stop)
-            break;
-        if (rd->conn_paused > 0)
-            continue;
-        if (rc == ETIMEDOUT) {
-            if (atomic_load(&rd->connected_once))
+        int64_t ms = rd->conn_deadline - hb_now_ms();
+        if (ms <= 0) {
+            if (rd->closing || atomic_load(&rd->connected_once))
                 break;
             atomic_store(&rd->conn_timed_out, true);
             /* 只打断阻塞握手，不置 closing：后端据此映射 TIMEOUT。 */
             hb__rd_be_close(rd);
             break;
         }
+        struct timespec ts = { .tv_sec = ms / 1000, .tv_nsec = (ms % 1000) * 1000000L };
+#ifdef __APPLE__
+        pthread_cond_timedwait_relative_np(&rd->conn_cv, &rd->conn_mu, &ts);
+#else
+        struct timespec now;
+        clock_gettime(CLOCK_MONOTONIC, &now);
+        ts.tv_nsec += now.tv_nsec;
+        ts.tv_sec += now.tv_sec + ts.tv_nsec / 1000000000L;
+        ts.tv_nsec %= 1000000000L;
+        pthread_cond_timedwait(&rd->conn_cv, &rd->conn_mu, &ts);
+#endif
     }
     pthread_mutex_unlock(&rd->conn_mu);
     return NULL;
 }
 
-void hb__rd_conn_guard_start(hb_rd *rd)
+bool hb__rd_conn_guard_start(hb_rd *rd)
 {
-    if (!rd)
-        return;
     pthread_mutex_lock(&rd->conn_mu);
     rd->conn_stop = false;
     rd->conn_paused = 0;
@@ -907,6 +904,7 @@ void hb__rd_conn_guard_start(hb_rd *rd)
     bool started = pthread_create(&rd->conn_th, NULL, conn_guard_thread, rd) == 0;
     rd->conn_th_started = started;
     pthread_mutex_unlock(&rd->conn_mu);
+    return started;
 }
 
 void hb__rd_conn_guard_stop(hb_rd *rd)
@@ -934,7 +932,8 @@ void hb__rd_conn_guard_pause(hb_rd *rd)
     if (!rd)
         return;
     pthread_mutex_lock(&rd->conn_mu);
-    rd->conn_paused++;
+    if (rd->conn_paused++ == 0)
+        rd->conn_pause_start = hb_now_ms();
     pthread_cond_broadcast(&rd->conn_cv);
     pthread_mutex_unlock(&rd->conn_mu);
 }
@@ -944,8 +943,8 @@ void hb__rd_conn_guard_resume(hb_rd *rd)
     if (!rd)
         return;
     pthread_mutex_lock(&rd->conn_mu);
-    if (rd->conn_paused > 0)
-        rd->conn_paused--;
+    if (rd->conn_paused > 0 && --rd->conn_paused == 0)
+        rd->conn_deadline += hb_now_ms() - rd->conn_pause_start;
     pthread_cond_broadcast(&rd->conn_cv);
     pthread_mutex_unlock(&rd->conn_mu);
 }
@@ -983,6 +982,7 @@ void hb__rd_be_close(hb_rd *rd)
 static void *rd_thread(void *arg)
 {
     hb_rd *rd = arg;
+    rd->conn_deadline = hb_now_ms() + (int64_t)rd->o.connect_timeout_s * 1000;
     if (rd->o.proto == HB_RD_VNC)
         hb__rd_vnc_run(rd);
     else
@@ -1015,7 +1015,15 @@ hb_rd *hb_rd_new(const hb_rd_opts *o)
     pthread_mutex_init(&rd->rp_mu, NULL);
     pthread_cond_init(&rd->rp_cv, NULL);
     pthread_mutex_init(&rd->conn_mu, NULL);
-    pthread_cond_init(&rd->conn_cv, NULL);
+    pthread_condattr_t attr;
+    pthread_condattr_init(&attr);
+#ifndef __APPLE__
+    pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+#endif
+    pthread_cond_init(&rd->conn_cv, &attr);
+    pthread_condattr_destroy(&attr);
+    atomic_init(&rd->closing, false);
+    atomic_init(&rd->be, NULL);
     atomic_init(&rd->conn_timed_out, false);
     atomic_init(&rd->connected_once, false);
     rd->ev_r = rd->ev_w = rd->cmd_r = rd->cmd_w = -1;

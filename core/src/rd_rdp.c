@@ -1374,7 +1374,10 @@ static bool rdp_run_attempt(hb_rd *rd, bool force_32)
         be->rail=hb__rd_rail_new(rd,context);
         if(!be->rail){hb__rd_error(rd,HB_RD_ERR_PROTOCOL,HB_TR("无法创建 FreeRDP 上下文"),"RAIL initialization failed");goto out;}
     }
-    hb__rd_conn_guard_start(rd);
+    if (!hb__rd_conn_guard_start(rd)) {
+        hb__rd_error(rd, HB_RD_ERR_PROTOCOL, HB_TR("无法创建 FreeRDP 上下文"), "watchdog unavailable");
+        goto out;
+    }
     int r = freerdp_client_start(context);
     hb__rd_conn_guard_stop(rd);
     if (r != 0 || !be->connected) {
@@ -1470,10 +1473,10 @@ void hb__rd_rdp_run(hb_rd *rd)
         return;
     }
     be->rd = rd;
-    rd->be = be;
     pthread_mutex_init(&be->mu, NULL);
     pthread_mutex_init(&be->clip_mu, NULL);
     pthread_mutex_init(&be->display_mu, NULL);
+    rd->be = be;
 
     static pthread_once_t log_once = PTHREAD_ONCE_INIT;
     pthread_once(&log_once, rdp_init_log);

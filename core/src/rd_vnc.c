@@ -2,6 +2,8 @@
  * hb_rd_close 仅通过 be->sock 的 shutdown 打断阻塞中的 I/O。 */
 
 #include "rd_priv.h"
+#include "harbor/common.h"
+#include "resolve.h"
 #include "sockutil.h"
 
 #include <rfb/rfbclient.h>
@@ -22,7 +24,6 @@
 #endif
 
 typedef struct {
-    rfbClient *cl;
     pthread_mutex_t mu;
     int sock;           /* 我们预连的 fd；abort 用，-1 无 */
     bool auth_attempted; /* 到过密码阶段 → init 失败映射 AUTH */
@@ -247,22 +248,31 @@ static void vnc_apply_quality(hb_rd *rd, rfbClient *cl)
 
 /* ---------- 自管理 TCP 连接（精确的错误映射 + 可中止） ---------- */
 
-static int tcp_connect(hb_rd *rd, int timeout_s, hb_rd_err *err, char *det, size_t dlen)
+static bool vnc_cancelled(void *ctx)
 {
-    char port[16];
-    snprintf(port, sizeof port, "%d", rd->o.port);
-    struct addrinfo hints = { .ai_family = AF_UNSPEC,
-                              .ai_socktype = SOCK_STREAM };
+    return hb__rd_closing(ctx);
+}
+
+static int tcp_connect(hb_rd *rd, hb_rd_err *err, char *det, size_t dlen)
+{
     struct addrinfo *ai = NULL;
-    int rc = getaddrinfo(rd->o.host, port, &hints, &ai);
-    if (rc != 0) {
-        snprintf(det, dlen, "getaddrinfo: %s", gai_strerror(rc));
-        *err = HB_RD_ERR_REFUSED;
+    int gai;
+    enum hb_resolve_result rc = hb__resolve(rd->o.host, rd->o.port, rd->conn_deadline,
+                                             vnc_cancelled, rd, &ai, &gai);
+    if (rc != HB_RES_OK) {
+        if (gai)
+            snprintf(det, dlen, "getaddrinfo: %s", gai_strerror(gai));
+        *err = rc == HB_RES_CANCEL ? HB_RD_ERR_CANCELLED :
+               rc == HB_RES_TIMEOUT ? HB_RD_ERR_TIMEOUT : HB_RD_ERR_REFUSED;
         return -1;
     }
     int fd = -1;
     *err = HB_RD_ERR_REFUSED;
     for (struct addrinfo *p = ai; p; p = p->ai_next) {
+        if (rd->closing || hb_now_ms() >= rd->conn_deadline) {
+            *err = rd->closing ? HB_RD_ERR_CANCELLED : HB_RD_ERR_TIMEOUT;
+            break;
+        }
         fd = socket(p->ai_family, p->ai_socktype, p->ai_protocol);
         if (fd < 0)
             continue;
@@ -271,7 +281,11 @@ static int tcp_connect(hb_rd *rd, int timeout_s, hb_rd_err *err, char *det, size
          * MSG_NOSIGNAL 或全局屏蔽）。 */
         hb__sock_no_sigpipe(fd);
         int fl = fcntl(fd, F_GETFL);
-        fcntl(fd, F_SETFL, fl | O_NONBLOCK);
+        if (fl < 0 || fcntl(fd, F_SETFL, fl | O_NONBLOCK) < 0) {
+            close(fd);
+            fd = -1;
+            continue;
+        }
         int r = connect(fd, p->ai_addr, p->ai_addrlen);
         if (r == 0)
             break;
@@ -282,19 +296,29 @@ static int tcp_connect(hb_rd *rd, int timeout_s, hb_rd_err *err, char *det, size
             continue;
         }
         struct pollfd pfd = { .fd = fd, .events = POLLOUT };
-        int pr;
-        do {
-            pr = poll(&pfd, 1, timeout_s * 1000);
-        } while (pr < 0 && errno == EINTR && !hb__rd_closing(rd));
-        if (pr == 0) {
-            snprintf(det, dlen, "connect timeout %ds", timeout_s);
+        int pr = 0;
+        while (!rd->closing) {
+            int64_t left = rd->conn_deadline - hb_now_ms();
+            if (left <= 0) {
+                pr = 0;
+                break;
+            }
+            pr = poll(&pfd, 1, left > 50 ? 50 : (int)left);
+            if (pr > 0 || (pr < 0 && errno != EINTR))
+                break;
+        }
+        if (rd->closing) {
+            *err = HB_RD_ERR_CANCELLED;
+        } else if (pr == 0) {
+            snprintf(det, dlen, "connect timeout %ds", rd->o.connect_timeout_s);
             *err = HB_RD_ERR_TIMEOUT;
         } else if (pr < 0) {
             snprintf(det, dlen, "poll: %s", strerror(errno));
         } else {
             int so = 0;
             socklen_t sl = sizeof so;
-            getsockopt(fd, SOL_SOCKET, SO_ERROR, &so, &sl);
+            if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &so, &sl) < 0)
+                so = errno;
             if (so == 0)
                 break;
             snprintf(det, dlen, "connect: %s", strerror(so));
@@ -324,8 +348,6 @@ void hb__rd_vnc_abort(hb_rd *rd)
     pthread_mutex_lock(&be->mu);
     if (be->sock >= 0)
         shutdown(be->sock, SHUT_RDWR);
-    if (be->cl && be->cl->sock != RFB_INVALID_SOCKET)
-        shutdown(be->cl->sock, SHUT_RDWR);
     pthread_mutex_unlock(&be->mu);
 }
 
@@ -334,14 +356,18 @@ void hb__rd_vnc_abort(hb_rd *rd)
 void hb__rd_vnc_run(hb_rd *rd)
 {
     rd_vnc *be = calloc(1, sizeof *be);
-    rd->be = be;
+    if (!be) {
+        hb__rd_error(rd, HB_RD_ERR_PROTOCOL, HB_TR("无法连接到服务器"), "allocation failed");
+        return;
+    }
     pthread_mutex_init(&be->mu, NULL);
     be->sock = -1;
+    rd->be = be;
     char det[512] = { 0 };
     hb_rd_err err;
 
     hb__rd_stage(rd, HB_RD_STAGE_TRANSPORT, HB_TR("正在连接…"));
-    int fd = tcp_connect(rd, rd->o.connect_timeout_s, &err, det, sizeof det);
+    int fd = tcp_connect(rd, &err, det, sizeof det);
     if (fd < 0) {
         const char *cn = err == HB_RD_ERR_TIMEOUT   ? HB_TR("连接超时")
                          : err == HB_RD_ERR_CANCELLED ? HB_TR("已取消")
@@ -349,15 +375,16 @@ void hb__rd_vnc_run(hb_rd *rd)
         hb__rd_error(rd, err, cn, det);
         return;
     }
-    pthread_mutex_lock(&be->mu);
-    be->sock = fd;
-    pthread_mutex_unlock(&be->mu);
-
     hb__rd_stage(rd, HB_RD_STAGE_HANDSHAKE, HB_TR("RFB 握手…"));
     /* 静默 libvncclient 日志（可能含协议细节；口令永不经此路径） */
     rfbClientLog = vnc_log_quiet;
     rfbClientErr = vnc_log_quiet;
     rfbClient *cl = rfbGetClient(8, 3, 4);
+    if (!cl) {
+        close(fd);
+        hb__rd_error(rd, HB_RD_ERR_PROTOCOL, HB_TR("RFB 握手失败"), "allocation failed");
+        return;
+    }
     /* rd.h 帧缓冲契约是 BGRX（内存字节 B,G,R,X）。rfbGetClient(8,3,4)
      * 在 LE 主机上给 redShift=0 → 实际产出 RGBX（0.9.14/0.9.15 相同），
      * 显式指定位移，让 SetPixelFormat 请求 BGRX，与 RDP 后端一致。
@@ -377,7 +404,8 @@ void hb__rd_vnc_run(hb_rd *rd)
     cl->programName = "harbor";
     cl->serverHost = strdup(rd->o.host);
     cl->serverPort = rd->o.port;
-    cl->sock = fd; /* 预连的 socket：libvncclient 0.9.14 跳过自连 */
+    cl->sock = fd;
+    cl->listenSpecified = TRUE; /* Already connected. Do not open a second socket. */
     cl->canHandleNewFBSize = TRUE;
     cl->connectTimeout = rd->o.connect_timeout_s;
     vnc_apply_quality(rd, cl);
@@ -391,22 +419,33 @@ void hb__rd_vnc_run(hb_rd *rd)
 #endif
     cl->GotCursorShape = vnc_got_cursor;
     rfbClientSetClientData(cl, (void *)vnc_get_password, rd);
+    /* rfbInitClient frees cl and closes its socket on failure. Keep a separate
+     * descriptor for abort until both the call and the watchdog have ended. */
+    int control = fcntl(fd, F_DUPFD_CLOEXEC, 0);
     pthread_mutex_lock(&be->mu);
-    be->cl = cl;
+    be->sock = control;
     pthread_mutex_unlock(&be->mu);
-
-    hb__rd_conn_guard_start(rd);
-    bool initialized = rfbInitClient(cl, NULL, NULL);
-    hb__rd_conn_guard_stop(rd);
-    if (!initialized) {
-        pthread_mutex_lock(&be->mu);
-        be->sock = -1;
-        be->cl = NULL;
-        pthread_mutex_unlock(&be->mu);
+    bool started = control >= 0 && !rd->closing && hb__rd_conn_guard_start(rd);
+    bool initialized = started && rfbInitClient(cl, NULL, NULL);
+    if (started)
+        hb__rd_conn_guard_stop(rd);
+    pthread_mutex_lock(&be->mu);
+    if (control >= 0)
+        close(control);
+    bool ready = initialized && !rd->closing && !hb__rd_conn_timed_out(rd);
+    be->sock = ready ? cl->sock : -1;
+    pthread_mutex_unlock(&be->mu);
+    if (initialized && cl->sock != fd)
+        close(fd);
+    if (!ready) {
+        if (!started || initialized)
+            rfbClientCleanup(cl);
         if (hb__rd_conn_timed_out(rd))
             hb__rd_error(rd, HB_RD_ERR_TIMEOUT, HB_TR("连接超时"), "handshake timeout");
         else if (hb__rd_closing(rd) || be->cancelled)
             hb__rd_error(rd, HB_RD_ERR_CANCELLED, HB_TR("已取消"), NULL);
+        else if (!started)
+            hb__rd_error(rd, HB_RD_ERR_PROTOCOL, HB_TR("RFB 握手失败"), "watchdog unavailable");
         else if (be->auth_attempted)
             hb__rd_error(rd, HB_RD_ERR_AUTH, HB_TR("密码错误"), "vncAuth failed");
         else
@@ -414,14 +453,6 @@ void hb__rd_vnc_run(hb_rd *rd)
                          "server does not speak RFB or auth type mismatch");
         return;
     }
-    pthread_mutex_lock(&be->mu);
-    be->cl = cl;
-    if (cl->sock != fd) {
-        /* libvncclient 自己连的：跟踪实际 socket 供 abort 用，关掉我们的探测 fd */
-        close(fd);
-        be->sock = cl->sock;
-    }
-    pthread_mutex_unlock(&be->mu);
 
     be->connected = true;
     hb__rd_color_depth(rd, cl->format.depth);
@@ -519,7 +550,6 @@ void hb__rd_vnc_run(hb_rd *rd)
     }
 
     pthread_mutex_lock(&be->mu);
-    be->cl = NULL;
     be->sock = -1;
     pthread_mutex_unlock(&be->mu);
     rfbClientCleanup(cl);
