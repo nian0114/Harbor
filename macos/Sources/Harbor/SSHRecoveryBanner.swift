@@ -10,7 +10,7 @@ final class SSHRecoveryBanner: NSView {
     var onSend: (() -> Void)?, onDiscard: (() -> Void)?, onRecoveryHelp: (() -> Void)?
     init() {
         super.init(frame: .zero)
-        wantsLayer = true; layer?.hbBg = "surface2"
+        wantsLayer = true
         message.font = .systemFont(ofSize: 11.5); message.hbText = "text"
         message.lineBreakMode = .byTruncatingTail
         message.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -27,6 +27,7 @@ final class SSHRecoveryBanner: NSView {
     }
     required init?(coder: NSCoder) { nil }
     func update(connected: Bool, buffer: OfflineInputBuffer) {
+        layer?.hbBg = connected && !buffer.full ? "greenPillBg" : "pillWaitBg"
         message.stringValue = (connected ? (persistent ? L("已恢复原远端会话。") : L("标准 SSH 已重连到新 Shell。")) : L("连接已断开，输入仅保存在本机。"))
             + " " + String(format: L("已缓冲 %d 项输入"), buffer.entries.count)
             + (buffer.full ? " · " + L("缓冲已满，后续输入未保存") : "")
