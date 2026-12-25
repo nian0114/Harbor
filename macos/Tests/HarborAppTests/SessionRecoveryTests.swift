@@ -60,6 +60,18 @@ final class SessionRecoveryTests: AppControllerTestCase {
         try recovery.store.write(saved); app.recovery = recovery; try recovery.start(); return recovery
     }
     private func descendants(_ v:NSView) -> [NSView] { [v]+v.subviews.flatMap(descendants) }
+    func testEmptyTabSelectionDoesNotInvalidateRestorableSessions() throws {
+        let recovery = SessionRecoveryCoordinator(app:app,directory:directory)
+        let window = try XCTUnwrap(app.win)
+        let tab = WsTab(leaf: TermTab.local(rows:24,cols:80))
+        window.appendTransferredTab(tab)
+        XCTAssertEqual(recovery.snapshot().windows.first?.selectedTabID,tab.id)
+        window.newTabPage()
+        let snapshot = recovery.snapshot()
+        XCTAssertNil(snapshot.windows.first?.selectedTabID)
+        XCTAssertEqual(snapshot.windows.first?.tabs.map(\.id),[tab.id])
+        try recovery.store.write(snapshot)
+    }
     func testCorruptSnapshotPreservesOriginalAndContinuesLayoutPersistence() throws {
         let recovery = SessionRecoveryCoordinator(app:app,directory:directory); app.recovery = recovery
         try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
