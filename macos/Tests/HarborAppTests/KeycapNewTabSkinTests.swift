@@ -21,9 +21,8 @@ final class KeycapNewTabSkinTests: XCTestCase {
         var rgba = [Int](repeating: 0, count: 4)
         image.getPixel(&rgba, atX: x, y: y); return rgba
     }
-    private func check(_ image: NSBitmapImageRep, _ x: Int, _ y: Int, _ color: Theme.RGBA, file: StaticString = #filePath, line: UInt = #line) {
+    private func check(_ image: NSBitmapImageRep, _ x: Int, _ y: Int, _ color: Theme.RGBA, over card: Theme.RGBA = Theme.card, file: StaticString = #filePath, line: UInt = #line) {
         let rgba = pixel(image, x, y)
-        let card = Theme.card
         for (channel, value, background) in [(0, color.r, card.r), (1, color.g, card.g), (2, color.b, card.b)] {
             XCTAssertEqual(Double(rgba[channel]), (value*color.a+background*(1-color.a))*255, accuracy: 1.1, file: file, line: line)
         }
@@ -96,6 +95,8 @@ final class KeycapNewTabSkinTests: XCTestCase {
         let last = try XCTUnwrap(descendants(page).first { $0.accessibilityIdentifier() == "new-tab-recent-"+page.visibleHosts.last!.id } as? NSButton)
         row.frame = NSRect(x: 0, y: 0, width: 500, height: 63)
         last.frame = NSRect(x: 0, y: 0, width: 500, height: 62)
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with:.mouseMoved, location:.zero, modifierFlags:[],
+            timestamp:0, windowNumber:0, context:nil, eventNumber:0, clickCount:0, pressure:0))
         var opened: [HostConnectIntent] = []; page.onConnect = { opened.append($0) }
         for skin in AppTheme.all {
             Theme.appThemeID = skin.id; Theme.mode = skin.isDark ? .dark : .light; Theme.reapply()
@@ -104,6 +105,9 @@ final class KeycapNewTabSkinTests: XCTestCase {
             check(bitmap, 250, 61, skin.color("card"))
             check(lastBitmap, 250, 61, skin.color("card"))
             check(bitmap, 457, 31, skin.color("green-soft"))
+            row.mouseEntered(with:event)
+            check(try image(row), 457, 31, skin.color("green-soft"), over:skin.color("hover-bg"))
+            row.mouseExited(with:event)
             let text = skin.color("green-text")
             let expected = [text.r, text.g, text.b].map { Int(($0*255).rounded()) }
             let textPixels = (22..<41).flatMap { y in (432..<453).map { x in pixel(bitmap, x, y) } }
