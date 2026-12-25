@@ -22,14 +22,7 @@ final class AppearanceThemeRow: NSStackView {
 /// .theme-card keeps its halo outside the border, so selection never changes
 /// the card's content size or the two-column layout.
 final class AppearanceThemeButton: FocusVisibleButton {
-    private static let nameFont: NSFont = {
-        let base = NSFont.systemFont(ofSize: 12, weight: .semibold)
-        guard let url = CTFontCopyAttribute(base, kCTFontURLAttribute) as? URL,
-              let provider = CGDataProvider(url: url as CFURL), let graphics = CGFont(provider) else { return base }
-        let descriptor = CTFontDescriptorCreateWithAttributes([
-            kCTFontVariationAttribute: [NSNumber(value: 0x77676874): 600]] as CFDictionary)
-        return CTFontCreateWithGraphicsFont(graphics, 12, nil, descriptor) as NSFont
-    }()
+    private static let nameFont: NSFont = SystemFaceTypography.font(size: 12, weight: 600)
     let theme: TermTheme
     private let halo = CAShapeLayer()
     private lazy var colorMotion = ControlColorMotion(in:self)

@@ -72,14 +72,7 @@ final class KnownToolButton: FocusVisibleButton, TactileTarget {
 }
 
 final class KnownHostCard: ScopedToolTipControl {
-    private static let nameFont: NSFont = {
-        let base = NSFont.systemFont(ofSize: 13.5, weight: .semibold)
-        guard let url = CTFontCopyAttribute(base, kCTFontURLAttribute) as? URL,
-              let provider = CGDataProvider(url: url as CFURL), let graphics = CGFont(provider) else { return base }
-        let descriptor = CTFontDescriptorCreateWithAttributes([
-            kCTFontVariationAttribute: [NSNumber(value: 0x77676874): 600]] as CFDictionary)
-        return CTFontCreateWithGraphicsFont(graphics, 13.5, nil, descriptor) as NSFont
-    }()
+    private static let nameFont: NSFont = SystemFaceTypography.font(size: 13.5, weight: 600)
     let recordID: String
     let host: String
     let nameLabel = vLabel("")

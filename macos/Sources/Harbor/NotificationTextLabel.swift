@@ -4,12 +4,6 @@ import HarborKit
 
 enum NotificationTextRole {
     case title, body, time, emptyTitle, emptySubtitle, toastTitle, toastBody, toastSource
-    private static let graphicsFont: CGFont? = {
-        let base = NSFont.systemFont(ofSize: 12)
-        guard let url = CTFontCopyAttribute(base, kCTFontURLAttribute) as? URL,
-              let provider = CGDataProvider(url: url as CFURL) else { return nil }
-        return CGFont(provider)
-    }()
     private static let titleFont = makeFont(size: 12.5, weight: 600)
     private static let bodyFont = makeFont(size: 12, weight: 400)
     private static let timeFont = makeFont(size: 11, weight: 400)
@@ -24,15 +18,9 @@ enum NotificationTextRole {
     private static let bodyCJK = NSFont(name: "PingFangSC-Regular", size: 12) ?? bodyFont
     private static let timeCJK = NSFont(name: "PingFangSC-Regular", size: 11) ?? timeFont
     private static func makeFont(size: CGFloat, weight: Int) -> NSFont {
-        let variation = [NSNumber(value: 0x77676874): weight]
         // The UI face excludes Latin punctuation and uses a different emoji
         // fallback. Load the full face behind that same system font descriptor.
-        let descriptor = CTFontDescriptorCreateWithAttributes([
-            kCTFontVariationAttribute: variation] as CFDictionary)
-        if let graphics = Self.graphicsFont {
-            return CTFontCreateWithGraphicsFont(graphics, size, nil, descriptor) as NSFont
-        }
-        return .systemFont(ofSize: size, weight: weight == 700 ? .bold : weight == 600 ? .semibold : .regular)
+        SystemFaceTypography.font(size: size, weight: weight)
     }
     var font: NSFont {
         switch self {

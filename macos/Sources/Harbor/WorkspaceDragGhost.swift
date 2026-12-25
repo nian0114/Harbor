@@ -27,12 +27,6 @@ final class WorkspaceDragGhost:NSView {
         }
     }
     static let blurRadius:CGFloat = 8
-    private static let systemGraphicsFont:CGFont? = {
-        let font = NSFont.systemFont(ofSize:11)
-        guard let url = CTFontCopyAttribute(font,kCTFontURLAttribute) as? URL,
-              let provider = CGDataProvider(url:url as CFURL) else { return nil }
-        return CGFont(provider)
-    }()
     private static let colorSpace = CGColorSpace(name:CGColorSpace.sRGB)!
     private static let imageContext = CIContext(options:[.workingColorSpace:colorSpace,.outputColorSpace:colorSpace])
     let titleLabel = WorkspaceChromeLabel(labelWithString:"")
@@ -69,18 +63,10 @@ final class WorkspaceDragGhost:NSView {
     deinit { backdropTimer?.invalidate() }
     override func hitTest(_ point:NSPoint) -> NSView? { nil }
     private static func contentFont(size:CGFloat,weight:NSFont.Weight) -> NSFont {
-        let font = NSFont.systemFont(ofSize:size)
-        let variation = [NSNumber(value:0x77676874):weight == .semibold ? 600 : 400]
         // AppKit's UI font hides some Latin punctuation from its cmap. The
         // browser uses the full system face: load that same descriptor's font,
         // so a middle dot stays in SF instead of a wider CJK symbol fallback.
-        if let graphics = systemGraphicsFont {
-            let descriptor = CTFontDescriptorCreateWithAttributes([kCTFontVariationAttribute:variation] as CFDictionary)
-            return CTFontCreateWithGraphicsFont(graphics,size,nil,descriptor) as NSFont
-        }
-        let descriptor = font.fontDescriptor.addingAttributes([
-            NSFontDescriptor.AttributeName(rawValue:kCTFontVariationAttribute as String):variation])
-        return NSFont(descriptor:descriptor,size:size) ?? .systemFont(ofSize:size,weight:weight)
+        SystemFaceTypography.font(size: size, weight: weight == .semibold ? 600 : 400)
     }
     static func borderWidth(scale:CGFloat) -> CGFloat { let scale = max(1,scale);return floor(1.5*scale)/scale }
     private var borderWidth:CGFloat { Self.borderWidth(scale:window?.backingScaleFactor ?? 1) }

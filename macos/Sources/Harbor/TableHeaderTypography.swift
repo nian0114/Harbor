@@ -16,14 +16,7 @@ enum TableHeaderTypography {
                    height: lines.reduce(0) { $0+$1.size.height })
         }
     }
-    static let font: NSFont = {
-        let base = NSFont.systemFont(ofSize: 12, weight: .semibold)
-        guard let url = CTFontCopyAttribute(base, kCTFontURLAttribute) as? URL,
-              let provider = CGDataProvider(url: url as CFURL), let graphics = CGFont(provider) else { return base }
-        let descriptor = CTFontDescriptorCreateWithAttributes([
-            kCTFontVariationAttribute: [NSNumber(value: 0x77676874): 600]] as CFDictionary)
-        return CTFontCreateWithGraphicsFont(graphics, 12, nil, descriptor) as NSFont
-    }()
+    static let font: NSFont = SystemFaceTypography.font(size: 12, weight: 600)
     static func text(_ title: String) -> NSAttributedString {
         vSystemText(title, font: font,
             fallbackFont: NSFont(name: "PingFangSC-Semibold", size: 12) ?? font)

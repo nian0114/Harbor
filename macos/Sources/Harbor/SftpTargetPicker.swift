@@ -58,14 +58,9 @@ final class SftpTargetRow: HostItem {
     let subtitle = WorkspaceChromeLabel(labelWithString: "")
     private let tile = NSView()
     private static let contentFont: NSFont = {
-        let base = NSFont.systemFont(ofSize: 14)
-        guard let url = CTFontCopyAttribute(base, kCTFontURLAttribute) as? URL,
-              let provider = CGDataProvider(url: url as CFURL), let graphics = CGFont(provider) else { return base }
         // The full system face retains Latin punctuation; the UI face sends
         // the middle dot to a wider fallback even at the same Regular weight.
-        let descriptor = CTFontDescriptorCreateWithAttributes([
-            kCTFontVariationAttribute: [NSNumber(value: 0x77676874): 400]] as CFDictionary)
-        return CTFontCreateWithGraphicsFont(graphics, 14, nil, descriptor) as NSFont
+        SystemFaceTypography.font(size: 14, weight: 400)
     }()
     var preferredHeight: CGFloat {
         20 + max(38, name.intrinsicContentSize.height + subtitle.intrinsicContentSize.height)
