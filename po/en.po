@@ -7041,8 +7041,14 @@ msgstr "Search hosts, or enter ssh user@host"
 msgid "在本机打开 %@"
 msgstr "Open %@ on this Mac"
 
-msgid "并排连接两台主机"
-msgstr "Connect two hosts side by side"
+msgid "并排连接多台主机"
+msgstr "Connect multiple hosts side by side"
+
+msgid "多 Agent 协作"
+msgstr "Multi-agent collaboration"
+
+msgid "自由组队原生 CLI · 泳道与替补"
+msgstr "Team up native CLIs with lanes and backups"
 
 msgid "添加 SSH、VNC 或 RDP"
 msgstr "Add SSH, VNC or RDP"
