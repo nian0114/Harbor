@@ -307,7 +307,10 @@ private final class NewTabCard: FocusVisibleButton, TactileTarget, PointerHoverA
             withAttributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: Theme.dyn("text3"), .paragraphStyle: paragraph])
         if !quick { hbIcon("chev", size: 13, tint: Theme.dyn("text3")).draw(in: NSRect(x: bounds.width - 28, y: bounds.midY - 6.5, width: 13, height: 13)) }
         if tunnel {
-            Theme.greenPillBg.color.setFill()
+            // Blend over the current row in sRGB before the device quantizes alpha.
+            let tint = Theme.greenPillBg
+            ControlColorMotion.interpolate(colors[0], tint.withAlpha(1).color,
+                                           fraction: tint.a, space: .sRGB).setFill()
             NSBezierPath(roundedRect:NSRect(x:bounds.width-74,y:bounds.midY-9,width:36,height:18),xRadius:5,yRadius:5).fill()
             (L("隧道") as NSString).draw(at:NSPoint(x:bounds.width-68,y:bounds.midY-6),withAttributes:[.font:NSFont.systemFont(ofSize:10),.foregroundColor:Theme.greenPillFg.color])
         }
