@@ -8,14 +8,7 @@ final class PanelRowLabel: VWrappingLabel {
     enum Role { case deviceName, name, detail }
     private let role: Role
     private var updating = false
-    private static let deviceFont: NSFont = {
-        let base = NSFont.systemFont(ofSize: 13, weight: .semibold)
-        guard let url = CTFontCopyAttribute(base, kCTFontURLAttribute) as? URL,
-              let provider = CGDataProvider(url: url as CFURL), let graphics = CGFont(provider) else { return base }
-        let descriptor = CTFontDescriptorCreateWithAttributes([
-            kCTFontVariationAttribute: [NSNumber(value: 0x77676874): 600]] as CFDictionary)
-        return CTFontCreateWithGraphicsFont(graphics, 13, nil, descriptor) as NSFont
-    }()
+    private static let deviceFont: NSFont = SystemFaceTypography.font(size: 13, weight: 600)
     override var stringValue: String { didSet { refresh() } }
     init(_ text: String, role: Role) {
         self.role = role

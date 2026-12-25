@@ -18,14 +18,7 @@ final class HostTagLabel: NSTextField {
     // Inline CSS boxes use the declared face's strut; flex items use the
     // actual fallback line. A CJK inline tag must not grow its surrounding row.
     var isInline = false { didSet { invalidateIntrinsicContentSize();needsDisplay=true } }
-    static let contentFont: NSFont = {
-        let base=NSFont.systemFont(ofSize:10.5,weight:.semibold)
-        guard let url=CTFontCopyAttribute(base,kCTFontURLAttribute) as? URL,
-              let provider=CGDataProvider(url:url as CFURL),let graphics=CGFont(provider) else { return base }
-        let descriptor=CTFontDescriptorCreateWithAttributes([
-            kCTFontVariationAttribute:[NSNumber(value:0x77676874):600]] as CFDictionary)
-        return CTFontCreateWithGraphicsFont(graphics,10.5,nil,descriptor) as NSFont
-    }()
+    static let contentFont: NSFont = SystemFaceTypography.font(size: 10.5, weight: 600)
     var displayText: NSAttributedString {
         let base=font ?? Self.contentFont
         let text=vSystemText(stringValue,font:base,

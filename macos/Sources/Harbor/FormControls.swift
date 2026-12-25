@@ -68,14 +68,7 @@ enum FormEditorTypography {
 /// The browser resolves CSS600 to the actual weight axis, while AppKit's
 /// named semibold currently resolves to590. CJK uses the public web fallback.
 final class FormFieldLabel: VWrappingLabel {
-    static let contentFont: NSFont = {
-        let base = NSFont.systemFont(ofSize: 12, weight: .semibold)
-        guard let url = CTFontCopyAttribute(base, kCTFontURLAttribute) as? URL,
-              let provider = CGDataProvider(url: url as CFURL), let graphics = CGFont(provider) else { return base }
-        let descriptor = CTFontDescriptorCreateWithAttributes([
-            kCTFontVariationAttribute: [NSNumber(value: 0x77676874): 600]] as CFDictionary)
-        return CTFontCreateWithGraphicsFont(graphics, 12, nil, descriptor) as NSFont
-    }()
+    static let contentFont: NSFont = SystemFaceTypography.font(size: 12, weight: 600)
     private var updatingTypography = false
     override var stringValue: String { didSet { refreshTypography() } }
     func refreshTypography() {
