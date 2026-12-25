@@ -53,11 +53,14 @@ final class SessionRecoveryCoordinator {
         let windows = app?.mainWindows.map { window -> SessionLayout.Window in
             let f = window.frameBeforeFullScreen ?? window.frame
             let selected = window.tabs.indices.contains(window.selTab) ? window.tabs[window.selTab] : nil
+            let tabs = window.tabs.compactMap(SessionRestoration.capture)
+            // Empty tabs and other transient views have no record to select on restore.
+            let selectedID = tabs.first { $0.id == selected?.id }?.id
             let panes = window.sftpTab.sftp.panes
             var record = SessionLayout.Window(id:window.sessionLayoutID,x:f.minX,y:f.minY,width:f.width,height:f.height,
-                selectedTabID:selected?.closable == true ? selected?.id : nil,
+                selectedTabID:selectedID,
                 selectedPinnedPage:selected === window.sftpTab ? "sftp" : selected?.closable == false ? "vault" : nil,
-                tabs:window.tabs.compactMap(SessionRestoration.capture),detached:window.permitsRemoteImmersion,
+                tabs:tabs,detached:window.permitsRemoteImmersion,
                 sftpLeft:panes.first?.layoutLocation,sftpRight:panes.count > 1 ? panes[1].layoutLocation : nil)
             // A checkpoint can run between serialized AppKit Space transitions.
             if window.enteredFullScreen || enteringFullScreen === window || fullScreenQueue.contains(record.id) {
