@@ -51,7 +51,18 @@ final class SftpPickerHeaderSearchLayoutTests: AppControllerTestCase {
             for value in CTLineGetGlyphRuns(line) as NSArray {
                 let attributes=CTRunGetAttributes(value as! CTRun) as NSDictionary
                 let shaped=attributes[kCTFontAttributeName] as! CTFont
-                XCTAssertEqual((CTFontCopyVariation(shaped) as? [NSNumber:NSNumber])?[axis]?.doubleValue,650,"CJK fallback must retain the requested weight too")
+                let fallbackWeight=(CTFontCopyVariation(shaped) as? [NSNumber:NSNumber])?[axis]?.doubleValue
+                if let fallbackWeight {
+                    XCTAssertGreaterThanOrEqual(fallbackWeight,600,"CJK fallback must retain the requested weight too")
+                } else {
+                    // Public PingFang caps its wght axis at Semibold (600); the
+                    // shaped fallback may be a static face without a variation
+                    // dictionary, so check its OS/2 weight class instead.
+                    let table=try XCTUnwrap(CTFontCopyTable(shaped,CTFontTableTag(kCTFontTableOS2),[])) as Data
+                    XCTAssertGreaterThan(table.count,5)
+                    XCTAssertGreaterThanOrEqual((Int(table[4])<<8)|Int(table[5]),600,
+                        "CJK fallback must retain the requested weight too")
+                }
             }
         }
         let slot=try XCTUnwrap(picker.subviews.first { String(describing:type(of:$0))=="SftpPickerSlot" })

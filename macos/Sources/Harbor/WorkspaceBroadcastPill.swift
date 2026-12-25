@@ -23,6 +23,7 @@ final class WorkspaceBroadcastPill: FocusVisibleButton {
         (cell as? NSButtonCell)?.highlightsBy = []
         setAccessibilityElement(true); setAccessibilityRole(.button)
         text.font = NSFont(name:"Arial-BoldMT",size:11.5) ?? .systemFont(ofSize:11.5,weight:.semibold)
+        text.explicitFallbackFont = CJKFontFallback.face(weight: 700, size: 11.5)
         text.usesGrayscaleAntialiasing = true
         addSubview(text)
         layer?.hbBgResolver = { [weak self] in self?.refresh(); return NSColor.clear.cgColor }

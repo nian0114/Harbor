@@ -61,8 +61,10 @@ final class SftpHostPicker: NSView, NSTextFieldDelegate {
         [slot, heading, searchBox, columns, scroll, hintBox].forEach { addSubview($0) }
         for label in [hostLabel, groupLabel] {
             label.font = SftpPickerFonts.columns
-            label.attributedStringValue = NSAttributedString(string:label.stringValue, attributes:[
-                .font:label.font!, .kern:0.22, .foregroundColor:Theme.dyn("text3")])
+            let value = CJKFontFallback.attributed(label.stringValue, font: label.font!)
+            value.addAttributes([.kern: 0.22, .foregroundColor: Theme.dyn("text3")],
+                                range: NSRange(location: 0, length: value.length))
+            label.attributedStringValue = value
             columns.addSubview(label)
         }
         columns.setAccessibilityIdentifier("sftp-picker-columns-\(side)")
@@ -348,22 +350,7 @@ final class SftpHostRow: FocusVisibleButton {
     }
     required init?(coder: NSCoder) { nil }
     private static func badgeTitle(_ text: String, font: NSFont) -> NSAttributedString {
-        let title = NSMutableAttributedString(string: text, attributes: [.font: font])
-        let line = CTLineCreateWithAttributedString(title)
-        for item in CTLineGetGlyphRuns(line) as NSArray {
-            let run = item as! CTRun
-            let attrs = CTRunGetAttributes(run) as NSDictionary
-            let fallback = attrs[kCTFontAttributeName] as! CTFont
-            let name = CTFontCopyPostScriptName(fallback) as String
-            // The prototype names PingFang in its body font stack. AppKit's
-            // compact UI variant uses shorter line metrics for the same text.
-            let named = name.replacingOccurrences(of: ".PingFangUIText", with: "PingFang")
-                .replacingOccurrences(of: ".PingFangUIDisplay", with: "PingFang")
-            guard named != name, let face = NSFont(name: named, size: font.pointSize) else { continue }
-            let range = CTRunGetStringRange(run)
-            title.addAttribute(.font, value: face, range: NSRange(location: range.location, length: range.length))
-        }
-        return title
+        CJKFontFallback.attributed(text, font: font)
     }
     override func becomeFirstResponder() -> Bool {
         let accepted = super.becomeFirstResponder()

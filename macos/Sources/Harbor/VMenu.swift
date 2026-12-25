@@ -17,16 +17,16 @@ enum VMenuTypography {
         paragraph.lineBreakMode = .byWordWrapping
         paragraph.minimumLineHeight = lineHeight(for: text)
         paragraph.maximumLineHeight = paragraph.minimumLineHeight
-        let value = NSMutableAttributedString(string: text, attributes: [.font: font, .paragraphStyle: paragraph])
         // Chrome's auto kerning is off for these 13px HTML buttons. Explicit
         // zero disables Core Text pair kerning without adding letter spacing.
-        value.addAttribute(.kern, value: 0, range: NSRange(location: 0, length: value.length))
+        let value = CJKFontFallback.attributed(text, font: font, kerning: 0)
+        value.addAttribute(.paragraphStyle, value: paragraph, range: NSRange(location: 0, length: value.length))
         label.attributedStringValue = value
         label.hbText = token
         return label
     }
     static func lineHeight(for text: String) -> CGFloat {
-        let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: font]))
+        let line = CTLineCreateWithAttributedString(CJKFontFallback.attributed(text, font: font))
         var ascent: CGFloat = 0, descent: CGFloat = 0
         CTLineGetTypographicBounds(line, &ascent, &descent, nil)
         return ascent.rounded() + descent.rounded()
