@@ -4,7 +4,7 @@ import HarborKit
 
 /// Native inline onboarding. Only the final explicit save path writes a host;
 /// connection events, host-key challenges and secret prompts drive later steps.
-final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
+final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate, FormKeyboardRegion {
     enum Phase { case username, authentication, connecting, hostKey, secret, failed, connected }
     private(set) var phase: Phase
     private(set) var host: HostRec
@@ -196,6 +196,7 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         if phase == .username { window?.makeFirstResponder(username) }
         else if phase == .authentication || phase == .secret { window?.makeFirstResponder(method == "key" && phase != .secret ? keyPicker : passwordBox.activeField) }
         else if phase == .hostKey { window?.makeFirstResponder(changedKey ? closeButton : trustButton) }
+        else if phase == .failed { window?.makeFirstResponder(restartButton) }
     }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -412,6 +413,9 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate {
         }
         logHidden = false
         refresh(); focusInitial(); animateBody()
+        NSAccessibility.post(element: errorLabel, notification: .announcementRequested,
+                             userInfo: [.announcement: message,
+                                        .priority: NSAccessibilityPriorityLevel.high.rawValue])
     }
     func askHostKey(_ challenge: ConnCtl.HostKeyChallenge, reply: @escaping (ConnCtl.HostKeyDecision) -> Void) {
         guard active else { reply(.reject); return }

@@ -3,6 +3,10 @@ import AppKit
 /// Custom input widgets can join the form loop without inheriting NSControl.
 protocol FormKeyboardControl: AnyObject {}
 
+/// Views that own an explicit keyboard region (for example the SSH onboarding
+/// actions, which remain tabbable after the editable fields hide on failure).
+protocol FormKeyboardRegion: AnyObject {}
+
 /// Rebuild form traversal from the mounted controls, rather than relying on a
 /// key-view loop computed before a page, authentication mode or sheet changed.
 enum FormKeyboardNavigation {
@@ -21,10 +25,13 @@ enum FormKeyboardNavigation {
         guard editor?.hasMarkedText() != true else { return false }
         let owner = editor?.isFieldEditor == true ? editor?.delegate as? NSView : window.firstResponder as? NSView
         let modal = window is ModalWindow
+        let inRegion = owner.map { start in
+            sequence(first: start, next: { $0.superview }).contains { $0 is FormKeyboardRegion }
+        } ?? false
         if !modal {
             // PTY/remote desktop Tab and native table navigation belong to the
             // focused widget. Standalone text editors retain native indentation.
-            guard let owner, owner is NSControl || owner is FormKeyboardControl,
+            guard let owner, owner is NSControl || owner is FormKeyboardControl || inRegion,
                   !(owner is NSTableView), (owner as? NSControl)?.isEnabled != false,
                   owner.acceptsFirstResponder else { return false }
         }
@@ -38,7 +45,8 @@ enum FormKeyboardNavigation {
         scope.layoutSubtreeIfNeeded()
         let ordered = controls(in:scope)
         guard !ordered.isEmpty,
-              modal || ordered.contains(where: { ($0 as? NSTextField)?.isEditable == true }) else { return false }
+              modal || inRegion
+                || ordered.contains(where: { ($0 as? NSTextField)?.isEditable == true }) else { return false }
         let current = ordered.firstIndex { $0 === owner }
         // Do not hijack an unrelated custom responder elsewhere in this branch.
         guard modal || current != nil else { return false }

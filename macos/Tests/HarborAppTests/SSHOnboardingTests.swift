@@ -271,6 +271,44 @@ final class SSHOnboardingTests: XCTestCase {
         page.invalidate(); try button("trust",in:page).performClick(nil)
         XCTAssertEqual(responses,[.reject])
     }
+    func testFailureMovesKeyboardFocusToRecoveryAndKeepsCloseReachable() throws {
+        let page = SSHOnboardingPage(target:try XCTUnwrap(SSHQuickTarget("deploy@example.invalid")))
+        let window = mount(page); window.makeKeyAndOrderFront(nil)
+        defer { page.invalidate(); window.close() }
+        let restart = try button("restart",in:page), edit = try button("edit",in:page)
+        let close = try button("close",in:page)
+        XCTAssertTrue(window.makeFirstResponder(page))
+        page.failed("Connection refused",details:"fixture detail")
+        XCTAssertEqual(page.phase,.failed)
+        XCTAssertTrue(window.firstResponder === restart)
+        XCTAssertFalse(restart.isHiddenOrHasHiddenAncestor)
+        XCTAssertFalse(edit.isHiddenOrHasHiddenAncestor)
+        func tab(_ modifiers: NSEvent.ModifierFlags = []) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:modifiers,
+                timestamp:0,windowNumber:window.windowNumber,context:nil,
+                characters:"\t",charactersIgnoringModifiers:"\t",isARepeat:false,keyCode:48))
+        }
+        var visited: [NSView] = [try XCTUnwrap(window.firstResponder as? NSView)]
+        for _ in 0..<8 {
+            XCTAssertTrue(FormKeyboardNavigation.handle(try tab(),in:window))
+            let next = try XCTUnwrap(window.firstResponder as? NSView)
+            visited.append(next)
+            if next === restart { break }
+        }
+        XCTAssertTrue(visited.contains { $0 === close })
+        XCTAssertTrue(visited.contains { $0 === edit })
+        XCTAssertTrue(visited.contains { $0 === restart })
+        XCTAssertGreaterThan(visited.count,3,"Tab must traverse the failure details and recovery actions")
+        let previous = try XCTUnwrap(visited.dropLast().last)
+        XCTAssertTrue(FormKeyboardNavigation.handle(try tab(.shift),in:window))
+        XCTAssertTrue(window.firstResponder === previous)
+        var closed = 0; page.onClose = { closed += 1 }
+        let escape = try XCTUnwrap(NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],
+            timestamp:0,windowNumber:window.windowNumber,context:nil,
+            characters:"\u{1b}",charactersIgnoringModifiers:"\u{1b}",isARepeat:false,keyCode:53))
+        window.sendEvent(escape)
+        XCTAssertEqual(closed,1)
+    }
     func testMissingUsernameNeverStartsNetworkButKnownUsernameBeginsHandshake() {
         let tab = SSHTab(hostId:nil,quickTarget:"example.invalid",window:nil,title:"fixture")
         tab.startSession(); XCTAssertNil(tab.session); XCTAssertNil(tab.conn.sess)
