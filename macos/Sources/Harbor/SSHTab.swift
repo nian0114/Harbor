@@ -517,11 +517,8 @@ final class SSHTab: TermTab, ConnDelegate {
             alert.addButton(withTitle: L("完成"))
             DialogRegistry.shared.present(alert: alert, kind: "ssh-recovery-help", in: window) { _ in }
         }
-        banner.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(banner)
-        NSLayoutConstraint.activate([banner.topAnchor.constraint(equalTo: view.topAnchor), banner.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            banner.trailingAnchor.constraint(equalTo: view.trailingAnchor), banner.heightAnchor.constraint(equalToConstant: 36)])
-        terminalTop?.constant = 36
+        banner.pin(to:view)
+        terminalTop?.constant = banner.intrinsicContentSize.height
         statusBar = banner; banner.update(connected: connected, buffer: offlineBuffer)
     }
     private func sendBufferedInput() {
@@ -598,40 +595,22 @@ final class SSHTab: TermTab, ConnDelegate {
     private func showStatus(_ text: String, button bt: String? = nil,
                             action: Selector? = nil) {
         statusBar?.removeFromSuperview()
-        let b = NSView()
+        let b = TabNoticeBar(frame:.zero)
         b.wantsLayer = true
-        b.layer?.hbBg = "amber"
-        b.translatesAutoresizingMaskIntoConstraints = false
-        let l = NSTextField(labelWithString: text)
-        l.translatesAutoresizingMaskIntoConstraints = false
-        l.setAccessibilityIdentifier("reconnect-status")
-        b.addSubview(l)
-        view.addSubview(b)
-        var cons = [
-            b.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            b.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            b.topAnchor.constraint(equalTo: view.topAnchor),
-            b.heightAnchor.constraint(equalToConstant: 26),
-            l.centerYAnchor.constraint(equalTo: b.centerYAnchor),
-        ]
+        b.layer?.hbBg = "pillWaitBg"
+        let label = NSTextField(labelWithString:text)
+        label.toolTip = text
+        label.hbText = "text"
+        label.setAccessibilityIdentifier("reconnect-status")
+        var actions: [NSView] = []
         if let bt, let action {
-            let bb = NSButton(title: bt, target: self, action: action)
-            bb.bezelStyle = .rounded
-            bb.translatesAutoresizingMaskIntoConstraints = false
-            b.addSubview(bb)
-            cons += [
-                bb.trailingAnchor.constraint(equalTo: b.trailingAnchor,
-                                             constant: -8),
-                bb.centerYAnchor.constraint(equalTo: b.centerYAnchor),
-                l.trailingAnchor.constraint(equalTo: bb.leadingAnchor,
-                                            constant: -8),
-                l.leadingAnchor.constraint(equalTo: b.leadingAnchor,
-                                           constant: 12),
-            ]
-        } else {
-            cons.append(l.centerXAnchor.constraint(equalTo: b.centerXAnchor))
+            let button = HBtn(bt, style:.gray, sm:true)
+            button.target = self
+            button.action = action
+            actions.append(button)
         }
-        NSLayoutConstraint.activate(cons)
+        b.installRow(message:label, trailing:actions)
+        b.pin(to:view)
         statusBar = b
     }
 

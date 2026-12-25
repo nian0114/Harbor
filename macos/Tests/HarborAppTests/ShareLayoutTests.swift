@@ -89,8 +89,9 @@ final class ShareLayoutTests: XCTestCase {
             let status = banner.statusLabel.alignmentRect(forFrame: banner.statusLabel.frame)
             XCTAssertGreaterThanOrEqual(status.minX-title.maxX, 7.5)
             XCTAssertGreaterThanOrEqual(banner.leave.frame.minX-status.maxX, 7.5)
-            XCTAssertEqual(banner.bounds.width-banner.leave.frame.maxX, 14, accuracy: 0.5)
-            XCTAssertEqual(banner.leave.frame.minY, 6.5, accuracy: 0.5)
+            let leave = banner.leave.convert(banner.leave.bounds,to:banner)
+            XCTAssertEqual(banner.bounds.width-leave.maxX, 14, accuracy: 0.5)
+            XCTAssertEqual(leave.midY, banner.bounds.midY+0.5, accuracy: 0.5)
             XCTAssertTrue(banner.statusLabel.stringValue.contains(L("只读")))
             try snapshot(banner, name: "component-peer-banner-\(Int(width))")
         }
