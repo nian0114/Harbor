@@ -110,13 +110,22 @@ final class SSHTab: TermTab, ConnDelegate {
         page.animateEntrance()
     }
 
+    override func deferSessionStart(source: SessionLayout.Pane? = nil, message: String? = nil) {
+        onboarding?.isHidden = true
+        stageView?.isHidden = true
+        super.deferSessionStart(source:source,message:message)
+    }
+
     func connect() {
         if let onboarding {
+            onboarding.isHidden = false
+            onboarding.restoring = restorationSource != nil
             onboarding.animateEntrance(); onboarding.focusInitial()
             if onboarding.phase == .connecting { onboarding.beginConnection() }
             return
         }
         if let page = stagePage {
+            page.isHidden = false
             ViewEntrance.show(page.header,duration:0.26,offset:8)
             ViewEntrance.show(page.progress,duration:0.26,offset:8,delay:0.06)
             ViewEntrance.show(page.actions,duration:0.26,offset:8,delay:0.12)

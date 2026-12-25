@@ -9,6 +9,25 @@ final class SSHConnectionProgressTests: XCTestCase {
         let window = NSWindow(contentRect:NSRect(x:0,y:0,width:width,height:height),styleMask:[.borderless,.resizable],backing:.buffered,defer:false)
         window.isReleasedWhenClosed = false; window.contentView = view; view.layoutSubtreeIfNeeded(); return window
     }
+    func testRestoredSSHShowsProgressOnlyAfterActivation() throws {
+        let tab = SSHTab(hostId:nil,quickTarget:"user@example.org",window:nil,title:"fixture")
+        let window = mount(tab.view); defer { tab.kill(); window.close() }
+        let page = try XCTUnwrap(tab.onboarding)
+        page.onConnect = { _,_ in }
+        tab.deferSessionStart(source:.init(id:tab.wsLeafId,kind:.ssh,title:"fixture"))
+        XCTAssertTrue(page.isHidden)
+        XCTAssertTrue(tab.activateRestoredSession())
+        XCTAssertFalse(page.isHidden)
+        let status = try XCTUnwrap(descendants(page).first { $0.accessibilityIdentifier() == "ssh-connection-status" } as? NSTextField)
+        XCTAssertFalse(status.isHidden)
+        XCTAssertEqual(status.stringValue,L("正在重新连接 SSH…"))
+        for (stage,text) in [L("正在解析主机地址…"),L("正在重新连接 SSH…"),L("SSH 握手…"),L("正在验证身份…"),L("正在启动终端…")].enumerated() {
+            page.append("event",stage:stage,error:false)
+            XCTAssertEqual(status.stringValue,text)
+        }
+        page.failed("failure",details:nil)
+        XCTAssertTrue(status.isHidden)
+    }
     func testTwoEndpointsPreserveFiveRealStagesAndNeverFinishFromTimeAlone() {
         let progress = SSHConnectionProgress(frame:NSRect(x:0,y:0,width:430,height:34))
         progress.layoutSubtreeIfNeeded()

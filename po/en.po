@@ -258,6 +258,18 @@ msgid "RDP 协商 / 认证…"
 msgstr "RDP negotiation / authentication…"
 
 #: core/src/rd_rdp.c:759 core/src/rd_vnc.c:284
+msgid "正在解析主机地址…"
+msgstr "Resolving host…"
+
+msgid "正在验证身份…"
+msgstr "Authenticating…"
+
+msgid "正在启动终端…"
+msgstr "Starting terminal…"
+
+msgid "正在重新连接 SSH…"
+msgstr "Reconnecting to SSH…"
+
 msgid "正在连接…"
 msgstr "Connecting…"
 
