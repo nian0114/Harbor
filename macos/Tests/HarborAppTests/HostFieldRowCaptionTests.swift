@@ -47,6 +47,18 @@ final class HostFieldRowCaptionTests: AppControllerTestCase {
         XCTAssertGreaterThanOrEqual(user.alignmentRect(forFrame: user.frame).height, group.alignmentRect(forFrame: group.frame).height)
         try check(form)
     }
+    func testEnglishOptionalUsernamePlaceholderFitsWithoutTruncation() throws {
+        let saved = try english()
+        defer { Lang.apply(saved.0.rawValue, preferredLanguages: [saved.1], enTable: saved.2) }
+        let form = HostForm(frame: NSRect(x: 0, y: 0, width: 540, height: 640))
+        for _ in 0..<3 { form.layoutSubtreeIfNeeded() }
+        let user = try control("hf-user", in: form, as: NSTextField.self)
+        let placeholder = user.placeholderAttributedString?.string ?? user.placeholderString ?? ""
+        XCTAssertFalse(placeholder.isEmpty)
+        let width = (placeholder as NSString).size(withAttributes: [.font: user.font ?? .systemFont(ofSize: 13)]).width
+        XCTAssertLessThanOrEqual(width, user.bounds.width,
+            "The English placeholder must fit the actual input width without an ellipsis")
+    }
     func testNarrowAndWideReflowKeepUserEditorAndGroupSelectionWithNaturalRowBottom() throws {
         let saved = try english()
         defer { Lang.apply(saved.0.rawValue, preferredLanguages: [saved.1], enTable: saved.2) }
