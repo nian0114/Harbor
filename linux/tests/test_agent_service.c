@@ -1,3 +1,4 @@
+#include "hb-linux-platform.h"
 /* Exercise the actual Vault -> selected keys -> Agent service, with synthetic
  * keys only. Run under an isolated D-Bus session so Secret Service is private. */
 #include "hb-ssh-agent.h"
@@ -44,6 +45,7 @@ int main(int argc,char **argv)
     if(!g_getenv("DBUS_SESSION_BUS_ADDRESS")||!gtk_init_check())return 77;
     adw_init();hb_core_init();
     char *root=g_dir_make_tmp("hb-agent-service-XXXXXX",NULL);g_assert_nonnull(root);g_setenv("HARBOR_DATA_DIR",root,TRUE);
+    g_assert_cmpint(hb_linux_platform_register(NULL), ==, HB_OK);
     hb_vault *vault=hb_store_vault(hb_store_default());g_assert_nonnull(vault);
     hb_key_info duplicate={0},allowed={0},unselected={0};
     g_assert_cmpint(hb_key_generate(HB_KEY_ED25519,0,"duplicate",&duplicate),==,HB_OK);

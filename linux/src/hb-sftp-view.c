@@ -1,3 +1,4 @@
+#include "hb-linux-platform.h"
 /* hb-sftp-view.c — SFTP 双栏文件管理（FR-05 / FR-19）
  *
  * 左右两个 pane：Select Host → Connecting（HbConnectView + HbConnCtl
@@ -1169,13 +1170,7 @@ static void xfer_notify(Xfer *x, XState st)
             hb_window_set_tab_dot(w, x->v->tab_id,
                 ok ? "ok" : st == XS_CANCEL ? "pending" : "err");
         /* 桌面通知（系统通知）在非焦点时投递 */
-        {
-            GNotification *n = g_notification_new(t);
-            GApplication *app = g_application_get_default();
-            g_notification_set_body(n, b);
-            if (app) g_application_send_notification(app, NULL, n);
-            g_object_unref(n);
-        }
+        hb_linux_notify(t, b, NULL, x->v->tab_id, FALSE);
     }
     g_free(t); g_free(b);
 }
@@ -1706,10 +1701,10 @@ static void enq_one(ConfCtx *cc, HbFileItem *i,
         break; }
     case X_RELAY:
         x->tmp_dir = g_strdup_printf("%s/harbor/relay-%d-XXXXXX",
-            g_get_user_cache_dir(), x->id);
+            hb_platform_path("cache"), x->id);
         {
             char *bd = g_strdup_printf("%s/harbor",
-                                       g_get_user_cache_dir());
+                                       hb_platform_path("cache"));
             g_mkdir_with_parents(bd, 0700);
             g_free(bd);
         }
@@ -2650,14 +2645,14 @@ static void act_open(Pane *p, GList *items)
         /* 下载到 $XDG_CACHE_HOME/harbor/open/<rand>/ */
         OpenCtx *oc = g_new0(OpenCtx, 1);
         char *d;
-        d = g_strdup_printf("%s/harbor/open", g_get_user_cache_dir());
+        d = g_strdup_printf("%s/harbor/open", hb_platform_path("cache"));
         g_mkdir_with_parents(d, 0700);
         g_free(d);
         oc->p = p;
         oc->name = g_strdup(i->name);
         oc->remote_path = g_strdup(i->path);
         oc->dir = g_strdup_printf("%s/harbor/open/%u-XXXXXX",
-            g_get_user_cache_dir(), g_random_int());
+            hb_platform_path("cache"), g_random_int());
         {
             char *t = g_mkdtemp(oc->dir);
             if (!t) {
@@ -3002,7 +2997,7 @@ static void hb_sftp_view_init(HbSftpView *v)
 static void clean_open_cache(void)
 {
     char *d = g_strdup_printf("%s/harbor/open",
-                              g_get_user_cache_dir());
+                              hb_platform_path("cache"));
     GDir *g = g_dir_open(d, 0, NULL);
     const gchar *nm;
     if (g) {

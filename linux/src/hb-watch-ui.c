@@ -1,3 +1,4 @@
+#include "hb-linux-platform.h"
 #include "hb-watch-ui.h"
 #include "hb-window.h"
 #include "hb-icons.h"
@@ -342,20 +343,8 @@ void hb_watch_route(GtkWidget *page, const char *tab_id,
      * 当前窗口活动且聚焦该 tab + focus_dnd → 不弹；
      * 全局 DND 窗口内 → 不弹。 */
     if (!((focused && fdnd) || in_dnd_window(dnd))) {
-        GApplication *app = g_application_get_default();
-        if (app) {
-            GNotification *n = g_notification_new(title);
-            char *nid = g_strdup_printf("watch-%s", tab_id);
-            g_notification_set_body(n, body);
-            g_notification_set_default_action_and_target(
-                n, "app.show-tab", "s", tab_id);
-            if (!input && !hit->ok)
-                g_notification_set_priority(n,
-                    G_NOTIFICATION_PRIORITY_HIGH);
-            g_application_send_notification(app, nid, n);
-            g_free(nid);
-            g_object_unref(n);
-        }
+        g_autofree char *nid = g_strdup_printf("watch-%s", tab_id);
+        hb_linux_notify(title, body, nid, tab_id, !input && !hit->ok);
     }
     if (snd)
         gdk_display_beep(gdk_display_get_default());
@@ -706,7 +695,21 @@ static const char *inst_sel_shell(InstDlg *d)
 }
 
 /* 本地 rc 路径/追加行 */
+static char *local_script_path(const char *shell)
+{
+    return g_strdup_printf("%s/harbor/shell/harbor.%s", hb_platform_path("config"), shell);
+}
+
 static char *local_rc_line(const char *shell)
+{
+    g_autofree char *path = local_script_path(shell);
+    g_autofree char *quoted = g_shell_quote(path);
+    return g_strdup_printf(!strcmp(shell, "fish") ?
+        "test -r %s; and source %s  # Harbor shell integration" :
+        "[ -r %s ] && . %s  # Harbor shell integration", quoted, quoted);
+}
+
+static char *remote_rc_line(const char *shell)
 {
     if (!strcmp(shell, "fish"))
         return g_strdup(
@@ -722,9 +725,8 @@ static char *local_rc_line(const char *shell)
 static char *local_rc_path(const char *shell)
 {
     if (!strcmp(shell, "fish"))
-        return g_build_filename(g_get_home_dir(),
-            ".config", "fish", "conf.d", "harbor.fish", NULL);
-    return g_build_filename(g_get_home_dir(),
+        return g_build_filename(hb_platform_path("config"), "fish", "conf.d", "harbor.fish", NULL);
+    return g_build_filename(hb_platform_path("home"),
         !strcmp(shell, "zsh") ? ".zshrc" : ".bashrc", NULL);
 }
 
@@ -755,7 +757,7 @@ static char *remote_cmd(const char *shell)
             "> ~/.config/fish/conf.d/harbor.fish");
     } else {
         rc = g_strdup_printf("~/.%src", shell);
-        rcline = local_rc_line(shell);
+        rcline = remote_rc_line(shell);
         g_string_append_printf(g,
             "grep -q 'Harbor shell integration' %s 2>/dev/null || "
             "echo '%s' >> %s", rc, rcline, rc);
@@ -776,7 +778,7 @@ static void inst_refresh_preview(InstDlg *d)
         txt = g_strdup_printf(_("远端将执行：\n%s"), cmd);
         g_free(cmd);
     } else {
-        char *sp = shell_script_path(sh);
+        char *sp = local_script_path(sh);
         char *rp = local_rc_path(sh);
         char *rl = local_rc_line(sh);
         txt = g_strdup_printf(
@@ -808,7 +810,7 @@ static gboolean install_local(InstDlg *d, const char *shell, char **err)
     gboolean ok = TRUE;
     (void)d;
 
-    dir = g_build_filename(g_get_home_dir(), ".config", "harbor",
+    dir = g_build_filename(hb_platform_path("config"), "harbor",
                            "shell", NULL);
     if (g_mkdir_with_parents(dir, 0700) != 0) {
         *err = g_strdup_printf(_("无法创建 %s"), dir);
@@ -949,7 +951,7 @@ static void on_installer(GtkButton *b, gpointer ud)
 
     /* 默认 shell：Local 取 $SHELL（在支持列表里），SSH 固定 bash */
     if (!d->ops.is_ssh) {
-        const char *env = g_getenv("SHELL");
+        const char *env = hb_platform_path("shell");
         if (env) {
             const char *base = g_path_get_basename(env);
             for (i = 0; i < 3; i++)

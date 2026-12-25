@@ -1,3 +1,4 @@
+#include <harbor/platform.h>
 #include "hb-keychain-view.h"
 #include "hb-ssh-agent.h"
 #include "hb-icons.h"
@@ -925,7 +926,7 @@ static void imp_pick(GtkButton *b, gpointer ud)
     GFile *home;
     char *sshdir;
     (void)b;
-    sshdir = g_build_filename(g_get_home_dir(), ".ssh", NULL);
+    sshdir = g_build_filename(hb_platform_path("home"), ".ssh", NULL);
     if (g_file_test(sshdir, G_FILE_TEST_IS_DIR)) {
         home = g_file_new_for_path(sshdir);
         gtk_file_dialog_set_initial_folder(fd, home);

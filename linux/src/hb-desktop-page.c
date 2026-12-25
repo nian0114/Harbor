@@ -1,3 +1,4 @@
+#include <harbor/platform.h>
 /* hb-desktop-page.c — FR-07 VNC/RDP 远程桌面页。
  *
  * 生命周期：连接视图（SSH 隧道阶段经 HbConnCtl FORWARD，tab 私有规则，
@@ -1025,8 +1026,8 @@ static gboolean rd_ev_cb(int fd, GIOCondition cond, gpointer ud)
 
 static char *freerdp_cfg_dir(void)
 {
-    const char *xdg = g_get_user_data_dir();
-    char *d = g_build_filename(xdg, "harbor", "freerdp", NULL);
+    const char *xdg = hb_platform_path("data");
+    char *d = g_build_filename(xdg, "freerdp", NULL);
     g_mkdir_with_parents(d, 0700);
     chmod(d, 0700);
     return d;
