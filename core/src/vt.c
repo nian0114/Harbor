@@ -1913,8 +1913,13 @@ bool hb_vt_copy_cells(hb_vt *v, int first_row, int rows, int cols,
         int copy = used < cols ? used : cols;
         hb_cell *destination = out + (size_t)index * cols;
         if (copy) memcpy(destination, cells, (size_t)copy * sizeof(*destination));
-        hb_cell blank = {0}; blank.width = 1; blank.fg = fg; blank.bg = bg;
-        for (int col = copy; col < cols; col++) destination[col] = blank;
+        /* Match get_cell, including padding when copying snapshots. */
+        for (int col = copy; col < cols; col++) {
+            memset(&destination[col], 0, sizeof *destination);
+            destination[col].width = 1;
+            destination[col].fg = fg;
+            destination[col].bg = bg;
+        }
     }
     unlock(v);
     return true;

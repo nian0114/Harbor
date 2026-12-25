@@ -19,6 +19,9 @@ typedef enum {
     HB_ERR_INVALID,
     HB_ERR_EXISTS,
     HB_ERR_PASSPHRASE,
+    /* Appended for ABI compatibility. The requested platform capability is absent. */
+    HB_ERR_UNSUPPORTED,
+    HB_ERR_CANCELLED,
 } hb_err;
 
 const char *hb_strerror(hb_err e);

@@ -1,3 +1,6 @@
+#ifdef HB_CLIENT_CORE
+#include "harbor/platform.h"
+#endif
 #include "harbor/pty.h"
 
 #include <errno.h>
@@ -42,6 +45,9 @@ static const char *pick_shell(const hb_pty_opts *o)
     struct passwd *pw;
     if (o->shell && o->shell[0])
         return o->shell;
+#ifdef HB_CLIENT_CORE
+    if (hb_platform_registered()) return hb_platform_path("shell");
+#endif
     s = getenv("SHELL");
     if (s && s[0])
         return s;
@@ -202,6 +208,7 @@ hb_err hb_pty_spawn(const hb_pty_opts *opts, hb_pty **out)
     int fd;
     const char *shell;
 
+    if (!out) return HB_ERR_INVALID;
     *out = NULL;
     if (!opts)
         return HB_ERR_INVALID;
@@ -211,6 +218,11 @@ hb_err hb_pty_spawn(const hb_pty_opts *opts, hb_pty **out)
         if(count>256)return HB_ERR_INVALID;
     }
     shell = opts->argv?opts->argv[0]:pick_shell(opts);
+#ifdef HB_CLIENT_CORE
+    if (!shell || hb_platform_probe(HB_PLATFORM_PTY)) return HB_ERR_UNSUPPORTED;
+    if ((!opts->cwd || !opts->cwd[0]) && hb_platform_registered() &&
+        !hb_platform_path("home")) return HB_ERR_UNSUPPORTED;
+#endif
     ws.ws_row = (unsigned short)(opts->rows > 0 ? opts->rows : 24);
     ws.ws_col = (unsigned short)(opts->cols > 0 ? opts->cols : 80);
 
@@ -221,7 +233,14 @@ hb_err hb_pty_spawn(const hb_pty_opts *opts, hb_pty **out)
     c.login_argv0=!opts->argv&&!opts->command;
     c.strict_cwd=opts->argv!=NULL;
     c.envp = build_envp(opts);
-    c.cwd = (opts->cwd && opts->cwd[0]) ? opts->cwd : getenv("HOME");
+    c.cwd = opts->cwd;
+    if (!c.cwd || !*c.cwd) {
+#ifdef HB_CLIENT_CORE
+        c.cwd = hb_platform_path("home");
+#else
+        c.cwd = getenv("HOME");
+#endif
+    }
     sigemptyset(&c.empty_mask);
     if (!c.path || !c.argv || !c.envp) {
         free_spawn_ctx(&c);

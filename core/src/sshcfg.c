@@ -1,3 +1,4 @@
+#include "harbor/platform.h"
 /* sshcfg.c — OpenSSH ssh_config 子集解析（主机导入用）。
  *
  * 语义（尽量贴近 ssh_config(5)）：
@@ -57,6 +58,7 @@ typedef struct {
     int    in_match;
     char **warn; size_t nwarn, wcap;
     char  *base_dir;
+    bool missing_home;
     int    depth;
 } parser;
 
@@ -196,8 +198,9 @@ static void ent_push(blk *b, kn_t kn, const char *val,
 
 static const char *home_dir(void)
 {
-    const char *h = getenv("HOME");
+    const char *h = hb_platform_path("home");
     if (h && *h) return h;
+    if (hb_platform_registered()) return NULL;
     {
         struct passwd *pw = getpwuid(getuid());
         if (pw && pw->pw_dir) return pw->pw_dir;
@@ -225,6 +228,7 @@ static char *tilde_expand(parser *p, const char *s,
         return xstrdup(s);
     if (s[1] == '/' || s[1] == '\0') {
         h = home_dir();
+        if (!h && hb_platform_registered()) { p->missing_home = true; return NULL; }
         if (!h) return xstrdup(s);
         {
             size_t n = strlen(h) + strlen(s + 1) + 1;
@@ -275,7 +279,7 @@ static char *expand_tokens(parser *p, const char *s, const char *hostname,
         }
         q++;
         switch (*q) {
-        case 'd': rep = home; break;
+        case 'd': if (!home) p->missing_home = true; rep = home; break;
         case 'u': rep = lu; break;
         case 'h': rep = hostname; break;
         case 'r': rep = ruser && *ruser ? ruser : lu; break;
@@ -738,6 +742,11 @@ hb_err hb_sshcfg_parse_string(const char *text, const char *base_dir,
         e = run_parse(&p, out);
     else
         memset(out, 0, sizeof *out);
+    if (e == HB_OK && p.missing_home && hb_platform_registered()) {
+        hb_sshcfg_free(out);
+        memset(out, 0, sizeof *out);
+        e = HB_ERR_UNSUPPORTED;
+    }
     /* 清理 parser（warnings 已移交） */
     {
         size_t i, j;

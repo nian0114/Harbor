@@ -19,9 +19,6 @@
 #include <sodium.h>
 #include <limits.h>
 
-#if defined(rfbEncodingExtendedClipboard) && defined(LIBVNCSERVER_HAVE_LIBZ)
-#define HB_VNC_EXTENDED_CLIPBOARD 1
-#endif
 
 typedef struct {
     pthread_mutex_t mu;

@@ -1,3 +1,5 @@
+#include "harbor/client_policy.h"
+#include "harbor/platform.h"
 #include "harbor/share.h"
 
 #include "share_priv.h"
@@ -409,7 +411,7 @@ hb_cpace *hb__cpace_new(const char *share_id, const uint8_t nonce_g[16],
     hb_cpace *c;
     if (hb_core_init() != 0)
         return NULL;
-    if (!share_id || !code || strlen(code) != 6)
+    if (!share_id || !code || strlen(code) != 6 || strspn(code,"0123456789") != 6)
         return NULL;
     c = calloc(1, sizeof *c);
     if (!c)
@@ -717,7 +719,7 @@ static void own_snap_cb(hb_session *s, void *ud)
     hb_vt *vt;
     uint8_t *pl = NULL;
     size_t pl_len;
-    int64_t now = hb_now_ms();
+    int64_t now = hb_platform_monotonic_ms();
 
     pthread_mutex_lock(&o->mu);
     o->snap_pending = false;
@@ -943,7 +945,7 @@ static void own_pake1(hb_share_owner *o, part *p,
     own_send(o, HB_FR_PAKE2, p->id, NULL, frame, 64);
     sodium_memzero(tag, 32);
     p->pg = 1;
-    p->pg_deadline = hb_now_ms() + PAKE_TIMEOUT_MS;
+    p->pg_deadline = hb_platform_monotonic_ms() + PAKE_TIMEOUT_MS;
 }
 
 static void own_pake3(hb_share_owner *o, part *p,
@@ -1195,7 +1197,7 @@ bool hb_share_owner_next_event(hb_share_owner *o, hb_share_event *ev)
     return r;
 }
 
-int64_t hb_share_owner_next_ms(hb_share_owner *o)
+int64_t hb_share_owner_delay_ms(hb_share_owner *o)
 {
     int64_t nx = -1;
     int i;
@@ -1216,12 +1218,20 @@ int64_t hb_share_owner_next_ms(hb_share_owner *o)
         }
     }
     pthread_mutex_unlock(&o->mu);
-    return nx;
+    if (nx < 0) return -1;
+    int64_t delay = nx - hb_platform_monotonic_ms();
+    return delay > 0 ? delay : 0;
+}
+
+int64_t hb_share_owner_next_ms(hb_share_owner *o)
+{
+    int64_t delay = hb_share_owner_delay_ms(o);
+    return delay < 0 ? -1 : hb_now_ms() + delay;
 }
 
 void hb_share_owner_tick(hb_share_owner *o)
 {
-    int64_t now = hb_now_ms();
+    int64_t now = hb_platform_monotonic_ms();
     int i;
     if (!o)
         return;
@@ -1387,7 +1397,7 @@ static void own_frame(hb_share_owner *o, const uint8_t *data, size_t n)
             /* Coalesce a rate-limited request instead of losing it: the
              * terminal may stay silent after the DELTA that exposed a gap. */
             if (p->perm >= 0) {
-                if (hb_now_ms() - p->last_snap_ms >= SNAP_REQ_RATE_MS) {
+                if (hb_platform_monotonic_ms() - p->last_snap_ms >= SNAP_REQ_RATE_MS) {
                     p->want_snap = false;
                     own_want_snap_locked(o, p->id);
                 } else {
@@ -1441,7 +1451,7 @@ static void own_text_in(hb_share_owner *o, const char *data, size_t n)
             p->perm = -1;
             p->device = dev ? xstrndup(dev, strlen(dev)) : NULL;
             if (o->next_bcast < 0)
-                o->next_bcast = hb_now_ms() + SNAP_BCAST_MS;
+                o->next_bcast = hb_platform_monotonic_ms() + SNAP_BCAST_MS;
         }
     } else if (t && !strcmp(t, "left")) {
         for (i = 0; i < o->nparts; i++) {
@@ -1642,7 +1652,7 @@ hb_share_peer *hb_share_peer_new_guest(const char *link, const char *code,
     size_t nl = 0;
 
     if (err) *err = HB_ERR_INVALID;
-    if (hb_core_init() != 0 || !link || !code || strlen(code) != 6)
+    if (hb_core_init() != 0 || !link || !code || strlen(code) != 6 || strspn(code,"0123456789") != 6)
         return NULL;
     HB_LOCKED(lsec, 16);
     if (!lsec) { if (err) *err = HB_ERR_NOMEM; return NULL; }
@@ -1656,7 +1666,7 @@ hb_share_peer *hb_share_peer_new_guest(const char *link, const char *code,
         return NULL;
     id1 = q0;
     idl = (size_t)(id1 - id0);
-    if (idl == 0 || idl >= sizeof sid)
+    if (!idl || idl > 64 || strspn(id0,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-") != idl)
         return NULL;
     memcpy(sid, id0, idl);
     sid[idl] = 0;
@@ -1669,8 +1679,7 @@ hb_share_peer *hb_share_peer_new_guest(const char *link, const char *code,
         uint8_t *sv = b64_dec(s0, svlen, &nl);
         uint8_t *ls;
         size_t ll = 0;
-        if (!sv)
-            return NULL;
+        if (!sv || !nl || memchr(sv,0,nl)) { free(sv); return NULL; }
         ls = b64_dec(h0 + 1, strlen(h0 + 1), &ll);
         if (!ls || ll != 16) {
             free(sv);
@@ -1806,7 +1815,7 @@ hb_err hb_share_peer_input(hb_share_peer *p, const char *bytes, size_t len)
 
 static void peer_snap_req(hb_share_peer *p)
 {
-    int64_t now = hb_now_ms();
+    int64_t now = hb_platform_monotonic_ms();
     if (now - p->last_req_ms < SNAP_REQ_RATE_MS || !p->k_out)
         return;
     p->last_req_ms = now;

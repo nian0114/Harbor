@@ -2,13 +2,17 @@
  * MS-RDPEA static channel. Negotiate only formats the native sink can play.
  * Unsupported encodings are never advertised. All protocol sizes are untrusted.
  */
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(HAVE_PULSE)
 #include "rd_priv.h"
 #include <freerdp/freerdp.h>
 #include <freerdp/channels/channels.h>
 #include <freerdp/svc.h>
 #include <freerdp/channels/rdpsnd.h>
+#ifdef __APPLE__
 #include <AudioToolbox/AudioToolbox.h>
+#else
+#include "rd_audio_pulse.h"
+#endif
 #include <stdlib.h>
 #include <string.h>
 
@@ -28,13 +32,18 @@ typedef struct {
     uint8_t first[4], block;
     uint16_t stamp, format;
     size_t wave_size;
+#ifdef __APPLE__
     AudioQueueRef queue;
+#else
+    hb_pulse_sink *queue;
+#endif
     atomic_int pending;
 } sound_channel;
 static uint16_t u16(const uint8_t *p) { return p[0] | ((uint16_t)p[1]<<8); }
 static uint32_t u32(const uint8_t *p) { return u16(p) | ((uint32_t)u16(p+2)<<16); }
 static void w16(uint8_t *p, unsigned v) { p[0]=v; p[1]=v>>8; }
 static void w32(uint8_t *p, unsigned v) { w16(p,v);w16(p+2,v>>16); }
+#ifdef __APPLE__
 void hb__rd_audio_volume(hb_rd *rd) {
     if (rd->audio_queue) AudioQueueSetParameter(rd->audio_queue,kAudioQueueParam_Volume,atomic_load(&rd->audio_enabled)?1:0);
 }
@@ -76,6 +85,38 @@ static void play(sound_channel *s,const uint8_t *p,size_t n,unsigned format) {
     }
     pthread_mutex_unlock(&s->rd->in_mu);
 }
+#else
+void hb__rd_audio_volume(hb_rd *rd)
+{
+    hb_pulse_sink_mute(rd->audio_queue, !atomic_load(&rd->audio_enabled));
+}
+static void stop_audio(sound_channel *s)
+{
+    pthread_mutex_lock(&s->rd->in_mu);
+    hb_pulse_sink *old = s->queue;
+    s->rd->audio_queue = s->queue = NULL;
+    pthread_mutex_unlock(&s->rd->in_mu);
+    hb_pulse_sink_free(old);
+}
+static void play(sound_channel *s,const uint8_t *p,size_t n,unsigned format)
+{
+    if (format >= s->nformats || !atomic_load(&s->rd->audio_enabled)) return;
+    pcm_format f = s->formats[format];
+    unsigned align = f.channels*f.bits/8;
+    if (!align || !n || n%align || n>1024*1024) return;
+    if (s->queue && memcmp(&s->current,&f,sizeof f)) stop_audio(s);
+    pthread_mutex_lock(&s->rd->in_mu);
+    if (atomic_load(&s->rd->audio_enabled)) {
+        if (!s->queue) {
+            s->queue = hb_pulse_sink_new(f.rate,f.channels,f.bits);
+            s->rd->audio_queue = s->queue;
+            s->current = f;
+        }
+        atomic_fetch_add(&s->rd->audio_bytes,hb_pulse_sink_write(s->queue,p,n));
+    }
+    pthread_mutex_unlock(&s->rd->in_mu);
+}
+#endif
 static void send_packet(sound_channel *s,const uint8_t *p,size_t n) {
     uint8_t *copy=malloc(n);if (!copy) return;memcpy(copy,p,n);
     if (s->ep.pVirtualChannelWriteEx(s->init,s->open,copy,(UINT32)n,copy)!=CHANNEL_RC_OK) free(copy);
@@ -89,12 +130,13 @@ static bool parse(sound_channel *s,uint8_t *p,size_t n) {
         if (n<s->wave_size || n<4) return false;
         memcpy(p,s->first,4);play(s,p,s->wave_size,s->format);confirm(s);return true;
     }
+    if (n && p[0]==SNDC_FORMATS) s->nformats=0;
     if (n<4) return false;
     unsigned body=u16(p+2),type=p[0];p+=4;n-=4;
     if (type!=SNDC_WAVE && n<body) return false;
     if (type==SNDC_FORMATS) {
         if (body<20) return false;
-        unsigned count=u16(p+14);size_t pos=20;s->nformats=0;
+        unsigned count=u16(p+14);size_t pos=20,accepted=0;
         uint8_t reply[24+128*18]={SNDC_FORMATS,0};size_t used=24;
         unsigned version=u16(p+17);
         if (version>6) version=6;
@@ -104,12 +146,13 @@ static bool parse(sound_channel *s,uint8_t *p,size_t n) {
             const uint8_t *f=p+pos;size_t extra=u16(f+16);
             if (pos+18+extra>body) return false;
             unsigned ch=u16(f+2),rate=u32(f+4),bits=u16(f+14);
-            if (s->nformats<128 && u16(f)==1 && (ch==1||ch==2) && (bits==8||bits==16) && rate>=8000 && rate<=192000 && u16(f+12)==ch*bits/8 && u32(f+8)==rate*ch*bits/8) {
-                s->formats[s->nformats++]=(pcm_format){ch,bits,rate};
+            if (accepted<128 && u16(f)==1 && (ch==1||ch==2) && (bits==8||bits==16) && rate>=8000 && rate<=192000 && u16(f+12)==ch*bits/8 && u32(f+8)==rate*ch*bits/8) {
+                s->formats[accepted++]=(pcm_format){ch,bits,rate};
                 memcpy(reply+used,f,16);w16(reply+used+16,0);used+=18;
             }
             pos+=18+extra;
         }
+        s->nformats=accepted;
         w16(reply+2,used-4);w16(reply+18,s->nformats);send_packet(s,reply,used);
         // MS-RDPEA requires the quality PDU after the client formats from v6.
         if (version>=6) {

@@ -7,6 +7,8 @@
  * - VK + 登录 token 存 libsecret "dev.harbor.Harbor.Sync"（purpose+data_dir
  *   属性），不可用时退 data_dir/sync.key（0600）。日志绝不记录密钥。 */
 
+#include "harbor/client_policy.h"
+#include "harbor/platform.h"
 #include "hb-sync.h"
 #include "hb-store.h"
 #include "hb-notify.h"
@@ -59,9 +61,9 @@ struct _HbSyncService {
 
     SoupWebsocketConnection *ws;
     gboolean      ws_open;
-    int           ws_backoff;
+    hb_client_request ws_request;
     guint         ws_retry_src;
-    gboolean      ws_connecting;
+
     gint64        ws_last_rx;    /* 最近收到任何 WS 帧的时间（含服务端 ping） */
     guint         ws_rx_src;     /* 裸 socket G_IO_IN 存活侦测 */
     guint         ws_check_src;  /* WS 沉默检测定时器 */
@@ -76,7 +78,7 @@ G_DEFINE_TYPE(HbSyncService, hb_sync_service, G_TYPE_OBJECT)
 enum { SIG_CHANGED, SIG_SHARES, N_SIGS };
 static guint sigs[N_SIGS];
 static HbSyncService *g_svc;
-static const int BACKOFF[] = { 1, 2, 4, 8, 15, 30 };
+
 
 static void sync_kick(HbSyncService *s);
 static void start_triggers(HbSyncService *s);
@@ -1230,7 +1232,7 @@ static void sync_kick(HbSyncService *s)
         return;
     }
     s->busy = TRUE;
-    s->round_start = g_get_monotonic_time();
+    s->round_start = hb_platform_monotonic_ms() * 1000;
     g_clear_object(&s->round_cancel);
     s->round_cancel = g_cancellable_new();
     watchdog_disarm(s);
@@ -1257,24 +1259,25 @@ static void ws_on_msg(SoupWebsocketConnection *c, gint type, GBytes *msg,
     const char *d;
     gsize n;
     (void)c;
-    s->ws_last_rx = g_get_monotonic_time();
+    s->ws_last_rx = hb_platform_monotonic_ms() * 1000;
     if (type != SOUP_WEBSOCKET_DATA_TEXT)
         return;
     d = g_bytes_get_data(msg, &n);
     if (!d) return;
     {
-        g_autofree char *txt = g_strndup(d, n);
-        if (strstr(txt, "\"revoked\"")) {
-            gboolean wipe = strstr(txt, "\"wipe\":true") != NULL;
+        hb_account_push push;
+        if (hb_account_push_parse(d, n, &push) != HB_OK) return;
+        if (push.kind == HB_PUSH_REVOKED) {
+            gboolean wipe = push.wipe;
             sign_out_local(s, wipe, NULL);
             hb_notify_post("err", _("此设备已被吊销"),
                            wipe ? _("账号已退出，本地数据已擦除") : _("账号已退出"),
                            NULL);
             return;
         }
-        if (strstr(txt, "\"shares\""))
+        if (push.kind == HB_PUSH_SHARES)
             g_signal_emit(s, sigs[SIG_SHARES], 0);
-        if (strstr(txt, "\"changed\""))
+        if (push.kind == HB_PUSH_CHANGED)
             sync_kick(s);
     }
 }
@@ -1306,14 +1309,14 @@ static void ws_on_pong(SoupWebsocketConnection *c, GBytes *data, gpointer ud)
 {
     HbSyncService *s = ud;
     (void)c; (void)data;
-    s->ws_last_rx = g_get_monotonic_time();
+    s->ws_last_rx = hb_platform_monotonic_ms() * 1000;
 }
 
 static gboolean ws_check_cb(gpointer p)
 {
     HbSyncService *s = p;
     if (s->ws && s->ws_open &&
-        g_get_monotonic_time() - s->ws_last_rx >
+        hb_platform_monotonic_ms() * 1000 - s->ws_last_rx >
             (gint64)WS_SILENCE_SEC * G_USEC_PER_SEC) {
         ws_close_conn(s);
         ws_schedule(s);
@@ -1324,13 +1327,21 @@ static gboolean ws_check_cb(gpointer p)
     return G_SOURCE_CONTINUE;
 }
 
+typedef struct { HbSyncService *service; uint64_t ticket; } WsAttempt;
+
 static void ws_cb(GObject *src, GAsyncResult *res, gpointer ud)
 {
-    HbSyncService *s = ud;
+    g_autofree WsAttempt *attempt = ud;
+    g_autoptr(HbSyncService) s = attempt->service;
     GError *err = NULL;
     SoupWebsocketConnection *c =
         soup_session_websocket_connect_finish(SOUP_SESSION(src), res, &err);
-    s->ws_connecting = FALSE;
+    if (hb_request_finish(&s->ws_request, attempt->ticket, c ? HB_OK : HB_ERR_IO) == HB_ERR_CANCELLED) {
+        if (c) soup_websocket_connection_close(c, 1000, NULL);
+        g_clear_object(&c);
+        g_clear_error(&err);
+        return;
+    }
     if (!c) {
         if (err) g_error_free(err);
         if (s->state != HB_SYNC_SIGNED_OUT)
@@ -1340,8 +1351,7 @@ static void ws_cb(GObject *src, GAsyncResult *res, gpointer ud)
     }
     s->ws = c;
     s->ws_open = TRUE;
-    s->ws_backoff = 0;
-    s->ws_last_rx = g_get_monotonic_time();
+    s->ws_last_rx = hb_platform_monotonic_ms() * 1000;
     g_signal_connect(c, "message", G_CALLBACK(ws_on_msg), s);
     g_signal_connect(c, "pong", G_CALLBACK(ws_on_pong), s);
     g_signal_connect(c, "closed", G_CALLBACK(ws_on_closed), s);
@@ -1370,7 +1380,7 @@ static void ws_connect(HbSyncService *s)
 {
     g_autofree char *url = NULL;
     SoupMessage *m;
-    if (s->ws_connecting || s->ws_open || !s->token ||
+    if (s->ws_request.pending || s->ws_open || !s->token ||
         s->state == HB_SYNC_SIGNED_OUT)
         return;
     url = ws_url(s);
@@ -1381,10 +1391,16 @@ static void ws_connect(HbSyncService *s)
         soup_message_headers_append(soup_message_get_request_headers(m),
                                     "Authorization", a);
     }
-    s->ws_connecting = TRUE;
+    WsAttempt *attempt = g_new0(WsAttempt, 1);
+    if (hb_request_begin(&s->ws_request, &attempt->ticket) != HB_OK) {
+        g_free(attempt);
+        g_object_unref(m);
+        return;
+    }
+    attempt->service = g_object_ref(s);
     soup_session_websocket_connect_async(s->sess, m, NULL, NULL,
                                          G_PRIORITY_DEFAULT, NULL,
-                                         ws_cb, s);
+                                         ws_cb, attempt);
     g_object_unref(m);
 }
 
@@ -1401,9 +1417,8 @@ static void ws_schedule(HbSyncService *s)
     int d;
     if (s->ws_retry_src || s->state == HB_SYNC_SIGNED_OUT)
         return;
-    d = BACKOFF[MIN(s->ws_backoff, (int)G_N_ELEMENTS(BACKOFF) - 1)];
-    if (s->ws_backoff < (int)G_N_ELEMENTS(BACKOFF) - 1)
-        s->ws_backoff++;
+    d = hb_request_retry_seconds(&s->ws_request);
+    if (!d) return;
     s->ws_retry_src = g_timeout_add_seconds(d, ws_retry_cb, s);
 }
 
@@ -1417,7 +1432,7 @@ static void ws_close_conn(HbSyncService *s)
         g_source_remove(s->ws_check_src);
         s->ws_check_src = 0;
     }
-    s->ws_connecting = FALSE;
+    hb_request_cancel(&s->ws_request);
     s->ws_open = FALSE;
     if (s->ws) {
         g_signal_handlers_disconnect_by_data(s->ws, s);
@@ -1467,7 +1482,7 @@ static void on_net_changed(GNetworkMonitor *mon, gboolean available,
     (void)mon;
     if (!available || s->state == HB_SYNC_SIGNED_OUT)
         return;
-    s->ws_backoff = 0;
+    s->ws_request.retries = 0;
     ws_connect(s);
     sync_kick(s);
 }
@@ -1709,24 +1724,18 @@ char *hb_sync_check_server(const char *url)
     scheme = g_uri_get_scheme(u);
     host = g_uri_get_host(u);
     if (!scheme || !host || !*host) { g_uri_unref(u); return NULL; }
-    if (!strcmp(scheme, "http")) {
-        g_autoptr(GInetAddress) ia = g_inet_address_new_from_string(host);
-        gboolean loop = ia ? g_inet_address_get_is_loopback(ia)
-                         : !strcmp(host, "localhost");
-        if (!loop) { g_uri_unref(u); return NULL; }
-    } else if (strcmp(scheme, "https")) {
+    if ((strcmp(scheme, "http") && strcmp(scheme, "https")) ||
+        !hb_client_host_allowed(host, !strcmp(scheme, "https")) ||
+        g_uri_get_userinfo(u) || g_uri_get_query(u) || g_uri_get_fragment(u) ||
+        g_uri_get_port(u) == 0) {
         g_uri_unref(u);
         return NULL;
     }
-    {
-        const char *path = g_uri_get_path(u);
-        char *out = path && *path && strcmp(path, "/")
-                        ? g_strdup(t)
-                        : g_strdup_printf("%s://%s:%d", scheme, host,
-                                          g_uri_get_port(u));
-        g_uri_unref(u);
-        return out;
-    }
+    char *out = g_uri_to_string(u);
+    g_uri_unref(u);
+    gsize len = strlen(out);
+    while (len && out[len-1] == '/') out[--len] = 0;
+    return out;
 }
 
 static void hb_sync_service_class_init(HbSyncServiceClass *klass)

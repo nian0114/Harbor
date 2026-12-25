@@ -1,3 +1,4 @@
+#include "harbor/platform.h"
 #include "harbor/keys.h"
 #include "harbor/ssh.h"
 #include "fido_priv.h"

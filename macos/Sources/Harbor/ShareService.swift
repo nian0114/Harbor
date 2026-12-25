@@ -454,7 +454,7 @@ final class ShareService {
     private func ownerArmTick(_ c: OwnerCtx) {
         c.tickWork?.cancel(); c.tickWork = nil
         guard let eng = c.eng else { return }
-        let ms = hb_share_owner_next_ms(eng)
+        let ms = hb_share_owner_delay_ms(eng)
         guard ms >= 0 else { return }
         let w = DispatchWorkItem { [weak self, weak c] in
             guard let self, let c, !c.dead, c.eng != nil else { return }
@@ -880,7 +880,7 @@ final class ShareService {
         }
         c.tickWork = w
         DispatchQueue.main.asyncAfter(
-            deadline: .now() + .milliseconds(max(Int(ms - hb_now_ms()), 50)),
+            deadline: .now() + .milliseconds(max(Int(ms), 50)),
             execute: w)
     }
 

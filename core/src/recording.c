@@ -1,3 +1,4 @@
+#include "harbor/platform.h"
 /* Output recording has its own bounded disk thread, independent of sharing
  * taps. Slow disks stop the recording explicitly rather than stalling input. */
 #include "recording_priv.h"
@@ -19,7 +20,7 @@ struct hb_record_writer {
     bool stopping;int exit_code;uint64_t start,offset,limit;
     size_t queued;record *head,*tail;void (*wake)(void *);void *ud;
 };
-static uint64_t monotonic(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (uint64_t)t.tv_sec*1000+t.tv_nsec/1000000;}
+static uint64_t monotonic(void){return hb_platform_monotonic_ms();}
 static void error(hb_record_writer *w,int code)
 {
     pthread_mutex_lock(&w->mutex);if(!w->error)w->error=code?code:EIO;pthread_cond_signal(&w->ready);pthread_mutex_unlock(&w->mutex);

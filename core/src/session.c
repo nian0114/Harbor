@@ -1,3 +1,4 @@
+#include "harbor/platform.h"
 #include "harbor/session.h"
 
 #include "harbor/sftp.h"
@@ -1377,7 +1378,7 @@ hb_session *hb_session_new_local_vt(const hb_pty_opts *opts, hb_vt *reuse,
             return NULL;
         }
         {
-            const char *shell = opts && opts->shell ? opts->shell : getenv("SHELL");
+            const char *shell = opts && opts->shell ? opts->shell : hb_platform_path("shell");
             const char *base = shell ? strrchr(shell, '/') : NULL;
             base = base ? base + 1 : shell;
             pthread_mutex_lock(&s->mu);

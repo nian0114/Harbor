@@ -1,4 +1,5 @@
 #define _POSIX_C_SOURCE 200809L
+#include "harbor/client_policy.h"
 #include "hb-dek.h"
 #include <harbor/vault.h>
 #include <errno.h>
@@ -11,11 +12,8 @@
 
 static bool matches_vault(const char *dir, const uint8_t *key)
 {
-    size_t n = strlen(dir);
-    char *path = malloc(n + sizeof "/vault.db");
-    if (!path) return false;
-    memcpy(path, dir, n);
-    memcpy(path + n, "/vault.db", sizeof "/vault.db");
+    char *path;
+    if (hb_vault_db_path(dir, &path) != HB_OK) return false;
     hb_err rc = hb_vault_verify_key(path, key);
     free(path);
     return rc == HB_OK;
