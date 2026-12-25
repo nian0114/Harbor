@@ -11,6 +11,15 @@ final class SessionEndingActionTests: XCTestCase {
         w.isReleasedWhenClosed = false; w.contentView = view
         return w
     }
+    func testButtonIntrinsicSizeTracksLabelIconAndPadding() {
+        let button = HBtn("Connect",style:.primary)
+        XCTAssertEqual(button.intrinsicContentSize,button.paddedContentSize)
+        button.sm = true
+        button.icon = "file"
+        button.titleText = "Preview"
+        XCTAssertEqual(button.intrinsicContentSize.width,button.measuredTextSize.width + button.contentIconSize + 26,accuracy:0.02)
+        XCTAssertEqual(button.intrinsicContentSize.height,max(ceil(button.measuredTextSize.height),button.contentIconSize)+10)
+    }
     func testPinnedTerminalExitActionFitsAndRestartsTheRealSession() throws {
         let tab = TermTab.local(rows: 24, cols: 80)
         let w = window(tab.view)
