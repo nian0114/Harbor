@@ -187,7 +187,7 @@ final class SessionRecoveryCoordinator {
         guard pendingTabCount > 0,let window = app.mainWindows.first else {
             for (window,leaves) in waiting where !leaves.isEmpty {
                 let message = leaves.count == 1 ? L("1 个恢复会话待连接") : String(format:L("%d 个恢复会话待连接"),leaves.count)
-                let banner = PendingSessionsBar(message:message, count:leaves.count) { [weak self,weak window] in
+                let banner = SessionRecoveryBar.pending(message:message, count:leaves.count) { [weak self,weak window] in
                     guard let window else { return }
                     if SessionRestoration.connectAllWithoutInteraction(in:window) == 0 { terminalInputFeedback(L("其他会话需要单独认证或启动"),in:window.content) }
                     self?.updateBanner()
@@ -198,36 +198,39 @@ final class SessionRecoveryCoordinator {
         }
         let message = pendingTabCount == 1 ? L("Harbor 上次异常退出 · 是否恢复之前的 1 个标签页与分屏布局？")
             : String(format:L("Harbor 上次异常退出 · 是否恢复之前的 %d 个标签页与分屏布局？"),pendingTabCount)
-        let text = vWrappedLabel(message,font:.systemFont(ofSize:12),token:"text")
-        let recover = HBtn(L("恢复上次会话"),style:.primary)
-        recover.constrainToContent()
-        recover.setAccessibilityIdentifier("session-recover"); recover.onTap = { [weak self] in self?.recover() }
-        let ignore = HBtn(L("忽略"),style:.gray)
-        ignore.constrainToContent()
-        ignore.setAccessibilityIdentifier("session-recovery-ignore"); ignore.onTap = { [weak self] in self?.ignore() }
-        let row = NSStackView(views:[text,recover,ignore]); row.spacing = 10; row.alignment = .centerY
-        let banner = NSView(); banner.wantsLayer = true; banner.layer?.hbBg = "content"
-        banner.setAccessibilityIdentifier("session-recovery-banner")
-        row.translatesAutoresizingMaskIntoConstraints = false; banner.addSubview(row)
-        NSLayoutConstraint.activate([row.leadingAnchor.constraint(equalTo:banner.leadingAnchor,constant:14),
-            row.trailingAnchor.constraint(equalTo:banner.trailingAnchor,constant:-14),
-            row.centerYAnchor.constraint(equalTo:banner.centerYAnchor)])
-        window.setRecoveryBanner(banner)
+        window.setRecoveryBanner(SessionRecoveryBar(message:message,
+            recover:{ [weak self] in self?.recover() },
+            ignore:{ [weak self] in self?.ignore() }))
     }
 }
 
-final class PendingSessionsBar: NSView {
-    private let connect: TBtn
-    private let onConnect: () -> Void
+final class SessionRecoveryBar: NSView {
+    private let primary: TBtn
+    private let performPrimary: () -> Void
+    private let ignore: (() -> Void)?
     override var intrinsicContentSize: NSSize {
-        NSSize(width:NSView.noIntrinsicMetric, height:connect.intrinsicContentSize.height + 13)
+        NSSize(width:NSView.noIntrinsicMetric, height:primary.intrinsicContentSize.height + 13)
     }
 
-    init(message:String, count:Int, onConnect:@escaping () -> Void) {
-        self.onConnect = onConnect
-        connect = TBtn(L("全部连接") + " (\(count))")
+    static func pending(message:String, count:Int, connect:@escaping () -> Void) -> SessionRecoveryBar {
+        let bar = SessionRecoveryBar(message:message, primaryTitle:L("全部连接") + " (\(count))", action:connect)
+        bar.setAccessibilityIdentifier("session-restore-status")
+        bar.primary.setAccessibilityIdentifier("session-restore-connect-all")
+        bar.primary.toolTip = L("仅自动连接无需交互认证的会话，其他会话请单独连接或启动。")
+        return bar
+    }
+
+    convenience init(message:String, recover:@escaping () -> Void, ignore:@escaping () -> Void) {
+        self.init(message:message, primaryTitle:L("恢复上次会话"), action:recover, ignore:ignore)
+        setAccessibilityIdentifier("session-recovery-banner")
+        primary.setAccessibilityIdentifier("session-recover")
+    }
+
+    private init(message:String, primaryTitle:String, action:@escaping () -> Void, ignore:(() -> Void)? = nil) {
+        primary = TBtn(primaryTitle)
+        performPrimary = action
+        self.ignore = ignore
         super.init(frame:.zero)
-        setAccessibilityIdentifier("session-restore-status")
         wantsLayer = true
         layer?.backgroundColor = Theme.RGBA(0x131c2b).color.blended(withFraction:0.16, of:Theme.blue.color)?.cgColor
         let line = NSView()
@@ -236,15 +239,19 @@ final class PendingSessionsBar: NSView {
         let ink = Theme.RGBA(0xcfe4ff).color
         let clock = NSImageView(image:hbIcon("clock", size:14, tint:ink))
         let label = NSTextField(labelWithString:message)
-        label.font = connect.contentFont
+        label.font = primary.contentFont
+        label.toolTip = message
         label.textColor = ink
         label.lineBreakMode = .byTruncatingTail
         label.setContentCompressionResistancePriority(.defaultLow, for:.horizontal)
-        connect.setAccessibilityIdentifier("session-restore-connect-all")
-        connect.toolTip = L("仅自动连接无需交互认证的会话，其他会话请单独连接或启动。")
-        connect.target = self
-        connect.action = #selector(connectAll)
-        let row = NSStackView(views:[clock,label,NSView(),connect])
+        primary.target = self
+        primary.action = #selector(runPrimary)
+        let row = NSStackView(views:[clock,label,NSView(),primary])
+        if ignore != nil {
+            let dismiss = TBtn(L("忽略"), target:self, action:#selector(runIgnore))
+            dismiss.setAccessibilityIdentifier("session-recovery-ignore")
+            row.addArrangedSubview(dismiss)
+        }
         row.spacing = 8
         row.alignment = .centerY
         for child in [row,line] {
@@ -262,5 +269,6 @@ final class PendingSessionsBar: NSView {
         ])
     }
     required init?(coder:NSCoder) { nil }
-    @objc private func connectAll() { onConnect() }
+    @objc private func runPrimary() { performPrimary() }
+    @objc private func runIgnore() { ignore?() }
 }
