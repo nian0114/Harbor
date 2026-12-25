@@ -102,7 +102,7 @@ def execute_job(mode: str, params: dict, *, app: Path, out: Path, baseline: Path
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--app", type=Path, default=ROOT / ".cache/be49-ui-fixes/Harbor.app")
+    parser.add_argument("--app", type=Path, default=ROOT / ".cache/macos-dev/Harbor.app")
     parser.add_argument("--baseline", type=Path, default=ROOT / "docs/dev/ui-baseline.md")
     parser.add_argument("--out", type=Path, default=ROOT / ".shots/ui-verify")
     parser.add_argument("--idle-minutes", type=int, default=0, help="0 = run forever (LaunchAgent mode)")

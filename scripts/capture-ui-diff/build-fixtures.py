@@ -8,8 +8,8 @@ import subprocess
 HERE=Path(__file__).resolve().parent
 ROOT=HERE.parents[1]
 parser=argparse.ArgumentParser(description=__doc__)
-parser.add_argument('--sysroot',type=Path,default=Path.home()/'.local/harbor-macos/universal')
-parser.add_argument('--link-line',type=Path,default=Path.home()/'harbor-build/link-line.txt')
+parser.add_argument('--sysroot',type=Path,default=ROOT/'.cache/macos-sysroot/universal')
+parser.add_argument('--link-line',type=Path,default=ROOT/'.cache/macos-build/link-line.txt')
 args=parser.parse_args()
 output=ROOT/'.cache/ui-rdp-fixture'
 output.parent.mkdir(exist_ok=True)

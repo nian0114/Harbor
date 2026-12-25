@@ -4,7 +4,7 @@
 #   - fresh release builddir: -Dbuildtype=release -Db_ndebug=true
 #     --prefix=/usr（meson 顶层守卫会拦 b_ndebug 缺失的 release）
 #   - 发布检查：二进制 strings 不得含 dev hook 符号
-#   - 工具链下载到 ~/.cache/harbor-tools（sha256 校验，见下方常量）：
+#   - 工具链下载到 <repo>/.cache/linux-tools（sha256 校验，见下方常量）：
 #       linuxdeploy        continuous build（GitHub 唯一发布渠道）
 #       linuxdeploy-plugin-gtk.sh  git 仓库无 release，钉 commit raw
 #       appimagetool       continuous build
@@ -19,15 +19,16 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SYSROOT="${HARBOR_SYSROOT:-$HOME/.local/harbor-sysroot}"
-TOOLS="${HARBOR_TOOLS:-$HOME/.cache/harbor-tools}"
+SYSROOT="${HARBOR_SYSROOT:-$ROOT/.cache/linux-sysroot}"
+TOOLS="${HARBOR_TOOLS:-$ROOT/.cache/linux-tools}"
+export HARBOR_SYSROOT="$SYSROOT" HARBOR_TOOLS="$TOOLS"
 VER="${1:-$(sed -n "s/^project('harbor', 'c',//;s/.*version: '\([^']*\)'.*/\1/p" \
             "$ROOT/meson.build" | head -1)}"
 VER="${VER:-0.1.0}"
 WORK="$ROOT/.pkg-appimage"
 BLD="$WORK/build"
 APPDIR="$WORK/AppDir"
-OUT="$WORK/out"
+OUT="${DIST_DIR:-$ROOT/dist}"
 SYSLIB=/usr/lib/x86_64-linux-gnu
 SYSLIBDIR="$SYSROOT/usr/lib/x86_64-linux-gnu"
 
@@ -123,14 +124,18 @@ export NO_APPSTREAM=1               # appstreamcli 校验已单独做过
 
 # --- sysroot/本机差异的收尾修正 ------------------------------------------
 echo "==> AppDir 收尾"
-# 1) glib schemas：插件按 sysroot 绝对路径拷进了 AppDir/home/...，
-#    归位到 usr/share/glib-2.0/schemas 并改写 hook 里的引用。
+# 1) glib schemas：插件按 sysroot 绝对路径拷进了 AppDir$SYSROOT/...，
+#    归位到 usr/share/glib-2.0/schemas 并清理 AppDir 内多余的绝对路径顶层目录。
 hook="$APPDIR/apprun-hooks/linuxdeploy-plugin-gtk.sh"
-if [ -d "$APPDIR/home" ]; then
-    sys_share="$APPDIR$SYSROOT/usr/share"
+sys_share="$APPDIR$SYSROOT/usr/share"
+if [ -d "$sys_share" ]; then
     mkdir -p "$APPDIR/usr/share"
     cp -a "$sys_share/." "$APPDIR/usr/share/" 2>/dev/null || true
-    rm -rf "$APPDIR/home"
+    top_dir="${SYSROOT#/}"
+    top_dir="${top_dir%%/*}"
+    if [ -n "$top_dir" ] && [ "$top_dir" != "usr" ]; then
+        rm -rf "$APPDIR/$top_dir"
+    fi
 fi
 # hook 行整行重写，避免依赖插件生成路径的具体形态
 if [ -f "$hook" ]; then
@@ -158,4 +163,4 @@ fi
 echo "==> appimagetool"
 ( cd "$OUT" && "$TOOLS/bin/appimagetool" "$APPDIR" "Harbor-$VER-x86_64.AppImage" )
 
-ls -la "$OUT"
+ls -la "$OUT/Harbor-$VER-x86_64.AppImage"

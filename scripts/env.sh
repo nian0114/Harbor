@@ -1,8 +1,16 @@
-# Harbor 构建环境（无 root 用户态 sysroot）。
+# Harbor 构建环境（无 root 用户态 sysroot，支持 bash / zsh，全相对仓库定位）。
 # 用法:  source scripts/env.sh
-# sysroot 由 scripts/bootstrap-sysroot.sh 生成：apt-get download + dpkg -x。
-HARBOR_SYSROOT="${HARBOR_SYSROOT:-$HOME/.local/harbor-sysroot}"
-export HARBOR_SYSROOT
+# sysroot 由 scripts/bootstrap-sysroot.sh 生成，默认位于 <repo>/.cache/linux-sysroot。
+if [ -n "${ZSH_VERSION:-}" ]; then
+    _hb_script="$(eval 'printf "%s" "${(%):-%x}"')"
+else
+    _hb_script="${BASH_SOURCE[0]:-$0}"
+fi
+HARBOR_ROOT="$(cd "$(dirname "$_hb_script")/.." && pwd)"
+unset _hb_script
+
+HARBOR_SYSROOT="${HARBOR_SYSROOT:-$HARBOR_ROOT/.cache/linux-sysroot}"
+export HARBOR_ROOT HARBOR_SYSROOT
 
 # tool-bin：注入 --sysroot 的 cc/gcc/g++ 包装器（编译/链接都走 sysroot）
 # usr/bin ：pkg-config、meson、ninja、make、binutils、glib-compile-resources 等

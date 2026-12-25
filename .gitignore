@@ -6,6 +6,7 @@
 *.a
 /.cache/
 /.shots/
+/dist/
 /docs/dev/
 /.pkg-deb/
 /.pkg-appimage/

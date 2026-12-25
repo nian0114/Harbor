@@ -115,6 +115,27 @@
 @define-color hb_od_line      alpha(white,.08);   /* 深色表面分隔线 */
 @define-color hb_end_ovl rgba(255,255,255,0.92);
 
+/* 原型补齐 token：滚动条 / 开关 / 菜单 / SFTP / E2EE 横幅 */
+@define-color hb_scroll_thumb  #c3ccd8;
+@define-color hb_scroll_hover  #a9b4c4;
+@define-color hb_switch_track  #cfd6de;
+@define-color hb_switch_knob   #ffffff;
+@define-color hb_menu_hover    #eef2f6;
+@define-color hb_host_hover    #e9eef4;
+@define-color hb_crumb_bg      #e7ecf1;
+@define-color hb_crumb_hover   #dde3ea;
+@define-color hb_file_head     #f6f8fa;
+@define-color hb_file_line     #f0f3f6;
+@define-color hb_file_hover    #eef4fb;
+@define-color hb_file_sel      #ddebfc;
+@define-color hb_field_bg      #fbfcfd;
+@define-color hb_split_line    alpha(black,.08);
+@define-color hb_xfer_grad2    #56c8e8;
+@define-color hb_e2ee_g1       #e9f8f0;
+@define-color hb_e2ee_g2       #e8f2fe;
+@define-color hb_e2ee_line     #cdebd9;
+@define-color hb_menu_shadow   alpha(#141e37,.22);
+
 * { font-family: "Ubuntu", "Cantarell", "Noto Sans", "Noto Sans CJK SC", sans-serif;
     font-size: 14px; }
 
@@ -147,7 +168,7 @@ window { background-color: @hb_content; }
 }
 .hb-tab > button.hb-tab-main {
     background: none; border: none; box-shadow: none;
-    color: inherit; min-height: 34px; padding: 0 10px;
+    color: inherit; min-height: 34px; padding: 0 12px;
     font-size: 13px;
 }
 .hb-tab > button.hb-tab-main:hover { background: none; }
@@ -228,7 +249,8 @@ button.hb-account-chip:hover { background-color: @hb_hover; }
 }
 .hb-quickbar entry { background: none; border: none; box-shadow: none;
     min-height: 0; padding: 0; font-size: 13.5px; }
-.hb-quickbar entry:focus { outline: none; box-shadow: none; }
+.hb-quickbar entry:focus, .hb-quickbar entry:focus-within {
+    outline: none; box-shadow: none; border: none; }
 
 .hb-toolbar { padding: 12px 18px; }
 
@@ -244,6 +266,20 @@ button.hb-btn.ghost { background-color: transparent; }
 button.hb-btn.ghost:hover { background-color: @hb_btn; }
 button.hb-btn.danger { background-color: @hb_danger_bg; color: @hb_red; }
 button.hb-btn.sm { padding: 5px 10px; font-size: 12px; }
+button.hb-btn:disabled { opacity: .45; }
+
+/* 原型 .field input：线框 8 圆角、聚焦蓝边 + 3px 光环 */
+entry {
+    border: 1px solid @hb_line; border-radius: 8px;
+    padding: 9px 12px; font-size: 13px; min-height: 0;
+    background-color: @hb_field_bg; color: @hb_text;
+    caret-color: @hb_text; box-shadow: none; outline: none;
+}
+entry:focus-within {
+    border-color: @hb_blue;
+    box-shadow: 0 0 0 3px alpha(@hb_blue, .13);
+}
+entry:disabled { opacity: .45; }
 
 button.hb-chip {
     background-color: @hb_on_accent; border: 1px solid @hb_line;
@@ -256,7 +292,7 @@ button.hb-chip.on { background-color: @hb_blue; border-color: @hb_blue; color: @
 
 .hb-sortsel {
     border: 1px solid @hb_line; background-color: @hb_on_accent;
-    border-radius: 8px; padding: 2px 10px;
+    border-radius: 8px; padding: 7px 10px;
     font-size: 12.5px; color: @hb_text_2;
 }
 .hb-sortsel > button {
@@ -325,9 +361,28 @@ listview > *:selected {
 }
 .hb-menu-item {
     background: none; border: none; box-shadow: none;
-    padding: 7px 12px; border-radius: 7px; font-size: 13px;
+    padding: 8px 12px; border-radius: 7px; font-size: 13px;
 }
-.hb-menu-item:hover { background-color: @hb_btn_hover; }
+.hb-menu-item:hover { background-color: @hb_menu_hover; }
+.hb-menu-item:disabled { color: @hb_text_3; }
+.hb-menu-item.hb-red { color: @hb_red; }
+
+/* 原型 .menu：白卡 10 圆角、6 内边距、210 最小宽 */
+popover.menu > contents {
+    background-color: @hb_card; border-radius: 10px;
+    padding: 6px; min-width: 210px;
+    border: 1px solid @hb_line;
+    box-shadow: 0 12px 40px @hb_menu_shadow;
+}
+popover.menu modelbutton {
+    padding: 8px 12px; border-radius: 7px; min-height: 0;
+    font-size: 13px; color: @hb_text;
+}
+popover.menu modelbutton:hover { background-color: @hb_menu_hover; }
+popover.menu modelbutton:disabled { color: @hb_text_3; }
+popover.menu modelbutton label { font-size: 13px; }
+popover.menu separator { background-color: @hb_line; min-height: 1px;
+    margin: 5px 8px; }
 .hb-kbd {
     font-family: "Ubuntu Mono", "DejaVu Sans Mono", Menlo, monospace;
     font-size: 11px; color: @hb_text_3;
@@ -346,23 +401,31 @@ button.hb-card-go {
 }
 button.hb-card-go:hover { background-color: @hb_blue; color: @hb_on_accent; }
 
-.pill { border-radius: 9px; padding: 2px 9px; font-size: 11px;
+.pill { border-radius: 20px; padding: 3px 9px; font-size: 11.5px;
     font-weight: 600; }
-.pill.on  { background-color: @hb_green_pill_bg; color: @hb_green_pill_fg; }
-.pill.off { background-color: @hb_chip; color: @hb_text_3; }
+.pill.on  { background-color: @hb_green_pill_bg; color: @hb_green; }
+.pill.off { background-color: @hb_row_line; color: @hb_text_3; }
+.pill label { font-size: 11.5px; font-weight: 600; padding: 0; }
+.pill-dot { border-radius: 50%; min-width: 6px; min-height: 6px;
+    margin-right: 5px; background-color: @hb_text_3; }
+.pill.on .pill-dot   { background-color: @hb_green; }
+.pill.err .pill-dot  { background-color: @hb_red; }
+.pill.run .pill-dot  { background-color: @hb_pill_run_fg; }
+.pill.wait .pill-dot { background-color: @hb_pill_wait_fg; }
 .fingerprint-art { font-family: "Ubuntu Mono", "DejaVu Sans Mono",
     Menlo, monospace; font-size: 11px; line-height: 1.15; }
 .hb-table { background-color: @hb_card; border-radius: 10px;
     box-shadow: 0 1px 2px @hb_shadow; }
-.hb-table-head { background-color: @hb_table_head; border-bottom: 1px solid @hb_line; }
+.hb-table-head { background-color: @hb_table_head; border-bottom: 1px solid @hb_line;
+    border-radius: 10px 10px 0 0; }
 .hb-table-head label { font-size: 12px; color: @hb_text_2; font-weight: 600;
     padding: 11px 0; }
 .hb-table-row { border-bottom: 1px solid @hb_row_line; }
+.hb-table-row:last-child { border-bottom: none; }
 .hb-table-row:hover { background-color: @hb_row_hover; }
-.hb-table-row label { font-size: 13px; padding: 11px 0; }
+.hb-table-row label:not(.pill):not(.pill-txt) { font-size: 13px; padding: 11px 0; }
 .hb-table-row .hb-tag { padding: 2px 7px; }
 .hb-table-row .hb-c0 { padding: 11px 0; }
-.hb-toolbar { padding: 0 18px; margin-bottom: 2px; }
 .mono { font-family: "Ubuntu Mono", "DejaVu Sans Mono", Menlo, monospace;
     font-size: 12.5px; }
 
@@ -383,7 +446,7 @@ button.hb-card-go:hover { background-color: @hb_blue; color: @hb_on_accent; }
 }
 
 /* ---------- notification panel ---------- */
-.hb-notif-panel { min-width: 360px; padding: 4px; }
+.hb-notif-panel { min-width: 380px; padding: 8px; }
 .hb-notif-head { font-weight: 700; font-size: 13.5px; color: @hb_text;
     padding: 8px 10px; }
 .hb-notif-item { border-radius: 9px; padding: 10px; }
@@ -398,10 +461,9 @@ button.hb-card-go:hover { background-color: @hb_blue; color: @hb_on_accent; }
 .hb-n-time  { font-size: 11px; color: @hb_text_3; }
 
 /* ---------- SSH 连接页 ---------- */
-.connect-wrap { padding: 24px; }
+.connect-wrap { padding: 0 14px; }
 .connect-head {
-    min-width: 430px; margin-top: 18px; margin-bottom: 6px;
-    margin-left: 40px; margin-right: 40px;
+    min-width: 430px; margin-top: 40px; margin-bottom: 6px;
 }
 .connect-name { font-weight: 700; font-size: 15px; color: @hb_text; }
 .connect-sub  { font-size: 12px; color: @hb_text_3; }
@@ -420,7 +482,7 @@ button.hb-card-go:hover { background-color: @hb_blue; color: @hb_on_accent; }
 
 .connect-log {
     background-color: @hb_subtle; border-radius: 10px;
-    margin-top: 6px; min-height: 180px;
+    margin-top: 30px; min-height: 180px; min-width: 430px;
 }
 .connect-log-line { font-size: 13px; color: @hb_text; }
 .connect-log-line label { font-size: 13px; }
@@ -504,16 +566,17 @@ button.theme-card.on {
 button.theme-card.on .tc-name { color: @accent_bg_color; }
 button.theme-card.on .tc-check { opacity: 1; }
 .theme-prev {
-    border-radius: 8px; padding: 8px 10px; min-height: 44px;
+    border-radius: 8px; padding: 10px 11px; min-height: 52px;
 }
 .theme-prev label {
     font-family: "Ubuntu Mono", "DejaVu Sans Mono", Menlo, monospace;
     font-size: 10.5px;
 }
-.tc-name { font-size: 12px; color: @hb_text; }
+.tc-name { font-size: 12px; font-weight: 600; color: @hb_text;
+    padding: 8px 3px 2px; }
 .tc-check { opacity: 0; color: @accent_bg_color; }
 
-.slider-row { margin-top: 6px; }
+.slider-row { margin-top: 14px; }
 .sl-title { font-size: 12.5px; font-weight: 600; color: @hb_text_2; }
 .sl-val {
     font-family: "Ubuntu Mono", "DejaVu Sans Mono", Menlo, monospace;
@@ -557,8 +620,14 @@ button.theme-card.on .tc-check { opacity: 1; }
 .hb-drawer-foot {
     padding: 10px 14px; border-top: 1px solid @hb_line;
 }
-.hb-iconbtn { padding: 4px; min-width: 22px; min-height: 22px; }
-.hb-iconbtn:hover { background-color: @hb_btn_hover; }
+button.hb-iconbtn {
+    background: none; border: none; box-shadow: none;
+    color: @hb_text_2; padding: 6px 8px; border-radius: 7px;
+    min-width: 0; min-height: 0;
+}
+button.hb-iconbtn:hover { background-color: @hb_btn; }
+button.hb-iconbtn.del:hover { color: @hb_red; background-color: @hb_danger_bg; }
+button.hb-iconbtn.bm { color: @hb_text_3; }
 .hb-form-label { font-size: 12px; color: @hb_text_2; }
 .hb-modal-msg { font-size: 14px; margin-bottom: 6px; }
 .hb-link {
@@ -585,11 +654,16 @@ button.theme-card.on .tc-check { opacity: 1; }
 .hb-imp-list { margin: 6px 0; }
 .hb-imp-row  { font-size: 12.5px; font-family: monospace; }
 .hb-imp-sub  { font-size: 11.5px; color: @hb_text_2; font-family: monospace; }
-.hb-ctx-menu { padding: 4px; }
-.linked button:first-child { border-radius: 8px 0 0 8px; }
-.linked menubutton > button, .linked menubutton button {
-    border-radius: 0 8px 8px 0; padding: 0 9px;
+.hb-ctx-menu { padding: 6px; }
+.linked button:first-child,
+.hb-btn-split > button:first-child { border-radius: 8px 0 0 8px; }
+.linked menubutton > button, .linked menubutton button,
+.hb-btn-split > button:last-child,
+.hb-btn-split > menubutton > button {
+    border-radius: 0 8px 8px 0; padding: 8px 8px;
+    border-left: 1px solid @hb_split_line;
 }
+.hb-btn-split > button:first-child:last-child { border-radius: 8px; }
 .hb-mono { font-family: monospace; font-size: 11.5px; }
 
 /* ---------- find bar (FR-20) ----------
@@ -706,16 +780,17 @@ checkbutton.pick-row { padding: 7px 8px; }
 /* ---- Snippets 页（FR-08） ---- */
 .snip-list { }
 .snip-card { background-color: @hb_card; border-radius: 10px;
-    border: 1px solid @hb_line; padding: 12px 14px;
+    border: 1px solid transparent; padding: 14px 16px;
     box-shadow: 0 1px 2px @hb_shadow; }
 .snip-card:hover { border-color: @hb_card_hover; }
-.snip-title { font-size: 13px; font-weight: 600; }
+.snip-title { font-size: 13.5px; font-weight: 600; }
 .snip-code { font-size: 12px; color: @hb_text_2;
-    background-color: @hb_sidebar_act; border-radius: 6px; padding: 8px 10px; }
-.pill.err { background-color: @hb_pill_err_bg; color: @hb_pill_err_fg; }
+    background-color: @hb_subtle; border-radius: 7px; padding: 8px 11px;
+    margin-top: 8px; }
+.pill.err { background-color: @hb_danger_bg; color: @hb_red; }
 .pill.run { background-color: @hb_pill_run_bg; color: @hb_pill_run_fg; }
 .pill.wait { background-color: @hb_pill_wait_bg; color: @hb_pill_wait_fg; }
-.hb-iconbtn.saved { color: @hb_blue; }
+button.hb-iconbtn.saved { color: @hb_amber; }
 
 /* ---------- SFTP 双栏 ---------- */
 .sftp-col { background-color: @hb_sidebar_act; }
@@ -726,59 +801,79 @@ checkbutton.pick-row { padding: 7px 8px; }
 }
 .sftp-pane-r { border-left: 1px solid @hb_line; }
 .sftp-head {
-    padding: 8px 12px; border-bottom: 1px solid @hb_line;
+    padding: 12px 16px; border-bottom: 1px solid @hb_line;
 }
 .sftp-head .h-name { font-weight: 700; font-size: 13.5px; color: @hb_text; }
-.select-host-list { padding: 8px 12px; }
+.select-host-list { padding: 10px 14px; }
 .select-host-item {
-    padding: 7px 10px; border-radius: 8px;
-    background: none; border: none;
+    padding: 10px 12px; border-radius: 10px;
+    background: none; border: none; box-shadow: none;
 }
-.select-host-item:hover { background-color: @hb_sidebar_act; }
+.select-host-item:hover { background-color: @hb_host_hover; }
 .select-host-item .h-name { font-weight: 600; font-size: 13px; color: @hb_text; }
 .select-host-item .h-sub { font-size: 11.5px; color: @hb_text_3; }
 .sftp-empty { padding: 14px; font-size: 12px; color: @hb_text_3; }
 
 .crumbs-row {
-    padding: 6px 10px; border-bottom: 1px solid @hb_line;
+    padding: 0 16px 10px;
 }
 .crumbs-row .navbtn {
-    min-width: 26px; min-height: 24px; padding: 0 4px;
-    border: none; background: none; border-radius: 6px;
+    padding: 3px 7px; min-width: 0; min-height: 0;
+    border: none; background: none; box-shadow: none;
+    border-radius: 6px; color: @hb_text_2;
 }
-.crumbs-row .navbtn:hover { background-color: @hb_sidebar_act; }
+.crumbs-row .navbtn:hover { background-color: @hb_btn; }
+.crumbs-row .navbtn:disabled { opacity: .45; }
 .crumbs-row .crumb {
-    padding: 2px 8px; border: none; background: none;
-    border-radius: 6px; font-size: 12.5px; color: @hb_text;
+    padding: 4px 10px; border: none; box-shadow: none;
+    background-color: @hb_crumb_bg;
+    border-radius: 6px; font-size: 12.5px; color: @hb_text_2;
+    min-height: 0;
 }
-.crumbs-row .crumb:hover { background-color: @hb_sidebar_act; }
+.crumbs-row .crumb:hover { background-color: @hb_crumb_hover; }
+.crumbs-row .crumb label { font-size: 12.5px; color: @hb_text_2; }
 
 .filetable { }
-.filetable columnview > listview > row {
-    border-bottom: 1px solid @hb_line;
+.filetable columnview > header > button {
+    background-color: @hb_file_head; background-image: none;
+    border: none; box-shadow: none; border-radius: 0;
+    border-top: 1px solid @hb_line; border-bottom: 1px solid @hb_line;
+    padding: 8px 14px; min-height: 0;
 }
+.filetable columnview > header > button label {
+    font-size: 12px; color: @hb_text_2; font-weight: 600;
+}
+.filetable columnview > listview > row {
+    border-bottom: 1px solid @hb_file_line;
+}
+.filetable columnview > listview > row:hover { background-color: @hb_file_hover; }
+.filetable columnview > listview > row:selected { background-color: @hb_file_sel; }
+.filetable columnviewcell { padding: 0 14px; }
+.filetable columnview > listview > row label { font-size: 12.5px; padding: 8px 0; }
+.filetable columnview > listview > row:selected label { color: @hb_text; }
 .hb-mono { font-family: Monospace; font-size: 12px; }
 
 /* ---------- 传输队列 ---------- */
-.xfer-wrap { border-top: 1px solid @hb_line; background-color: @hb_card; }
+.xfer-wrap { border-top: 1px solid @hb_line; background-color: @hb_file_head; }
 .xfer-head {
-    padding: 6px 12px; font-size: 12.5px; font-weight: 600;
-    color: @hb_text;
+    padding: 7px 16px; font-size: 12px; font-weight: 700;
+    color: @hb_text_2;
 }
-.xfer { padding: 3px 12px; }
-.xfer .x-name { font-size: 12.5px; }
+.xfer-head label { font-size: 12px; font-weight: 700; color: @hb_text_2; }
+.xfer { padding: 6px 16px; border-top: 1px solid @hb_row_line; }
+.xfer .x-name { font-size: 12.5px; font-weight: 600; }
 .xfer .x-dir { font-size: 11.5px; color: @hb_text_3; }
 .xfer .x-track {
-    min-height: 6px; border-radius: 3px;
+    min-height: 5px; border-radius: 3px;
     background-color: @hb_xfer_fill;
 }
 .xfer .x-fill {
-    min-height: 6px; border-radius: 3px;
-    background-color: @hb_blue;
+    min-height: 5px; border-radius: 3px;
+    background-image: linear-gradient(90deg, @hb_blue, @hb_xfer_grad2);
 }
-.xfer .x-fill.xfer-done { background-color: @hb_xfer_done; }
-.xfer .x-fill.xfer-fail { background-color: @hb_xfer_fail; }
-.xfer .x-fill.xfer-cancel { background-color: @hb_xfer_cancel; }
+.xfer .x-fill.xfer-done { background-image: none; background-color: @hb_xfer_done; }
+.xfer .x-fill.xfer-fail { background-image: none; background-color: @hb_xfer_fail; }
+.xfer .x-fill.xfer-cancel { background-image: none; background-color: @hb_xfer_cancel; }
 .xfer .x-pct { font-size: 11.5px; color: @hb_text_2; }
 
 /* ---------- FR-07 远程桌面页 ---------- */
@@ -803,15 +898,9 @@ checkbutton.pick-row { padding: 7px 8px; }
 
 /* ==== FR-11 账号与同步 ==== */
 .acct-field-label  { font-size: 9px; font-weight: 700;
-                     color: alpha(@window_fg_color, .4);
+                     color: @hb_text_3;
                      text-transform: uppercase; letter-spacing: .06em; }
 .acct-field        { margin-bottom: 4px; }
-.hb-red            { color: @error_color; font-size: 12px; }
-.hb-dim            { color: alpha(@window_fg_color, .45); font-size: 11px; }
-.mono              { font-family: monospace; }
-.hb-avatar         { border-radius: 50%;
-                     background: alpha(@accent_color, .18);
-                     color: @accent_color; font-weight: 700; }
 .acct-words        { padding: 10px; border-radius: 8px;
                      background: alpha(@window_fg_color, .04); }
 .acct-row          { padding: 6px 0; }
@@ -820,11 +909,11 @@ checkbutton.pick-row { padding: 7px 8px; }
                       background: alpha(@window_fg_color, .04); }
 .acct-wrap         { padding: 18px 22px; }
 .acct-grid         { }
-.e2ee-banner       { padding: 12px 14px; border-radius: 10px;
-                     background: alpha(@accent_color, .10);
-                     border: 1px solid alpha(@accent_color, .35); }
-.e2ee-t1           { font-weight: 700; color: @accent_color; }
-.e2ee-t2           { font-size: 11px; color: alpha(@window_fg_color, .6); }
+.e2ee-banner       { padding: 14px 18px; border-radius: 12px;
+                     background-image: linear-gradient(90deg, @hb_e2ee_g1, @hb_e2ee_g2);
+                     border: 1px solid @hb_e2ee_line; }
+.e2ee-t1           { font-weight: 700; font-size: 13.5px; color: @hb_text; }
+.e2ee-t2           { font-size: 12px; color: @hb_text_2; }
 
 /* FR-12 共享 */
 .hb-share-pill { font-size: 10px; padding: 1px 8px; border-radius: 8px;
@@ -848,4 +937,32 @@ button.hb-share-card:hover { border-color: @hb_card_hover; }
 .hb-share-ended-txt { font-size: 15px; font-weight: 600; }
 .hb-share-hint-title { font-weight: 600; }
 .hb-share-row-title { font-size: 12.5px; color: @hb_text_3; }
-.tbtn.on { background-color: @hb_green_pill_bg; color: @hb_green_pill_fg; }
+
+/* ---------- 滚动条（原型 9px / #c3ccd8 / 2px 透明内衬） ---------- */
+scrollbar { background: none; border: none; box-shadow: none; }
+scrollbar > range > trough {
+    background: none; border: none; box-shadow: none;
+    min-width: 9px; min-height: 9px; padding: 0;
+}
+scrollbar > range > trough > slider {
+    min-width: 9px; min-height: 9px; border-radius: 5px;
+    border: 2px solid transparent; background-clip: content-box;
+    background-color: @hb_scroll_thumb;
+}
+scrollbar > range > trough > slider:hover { background-color: @hb_scroll_hover; }
+
+/* ---------- 开关（原型 38x22 / 18 圆钮 / .green 变体） ---------- */
+switch {
+    min-width: 38px; min-height: 22px; border-radius: 22px;
+    background-color: @hb_switch_track; background-image: none;
+    border: none; box-shadow: none; padding: 0; margin: 0;
+}
+switch > slider {
+    min-width: 18px; min-height: 18px; border-radius: 50%;
+    background-color: @hb_switch_knob; background-image: none;
+    border: none; margin: 2px;
+    box-shadow: 0 1px 3px alpha(black,.25);
+}
+switch:checked { background-color: @hb_blue; }
+switch.green:checked { background-color: @hb_green; }
+switch:disabled { opacity: .45; }

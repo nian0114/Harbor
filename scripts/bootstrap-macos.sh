@@ -4,7 +4,7 @@
 #   scripts/bootstrap-macos.sh            # 全部构建（幂等）
 #   scripts/bootstrap-macos.sh --force X  # 强制重建某一项
 #
-# 目录布局（${HARBOR_MACOS_SYSROOT:-$HOME/.local/harbor-macos}）：
+# 目录布局（${HARBOR_MACOS_SYSROOT:-<repo>/.cache/macos-sysroot}）：
 #   tools/      构建工具（meson+ninja venv、CMake.app、pkgconf）
 #   x86_64/     x86_64 安装前缀（静态库 + 头 + .pc）
 #   arm64/      arm64 安装前缀
@@ -14,7 +14,8 @@
 # 全部第三方包固定版本并校验 sha256；MACOSX_DEPLOYMENT_TARGET=13.0。
 set -euo pipefail
 
-SYSROOT="${HARBOR_MACOS_SYSROOT:-$HOME/.local/harbor-macos}"
+SRC="$(cd "$(dirname "$0")/.." && pwd)"
+SYSROOT="${HARBOR_MACOS_SYSROOT:-$SRC/.cache/macos-sysroot}"
 TOOLS="$SYSROOT/tools"
 WORK="$SYSROOT/work"
 ARCHES="x86_64 arm64"
@@ -141,11 +142,15 @@ NINJA_VER=1.13.2
 
 # ------------------------------------------------------------------- 工具层
 
-tools_done() { [ -x "$TOOLS/venv/bin/meson" ] && [ -x "$TOOLS/venv/bin/ninja" ]; }
+tools_done() {
+    "$TOOLS/venv/bin/meson" --version >/dev/null 2>&1 && \
+    "$TOOLS/venv/bin/ninja" --version >/dev/null 2>&1
+}
 
 build_tools() {
     tools_done && { log "tools: meson/ninja already installed"; } || {
         log "tools: python venv + meson $MESON_VER / ninja $NINJA_VER"
+        rm -rf "$TOOLS/venv"
         python3 -m venv "$TOOLS/venv"
         "$TOOLS/venv/bin/pip" install --quiet \
             "meson==$MESON_VER" "ninja==$NINJA_VER"
@@ -311,12 +316,43 @@ build_libvnc() {
         -DWITH_WEBSOCKETS=OFF -DWITH_IPv6=ON >/dev/null
     cmake --build "$src/build" -j "$JOBS" >/dev/null
     cmake --install "$src/build" >/dev/null
-    # 上游 .pc 把依赖名写成 -lz.tbd/-ljpeg.a 等非法 -l 名 → 改成可解析形式
-    sed -i '' \
+    stamp_hit libvnc
+}
+
+# 上游 .pc 把依赖名写成 -lz.tbd/-ljpeg.a 等非法 -l 名 → 改成可解析形式。
+# 与 stamp 无关：旧 sysroot 已装好也要修（同 fixup_freerdp_pcs）。
+fixup_libvnc_pcs() {
+    /usr/bin/sed -i '' \
         's|-lz\.tbd|-lz|g; s|-ljpeg\.a|-ljpeg|g; s|-lssl\.a|-lssl|g; s|-lcrypto\.a|-lcrypto|g' \
         "$PREFIX/lib/pkgconfig/libvncclient.pc" \
         "$PREFIX/lib/pkgconfig/libvncserver.pc" || true
-    stamp_hit libvnc
+}
+
+# WinPR JSON 后端用仓库内置 cJSON（core/third_party/cjson）——
+# 不下载 jansson：cmake 默认搜索会捡到 Homebrew 的 arm64 dylib，
+# 静态闭包链接必坏。装成 sysroot 静态库 + libcjson.pc 供探测。
+build_cjson() {
+    stamp_done cjson && return 0
+    log "cjson (vendored) [$ARCH]"
+    mkdir -p "$PREFIX/include/cjson" "$PREFIX/lib/pkgconfig"
+    cp "$SRC/core/third_party/cjson/cJSON.h" "$PREFIX/include/cjson/cJSON.h"
+    cp "$SRC/core/third_party/cjson/cJSON.h" "$PREFIX/include/cJSON.h"
+    clang -arch "$ARCH" -mmacosx-version-min=13.0 -O2 -fPIC -c \
+        "$SRC/core/third_party/cjson/cJSON.c" -o "$WORK/cjson-$ARCH.o"
+    ar rcs "$PREFIX/lib/libcjson.a" "$WORK/cjson-$ARCH.o"
+    cat > "$PREFIX/lib/pkgconfig/libcjson.pc" <<EOF
+prefix=$PREFIX
+exec_prefix=\${prefix}
+libdir=\${prefix}/lib
+includedir=\${prefix}/include
+
+Name: libcjson
+Description: cJSON (Harbor vendored, static)
+Version: 1.7.18
+Libs: -L\${libdir} -lcjson
+Cflags: -I\${includedir}
+EOF
+    stamp_hit cjson
 }
 
 # FreeRDP 3.32.2 静态 client（rd_rdp.c 只用 cliprdr/disp/drdynvc）。
@@ -347,6 +383,9 @@ set(CMAKE_OSX_ARCHITECTURES $ARCH CACHE STRING "" FORCE)
 EOF
     # WITH_INTERNAL_MD4/RC4：静态 OpenSSL3 没有 legacy provider →
     # 无 MD4/RC4，CredSSP/NTLM(NLA) 起不来；用 WinPR 内置实现。
+    # JSON 后端钉死 sysroot cJSON：默认探测会捡 Homebrew 的 jansson
+    # dylib（架构不符且不在静态闭包里）→ 链接缺符号。
+    PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig" \
     cmake -S "$src" -B "$src/build" \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_PREFIX="$PREFIX" \
@@ -373,6 +412,10 @@ EOF
         -DWITH_ZLIB=ON -DWITH_WEBVIEW=OFF -DWITH_CLIENT_SDL=OFF \
         -DWITH_INTERWORKING=OFF -DWITH_SHADOW=OFF \
         -DWITH_PROXY=OFF -DWITH_AAD=OFF \
+        -DWITH_CJSON_REQUIRED=ON -DWITH_JANSSON_REQUIRED=OFF \
+        -DWITH_JSONC_REQUIRED=OFF \
+        -DcJSON_LIBRARY="$PREFIX/lib/libcjson.a" \
+        -DcJSON_HEADER="$PREFIX/include" \
         -DCHANNEL_URBDRC=OFF -DCHANNEL_SERIAL=OFF \
         -DCHANNEL_PARALLEL=OFF -DCHANNEL_PRN=OFF \
         -DCHANNEL_RDPSND=OFF -DCHANNEL_AUDIN=OFF \
@@ -392,7 +435,7 @@ pc_ensure() {  # pc_ensure <pkg> <token>...
     [ -f "$pc" ] || return 0
     for t in "$@"; do
         grep -qF -- "$t" "$pc" 2>/dev/null || \
-            sed -i '' "s|^Libs\.private:.*|& $t|" "$pc"
+            /usr/bin/sed -i '' "s|^Libs\.private:.*|& $t|" "$pc"
     done
 }
 # winpr/freerdp 静态链接还需 Apple 框架/ObjC 运行时，上游 .pc 未列出：
@@ -434,13 +477,16 @@ build_one_arch() {  # 单架构全量（顺序：ssl 先于依赖它的包）
     seed_stamp jpeg     lib/libjpeg.a
     seed_stamp libvnc   lib/libvncclient.a lib/libvncserver.a
     seed_stamp freerdp  lib/libfreerdp-client3.a
+    seed_stamp cjson    lib/libcjson.a
     build_openssl
     build_sodium
     build_libssh2
     build_vterm
     build_jpeg
     build_libvnc
+    build_cjson
     build_freerdp
+    fixup_libvnc_pcs
     fixup_freerdp_pcs
     write_sdk_pcs
 }
@@ -463,12 +509,30 @@ make_universal() {
             warn "arm64 missing $lib, skipped"
         fi
     done
-    # 头与 .pc：按 x86_64 侧拷贝，prefix 改到 universal
+    # 头与 .pc：按 x86_64 侧拷贝，并把三套前缀的 .pc 都改成可重定位的 ${pcfiledir}/../..
+    # 这样后续整个仓库移动到任何目录，pkgconf 都能正常解析而无需重建 sysroot。
     cp -R "$SYSROOT/x86_64/include/." "$SYSROOT/universal/include/"
     for pc in "$SYSROOT/x86_64/lib/pkgconfig"/*.pc; do
         name=$(basename "$pc")
-        sed -e "s|$SYSROOT/x86_64|$SYSROOT/universal|g" "$pc" \
-            > "$SYSROOT/universal/lib/pkgconfig/$name"
+        cp "$pc" "$SYSROOT/universal/lib/pkgconfig/$name"
+    done
+    local d
+    for d in x86_64 arm64 universal; do
+        for pc in "$SYSROOT/$d/lib/pkgconfig"/*.pc; do
+            [ -f "$pc" ] || continue
+            /usr/bin/sed -i '' \
+                -e 's|^prefix=.*|prefix=${pcfiledir}/../..|' \
+                -e 's|^exec_prefix=/.*|exec_prefix=${prefix}|' \
+                -e 's|^libdir=/.*|libdir=${exec_prefix}/lib|' \
+                -e 's|^includedir=/.*|includedir=${prefix}/include|' \
+                -e 's|-L/[^ ]*/x86_64/lib|-L${libdir}|g' \
+                -e 's|-L/[^ ]*/arm64/lib|-L${libdir}|g' \
+                -e 's|-L/[^ ]*/universal/lib|-L${libdir}|g' \
+                -e "s|$SYSROOT/x86_64|\${prefix}|g" \
+                -e "s|$SYSROOT/arm64|\${prefix}|g" \
+                -e "s|$SYSROOT/universal|\${prefix}|g" \
+                "$pc"
+        done
     done
 }
 

@@ -109,3 +109,24 @@
 @define-color hb_od_selected  alpha(white,.14);
 @define-color hb_od_strong    alpha(white,.16);
 @define-color hb_od_line      alpha(white,.08);
+
+/* 原型补齐 token 的暗色值（与 style.css 新增 token 一一对应） */
+@define-color hb_scroll_thumb  #46536b;
+@define-color hb_scroll_hover  #5a6a85;
+@define-color hb_switch_track  #46536b;
+@define-color hb_switch_knob   #e4e9f2;
+@define-color hb_menu_hover    #2a3242;
+@define-color hb_host_hover    #2a3242;
+@define-color hb_crumb_bg      #28303f;
+@define-color hb_crumb_hover   #333d52;
+@define-color hb_file_head     #202634;
+@define-color hb_file_line     #2a3242;
+@define-color hb_file_hover    #26344f;
+@define-color hb_file_sel      #2b3a55;
+@define-color hb_field_bg      #202634;
+@define-color hb_split_line    alpha(white,.1);
+@define-color hb_xfer_grad2    #4aa3c8;
+@define-color hb_e2ee_g1       #1f3a2c;
+@define-color hb_e2ee_g2       #26344f;
+@define-color hb_e2ee_line     #2d5540;
+@define-color hb_menu_shadow   alpha(black,.5);

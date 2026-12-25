@@ -2,12 +2,14 @@
 # Harbor macOS app 构建（在 Mac 上运行）：
 #   scripts/build-macos-app.sh            # debug，native arch
 #   scripts/build-macos-app.sh --release  # release，universal（arm64+x86_64）
-# 产物：~/harbor-build/Harbor.app（ad-hoc 签名）
+# 产物：<repo>/.cache/macos-build/Harbor.app（ad-hoc 签名）
 set -euo pipefail
 
-SRC="${SRC_DIR:-$HOME/harbor}"
-BUILD="${BUILD_DIR:-$HOME/harbor-build}"
-SYSROOT="${HARBOR_MACOS_SYSROOT:-$HOME/.local/harbor-macos}"
+SCRIPT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SRC="${SRC_DIR:-$SCRIPT_ROOT}"
+BUILD="${BUILD_DIR:-$SCRIPT_ROOT/.cache/macos-build}"
+SYSROOT="${HARBOR_MACOS_SYSROOT:-$SCRIPT_ROOT/.cache/macos-sysroot}"
+export HARBOR_MACOS_SYSROOT="$SYSROOT"
 PKG="$SRC/macos"
 APP="$BUILD/Harbor.app"
 
