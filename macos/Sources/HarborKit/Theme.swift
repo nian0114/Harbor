@@ -508,10 +508,10 @@ extension Theme {
         let dyn = resolvers.object(forKey: o)?
             .object(forKey: key as NSString) as? () -> CGColor?
         guard let l = o as? CALayer else { return }
-        let c = dyn?() ?? tok.map { Theme.c($0).color.cgColor }
+        let layerColor = dyn?() ?? tok.map { Theme.c($0).color.cgColor }
         switch key {
-        case "bg":     l.backgroundColor = c
-        case "border": l.borderColor = c
+        case "bg":     l.backgroundColor = layerColor
+        case "border": l.borderColor = layerColor
         default:       break
         }
     }

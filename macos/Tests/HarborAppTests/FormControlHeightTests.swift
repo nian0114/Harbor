@@ -4,6 +4,22 @@ import XCTest
 @testable import Harbor
 
 final class FormControlHeightTests: XCTestCase {
+    func testButtonTintAndLayerBorderResolveIndependentTokensOnThemeChange() {
+        let oldSkin = Theme.appThemeID, oldMode = Theme.mode
+        defer { Theme.appThemeID = oldSkin; Theme.mode = oldMode; Theme.reapply() }
+        let button = NSButton()
+        let border = CALayer()
+        button.hbContentTint = "text"
+        border.hbBorder = "line"
+        for skin in AppTheme.all {
+            Theme.appThemeID = skin.id
+            Theme.mode = skin.isDark ? .dark : .light
+            Theme.reapply()
+            XCTAssertEqual(button.contentTintColor, skin.color("text").color)
+            XCTAssertEqual(border.borderColor, skin.color("line").color.cgColor)
+        }
+    }
+
     func testRetainedNativeSelectFollowsSkinTextWithoutReplacingItsMenuOrSelection() throws {
         let oldSkin = Theme.appThemeID, oldMode = Theme.mode
         defer { Theme.appThemeID = oldSkin; Theme.mode = oldMode; Theme.reapply() }
