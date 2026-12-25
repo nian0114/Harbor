@@ -53,7 +53,9 @@ final class ModalTitleTypographyTests: XCTestCase {
             var minX = 140, minY = height, maxX = -1, maxY = -1
             for y in 0..<height { for x in 0..<140 {
                 let c = try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
-                if (c.redComponent+c.greenComponent+c.blueComponent)/3 < 140/255 {
+                // Keep the baseline golden stable across macOS font rasterizers:
+                // macOS 26 leaves the last antialias row slightly lighter.
+                if (c.redComponent+c.greenComponent+c.blueComponent)/3 < 160/255 {
                     minX = min(minX, x); minY = min(minY, y); maxX = max(maxX, x); maxY = max(maxY, y)
                 }
             } }
