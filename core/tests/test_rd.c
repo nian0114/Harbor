@@ -796,7 +796,47 @@ static void t_vnc_handshake_timeout(void)
     if (rd) {
         CHECK(rd_wait(rd, &w, p_err, 3000));
         CHECK_EQ_INT(w.err_code, HB_RD_ERR_TIMEOUT);
+        CHECK(now_ms() - t0 >= 900);
         CHECK(now_ms() - t0 < 3000);
+        hb_rd_free(rd);
+    }
+
+    struct pollfd pending = { .fd = ls, .events = POLLIN };
+    if (poll(&pending, 1, 100) > 0) {
+        int peer = accept(ls, NULL, NULL);
+        CHECK(peer >= 0);
+        if (peer >= 0)
+            close(peer);
+        CHECK_EQ_INT(poll(&pending, 1, 100), 0);
+    } else {
+        CHECK(0);
+    }
+
+    /* Simulate a prompt after half the budget has already been spent. */
+    rd = hb_rd_new(&o);
+    CHECK(rd != NULL);
+    if (rd) {
+        rdw_init(&w);
+        usleep(550000);
+        hb__rd_conn_guard_pause(rd);
+        usleep(700000);
+        CHECK(!hb__rd_conn_timed_out(rd));
+        t0 = now_ms();
+        hb__rd_conn_guard_resume(rd);
+        CHECK(rd_wait(rd, &w, p_err, 2000));
+        CHECK_EQ_INT(w.err_code, HB_RD_ERR_TIMEOUT);
+        CHECK(now_ms() - t0 < 850);
+        hb_rd_free(rd);
+    }
+
+    o.connect_timeout_s = 15;
+    rd = hb_rd_new(&o);
+    CHECK(rd != NULL);
+    if (rd) {
+        rdw_init(&w);
+        hb_rd_close(rd);
+        CHECK(rd_wait(rd, &w, p_exit, 1500));
+        CHECK_EQ_INT(w.err_code, HB_RD_ERR_CANCELLED);
         hb_rd_free(rd);
     }
     close(ls);
