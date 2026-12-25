@@ -50,6 +50,9 @@ final class HostFormLayoutTests: XCTestCase {
         defer { sheet.close(); parent.close() }
         let form = HostForm(frame: sheet.contentView!.bounds); sheet.contentView = form
         form.initialField.stringValue = "retain.example"
+        // Validate the draft before measuring so a coalesced vault change from
+        // an earlier test cannot clear a stale address error mid-measurement.
+        form.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: form.initialField))
         form.onContentResize = { [weak sheet] in DispatchQueue.main.async { [weak sheet] in sheet?.refit() } }
         sheet.fitToParent(parent) { width in form.preferredHeight(width: width) }
         let collapsed = sheet.frame.height, address = form.initialField
