@@ -883,9 +883,10 @@ static int wait_for(hb_share_owner *o, relay *r, hb_session *s,
             return 1;
         usleep(5000);
         el += 5;
-        if (hb_share_owner_next_ms(o) >= 0 &&
-            hb_share_owner_next_ms(o) <= hb_now_ms())
-            hb_share_owner_tick(o);
+        /* The engine compares its injected monotonic clock internally. Poll
+         * tick directly so wall-clock scheduling in this test cannot miss a
+         * deadline at the realtime/monotonic conversion boundary. */
+        hb_share_owner_tick(o);
     }
     return 0;
 }
@@ -1144,12 +1145,13 @@ static void t_e2e(void)
     /* 强制丢一个 DELTA → member 断档 → SNAP_REQ → 重同步 */
     r.drop_delta = 1;
     r.drop_to_id = mid;
-    hb_share_peer_input(m, "echo GAPMARKER\n", strlen("echo GAPMARKER\n"));
+    const char *gap_command = "printf 'GAPMARKER'; sleep 0.1; printf 'TAILMARKER\n'\n";
+    hb_share_peer_input(m, gap_command, strlen(gap_command));
     {
         hb_vt *ov = hb_session_vt(sess);
         struct { hb_share_peer *p; hb_vt *ov; } cm = { m, ov };
         hc.v = ov;
-        hc.s = "GAPMARKER";
+        hc.s = "TAILMARKER";
         CHECK(wait_for(o, &r, sess, has_str, &hc, 8000));
         /* member 屏幕最终因 SNAP_REQ → SNAPSHOT 重同步；
          * 新快照也搬运 scrollback → 用完整 vt_equal 核对 */
