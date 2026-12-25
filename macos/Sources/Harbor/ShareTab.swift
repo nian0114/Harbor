@@ -271,6 +271,30 @@ final class ShareTab: TermTab {
 }
 
 /// Keep the owner's grid intact and expose every cell in a smaller window.
+private final class ShareTerminalCanvas: NSView {
+    let terminal: TerminalView
+    override var isFlipped: Bool { true }
+
+    init(terminal: TerminalView) {
+        self.terminal = terminal
+        super.init(frame: .zero)
+        addSubview(terminal)
+        NotificationCenter.default.addObserver(self, selector: #selector(refreshMargins),
+                                               name: TerminalView.nTheme, object: terminal)
+    }
+    required init?(coder: NSCoder) { nil }
+    @objc private func refreshMargins() { needsDisplay = true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        // Leave translucent terminal pixels to the renderer.
+        let margins = NSBezierPath(rect: bounds)
+        margins.append(NSBezierPath(rect: terminal.frame))
+        margins.windingRule = .evenOdd
+        terminal.terminalBackground.color.setFill()
+        margins.fill()
+    }
+}
+
 final class ShareTerminalViewport:NSScrollView {
     let terminal:TerminalView
     var terminalSize = NSSize(width:640,height:400) { didSet { needsLayout = true } }
@@ -280,7 +304,7 @@ final class ShareTerminalViewport:NSScrollView {
         super.init(frame:.zero)
         drawsBackground = false; hasHorizontalScroller = true; hasVerticalScroller = true
         autohidesScrollers = true
-        documentView = FlippedView(); documentView?.addSubview(terminal)
+        documentView = ShareTerminalCanvas(terminal:terminal)
         setAccessibilityIdentifier("share-terminal-viewport")
     }
     required init?(coder:NSCoder) { nil }
@@ -288,7 +312,11 @@ final class ShareTerminalViewport:NSScrollView {
         super.layout()
         let size = NSSize(width:max(contentSize.width,terminalSize.width),height:max(contentSize.height,terminalSize.height))
         documentView?.setFrameSize(size)
-        terminal.frame = NSRect(x:(size.width-terminalSize.width)/2,y:(size.height-terminalSize.height)/2,
+        let frame = NSRect(x:(size.width-terminalSize.width)/2,y:(size.height-terminalSize.height)/2,
             width:terminalSize.width,height:terminalSize.height)
+        if terminal.frame != frame {
+            terminal.frame = frame
+            documentView?.needsDisplay = true
+        }
     }
 }
