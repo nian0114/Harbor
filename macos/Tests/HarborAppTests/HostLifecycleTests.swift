@@ -322,7 +322,7 @@ final class HostLifecycleTests: AppControllerTestCase {
             let store = HostStore(); store.reload()
             XCTAssertEqual(store.hosts.filter { [a, b, c].contains($0.id) }.map(\.id), [c, a, b])
             let card = try XCTUnwrap(all(window.contentView!).compactMap { $0 as? SftpToast }.first)
-            XCTAssertTrue(toastText(card).contains("保存主机顺序失败"))
+            XCTAssertTrue(toastText(card).contains(L("保存主机顺序失败")))
             XCTAssertNil(card.actionButton)
 
             sql("DROP TRIGGER deny_reorder_ui")
@@ -363,7 +363,7 @@ final class HostLifecycleTests: AppControllerTestCase {
             XCTAssertEqual(hb_obj_get_str(failedHost, "group").str, "")
             XCTAssertEqual(page.previewHostIDs, [host])
             let failed = try XCTUnwrap(all(window.contentView!).compactMap { $0 as? SftpToast }.first)
-            XCTAssertTrue(toastText(failed).contains("移动主机失败"))
+            XCTAssertTrue(toastText(failed).contains(L("移动主机失败")))
             XCTAssertNil(failed.actionButton)
 
             sql("DROP TRIGGER deny_group_ui")
@@ -391,7 +391,7 @@ final class HostLifecycleTests: AppControllerTestCase {
         XCTAssertEqual(hosts.previewHostIDs, [target])
         XCTAssertTrue(window.tabs.contains { $0 === tab })
         let card = try XCTUnwrap(all(window.contentView!).compactMap { $0 as? SftpToast }.first)
-        XCTAssertTrue(toastText(card).contains("删除失败，数据未更改"))
+        XCTAssertTrue(toastText(card).contains(L("删除失败，数据未更改")))
         XCTAssertNil(card.actionButton)
 
         sql("DROP TRIGGER deny_host_del")
@@ -440,7 +440,7 @@ final class HostLifecycleTests: AppControllerTestCase {
         XCTAssertEqual(card.host?.name, prefix + "New")
         XCTAssertTrue(all(card).compactMap { ($0 as? NSTextField)?.stringValue }.contains(prefix + "New"))
         let saveToast = try XCTUnwrap(all(window.contentView!).compactMap { $0 as? SftpToast }.first)
-        XCTAssertTrue(toastText(saveToast).contains("主机已更新"))
+        XCTAssertTrue(toastText(saveToast).contains(L("主机已更新")))
         XCTAssertNil(saveToast.actionButton)
 
         hosts.devMode(list: true); spin(0.05)
@@ -487,7 +487,7 @@ final class HostLifecycleTests: AppControllerTestCase {
         let stored = try XCTUnwrap(hosts.store.hosts.first { $0.id == id })
         XCTAssertEqual(stored.name, prefix + "Old")
         let failure = all(window.contentView!).compactMap { $0 as? SftpToast }.first
-        XCTAssertTrue(failure.map { toastText($0).contains("保存主机失败") } ?? false)
+        XCTAssertTrue(failure.map { toastText($0).contains(L("保存主机失败")) } ?? false)
 
         sql("DROP TRIGGER deny_host_edit")
         save.performClick(nil)
@@ -564,7 +564,7 @@ final class HostLifecycleTests: AppControllerTestCase {
         XCTAssertEqual(restored.jumps, [jump])
         XCTAssertTrue(hosts.previewHostIDs.contains(restored.id))
         let toast = try XCTUnwrap(all(window.contentView!).compactMap { $0 as? SftpToast }.first)
-        XCTAssertTrue(toastText(toast).contains("已导入"))
+        XCTAssertTrue(toastText(toast).contains(L("已导入")))
     }
 
     private func knownIDs() -> Set<String> {
