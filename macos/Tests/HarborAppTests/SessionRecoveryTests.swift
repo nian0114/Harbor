@@ -5,6 +5,32 @@ import XCTest
 @testable import Harbor
 
 final class SessionRecoveryTests: AppControllerTestCase {
+    func testPendingSessionsBarMatchesTerminalControls() throws {
+        let window = MainWindow(startServices:false)
+        defer { window.close() }
+        var clicks = 0
+        let bar = PendingSessionsBar(message:"17 sessions pending", count:17) { clicks += 1 }
+        for width:CGFloat in [640,2560] {
+            window.setContentSize(NSSize(width:width,height:640))
+            let original = window.content.frame
+            window.setRecoveryBanner(bar)
+            bar.layoutSubtreeIfNeeded()
+            let row = try XCTUnwrap(bar.subviews.compactMap { $0 as? NSStackView }.first)
+            let button = try XCTUnwrap(row.arrangedSubviews.last as? TBtn)
+            let label = try XCTUnwrap(row.arrangedSubviews.compactMap { $0 as? NSTextField }.first)
+            XCTAssertEqual(label.font?.pointSize,12)
+            XCTAssertEqual(button.contentFont.pointSize,12)
+            XCTAssertTrue(button.titleText.hasSuffix("(17)"))
+            XCTAssertEqual(row.frame.minX,14)
+            XCTAssertEqual(row.frame.maxX,bar.bounds.width-14)
+            XCTAssertEqual(bar.frame.height,button.frame.height+13)
+            XCTAssertEqual(window.content.frame.maxY,bar.frame.minY)
+            button.performClick(nil)
+            window.setRecoveryBanner(nil)
+            XCTAssertEqual(window.content.frame,original)
+        }
+        XCTAssertEqual(clicks,2)
+    }
     private var previousDelegate: NSApplicationDelegate?
     private var settings: OpaquePointer?
     private var app: App!

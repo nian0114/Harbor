@@ -187,18 +187,11 @@ final class SessionRecoveryCoordinator {
         guard pendingTabCount > 0,let window = app.mainWindows.first else {
             for (window,leaves) in waiting where !leaves.isEmpty {
                 let message = leaves.count == 1 ? L("1 个恢复会话待连接") : String(format:L("%d 个恢复会话待连接"),leaves.count)
-                let text=vWrappedLabel(message,font:.systemFont(ofSize:12),token:"text")
-                let connect=HBtn(L("全部连接"),style:.primary); connect.constrainToContent()
-                connect.setAccessibilityIdentifier("session-restore-connect-all"); connect.toolTip=L("仅自动连接无需交互认证的会话，其他会话请单独连接或启动。")
-                connect.onTap={ [weak self,weak window] in
+                let banner = PendingSessionsBar(message:message, count:leaves.count) { [weak self,weak window] in
                     guard let window else { return }
                     if SessionRestoration.connectAllWithoutInteraction(in:window) == 0 { terminalInputFeedback(L("其他会话需要单独认证或启动"),in:window.content) }
                     self?.updateBanner()
                 }
-                let row=NSStackView(views:[text,NSView(),connect]); row.spacing=10; row.alignment = .centerY
-                let banner=NSView(); banner.wantsLayer=true; banner.layer?.hbBg="content"; banner.setAccessibilityIdentifier("session-restore-status")
-                row.translatesAutoresizingMaskIntoConstraints=false; banner.addSubview(row)
-                NSLayoutConstraint.activate([row.leadingAnchor.constraint(equalTo:banner.leadingAnchor,constant:14),row.trailingAnchor.constraint(equalTo:banner.trailingAnchor,constant:-14),row.centerYAnchor.constraint(equalTo:banner.centerYAnchor)])
                 window.setRecoveryBanner(banner)
             }
             return
@@ -221,4 +214,53 @@ final class SessionRecoveryCoordinator {
             row.centerYAnchor.constraint(equalTo:banner.centerYAnchor)])
         window.setRecoveryBanner(banner)
     }
+}
+
+final class PendingSessionsBar: NSView {
+    private let connect: TBtn
+    private let onConnect: () -> Void
+    override var intrinsicContentSize: NSSize {
+        NSSize(width:NSView.noIntrinsicMetric, height:connect.intrinsicContentSize.height + 13)
+    }
+
+    init(message:String, count:Int, onConnect:@escaping () -> Void) {
+        self.onConnect = onConnect
+        connect = TBtn(L("全部连接") + " (\(count))")
+        super.init(frame:.zero)
+        setAccessibilityIdentifier("session-restore-status")
+        wantsLayer = true
+        layer?.backgroundColor = Theme.RGBA(0x131c2b).color.blended(withFraction:0.16, of:Theme.blue.color)?.cgColor
+        let line = NSView()
+        line.wantsLayer = true
+        line.layer?.backgroundColor = Theme.RGBA(0x1f2e45).color.blended(withFraction:0.36, of:Theme.blue.color)?.cgColor
+        let ink = Theme.RGBA(0xcfe4ff).color
+        let clock = NSImageView(image:hbIcon("clock", size:14, tint:ink))
+        let label = NSTextField(labelWithString:message)
+        label.font = connect.contentFont
+        label.textColor = ink
+        label.lineBreakMode = .byTruncatingTail
+        label.setContentCompressionResistancePriority(.defaultLow, for:.horizontal)
+        connect.setAccessibilityIdentifier("session-restore-connect-all")
+        connect.toolTip = L("仅自动连接无需交互认证的会话，其他会话请单独连接或启动。")
+        connect.target = self
+        connect.action = #selector(connectAll)
+        let row = NSStackView(views:[clock,label,NSView(),connect])
+        row.spacing = 8
+        row.alignment = .centerY
+        for child in [row,line] {
+            child.translatesAutoresizingMaskIntoConstraints = false
+            addSubview(child)
+        }
+        NSLayoutConstraint.activate([
+            row.leadingAnchor.constraint(equalTo:leadingAnchor,constant:14),
+            row.trailingAnchor.constraint(equalTo:trailingAnchor,constant:-14),
+            row.centerYAnchor.constraint(equalTo:centerYAnchor,constant:-0.5),
+            line.leadingAnchor.constraint(equalTo:leadingAnchor),
+            line.trailingAnchor.constraint(equalTo:trailingAnchor),
+            line.bottomAnchor.constraint(equalTo:bottomAnchor),
+            line.heightAnchor.constraint(equalToConstant:1)
+        ])
+    }
+    required init?(coder:NSCoder) { nil }
+    @objc private func connectAll() { onConnect() }
 }

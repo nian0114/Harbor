@@ -989,9 +989,10 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         }
         isRemoteImmersed = desktop != nil
         windowChrome.isHidden = isRemoteImmersed
-        let frame = NSRect(x:0,y:0,width:body.bounds.width,height:max(0,body.bounds.height-(isRemoteImmersed ? 0 : 52)-(recoveryBanner == nil ? 0 : 64)))
+        let bannerHeight = recoveryBanner.map { $0.intrinsicContentSize.height > 0 ? $0.intrinsicContentSize.height : 64 } ?? 0
+        let frame = NSRect(x:0,y:0,width:body.bounds.width,height:max(0,body.bounds.height-(isRemoteImmersed ? 0 : 52)-bannerHeight))
         if content.frame != frame { content.frame = frame }
-        if let recoveryBanner { recoveryBanner.frame = NSRect(x:0,y:frame.maxY,width:body.bounds.width,height:64) }
+        if let recoveryBanner { recoveryBanner.frame = NSRect(x:0,y:frame.maxY,width:body.bounds.width,height:bannerHeight) }
         alignTrafficLights()
     }
     func windowDidMove(_ n:Notification) { SessionLayoutEvents.changed() }
