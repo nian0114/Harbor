@@ -4,6 +4,50 @@ import XCTest
 @testable import Harbor
 
 final class QuickConnectFormsTests: XCTestCase {
+    func testQuickProtocolsOnBothPages() throws {
+        let hosts = HostsPage(frame:NSRect(x:0,y:0,width:1000,height:700))
+        let search = try XCTUnwrap(all(hosts).first { $0.accessibilityIdentifier()=="hosts-search" } as? NSTextField)
+        let page = NewTabPage()
+        var results:[HostConnectIntent] = []
+        hosts.onQuick = { results.append(.quick($0)) }
+        hosts.onDesktopQuick = { results.append(.desktop($0)) }
+        page.onConnect = { results.append($0) }
+        func both(_ raw:String) {
+            results.removeAll()
+            hosts.devSearch(raw); submit(search)
+            page.search.stringValue = raw; page.reload(); submit(page.search)
+        }
+        both("ssh root@10.10.10.10 -p 61234")
+        XCTAssertEqual(results,Array(repeating:.quick("root@10.10.10.10:61234"),count:2))
+        for (raw,scheme,user,port,password) in [
+            ("rdp://aaa:vvv@1.1.1.1","rdp","aaa",3389,"vvv"),
+            ("rdp://1.1.1.1","rdp","",3389,""),
+            ("rdp://aaa@1.1.1.1:3389","rdp","aaa",3389,""),
+            ("vnc://1.1.1.1","vnc","",5900,""),
+            ("vnc://aaa:vv%40v@1.1.1.1:5901","vnc","aaa",5901,"vv@v")
+        ] {
+            both(raw)
+            XCTAssertEqual(results.count,2)
+            XCTAssertEqual(search.stringValue,"")
+            XCTAssertEqual(page.search.stringValue,"")
+            for result in results {
+                guard case .desktop(let target) = result else { return XCTFail() }
+                XCTAssertEqual(target.user,user)
+                XCTAssertEqual(target.password ?? "",password)
+                XCTAssertEqual(target.port,port)
+                XCTAssertEqual(target.description,"\(scheme.uppercased()) 1.1.1.1:\(port)")
+                let tab = DesktopTab(hostId:"",title:target.description,quick:target)
+                defer { tab.kill() }
+                XCTAssertEqual(tab.onboarding?.host.address,"1.1.1.1")
+                XCTAssertEqual(tab.onboarding?.host.proto,scheme)
+                XCTAssertNil(tab.layoutForRestoration())
+            }
+        }
+        for invalid in ["ssh user@host -p 0","ssh host:22 -p 23","ssh host -p 2222 command",
+                        "rdp://","vnc://host:65536","rdp://host:0","vnc://host/path","rdp://host:bad"] {
+            XCTAssertNil(HostConnectIntent.resolve(invalid,hosts:[]))
+        }
+    }
     func testHostsSearchCommandEditing() throws {
         let window = MainWindow(startServices:false)
         defer { window.close() }
@@ -87,6 +131,8 @@ final class QuickConnectFormsTests: XCTestCase {
         let hosts = HostsPage(frame:NSRect(x:0,y:0,width:1200,height:800)),new = NewTabPage()
         let search = try XCTUnwrap(all(hosts).first { $0.accessibilityIdentifier()=="hosts-search" } as? NSTextField)
         XCTAssertEqual(search.placeholderAttributedString?.string,new.search.placeholderAttributedString?.string)
-        XCTAssertTrue(search.placeholderAttributedString?.string.contains("user@host[:port] / ssh user@host[:port]")==true)
+        for example in ["user@host[:port]", "ssh user@host -p", "rdp://", "vnc://"] {
+            XCTAssertTrue(search.placeholderAttributedString?.string.contains(example)==true)
+        }
     }
 }

@@ -162,6 +162,9 @@ final class VaultTab: TermTab {
             p.onQuick = { [weak self] s in
                 self?.onSSH?(nil, s, s)
             }
+            p.onDesktopQuick = { [weak self] target in
+                (self?.view.window as? MainWindow)?.openQuickDesktop(target)
+            }
             p.onSftp = { [weak self] id in
                 (self?.view.window as? MainWindow)?.openSftp(hostId: id)
             }

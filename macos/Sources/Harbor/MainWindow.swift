@@ -188,6 +188,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
                 guard let host = store.hosts.first(where: { $0.id == id }) else { return }
                 self.openSSH(hostId: id, quickTarget: nil, title: host.label)
             case .quick(let target): self.openSSH(hostId: nil, quickTarget: target, title: target)
+            case .desktop(let target): self.openQuickDesktop(target)
             }
         }
     }
@@ -520,6 +521,13 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         installSessionTab(leaf)
         applySettings()
         leaf.startSession()     // view 已入 content、尺寸定稿
+    }
+
+    func openQuickDesktop(_ target:DesktopQuickTarget) {
+        let leaf = DesktopTab(hostId:"", title:target.description, quick:target)
+        installSessionTab(leaf)
+        applySettings()
+        leaf.startSession()
     }
 
     func openSSH(hostId: String?, quickTarget: String?, title: String) {

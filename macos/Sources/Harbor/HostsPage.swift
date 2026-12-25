@@ -537,6 +537,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
 
     var onConnect: ((HostRec) -> Void)?
     var onQuick: ((String) -> Void)?
+    var onDesktopQuick: ((DesktopQuickTarget) -> Void)?
     var onSftp: ((String) -> Void)?
 
     private let quickBar = ModalFieldBox()
@@ -802,7 +803,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         search.focusRingType = .none
         search.font = .systemFont(ofSize: 13.5)
         search.hbText = "text"
-        search.placeholderAttributedString = NSAttributedString(string: L("搜索主机，或输入 user@host[:port] / ssh user@host[:port]"),attributes: [.foregroundColor:Theme.dyn("text3"),.font:NSFont.systemFont(ofSize: 13.5)])
+        search.placeholderAttributedString = NSAttributedString(string: L("搜索主机，或输入 user@host[:port] / ssh user@host -p 端口 / rdp:// / vnc://"),attributes: [.foregroundColor:Theme.dyn("text3"),.font:NSFont.systemFont(ofSize: 13.5)])
         layoutSingleLineField(search, in: NSRect(x: 38, y: 0, width: qw - 38 - 142, height: quickBar.bounds.height))
         search.delegate = self
         search.cell?.sendsActionOnEndEditing = false
@@ -1261,7 +1262,7 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
         // fall back to a stale drawer/row selection.
         guard let intent = HostConnectIntent.resolve(search.stringValue,
                     hosts: store.hosts, visible: filtered, selectedID: selHost()?.id) else {
-            OperationFeedback.info(L("格式：user@host[:port] 或 ssh user@host[:port]"), in: self)
+            OperationFeedback.info(L("格式：user@host[:port]、ssh user@host -p 端口、rdp://host 或 vnc://host"), in: self)
             return
         }
         switch intent {
@@ -1273,6 +1274,10 @@ final class HostsPage: NSView, NSTableViewDataSource, NSTableViewDelegate,
             guard let onQuick else { return }
             query = ""; search.stringValue = ""; refilter()
             onQuick(target)
+        case .desktop(let target):
+            guard let onDesktopQuick else { return }
+            query = ""; search.stringValue = ""; refilter()
+            onDesktopQuick(target)
         }
     }
     @objc private func serialInfo() {

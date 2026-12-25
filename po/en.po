@@ -7074,11 +7074,11 @@ msgstr "Session monitoring"
 msgid "共享 Console"
 msgstr "Share console"
 
-msgid "搜索主机，或输入 user@host[:port] / ssh user@host[:port]"
-msgstr "Find a host, or enter user@host[:port] / ssh user@host[:port]"
+msgid "搜索主机，或输入 user@host[:port] / ssh user@host -p 端口 / rdp:// / vnc://"
+msgstr "Search hosts or enter user@host[:port] / ssh user@host -p port / rdp:// / vnc://"
 
-msgid "格式：user@host[:port] 或 ssh user@host[:port]"
-msgstr "Format: user@host[:port] or ssh user@host[:port]"
+msgid "格式：user@host[:port]、ssh user@host -p 端口、rdp://host 或 vnc://host"
+msgstr "Format: user@host[:port], ssh user@host -p port, rdp://host or vnc://host"
 
 msgid "系统默认（等宽）"
 msgstr "System Default (Monospaced)"
