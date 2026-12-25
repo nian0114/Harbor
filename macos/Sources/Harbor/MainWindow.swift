@@ -1010,6 +1010,11 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         onRestoredFullScreen = nil
         completion?()
     }
+    func window(_ window: NSWindow, willUseFullScreenPresentationOptions proposedOptions: NSApplication.PresentationOptions) -> NSApplication.PresentationOptions {
+        // The empty unified toolbar positions the traffic lights in windowed mode.
+        // In full screen its opaque background would cover the custom tab strip.
+        proposedOptions.union([.autoHideToolbar, .autoHideMenuBar])
+    }
     func windowWillEnterFullScreen(_ n: Notification) { frameBeforeFullScreen = frame }
     func windowDidEnterFullScreen(_ n: Notification) {
         enteredFullScreen = true
