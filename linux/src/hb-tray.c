@@ -4,6 +4,7 @@
  * 重新出现→自动再注册。menu 事件经 HbTrayHooks 回调给 application。 */
 
 #include "hb-tray.h"
+#include <harbor/client_policy.h>
 #include <gio/gio.h>
 #include <string.h>
 #include <glib/gi18n.h>
@@ -93,6 +94,10 @@ static const char *MENU_XML =
 enum { M_SHOW = 1, M_COUNT = 2, M_DISCONN = 3, M_SEP = 4, M_QUIT = 5 };
 
 struct _HbTray {
+    grefcount refs;
+    gboolean disposed;
+    guint poll_src;
+    hb_client_request registration;
     HbTrayHooks  hooks;
     GDBusConnection *bus;
     GDBusNodeInfo   *sni_info, *menu_info;
@@ -490,18 +495,36 @@ static GVariant *sni_prop_get(GDBusConnection *c, const gchar *sender,
 
 /* ------------------------- watcher registration ------------------------- */
 
+/* D-Bus replies may outlive an unexported tray or its watcher. */
+static HbTray *tray_ref(HbTray *t)
+{
+    g_ref_count_inc(&t->refs);
+    return t;
+}
+
+static void tray_unref(gpointer data)
+{
+    HbTray *t = data;
+    if (g_ref_count_dec(&t->refs)) g_free(t);
+}
+
+typedef struct { HbTray *tray; uint64_t ticket; } Registration;
 static void register_done(GObject *src, GAsyncResult *res, gpointer ud);
 
 static void tray_register(HbTray *t)
 {
-    if (!t->bus || t->registered)
+    uint64_t ticket;
+    if (!t->bus || !t->sni_reg || t->registered ||
+        hb_request_begin(&t->registration, &ticket) != HB_OK)
         return;
+    Registration *call = g_new(Registration, 1);
+    *call = (Registration){tray_ref(t), ticket};
     g_dbus_connection_call(t->bus, WATCHER, WATCHER_OBJ, WATCHER,
         "RegisterStatusNotifierItem",
         g_variant_new("(s)",
             g_dbus_connection_get_unique_name(t->bus)),
         NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL,
-        register_done, t);
+        register_done, call);
 }
 
 static gboolean register_retry(gpointer ud)
@@ -519,11 +542,15 @@ static gboolean register_retry(gpointer ud)
 
 static void register_done(GObject *src, GAsyncResult *res, gpointer ud)
 {
-    HbTray *t = ud;
+    g_autofree Registration *call = ud;
+    HbTray *t = call->tray;
     GError *err = NULL;
     GVariant *r = g_dbus_connection_call_finish(G_DBUS_CONNECTION(src),
                                                 res, &err);
-    if (r) {
+    if (hb_request_finish(&t->registration, call->ticket, r ? HB_OK : HB_ERR_IO) == HB_ERR_CANCELLED) {
+        g_clear_pointer(&r, g_variant_unref);
+        g_clear_error(&err);
+    } else if (r) {
         t->registered = TRUE;
         t->register_tries = 0;
         t->online = t->hooks.count_online ?
@@ -542,6 +569,7 @@ static void register_done(GObject *src, GAsyncResult *res, gpointer ud)
             t->register_src =
                 g_timeout_add(300, register_retry, t);
     }
+    tray_unref(t);
 }
 
 static void watcher_cb(GDBusConnection *c, const gchar *sender,
@@ -553,26 +581,23 @@ static void watcher_cb(GDBusConnection *c, const gchar *sender,
     const char *name, *oldw, *neww;
     (void)c; (void)sender; (void)op; (void)iface; (void)params;
 
-    if (g_strcmp0(sig, "NameOwnerChanged") != 0)
+    if (t->disposed || g_strcmp0(sig, "NameOwnerChanged") != 0)
         return;
     g_variant_get(params, "(&s&s&s)", &name, &oldw, &neww);
     if (g_strcmp0(name, WATCHER) != 0)
         return;
 
-    if (*neww && !t->watcher_up) {
+    if (*oldw) {
+        hb_request_cancel(&t->registration);
+        t->registered = FALSE;
+        t->watcher_up = FALSE;
+        g_clear_handle_id(&t->register_src, g_source_remove);
+        if (t->watcher_cb) t->watcher_cb(FALSE, t->watcher_ud);
+    }
+    if (*neww && !t->disposed) {
         t->watcher_up = TRUE;
         t->register_tries = 0;
         tray_register(t);
-    } else if (!*neww && t->watcher_up) {
-        gboolean had = t->registered;
-        t->watcher_up = FALSE;
-        t->registered = FALSE;
-        if (t->register_src) {
-            g_source_remove(t->register_src);
-            t->register_src = 0;
-        }
-        if (had && t->watcher_cb)
-            t->watcher_cb(FALSE, t->watcher_ud);
     }
 }
 
@@ -588,7 +613,15 @@ static void bus_ready(GObject *src, GAsyncResult *res, gpointer ud)
     static const GDBusInterfaceVTable menu_vt = {
         menu_call, menu_prop_get, NULL, {0} };
 
-    t->bus = g_bus_get_finish(res, &err);
+    GDBusConnection *bus = g_bus_get_finish(res, &err);
+    if (t->disposed) {
+        g_clear_object(&bus);
+        g_clear_error(&err);
+        tray_unref(t);
+        return;
+    }
+    tray_unref(t); /* owner still holds the tray */
+    t->bus = bus;
     if (!t->bus) {
         g_printerr("harbor: tray: no session bus: %s\n", err->message);
         g_error_free(err);
@@ -610,7 +643,7 @@ static void bus_ready(GObject *src, GAsyncResult *res, gpointer ud)
     t->watch_id = g_dbus_connection_signal_subscribe(t->bus,
         "org.freedesktop.DBus", "org.freedesktop.DBus",
         "NameOwnerChanged", "/org/freedesktop/DBus", WATCHER,
-        G_DBUS_SIGNAL_FLAGS_NONE, watcher_cb, t, NULL);
+        G_DBUS_SIGNAL_FLAGS_NONE, watcher_cb, tray_ref(t), tray_unref);
     /* 若 watcher 已在，立刻注册一次 */
     if (g_dbus_connection_get_unique_name(t->bus)) {
         GVariant *r;
@@ -636,6 +669,7 @@ static void name_acquired(GDBusConnection *c, const gchar *name,
 {
     HbTray *t = ud;
     (void)c;
+    if (t->disposed) return;
     g_free(t->bus_name);
     t->bus_name = g_strdup(name);
 }
@@ -651,6 +685,7 @@ HbTray *hb_tray_new(const HbTrayHooks *hooks)
     HbTray *t = g_new0(HbTray, 1);
     GError *err = NULL;
 
+    g_ref_count_init(&t->refs);
     t->hooks = *hooks;
     t->icon_theme_path = find_icon_theme_path();
     t->sni_info = g_dbus_node_info_new_for_xml(SNI_XML, &err);
@@ -666,12 +701,12 @@ HbTray *hb_tray_new(const HbTrayHooks *hooks)
                                    (int)getpid());
         t->name_own = g_bus_own_name(G_BUS_TYPE_SESSION, nm,
             G_BUS_NAME_OWNER_FLAGS_NONE, NULL, name_acquired, NULL,
-            t, NULL);
+            tray_ref(t), tray_unref);
         g_free(nm);
     }
-    g_bus_get(G_BUS_TYPE_SESSION, NULL, bus_ready, t);
+    g_bus_get(G_BUS_TYPE_SESSION, NULL, bus_ready, tray_ref(t));
     /* 安全网：转发启停/SFTP 断连等不经过 tab dot 的变化，2s 兜底刷新 */
-    g_timeout_add_seconds(2, poll_sessions, t);
+    t->poll_src = g_timeout_add_seconds(2, poll_sessions, t);
     return t;
 }
 
@@ -679,8 +714,10 @@ void hb_tray_free(HbTray *t)
 {
     if (!t)
         return;
-    if (t->register_src)
-        g_source_remove(t->register_src);
+    t->disposed = TRUE;
+    hb_request_cancel(&t->registration);
+    g_clear_handle_id(&t->poll_src, g_source_remove);
+    g_clear_handle_id(&t->register_src, g_source_remove);
     if (t->bus) {
         if (t->watch_id)
             g_dbus_connection_signal_unsubscribe(t->bus, t->watch_id);
@@ -698,7 +735,7 @@ void hb_tray_free(HbTray *t)
         g_dbus_node_info_unref(t->menu_info);
     g_free(t->bus_name);
     g_free(t->icon_theme_path);
-    g_free(t);
+    tray_unref(t);
 }
 
 gboolean hb_tray_available(HbTray *t)
