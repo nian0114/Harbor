@@ -9,8 +9,9 @@
 # 然后:  source scripts/env.sh
 set -euo pipefail
 
-SYSROOT="${HARBOR_SYSROOT:-$HOME/.local/harbor-sysroot}"
-DEBCACHE="${HARBOR_DEBCACHE:-$HOME/.cache/harbor-debs}"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SYSROOT="${HARBOR_SYSROOT:-$ROOT/.cache/linux-sysroot}"
+DEBCACHE="${HARBOR_DEBCACHE:-$ROOT/.cache/linux-debs}"
 
 # 种子包；递归 Depends 会自动带出全部传递依赖（含运行时库）。
 SEEDS=(

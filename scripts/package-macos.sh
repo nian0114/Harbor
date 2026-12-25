@@ -1,12 +1,16 @@
 #!/bin/bash
 # Harbor macOS 打包（在 Mac 上运行）：
 #   scripts/package-macos.sh
-# 产物：$BUILD/Harbor-<ver>.dmg（release universal + ad-hoc 签名 +
-# /Applications 链接）。不做 hardened runtime / 公证（个人分发）。
+# 产物：$DIST/Harbor-<ver>.dmg（默认 <repo>/dist/Harbor-<ver>.dmg，
+# release universal + ad-hoc 签名 + /Applications 链接）。不做 hardened runtime / 公证。
 set -euo pipefail
 
-SRC="${SRC_DIR:-$HOME/harbor}"
-BUILD="${BUILD_DIR:-$HOME/harbor-build}"
+SCRIPT_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SRC="${SRC_DIR:-$SCRIPT_ROOT}"
+BUILD="${BUILD_DIR:-$SCRIPT_ROOT/.cache/macos-build}"
+DIST="${DIST_DIR:-$SCRIPT_ROOT/dist}"
+SYSROOT="${HARBOR_MACOS_SYSROOT:-$SCRIPT_ROOT/.cache/macos-sysroot}"
+export SRC_DIR="$SRC" BUILD_DIR="$BUILD" HARBOR_MACOS_SYSROOT="$SYSROOT"
 APP="$BUILD/Harbor.app"
 BIN="$APP/Contents/MacOS/Harbor"
 
@@ -52,10 +56,11 @@ echo "guard: plist complete"
 bash "$SRC/scripts/sign-macos-app.sh" "$APP"
 echo "guard: codesign verify ok"
 
-# 5. DMG（UDZO，/Applications 链接）
+# 5. DMG（UDZO，/Applications 链接）输出到 dist/
 VER=$(/usr/libexec/PlistBuddy -c \
     "Print :CFBundleShortVersionString" "$APP/Contents/Info.plist")
-DMG="$BUILD/Harbor-$VER.dmg"
+mkdir -p "$DIST"
+DMG="$DIST/Harbor-$VER.dmg"
 STAGE=$(mktemp -d "$BUILD/dmg-stage.XXXXXX")
 trap 'rm -rf "$STAGE"' EXIT
 cp -R "$APP" "$STAGE/"

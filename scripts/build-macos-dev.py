@@ -173,8 +173,8 @@ def main():
     parser.add_argument("--build-dir", type=Path, default=ROOT / ".cache/macos-dev",
                         help="构建及 APP 输出目录（默认：项目 .cache/macos-dev）")
     parser.add_argument("--sysroot", type=Path,
-                        default=Path(os.environ.get("HARBOR_MACOS_SYSROOT", "~/.local/harbor-macos")),
-                        help="现有 macOS 依赖目录（不会自动下载或安装）")
+                        default=Path(os.environ.get("HARBOR_MACOS_SYSROOT", str(ROOT / ".cache/macos-sysroot"))),
+                        help="现有 macOS 依赖目录（默认：项目 .cache/macos-sysroot，不会自动下载或安装）")
     args = parser.parse_args()
     if platform.system() != "Darwin":
         parser.error("此脚本仅用于 macOS 本机 debug 构建。")

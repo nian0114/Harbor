@@ -262,7 +262,7 @@ def run_proto_sweep(out: Path, themes: list[str]) -> dict:
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--app", type=Path, default=ROOT / ".cache/be49-ui-fixes/Harbor.app")
+    parser.add_argument("--app", type=Path, default=ROOT / ".cache/macos-dev/Harbor.app")
     parser.add_argument("--out", type=Path, default=ROOT / ".shots/ui-verify")
     parser.add_argument("--themes", nargs="+", default=list(APP_THEMES.keys()))
     parser.add_argument("--target", choices=("both", "macos", "proto"), default="both")

@@ -9,15 +9,16 @@
 #   VNC  127.0.0.1:5901   VncAuth 密码 pw123        (Xvnc :55, 1920x1080)
 #   RDP  127.0.0.1:13389   NLA, user=harbor / pw123  (freerdp-shadow-cli 共享 :55)
 #
-# 工具链：apt-get download 拿 .deb → dpkg -x 解到 ~/.local/harbor-tools；
-# 动态库用 harbor-tools + harbor-sysroot + 系统库拼 LD_LIBRARY_PATH。
+# 工具链：apt-get download 拿 .deb → dpkg -x 解到 <repo>/.cache/linux-desktop-tools；
+# 动态库用 tools + linux-sysroot + 系统库拼 LD_LIBRARY_PATH。
 # 运行状态在 /tmp/harbor-dev-desktop（pid/passwd/sam/cert）。
 set -uo pipefail
 
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIR="${HARBOR_DEV_DESKTOP_DIR:-/tmp/harbor-dev-desktop}"
-TOOLS="${HARBOR_TOOLS:-$HOME/.local/harbor-tools}"
-DEBCACHE="${HARBOR_DEBCACHE:-$HOME/.cache/harbor-debs}"
-SYSROOT="${HARBOR_SYSROOT:-$HOME/.local/harbor-sysroot}"
+TOOLS="${HARBOR_TOOLS:-$ROOT/.cache/linux-desktop-tools}"
+DEBCACHE="${HARBOR_DEBCACHE:-$ROOT/.cache/linux-debs}"
+SYSROOT="${HARBOR_SYSROOT:-$ROOT/.cache/linux-sysroot}"
 VNC_PORT=5901
 RDP_PORT="${HARBOR_DEV_RDP_PORT:-13389}"   # 3389 被 gnome-remote-desktop 占着
 DISP=":55"

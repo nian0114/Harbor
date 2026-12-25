@@ -24,7 +24,7 @@ def request_ids(job, matrix):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--app', type=Path, default=Path.home() / 'harbor-build/Harbor.app')
+    parser.add_argument('--app', type=Path, default=ROOT / '.cache/macos-build/Harbor.app')
     parser.add_argument('--baseline', type=Path, default=ROOT / 'docs/dev/ui-baseline.md')
     parser.add_argument('--out', type=Path, default=ROOT / '.shots')
     parser.add_argument('--idle-minutes', type=int, default=45)

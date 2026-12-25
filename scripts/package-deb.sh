@@ -15,15 +15,16 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-SYSROOT="${HARBOR_SYSROOT:-$HOME/.local/harbor-sysroot}"
-DEBCACHE="${HARBOR_DEBCACHE:-$HOME/.cache/harbor-debs}"
+SYSROOT="${HARBOR_SYSROOT:-$ROOT/.cache/linux-sysroot}"
+DEBCACHE="${HARBOR_DEBCACHE:-$ROOT/.cache/linux-debs}"
+export HARBOR_SYSROOT="$SYSROOT" HARBOR_DEBCACHE="$DEBCACHE"
 VER="${1:-$(sed -n "s/^project('harbor', 'c',//;s/.*version: '\([^']*\)'.*/\1/p" \
             "$ROOT/meson.build" | head -1)}"
 VER="${VER:-0.1.0}"
 WORK="$ROOT/.pkg-deb"
 BLD="$WORK/build"
 DEST="$WORK/dest"
-OUT="$WORK/out"
+OUT="${DIST_DIR:-$ROOT/dist}"
 
 # 禁止打包的二进制中出现的开发钩子痕迹
 FORBIDDEN=(
@@ -159,8 +160,8 @@ mkdeb harbor-server harbor-server \
     "usr/share/doc"
 
 echo
-ls -la "$OUT"
-for d in "$OUT"/*.deb; do
+ls -la "$OUT"/harbor*_"${VER}"_amd64.deb
+for d in "$OUT"/harbor*_"${VER}"_amd64.deb; do
     echo "== $d"
     dpkg-deb -I "$d" | sed -n '1,14p'
 done

@@ -112,8 +112,8 @@ def stage_i18n() -> dict:
 
 def find_meson() -> str | None:
     candidates = [
+        str(ROOT / ".cache/macos-sysroot/tools/venv/bin/meson"),
         shutil.which("meson"),
-        str(Path.home() / ".local/harbor-macos/tools/venv/bin/meson"),
         "/opt/homebrew/bin/meson",
         "/usr/local/bin/meson",
     ]
@@ -639,8 +639,8 @@ function flt(s){{document.querySelectorAll('.card').forEach(c=>{{c.style.display
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=ROOT / ".shots/ui-verify")
-    parser.add_argument("--build-dir", type=Path, default=ROOT / ".cache/be49-ui-fixes")
-    parser.add_argument("--core-build", type=Path, default=ROOT / ".cache/ui-audit-core-tests")
+    parser.add_argument("--build-dir", type=Path, default=ROOT / ".cache/macos-dev")
+    parser.add_argument("--core-build", type=Path, default=ROOT / ".cache/macos-build/arm64")
     parser.add_argument("--skip-capture", action="store_true", help="Run headless gates only (tokens + i18n + core + swift)")
     parser.add_argument("--reuse-existing", action="store_true", help="Analyze existing PNGs in --out without recapturing")
     parser.add_argument("--skip-tests", action="store_true", help="Skip Core and Swift test stages (visual + tokens only)")

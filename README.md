@@ -29,25 +29,30 @@ scripts/ui-verify/    macOS UI 全自动无人值守验收与 Golden 视觉回�
 
 ### macOS（Apple Silicon / Intel，最低系统版本 macOS 13）
 
-1. 首次准备静态依赖 sysroot（安装于 `~/.local/harbor-macos`）：
+所有 macOS 依赖、构建缓存与打包产物均默认收拢在仓库相对路径 `.cache/` 下（已加入 `.gitignore`，不依赖 `$HOME` 绝对路径，仓库整体移动后仍可直接运行）：
+
+1. 首次准备双架构静态依赖 sysroot（默认生成到 `.cache/macos-sysroot`）：
    ```bash
    bash scripts/bootstrap-macos.sh
    source scripts/env-macos.sh
    ```
-2. 快速增量构建 Debug 版 `.app`（适合日常开发与 UI 验证）：
+2. 快速增量构建本机架构 Debug 版 `.app`（默认输出 `.cache/macos-dev/Harbor.app`）：
    ```bash
-   python3 scripts/build-macos-dev.py --build-dir .cache/be49-ui-fixes
+   python3 scripts/build-macos-dev.py
    ```
-3. 完整构建、测试与 Release 打包：
+3. 完整 Universal 构建、测试与 Release DMG 打包（构建缓存位于 `.cache/macos-build/`，最终成品输出到 `dist/Harbor-0.1.0.dmg`）：
    ```bash
    bash scripts/build-macos-app.sh --test       # 运行 Swift 单元测试
    bash scripts/build-macos-app.sh --release    # 构建 Universal Release（arm64 + x86_64）
-   bash scripts/package-macos.sh                # 打包并校验 Release 包不含任何 DEBUG/dev hook 字符串
+   bash scripts/package-macos.sh                # 打包到 dist/ 并校验 Release 包不含任何 DEBUG/dev hook 字符串
    ```
 
 ### Linux（无 root 开发环境）
 
+依赖与打包工具均默认位于仓库相对路径 `.cache/`（`linux-sysroot` / `linux-debs` / `linux-tools`），最终安装包统一输出到 `dist/`（已加入 `.gitignore`）：
+
 ```bash
+bash scripts/bootstrap-sysroot.sh
 source scripts/env.sh
 meson setup build && ninja -C build
 meson test -C build --print-errorlogs
@@ -56,11 +61,11 @@ meson test -C build --print-errorlogs
 Xvfb :99 -screen 0 1400x900x24 &
 DISPLAY=:99 GDK_BACKEND=x11 ./build/linux/harbor
 
-# Release 构建（必须同时开启 -Db_ndebug=true 以剔除调试钩子）
+# Release 构建与打包（成品输出到 dist/）
 meson setup build-release -Dbuildtype=release -Db_ndebug=true
 ninja -C build-release
-bash scripts/package-deb.sh
-bash scripts/package-appimage.sh
+bash scripts/package-deb.sh        # → dist/harbor_<ver>_amd64.deb、dist/harbor-server_<ver>_amd64.deb
+bash scripts/package-appimage.sh   # → dist/Harbor-<ver>-x86_64.AppImage
 ```
 
 ### 本地调试服务（免 root）
