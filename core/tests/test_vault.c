@@ -572,6 +572,81 @@ static void test_migration_reopen(void)
     hb_vault_close(v);
 }
 
+static void test_migration_failure_atomic(void)
+{
+    hb_vault *v = open_v(DEK_A);
+    hb_obj *o = mk_host("migrate-atomic", 1);
+    char id[64];
+    sqlite3 *db = NULL;
+    sqlite3_stmt *st = NULL;
+    char *secret;
+
+    snprintf(id, sizeof id, "%s", hb_obj_id(o));
+    CHECK_EQ_INT(hb_vault_put(v, o), HB_OK);
+    CHECK_EQ_INT(hb_vault_set_secret(v, id, "password", "migration-secret"), HB_OK);
+    hb_obj_free(o);
+    hb_vault_close(v);
+
+    /* Synthetic v1 database: drop v2/v3 schema, then block the v3 migration. */
+    CHECK_EQ_INT(sqlite3_open(dbpath, &db), SQLITE_OK);
+    CHECK_EQ_INT(sqlite3_exec(db,
+        "DROP TRIGGER IF EXISTS activity_history_insert;"
+        "DROP TRIGGER IF EXISTS activity_history_update;"
+        "DROP TRIGGER IF EXISTS activity_history_delete;"
+        "DROP TRIGGER IF EXISTS activity_logs_insert;"
+        "DROP TRIGGER IF EXISTS activity_logs_update;"
+        "DROP TRIGGER IF EXISTS activity_logs_delete;"
+        "DROP TABLE activity_map; DROP TABLE activity_dirty;"
+        "DROP TABLE sync_conflicts;"
+        "ALTER TABLE objects DROP COLUMN sync_seq;"
+        "PRAGMA user_version=1;"
+        "CREATE TABLE activity_map(blocker INTEGER);",
+        NULL, NULL, NULL), SQLITE_OK);
+    sqlite3_close(db);
+
+    v = NULL;
+    CHECK_EQ_INT(hb_vault_open(dbpath, DEK_A, &v), HB_ERR_DB);
+    CHECK(v == NULL);
+
+    /* A failure in v3 must roll back the already-applied v2 step too. */
+    CHECK_EQ_INT(sqlite3_open(dbpath, &db), SQLITE_OK);
+    CHECK_EQ_INT(sqlite3_prepare_v2(db, "PRAGMA user_version", -1, &st, NULL), SQLITE_OK);
+    CHECK_EQ_INT(sqlite3_step(st), SQLITE_ROW);
+    CHECK_EQ_INT(sqlite3_column_int(st, 0), 1);
+    sqlite3_finalize(st);
+    st = NULL;
+    CHECK_EQ_INT(sqlite3_prepare_v2(db,
+        "SELECT COUNT(*) FROM pragma_table_info('objects') WHERE name='sync_seq'",
+        -1, &st, NULL), SQLITE_OK);
+    CHECK_EQ_INT(sqlite3_step(st), SQLITE_ROW);
+    CHECK_EQ_INT(sqlite3_column_int(st, 0), 0);
+    sqlite3_finalize(st);
+    st = NULL;
+    CHECK_EQ_INT(sqlite3_prepare_v2(db,
+        "SELECT COUNT(*) FROM sqlite_master WHERE name IN "
+        "('sync_conflicts','activity_dirty') OR (type='trigger' AND name LIKE 'activity_%')",
+        -1, &st, NULL), SQLITE_OK);
+    CHECK_EQ_INT(sqlite3_step(st), SQLITE_ROW);
+    CHECK_EQ_INT(sqlite3_column_int(st, 0), 0);
+    sqlite3_finalize(st);
+    st = NULL;
+    CHECK_EQ_INT(sqlite3_exec(db, "DROP TABLE activity_map", NULL, NULL, NULL), SQLITE_OK);
+    sqlite3_close(db);
+
+    /* Retrying after removing the blocker upgrades cleanly and keeps data. */
+    v = open_v(DEK_A);
+    {
+        hb_obj *got = NULL;
+        CHECK_EQ_INT(hb_vault_get(v, id, &got), HB_OK);
+        CHECK_EQ_STR(hb_obj_get_str(got, "name"), "migrate-atomic");
+        hb_obj_free(got);
+    }
+    secret = hb_vault_get_secret(v, id, "password");
+    CHECK_EQ_STR(secret, "migration-secret");
+    hb_secret_free(secret);
+    hb_vault_close(v);
+}
+
 struct cb_ctx { int calls; char last_type[64]; };
 static void on_change(hb_vault *v, const char *type, const char *id, void *ud)
 {
@@ -985,6 +1060,8 @@ int main(void)
     test_settings();            rm_tmp();
     mk_tmp();
     test_migration_reopen();    rm_tmp();
+    mk_tmp();
+    test_migration_failure_atomic(); rm_tmp();
     mk_tmp();
     test_change_cb();           rm_tmp();
     mk_tmp();

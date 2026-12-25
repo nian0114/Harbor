@@ -392,24 +392,28 @@ static hb_err vault_migrate(hb_vault *v)
         ver = sqlite3_column_int(st, 0);
     sqlite3_finalize(st);
 
+    if ((size_t)ver >= nmig)
+        return HB_OK;
+    /* Every pending migration and its version stamp commit together, so a
+     * failure at a later step leaves the old schema intact for retry. */
+    if (txn_begin(v) != HB_OK)
+        return HB_ERR_DB;
     while ((size_t)ver < nmig) {
         char set_ver[64];
-        if (txn_begin(v) != HB_OK)
-            return HB_ERR_DB;
-        if (sql_exec(v, MIGRATIONS[ver]) != HB_OK) {
-            txn_rollback(v);
-            return HB_ERR_DB;
-        }
+        if (sql_exec(v, MIGRATIONS[ver]) != HB_OK)
+            goto fail;
         snprintf(set_ver, sizeof set_ver, "PRAGMA user_version=%d", ver + 1);
-        if (sql_exec(v, set_ver) != HB_OK) {
-            txn_rollback(v);
-            return HB_ERR_DB;
-        }
-        if (txn_commit(v) != HB_OK)
-            return HB_ERR_DB;
+        if (sql_exec(v, set_ver) != HB_OK)
+            goto fail;
         ver++;
     }
+    if (txn_commit(v) != HB_OK)
+        goto fail;
     return HB_OK;
+
+fail:
+    txn_rollback(v);
+    return HB_ERR_DB;
 }
 
 hb_err hb_vault_open(const char *path, const uint8_t dek[32], hb_vault **out)
