@@ -103,7 +103,11 @@ final class TerminalMarkdownPreview {
     }
     private func showPill() {
         hidePill(); guard let leaf,let term = leaf.term,!term.isHiddenOrHasHiddenAncestor else { return }
-        let open = HBtn(L("预览 Markdown"),style:.gray)
+        let open = HBtn(L("预览 Markdown"),style:.ghost,sm:true,icon:"file")
+        open.contentFontOverride = .systemFont(ofSize:11.5,weight:.semibold)
+        open.iconSizeOverride = 13
+        let openHeight = max(14,ceil(open.measuredTextSize.height)) + 6
+        open.layer?.cornerRadius = openHeight/2
         func updateHint(_ button:HBtn) {
             let shortcut = ShortcutKit.shared.rows.first { $0.id == "markdown-preview" && !$0.key.isEmpty }
             button.toolTip = shortcut.map { $0.label + " · " + ShortcutTable.label(key:$0.key,mods:$0.mods) }
@@ -114,10 +118,20 @@ final class TerminalMarkdownPreview {
             if let open { updateHint(open) }
         }
         open.setAccessibilityIdentifier("markdown-preview-pill"); open.onTap = { [weak self] in self?.open() }
-        let dismiss = HBtn("×",style:.gray); dismiss.setAccessibilityLabel(L("关闭 Markdown 预览提示"))
+        let dismiss = HBtn("",style:.ghost,sm:true,icon:"x")
+        dismiss.iconSizeOverride = 13
+        dismiss.layer?.cornerRadius = 10
+        dismiss.setAccessibilityLabel(L("关闭 Markdown 预览提示"))
         dismiss.setAccessibilityIdentifier("markdown-pill-dismiss"); dismiss.onTap = { [weak self] in self?.hidePill() }
-        let row = NSStackView(views:[open,dismiss]); row.spacing = 2; row.edgeInsets = .init(top:3,left:5,bottom:3,right:4)
-        row.wantsLayer = true; row.layer?.hbBgResolver = { Theme.c("subtle").color.withAlphaComponent(0.94).cgColor }; row.layer?.cornerRadius = 16
+        let row = NSStackView(views:[open,dismiss]); row.spacing = 2; row.edgeInsets = .init(top:4,left:7,bottom:4,right:5)
+        row.alignment = .centerY
+        NSLayoutConstraint.activate([
+            open.widthAnchor.constraint(equalToConstant:ceil(open.measuredTextSize.width)+13+6+12),
+            open.heightAnchor.constraint(equalToConstant:openHeight),
+            dismiss.widthAnchor.constraint(equalToConstant:20),
+            dismiss.heightAnchor.constraint(equalToConstant:20)
+        ])
+        row.wantsLayer = true; row.layer?.hbBgResolver = { Theme.c("subtle").color.withAlphaComponent(0.94).cgColor }; row.layer?.cornerRadius = (openHeight+8)/2
         row.layer?.borderWidth = 1; row.layer?.hbBorder = "line"
         row.translatesAutoresizingMaskIntoConstraints = false; leaf.view.addSubview(row)
         NSLayoutConstraint.activate([row.trailingAnchor.constraint(equalTo:leaf.view.trailingAnchor,constant:-12),row.bottomAnchor.constraint(equalTo:leaf.view.bottomAnchor,constant:(leaf as? SSHTab)?.fileDrop.progressPill == nil ? -12 : -90),row.widthAnchor.constraint(lessThanOrEqualTo:leaf.view.widthAnchor,constant:-20)])

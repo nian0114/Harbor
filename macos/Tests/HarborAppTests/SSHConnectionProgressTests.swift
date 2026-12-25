@@ -15,6 +15,11 @@ final class SSHConnectionProgressTests: XCTestCase {
         let page = try XCTUnwrap(tab.onboarding)
         page.onConnect = { _,_ in }
         tab.deferSessionStart(source:.init(id:tab.wsLeafId,kind:.ssh,title:"fixture"))
+        tab.view.layoutSubtreeIfNeeded()
+        let connect = try XCTUnwrap(descendants(tab.view).first { $0.accessibilityIdentifier() == "session-restore-connect" } as? HBtn)
+        XCTAssertEqual(connect.bounds.height,connect.paddedContentSize.height,accuracy:0.5)
+        XCTAssertGreaterThanOrEqual(connect.bounds.width,connect.measuredTextSize.width + 27.5)
+        XCTAssertEqual(connect.layer?.cornerRadius,8)
         XCTAssertTrue(page.isHidden)
         XCTAssertTrue(tab.activateRestoredSession())
         XCTAssertFalse(page.isHidden)

@@ -167,7 +167,13 @@ class HBtn: FocusVisibleButton {
         if contentHeight.constant != size.height { contentHeight.constant = size.height }
     }
     /// Opt in when a page requires a taller CSS line box than native glyphs.
-    var minimumContentHeight: CGFloat = 0
+    var minimumContentHeight: CGFloat = 0 {
+        didSet { invalidateIntrinsicContentSize(); updateContentSize() }
+    }
+    // Borderless NSButton cells measure the title without our CSS padding.
+    override var intrinsicContentSize: NSSize {
+        usesMeasuredContent ? paddedContentSize : super.intrinsicContentSize
+    }
     var contentIconSize: CGFloat { iconSizeOverride ?? (sm ? IconMetrics.small : IconMetrics.regular) }
     override var isEnabled: Bool {
         didSet { alphaValue = isEnabled ? 1 : 0.45;if !isEnabled { hovered=false };restyle() }
@@ -305,6 +311,7 @@ class HBtn: FocusVisibleButton {
                         range: NSRange(location: 0, length: s.length))
         s.addAttribute(.kern, value: 0, range: NSRange(location: 0, length: s.length))
         attributedTitle = s
+        invalidateIntrinsicContentSize()
         updateContentSize()
     }
 }

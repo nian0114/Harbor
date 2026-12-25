@@ -39,7 +39,6 @@ final class ModalFooterButton: HBtn {
     }
     required init?(coder: NSCoder) { nil }
     override var alignmentRectInsets: NSEdgeInsets { NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0) }
-    override var intrinsicContentSize: NSSize { paddedContentSize }
     private func updateFont() {
         let size: CGFloat = sm ? 12 : 13
         let base = NSFont(name: "Arial", size: size) ?? .systemFont(ofSize: size)
