@@ -85,6 +85,16 @@ struct hb_rd {
     volatile bool closing; /* hb_rd_close 置位 */
     bool exited;           /* worker 结束时（在 ev_mu 下） */
 
+    /* 连接/握手截止时间看门狗（RDP/VNC 共用；CERT/PROMPT 等待期间暂停） */
+    pthread_mutex_t conn_mu;
+    pthread_cond_t conn_cv;
+    pthread_t conn_th;
+    bool conn_th_started;
+    bool conn_stop;
+    int conn_paused;
+    atomic_bool conn_timed_out;
+    atomic_bool connected_once;
+
     /* 后端私有 */
     void *be;
     atomic_bool view_only;
@@ -141,6 +151,14 @@ bool hb__rd_wait_prompt(hb_rd *rd, char **user, char **password, char **domain);
 
 bool hb__rd_closing(hb_rd *rd);
 void hb__rd_wipe_password(hb_rd *rd); /* 认证完成后擦除 rd->password */
+
+/* 连接/握手超时守卫：后端在进入阻塞握手前 start，握手结束/失败后 stop。
+ * 超时仅打断后端（不置 closing）；CERT/PROMPT 交互等待期间 pause/resume。 */
+void hb__rd_conn_guard_start(hb_rd *rd);
+void hb__rd_conn_guard_stop(hb_rd *rd);
+void hb__rd_conn_guard_pause(hb_rd *rd);
+void hb__rd_conn_guard_resume(hb_rd *rd);
+bool hb__rd_conn_timed_out(hb_rd *rd);
 
 /* 后端入口（各自文件内的 worker）与 abort（打断阻塞 I/O，hb_rd_close 调用） */
 void hb__rd_vnc_run(hb_rd *rd);

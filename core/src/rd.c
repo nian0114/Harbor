@@ -38,6 +38,7 @@ SecIdentityRef hb_agent_create_identity(uint8_t fingerprint[32])
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <time.h>
 #include <sodium.h>
 #include "cJSON.h"
 
@@ -289,6 +290,7 @@ void hb__rd_error(hb_rd *rd, hb_rd_err code, const char *cn, const char *detail)
 
 void hb__rd_connected(hb_rd *rd, int w, int h, const char *name, const char *sec)
 {
+    atomic_store(&rd->connected_once, true);
     hb_rd_event ev = { .type = HB_RD_EV_CONNECTED,
                        .w = w,
                        .h = h,
@@ -853,6 +855,106 @@ bool hb__rd_closing(hb_rd *rd)
     return rd->closing;
 }
 
+/* ---------- 连接/握手截止时间看门狗 ---------- */
+
+static void *conn_guard_thread(void *arg)
+{
+    hb_rd *rd = arg;
+    pthread_mutex_lock(&rd->conn_mu);
+    for (;;) {
+        if (rd->conn_stop)
+            break;
+        if (rd->conn_paused > 0) {
+            pthread_cond_wait(&rd->conn_cv, &rd->conn_mu);
+            continue;
+        }
+        int64_t ms = (int64_t)(rd->o.connect_timeout_s > 0 ? rd->o.connect_timeout_s : 15) * 1000;
+        struct timespec ts;
+        clock_gettime(CLOCK_REALTIME, &ts);
+        ts.tv_sec += (time_t)(ms / 1000);
+        ts.tv_nsec += (long)((ms % 1000) * 1000000L);
+        if (ts.tv_nsec >= 1000000000L) {
+            ts.tv_sec++;
+            ts.tv_nsec -= 1000000000L;
+        }
+        int rc = pthread_cond_timedwait(&rd->conn_cv, &rd->conn_mu, &ts);
+        if (rd->conn_stop)
+            break;
+        if (rd->conn_paused > 0)
+            continue;
+        if (rc == ETIMEDOUT) {
+            if (atomic_load(&rd->connected_once))
+                break;
+            atomic_store(&rd->conn_timed_out, true);
+            /* 只打断阻塞握手，不置 closing：后端据此映射 TIMEOUT。 */
+            hb__rd_be_close(rd);
+            break;
+        }
+    }
+    pthread_mutex_unlock(&rd->conn_mu);
+    return NULL;
+}
+
+void hb__rd_conn_guard_start(hb_rd *rd)
+{
+    if (!rd)
+        return;
+    pthread_mutex_lock(&rd->conn_mu);
+    rd->conn_stop = false;
+    rd->conn_paused = 0;
+    atomic_store(&rd->conn_timed_out, false);
+    atomic_store(&rd->connected_once, false);
+    bool started = pthread_create(&rd->conn_th, NULL, conn_guard_thread, rd) == 0;
+    rd->conn_th_started = started;
+    pthread_mutex_unlock(&rd->conn_mu);
+}
+
+void hb__rd_conn_guard_stop(hb_rd *rd)
+{
+    if (!rd)
+        return;
+    pthread_mutex_lock(&rd->conn_mu);
+    if (!rd->conn_th_started) {
+        pthread_mutex_unlock(&rd->conn_mu);
+        return;
+    }
+    rd->conn_stop = true;
+    pthread_cond_broadcast(&rd->conn_cv);
+    pthread_mutex_unlock(&rd->conn_mu);
+    pthread_join(rd->conn_th, NULL);
+    pthread_mutex_lock(&rd->conn_mu);
+    rd->conn_th_started = false;
+    rd->conn_stop = false;
+    rd->conn_paused = 0;
+    pthread_mutex_unlock(&rd->conn_mu);
+}
+
+void hb__rd_conn_guard_pause(hb_rd *rd)
+{
+    if (!rd)
+        return;
+    pthread_mutex_lock(&rd->conn_mu);
+    rd->conn_paused++;
+    pthread_cond_broadcast(&rd->conn_cv);
+    pthread_mutex_unlock(&rd->conn_mu);
+}
+
+void hb__rd_conn_guard_resume(hb_rd *rd)
+{
+    if (!rd)
+        return;
+    pthread_mutex_lock(&rd->conn_mu);
+    if (rd->conn_paused > 0)
+        rd->conn_paused--;
+    pthread_cond_broadcast(&rd->conn_cv);
+    pthread_mutex_unlock(&rd->conn_mu);
+}
+
+bool hb__rd_conn_timed_out(hb_rd *rd)
+{
+    return rd && atomic_load(&rd->conn_timed_out);
+}
+
 /* ---------- 生命周期 ---------- */
 
 void hb_rd_close(hb_rd *rd)
@@ -912,6 +1014,10 @@ hb_rd *hb_rd_new(const hb_rd_opts *o)
     pthread_mutex_init(&rd->in_mu, NULL);
     pthread_mutex_init(&rd->rp_mu, NULL);
     pthread_cond_init(&rd->rp_cv, NULL);
+    pthread_mutex_init(&rd->conn_mu, NULL);
+    pthread_cond_init(&rd->conn_cv, NULL);
+    atomic_init(&rd->conn_timed_out, false);
+    atomic_init(&rd->connected_once, false);
     rd->ev_r = rd->ev_w = rd->cmd_r = rd->cmd_w = -1;
     int p[2];
     if (mkpipe_nonblock(p) != 0)
@@ -989,5 +1095,7 @@ void hb_rd_free(hb_rd *rd)
     pthread_mutex_destroy(&rd->in_mu);
     pthread_mutex_destroy(&rd->rp_mu);
     pthread_cond_destroy(&rd->rp_cv);
+    pthread_mutex_destroy(&rd->conn_mu);
+    pthread_cond_destroy(&rd->conn_cv);
     free(rd);
 }

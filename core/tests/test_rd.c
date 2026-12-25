@@ -766,6 +766,42 @@ static void t_vnc_close_during_connect(void)
     close(ls);
 }
 
+/* 6b：对端接受 TCP 但不发 RFB banner → 握手截止（connect_timeout_s） */
+static void t_vnc_handshake_timeout(void)
+{
+    printf("  t_vnc_handshake_timeout\n");
+    int ls = socket(AF_INET, SOCK_STREAM, 0);
+    int one = 1;
+    setsockopt(ls, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    struct sockaddr_in sa = { .sin_family = AF_INET,
+                              .sin_port = 0,
+                              .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+    CHECK(bind(ls, (struct sockaddr *)&sa, sizeof sa) == 0);
+    CHECK(listen(ls, 4) == 0);
+    socklen_t sl = sizeof sa;
+    getsockname(ls, (struct sockaddr *)&sa, &sl);
+    int port = ntohs(sa.sin_port);
+
+    hb_rd_opts o = { 0 };
+    o.proto = HB_RD_VNC;
+    o.host = "127.0.0.1";
+    o.port = port;
+    o.password = VNC_PASS;
+    o.connect_timeout_s = 1;
+    int64_t t0 = now_ms();
+    hb_rd *rd = hb_rd_new(&o);
+    rdw w;
+    rdw_init(&w);
+    CHECK(rd != NULL);
+    if (rd) {
+        CHECK(rd_wait(rd, &w, p_err, 3000));
+        CHECK_EQ_INT(w.err_code, HB_RD_ERR_TIMEOUT);
+        CHECK(now_ms() - t0 < 3000);
+        hb_rd_free(rd);
+    }
+    close(ls);
+}
+
 /* 7：SSH 隧道 → VNC，释放后端口归还 */
 static void t_vnc_tunnel(void)
 {
@@ -1172,6 +1208,7 @@ int main(int argc, char **argv)
 
     /* 9 用例先做（不依赖 fixture 成功） */
     t_vnc_close_during_connect();
+    t_vnc_handshake_timeout();
 
     vnc_fx probe;
     if (fx_start(&probe, 320, 240) != 0) {

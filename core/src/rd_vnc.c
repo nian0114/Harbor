@@ -101,12 +101,15 @@ static char *vnc_get_password(rfbClient *client)
     if (rd->password)
         return strdup(rd->password); /* libvncclient 用后 free() */
     if (rd->o.noninteractive) { be->cancelled=true; return NULL; }
+    hb__rd_conn_guard_pause(rd);
     hb__rd_arm_prompt(rd);
     hb_rd_event ev = { .type = HB_RD_EV_PROMPT, .code = 0,
                        .text = (char *)HB_TR("服务器要求 VNC 密码") };
     hb__rd_push(rd, &ev);
     char *user = NULL, *pass = NULL, *dom = NULL;
-    if (!hb__rd_wait_prompt(rd, &user, &pass, &dom)) {
+    bool prompted = hb__rd_wait_prompt(rd, &user, &pass, &dom);
+    hb__rd_conn_guard_resume(rd);
+    if (!prompted) {
         free(user);
         free(dom);
         be->cancelled = true;
@@ -392,12 +395,17 @@ void hb__rd_vnc_run(hb_rd *rd)
     be->cl = cl;
     pthread_mutex_unlock(&be->mu);
 
-    if (!rfbInitClient(cl, NULL, NULL)) {
+    hb__rd_conn_guard_start(rd);
+    bool initialized = rfbInitClient(cl, NULL, NULL);
+    hb__rd_conn_guard_stop(rd);
+    if (!initialized) {
         pthread_mutex_lock(&be->mu);
         be->sock = -1;
         be->cl = NULL;
         pthread_mutex_unlock(&be->mu);
-        if (hb__rd_closing(rd) || be->cancelled)
+        if (hb__rd_conn_timed_out(rd))
+            hb__rd_error(rd, HB_RD_ERR_TIMEOUT, HB_TR("连接超时"), "handshake timeout");
+        else if (hb__rd_closing(rd) || be->cancelled)
             hb__rd_error(rd, HB_RD_ERR_CANCELLED, HB_TR("已取消"), NULL);
         else if (be->auth_attempted)
             hb__rd_error(rd, HB_RD_ERR_AUTH, HB_TR("密码错误"), "vncAuth failed");
