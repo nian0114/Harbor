@@ -9,6 +9,7 @@
 #include "harbor/keys.h"
 
 #include "ssh_priv.h"
+#include "resolve.h"
 #include "fido_priv.h"
 #include "ssh_os.h"
 #include "sockutil.h"
@@ -148,6 +149,7 @@ static void *dns_run(void *arg)
         pthread_mutex_unlock(&j->mu);
         if (res)
             freeaddrinfo(res);
+        pthread_mutex_destroy(&j->mu);
         free(j);
         return NULL;
     }
@@ -158,27 +160,30 @@ static void *dns_run(void *arg)
     return NULL;
 }
 
-/* 0 成功；W_* 负码（导出给 pf.c：remote 规则本地解析 dest） */
-int hb__ssh_resolve(hb_ssh *h, const char *host, int port,
-                    int timeout_ms, struct addrinfo **res_out)
+enum hb_resolve_result hb__resolve(const char *host, int port, int64_t dl,
+                                   bool (*cancel)(void *), void *ctx,
+                                   struct addrinfo **res_out, int *gai_error)
 {
     dns_job *j;
-    int64_t dl;
-    int r = W_TMOUT;
+    enum hb_resolve_result r = HB_RES_TIMEOUT;
 
     *res_out = NULL;
+    *gai_error = 0;
+    if (cancel(ctx))
+        return HB_RES_CANCEL;
+    if (strlen(host) >= sizeof j->host)
+        return HB_RES_ERROR;
     j = calloc(1, sizeof *j);
     if (!j)
-        return W_SOCK;
+        return HB_RES_ERROR;
     snprintf(j->host, sizeof j->host, "%s", host);
     snprintf(j->port, sizeof j->port, "%d", port);
     pthread_mutex_init(&j->mu, NULL);
     if (pthread_create(&j->th, NULL, dns_run, j) != 0) {
         pthread_mutex_destroy(&j->mu);
         free(j);
-        return W_SOCK;
+        return HB_RES_ERROR;
     }
-    dl = hb_now_ms() + timeout_ms;
     for (;;) {
         bool done;
         pthread_mutex_lock(&j->mu);
@@ -186,8 +191,8 @@ int hb__ssh_resolve(hb_ssh *h, const char *host, int port,
         pthread_mutex_unlock(&j->mu);
         if (done)
             break;
-        if (hb__session_cancelled(h->s)) {
-            r = W_CANCEL;
+        if (cancel(ctx)) {
+            r = HB_RES_CANCEL;
             goto abandon;
         }
         if (hb_now_ms() >= dl)
@@ -196,12 +201,11 @@ int hb__ssh_resolve(hb_ssh *h, const char *host, int port,
     }
     pthread_join(j->th, NULL);
     if (j->err != 0 || !j->res) {
-        hb__ssh_set_err(h, "getaddrinfo: %s",
-                j->err ? gai_strerror(j->err) : "no result");
-        r = W_SOCK;
+        *gai_error = j->err;
+        r = HB_RES_ERROR;
     } else {
         *res_out = j->res;
-        r = 0;
+        r = HB_RES_OK;
     }
     pthread_mutex_destroy(&j->mu);
     free(j);
@@ -209,10 +213,38 @@ int hb__ssh_resolve(hb_ssh *h, const char *host, int port,
 
 abandon:
     pthread_mutex_lock(&j->mu);
+    if (j->done) {
+        pthread_mutex_unlock(&j->mu);
+        pthread_join(j->th, NULL);
+        if (j->res)
+            freeaddrinfo(j->res);
+        pthread_mutex_destroy(&j->mu);
+        free(j);
+        return r;
+    }
+    pthread_detach(j->th);
     j->abandoned = true;
     pthread_mutex_unlock(&j->mu);
-    pthread_detach(j->th);   /* 线程结束时自行 free(j) */
     return r;
+}
+
+static bool ssh_cancelled(void *ctx)
+{
+    return hb__session_cancelled(((hb_ssh *)ctx)->s);
+}
+
+int hb__ssh_resolve(hb_ssh *h, const char *host, int port,
+                    int timeout_ms, struct addrinfo **res_out)
+{
+    int err;
+    switch (hb__resolve(host, port, hb_now_ms() + timeout_ms, ssh_cancelled, h, res_out, &err)) {
+    case HB_RES_OK: return 0;
+    case HB_RES_CANCEL: return W_CANCEL;
+    case HB_RES_TIMEOUT: return W_TMOUT;
+    default:
+        hb__ssh_set_err(h, "getaddrinfo: %s", err ? gai_strerror(err) : "no result");
+        return W_SOCK;
+    }
 }
 
 /* ------------------------------ TCP 非阻塞连接 ------------------------------ */
