@@ -269,6 +269,9 @@ final class AccountPage: NSView {
                 self.showErr(SyncKit.retryMsg(r.retryAfter)); return
             }
             self.showErr(r.message ?? L("登录失败"))
+            if let url = URL(string: nsrv), TransportSecurity.shared.pendingFingerprint(for: url) != nil {
+                self.serverCertificate()
+            }
         }
         pwE.stringValue = ""; totpE.stringValue = ""
     }
@@ -417,10 +420,31 @@ final class AccountPage: NSView {
             alert.addButton(withTitle: L("完成"))
             DialogRegistry.shared.present(alert: alert, kind: "server-certificate", in: window) { _ in }; return
         }
+        if pin == nil, let fingerprint = TransportSecurity.shared.pendingFingerprint(for: url) {
+            alert.alertStyle = .warning
+            alert.informativeText = address + "\n\nSHA-256\n" + fingerprint + "\n\n"
+                + L("系统无法验证签发方。请通过可信渠道核对指纹，确认后仅在 Harbor 中信任此地址的这张证书。")
+            alert.addButton(withTitle: L("信任此证书"))
+            alert.addButton(withTitle: L("取消"))
+            DialogRegistry.shared.present(alert: alert, kind: "server-certificate", in: window, requiresExplicitAction: true) { [weak self] accept in
+                guard accept else { return }
+                do {
+                    try TransportSecurity.shared.trustCertificate(for: url, fingerprint: fingerprint)
+                    self?.showErr(nil)
+                } catch {
+                    self?.showErr(L("无法更新服务器证书锁定，请解锁 Keychain 后重试。"))
+                }
+            }
+            return
+        }
         alert.informativeText = address + "\n\n" + (pin ?? L("首次通过系统校验的 TLS 连接会保存服务器公钥指纹。"))
             + "\n\n" + (TransportSecurity.shared.failure(for: url) ?? "")
-            + "\n\n" + L("更换服务器公钥前，请通过可信渠道核对新指纹。重新信任后仍须通过系统证书校验。")
-        alert.addButton(withTitle: L("重新信任"))
+        guard pin != nil else {
+            alert.addButton(withTitle: L("完成"))
+            DialogRegistry.shared.present(alert: alert, kind: "server-certificate", in: window) { _ in }
+            return
+        }
+        alert.addButton(withTitle: L("移除已保存的指纹"))
         alert.addButton(withTitle: L("取消"))
         DialogRegistry.shared.present(alert: alert, kind: "server-certificate", in: window, requiresExplicitAction: true) { [weak self] accept in
             if accept, !TransportSecurity.shared.forgetPin(for: url) {

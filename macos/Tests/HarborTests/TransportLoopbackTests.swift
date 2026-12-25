@@ -44,7 +44,7 @@ final class TransportLoopbackTests: XCTestCase {
             try p.run()
             return p
         }
-        func request(key: String, trusted: Bool, accepted: Bool) async throws {
+        func request(key: String, trusted: Bool, accepted: Bool, approve: Bool = false) async throws {
             let generate = FileManager.default.fileExists(atPath: root.appendingPathComponent(key).path)
                 ? ["-key", key] : ["-newkey", "rsa:2048", "-keyout", key]
             let cert = try openssl(["req", "-x509", "-new", "-nodes", "-days", "1", "-subj", "/CN=localhost",
@@ -75,10 +75,23 @@ final class TransportLoopbackTests: XCTestCase {
             } catch {
                 XCTAssertFalse(accepted, "\(error)")
                 XCTAssertNotNil(delegate.policy.failure(for: url))
+                if approve {
+                    let fingerprint = try XCTUnwrap(delegate.policy.pendingFingerprint(for: url))
+                    XCTAssertThrowsError(try delegate.policy.trustCertificate(for: url, fingerprint: fingerprint + "00"))
+                    try delegate.policy.trustCertificate(for: url, fingerprint: fingerprint)
+                    let retry = URLSession(configuration: config, delegate: LoopbackChallenge(nil), delegateQueue: nil)
+                    defer { retry.invalidateAndCancel() }
+                    let (_, response) = try await retry.data(from: url)
+                    XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+                    XCTAssertEqual(try policy.savedPin(for: url), "cert-sha256/" + fingerprint)
+                }
             }
         }
         try await request(key: "server.key", trusted: false, accepted: false)
         XCTAssertNil(try policy.savedPin(for: url))
+        try await request(key: "server.key", trusted: false, accepted: false, approve: true)
+        try await request(key: "server.key", trusted: false, accepted: false)
+        XCTAssertTrue(policy.forgetPin(for: url))
         try await request(key: "server.key", trusted: true, accepted: true)
         let first = try XCTUnwrap(policy.savedPin(for: url))
         try await request(key: "server.key", trusted: true, accepted: true)

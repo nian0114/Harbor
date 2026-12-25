@@ -1260,6 +1260,18 @@ msgid "我已核实，更新指纹并继续"
 msgstr "I verified — update fingerprint & continue"
 
 #: linux/src/hb-desktop-page.c:874
+msgid "移除已保存的指纹"
+msgstr "Remove saved fingerprint"
+
+msgid "系统无法验证签发方。请通过可信渠道核对指纹，确认后仅在 Harbor 中信任此地址的这张证书。"
+msgstr "The system cannot verify the issuer. Verify the fingerprint through a trusted channel. Harbor will trust this certificate only for this address."
+
+msgid "服务器证书已变化，请在配置服务器中核对并移除旧指纹。"
+msgstr "The server certificate has changed. Verify the new fingerprint before removing the old one in Server Configuration."
+
+msgid "系统不信任此证书，请在配置服务器中核对指纹。"
+msgstr "The system does not trust this certificate. Check the fingerprint in Server Configuration."
+
 msgid "信任此证书"
 msgstr "Trust this certificate"
 

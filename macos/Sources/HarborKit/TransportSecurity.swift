@@ -19,13 +19,13 @@ public final class CertificatePins {
     }
 }
 
-/// System trust and hostname validation precede a persistent per-origin SPKI
-/// pin. HTTPS and WSS share the same pin. Only literal loopback HTTP/WS is exempt.
+/// System-trusted servers use SPKI pins. Explicit trust pins the entire leaf.
 public final class TransportSecurity: NSObject, URLSessionDelegate, URLSessionTaskDelegate {
     public static let shared = TransportSecurity()
     private let scope: String
     private let failureLock = NSLock()
     private var failures: [String: String] = [:]
+    private var pending: [String: String] = [:]
     private lazy var pins = CertificatePins(load: { [unowned self] in try self.savedPin(origin: $0) },
         save: { [unowned self] origin, pin in try self.store(origin).save(Data(pin.utf8)) })
 
@@ -55,7 +55,8 @@ public final class TransportSecurity: NSObject, URLSessionDelegate, URLSessionTa
     private func savedPin(origin: String) throws -> String? {
         let (status, data) = store(origin).read()
         if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let data, let value = String(data: data, encoding: .utf8), value.hasPrefix("sha256/") else {
+        guard status == errSecSuccess, let data, let value = String(data: data, encoding: .utf8),
+              value.hasPrefix("sha256/") || value.hasPrefix("cert-sha256/") else {
             throw LocalSecretStore.Failure.keychain(status)
         }
         return value
@@ -77,9 +78,22 @@ public final class TransportSecurity: NSObject, URLSessionDelegate, URLSessionTa
         failureLock.lock(); defer { failureLock.unlock() }
         return failures[origin]
     }
-    private func record(_ message: String?, origin: String) {
+    public func pendingFingerprint(for url: URL) -> String? {
+        guard let origin = Self.origin(url) else { return nil }
+        failureLock.lock(); defer { failureLock.unlock() }
+        return pending[origin]
+    }
+    public func trustCertificate(for url: URL, fingerprint: String) throws {
+        guard let origin = Self.origin(url), pendingFingerprint(for: url) == fingerprint else {
+            throw CertificatePins.Failure.untrusted
+        }
+        try pins.validate(origin: origin, pin: "cert-sha256/" + fingerprint, trusted: true)
+        record(nil, origin: origin)
+    }
+    private func record(_ message: String?, origin: String, fingerprint: String? = nil) {
         failureLock.lock(); defer { failureLock.unlock() }
         failures[origin] = message
+        pending[origin] = fingerprint
     }
     public func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
         completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
@@ -92,14 +106,40 @@ public final class TransportSecurity: NSObject, URLSessionDelegate, URLSessionTa
             completionHandler(.cancelAuthenticationChallenge, nil); return
         }
         guard SecTrustSetPolicies(trust, SecPolicyCreateSSL(true, host as CFString)) == errSecSuccess,
-              SecTrustEvaluateWithError(trust, nil),
               let certificates = SecTrustCopyCertificateChain(trust) as? [SecCertificate], let certificate = certificates.first else {
             record(L("服务器证书未通过系统信任或主机名校验。"), origin: origin)
             completionHandler(.cancelAuthenticationChallenge, nil); return
         }
         do {
-            let pin = try Self.publicKeyPin(der: SecCertificateCopyData(certificate) as Data)
-            try pins.validate(origin: origin, pin: pin, trusted: true)
+            let der = SecCertificateCopyData(certificate) as Data
+            let fingerprint = SHA256.hash(data: der).map { String(format: "%02X", $0) }.joined(separator: ":")
+            let leafPin = "cert-sha256/" + fingerprint
+            var error: CFError?
+            let systemTrusted = SecTrustEvaluateWithError(trust, &error)
+            if !systemTrusted {
+                // Only replace a missing trust anchor. Keep the SSL host and validity checks.
+                guard let error, CFErrorGetDomain(error) as String == NSOSStatusErrorDomain,
+                      [errSecNotTrusted, errSecCreateChainFailed].contains(OSStatus(CFErrorGetCode(error))),
+                      SecTrustSetAnchorCertificates(trust, [certificate] as CFArray) == errSecSuccess,
+                      SecTrustSetAnchorCertificatesOnly(trust, true) == errSecSuccess,
+                      SecTrustEvaluateWithError(trust, nil) else {
+                    record(L("服务器证书未通过系统信任或主机名校验。"), origin: origin)
+                    completionHandler(.cancelAuthenticationChallenge, nil); return
+                }
+            }
+            let saved = try savedPin(origin: origin)
+            if let saved, saved.hasPrefix("cert-sha256/") {
+                guard saved == leafPin else {
+                    record(L("服务器证书已变化，请在配置服务器中核对并移除旧指纹。") + "\n" + fingerprint, origin: origin)
+                    completionHandler(.cancelAuthenticationChallenge, nil); return
+                }
+            } else if systemTrusted {
+                try pins.validate(origin: origin, pin: Self.publicKeyPin(der: der), trusted: true)
+            } else {
+                record(L("系统不信任此证书，请在配置服务器中核对指纹。"), origin: origin,
+                       fingerprint: saved == nil ? fingerprint : nil)
+                completionHandler(.cancelAuthenticationChallenge, nil); return
+            }
             record(nil, origin: origin)
             completionHandler(.useCredential, URLCredential(trust: trust))
         } catch CertificatePins.Failure.changed(let previous, let offered) {
