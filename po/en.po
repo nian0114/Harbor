@@ -6223,7 +6223,7 @@ msgid "卡片视图"
 msgstr "Card view"
 
 msgid "单击查看详情 · 双击连接"
-msgstr "Click for details \u00b7 Double-click to connect"
+msgstr "Click for details · Double-click to connect"
 
 msgid "确定删除 %@？"
 msgstr "Delete %@?"
@@ -7463,7 +7463,7 @@ msgid "排除或恢复此分屏广播"
 msgstr "Exclude or rejoin this broadcast pane"
 
 msgid "键盘广播中 · %d/%d 屏"
-msgstr "Keyboard broadcast \u00b7 %d/%d panes"
+msgstr "Keyboard broadcast · %d/%d panes"
 
 msgid "键盘广播：关"
 msgstr "Keyboard broadcast: off"
@@ -7493,10 +7493,10 @@ msgid "选择要连接到此分屏的主机"
 msgstr "Choose a host for this pane"
 
 msgid "Local · 本机终端"
-msgstr "Local \u00b7 terminal on this Mac"
+msgstr "Local · terminal on this device"
 
 msgid "新建分屏 · 选择主机"
-msgstr "New pane \u00b7 choose a host"
+msgstr "New pane · choose a host"
 
 msgid "软件外观主题"
 msgstr "Application theme"
@@ -8549,7 +8549,7 @@ msgid "已终止远端会话并清理输出"
 msgstr "Remote session stopped and output removed"
 
 msgid "彻底卸载远端组件…"
-msgstr "Completely remove remote component\u2026"
+msgstr "Completely remove remote component…"
 
 msgid "卸载该主机的持久会话组件？"
 msgstr "Remove the session host from this machine?"
@@ -8561,10 +8561,10 @@ msgid "终止所有会话并卸载"
 msgstr "Stop all sessions and remove"
 
 msgid "打开录制回放…"
-msgstr "Open recording playback\u2026"
+msgstr "Open recording playback…"
 
 msgid "开始录制…"
-msgstr "Start recording\u2026"
+msgstr "Start recording…"
 
 msgid "停止录制"
 msgstr "Stop recording"
@@ -8573,10 +8573,10 @@ msgid "播放"
 msgstr "Play"
 
 msgid "正在读取录制…"
-msgstr "Reading recording\u2026"
+msgstr "Reading recording…"
 
 msgid "录制回放 · 只读"
-msgstr "Recording playback \u00b7 Read-only"
+msgstr "Recording playback · Read-only"
 
 msgid "录制回放只读，输入不会发送到任何终端"
 msgstr "Playback is read-only; input is never sent to a terminal"
@@ -8597,7 +8597,7 @@ msgid "暂停"
 msgstr "Pause"
 
 msgid "● 录制中 · 停止"
-msgstr "\u25cf Recording \u00b7 Stop"
+msgstr "● Recording · Stop"
 
 msgid "录制已保存"
 msgstr "Recording saved"
@@ -9246,7 +9246,7 @@ msgid "收回原 Tab"
 msgstr "Return to original tab"
 
 msgid "已恢复 · 待连接"
-msgstr "Restored \u00b7 awaiting connection"
+msgstr "Restored · awaiting connection"
 
 msgid "重新打开关闭的标签页"
 msgstr "Reopen closed tab"
@@ -10708,10 +10708,10 @@ msgid "远端不再提供 RAIL 窗口监控，已改用整桌连接。"
 msgstr "The remote host stopped providing RAIL window monitoring. Switched to a full desktop connection."
 
 msgid "远程桌面 · RAIL 未就绪，已改用整桌"
-msgstr "Remote desktop \u00b7 RAIL unavailable; using a full desktop"
+msgstr "Remote desktop · RAIL unavailable; using a full desktop"
 
 msgid "整桌 · RAIL 不可用"
-msgstr "Full desktop \u00b7 RAIL unavailable"
+msgstr "Full desktop · RAIL unavailable"
 
 msgid "打开远端应用"
 msgstr "Open a remote application"
@@ -11144,3 +11144,8 @@ msgstr "Transferred to %@"
 
 msgid "已提交但分工更新失败，请核对终端"
 msgstr "Submitted, but assignment update failed. Check the terminal."
+
+#: linux/src/hb-sessions-view.c:98
+#, c-format
+msgid "关闭“%s”将结束该标签页中的会话。"
+msgstr "Closing “%s” will end the sessions in this tab."
