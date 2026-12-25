@@ -192,11 +192,20 @@ struct NotificationTextLayout {
             if fits(line) { return (range.length, line) }
             if closing.contains(source.character(at: end-1)),
                let font = fragment.attribute(.font, at: fragment.length-1, effectiveRange: nil) as? NSFont {
+                let last = NSRange(location: fragment.length-1, length: 1)
                 let descriptor = CTFontDescriptorCreateWithAttributes([
                     kCTFontFeatureSettingsAttribute: [[kCTFontOpenTypeFeatureTag: "halt", kCTFontOpenTypeFeatureValue: 1]]
                 ] as CFDictionary)
                 let compact = CTFontCreateCopyWithAttributes(font, font.pointSize, nil, descriptor)
-                fragment.addAttribute(.font, value: compact, range: NSRange(location: fragment.length-1, length: 1))
+                fragment.addAttribute(.font, value: compact, range: last)
+                line = CTLineCreateWithAttributedString(fragment)
+                if fits(line) { return (range.length, line) }
+                // The public PingFang faces on macOS 26 expose no OpenType
+                // `halt` feature, so the trailing cell still measures full
+                // width. Close it to half a cell directly, matching CSS.
+                let cell = NSAttributedString(attributedString: fragment.attributedSubstring(from: last))
+                let advance = CTLineGetTypographicBounds(CTLineCreateWithAttributedString(cell), nil, nil, nil)
+                fragment.addAttribute(.kern, value: -advance/2, range: last)
                 line = CTLineCreateWithAttributedString(fragment)
                 if fits(line) { return (range.length, line) }
             }
