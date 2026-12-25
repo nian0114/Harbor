@@ -176,6 +176,10 @@ final class MainWindow: NSWindow, NSWindowDelegate {
             guard let self, let tab, self.tabs.indices.contains(self.selTab),self.tabs[self.selTab] === tab else { return }
             self.openWorkspacePicker()
         }
+        tab.page.onCollaboration = { [weak self, weak tab] in
+            guard let self, let tab, self.tabs.indices.contains(self.selTab), self.tabs[self.selTab] === tab else { return }
+            self.newCollaboration()
+        }
         tab.page.onNewHost = { [weak self] in
             guard let self else { return }
             self.vaultTab.newHost(in: self)
@@ -269,7 +273,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         let leaf=WorkspacePickerTab(),tab=WsTab(restoring:[leaf],model:WsModel(firstId:leaf.wsLeafId),title:L("Agent 协作"),workspaceMode:true)
         do {
             let controller=try tab.enableCollaboration(); _=tab.rename(L("Agent 协作"))
-            appendTransferredTab(tab); applySettings(); tab.ws.layoutNow(); controller.showDesign()
+            installSessionTab(tab); applySettings(); tab.ws.layoutNow(); controller.showDesign()
         } catch { tab.kill(); terminalInputFeedback(L("无法打开协作工作区，请检查本地数据目录"),in:content) }
     }
     func openRecording(_ url:URL) {

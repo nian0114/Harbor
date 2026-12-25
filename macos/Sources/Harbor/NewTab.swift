@@ -20,6 +20,7 @@ final class NewTabPage: NSView, NSTextFieldDelegate {
     let search = NSTextField()
     var onLocal: (() -> Void)?
     var onWorkspace: (() -> Void)?
+    var onCollaboration: (() -> Void)?
     var onNewHost: (() -> Void)?
     var onConnect: ((HostConnectIntent) -> Void)?
     private let store: HostStore
@@ -73,14 +74,20 @@ final class NewTabPage: NSView, NSTextFieldDelegate {
         }
         let shell = URL(fileURLWithPath:ProcessInfo.processInfo.environment["SHELL"] ?? "/bin/zsh").lastPathComponent
         let specs = [(L("Local 终端"), String(format:L("在本机打开 %@"),shell), "terminal", "new-tab-local"),
-                     ("Workspace", L("并排连接两台主机"), "cols", "new-tab-workspace"),
+                     ("Workspace", L("并排连接多台主机"), "cols", "new-tab-workspace"),
+                     (L("多 Agent 协作"), L("自由组队原生 CLI · 泳道与替补"), "nodes", "new-tab-collaboration"),
                      (L("新建主机"), L("添加 SSH、VNC 或 RDP"), "plus", "new-tab-host")]
         for (index, spec) in specs.enumerated() {
             let button = NewTabCard(title: spec.0, subtitle: spec.1, icon: spec.2, quick: true)
             button.setAccessibilityIdentifier(spec.3)
             button.fire = { [weak self] in
                 guard let self else { return }
-                switch index { case 0: self.onLocal?(); case 1: self.onWorkspace?(); default: self.onNewHost?() }
+                switch index {
+                case 0: self.onLocal?()
+                case 1: self.onWorkspace?()
+                case 2: self.onCollaboration?()
+                default: self.onNewHost?()
+                }
             }
             document.addSubview(button); quick.append(button)
         }
@@ -193,11 +200,16 @@ final class NewTabPage: NSView, NSTextFieldDelegate {
         layoutSingleLineField(escapeText, in: escape.bounds)
         layoutSingleLineField(search, in: NSRect(x: 46, y: 0, width: max(1, width - 103), height: searchBox.bounds.height))
         quickTitle.frame = NSRect(x: x + 2, y: 156, width: width - 4, height: 17)
-        let cardWidth = (width - 20) / 3
+        let cardWidth = (width - 10) / 2
         let quickTop = quickTitle.frame.maxY + 12
         let quickHeight = quick.map(\.rowHeight).max() ?? 69
-        for (index, button) in quick.enumerated() { button.frame = NSRect(x: x + CGFloat(index) * (cardWidth + 10), y: quickTop, width: cardWidth, height: quickHeight) }
-        recentTitle.frame = NSRect(x: x + 2, y: quickTop + quickHeight + 34, width: width - 4, height: 17)
+        for (index, button) in quick.enumerated() {
+            button.frame = NSRect(x: x + CGFloat(index % 2) * (cardWidth + 10),
+                                  y: quickTop + CGFloat(index / 2) * (quickHeight + 10),
+                                  width: cardWidth, height: quickHeight)
+        }
+        let quickBottom = quick.last?.frame.maxY ?? quickTop
+        recentTitle.frame = NSRect(x: x + 2, y: quickBottom + 34, width: width - 4, height: 17)
         let resultsTop = recentTitle.frame.maxY + 12
         let rowsHeight = rows.reduce(CGFloat(0)) { $0+$1.rowHeight }
         recents.frame = NSRect(x: x, y: resultsTop, width: width, height: rowsHeight+2)

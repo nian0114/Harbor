@@ -94,7 +94,7 @@ final class NewTabPageTests: XCTestCase {
         XCTAssertEqual(terminal.id,empty.id)
         XCTAssertEqual(SessionListItem.collect([terminal]).map(\.id),[empty.id])
     }
-    func testNoMatchClearAndThreeQuickActionsRemainReachableAtNarrowWidth() throws {
+    func testNoMatchClearAndFourQuickActionsRemainReachableAtNarrowWidth() throws {
         let page = NewTabPage()
         let window = NSWindow(contentRect:NSRect(x:0,y:0,width:640,height:420),styleMask:[.borderless],backing:.buffered,defer:false)
         window.isReleasedWhenClosed = false; window.contentView = page; defer { window.close() }
@@ -111,11 +111,15 @@ final class NewTabPageTests: XCTestCase {
         scroll.contentView.scroll(to:NSPoint(x:0,y:max(0,document.bounds.height-scroll.contentSize.height)))
         XCTAssertTrue(clear.convert(clear.bounds,to:document).intersects(scroll.contentView.bounds))
         clear.performClick(nil); XCTAssertEqual(page.search.stringValue,"")
-        var calls = 0; page.onLocal = { calls+=1 }; page.onWorkspace = { calls+=1 }; page.onNewHost = { calls+=1 }
-        for id in ["new-tab-local","new-tab-workspace","new-tab-host"] {
+        var calls: [String] = []
+        page.onLocal = { calls.append("local") }
+        page.onWorkspace = { calls.append("workspace") }
+        page.onCollaboration = { calls.append("collaboration") }
+        page.onNewHost = { calls.append("host") }
+        for id in ["new-tab-local","new-tab-workspace","new-tab-collaboration","new-tab-host"] {
             let button = try XCTUnwrap(descendants(page).first { $0.accessibilityIdentifier() == id } as? NSButton)
             XCTAssertGreaterThan(button.bounds.width,100); button.performClick(nil)
         }
-        XCTAssertEqual(calls,3)
+        XCTAssertEqual(calls,["local","workspace","collaboration","host"])
     }
 }
