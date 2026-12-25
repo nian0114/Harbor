@@ -1,10 +1,10 @@
 /* FR-12 共享服务。传输层（REST + relay WS），核心加密/路由全在
  * hb_share_owner / hb_share_peer（core/src/share.c）。 */
 
+#include "harbor/client_policy.h"
 #include "hb-share.h"
 #include "hb-sync.h"
 #include <libsoup/soup.h>
-#include <json-glib/json-glib.h>
 #include <sodium.h>
 #include <string.h>
 #include <glib-unix.h>
@@ -235,7 +235,7 @@ static gboolean owner_tick_cb(gpointer ud)
     hb_share_owner_tick(c->eng);
     owner_drain(c);
     owner_emit(c->svc, c);
-    ms = hb_share_owner_next_ms(c->eng);
+    ms = hb_share_owner_delay_ms(c->eng);
     if (ms >= 0) {
         c->tick_src = g_timeout_add((guint)MAX(ms, 50), owner_tick_cb, c);
         return G_SOURCE_REMOVE;
@@ -250,7 +250,7 @@ static void owner_arm_tick(ShareOwnerCtx *c)
         g_source_remove(c->tick_src);
         c->tick_src = 0;
     }
-    ms = hb_share_owner_next_ms(c->eng);
+    ms = hb_share_owner_delay_ms(c->eng);
     if (ms >= 0)
         c->tick_src = g_timeout_add((guint)MAX(ms, 50), owner_tick_cb, c);
 }
@@ -642,38 +642,26 @@ typedef struct {
     HbShareService *s; hb_share_list_cb cb; gpointer ud;
 } ListCtx;
 
+static void collect_share(void *ctx, const hb_share_listing *entry)
+{
+    GList **items = ctx;
+    HbShareItem *it = g_new0(HbShareItem, 1);
+    it->share_id = g_strdup(entry->id);
+    it->owner_device = g_strdup(entry->owner_device);
+    it->meta_b64 = g_strdup(entry->meta);
+    it->created = entry->created;
+    *items = g_list_prepend(*items, it);
+}
+
 static void list_done(guint st, const char *body, gsize n, gpointer ud)
 {
     ListCtx *lc = ud;
     GList *items = NULL;
-    g_autoptr(JsonParser) jp = NULL;
-    JsonObject *o; JsonArray *arr; guint i, na;
-    if (st != 200 || !body) {
+    if (st != 200 || hb_share_list_parse(body, n, collect_share, &items) != HB_OK) {
         lc->cb(lc->s, NULL, _("获取共享列表失败"), lc->ud);
         g_free(lc); return;
     }
-    jp = json_parser_new();
-    json_parser_load_from_data(jp, body, n, NULL);
-    o = json_node_get_object(json_parser_get_root(jp));
-    arr = json_object_get_array_member(o, "shares");
-    na = arr ? json_array_get_length(arr) : 0;
-    for (i = 0; i < na; i++) {
-        JsonObject *e = json_array_get_object_element(arr, i);
-        HbShareItem *it = g_new0(HbShareItem, 1);
-        const char *m;
-        it->share_id = g_strdup(
-            json_object_get_string_member(e, "share_id"));
-        m = json_object_has_member(e, "meta")
-            ? json_object_get_string_member(e, "meta") : NULL;
-        it->meta_b64 = g_strdup(m);
-        it->owner_device = g_strdup(
-            json_object_has_member(e, "owner_device")
-                ? json_object_get_string_member(e, "owner_device")
-                : "");
-        it->created = json_object_has_member(e, "created")
-            ? json_object_get_int_member(e, "created") : 0;
-        items = g_list_append(items, it);
-    }
+    items = g_list_reverse(items);
     lc->cb(lc->s, items, NULL, lc->ud);
     g_list_free_full(items, (GDestroyNotify)hb_share_item_free);
     g_free(lc);

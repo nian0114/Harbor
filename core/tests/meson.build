@@ -107,12 +107,12 @@ test_rd_rdp = executable('test_rd_rdp', 'test_rd_rdp.c',
 )
 test('rd-rdp', test_rd_rdp, timeout: 120)
 test_rd_rdp_clipboard = executable('test_rd_rdp_clipboard', 'test_rd_rdp_clipboard.c',
-    include_directories: include_directories('../src'),
+    include_directories: [core_priv_inc,cjson_inc],
     dependencies: harbor_core_dep,
 )
 test('rd-rdp-clipboard', test_rd_rdp_clipboard)
 test_rd_rdp_display = executable('test_rd_rdp_display', 'test_rd_rdp_display.c',
-    include_directories: include_directories('../src'), dependencies: harbor_core_dep)
+    include_directories: [core_priv_inc,cjson_inc], dependencies: harbor_core_dep)
 test('rd-rdp-display', test_rd_rdp_display)
 test_rd_rdp_paint = executable('test_rd_rdp_paint', 'test_rd_rdp_paint.c',
     include_directories:[core_priv_inc,cjson_inc], dependencies:harbor_core_dep)
@@ -225,3 +225,14 @@ if get_option('persistent_host_bundle') != ''
     test('persistent-ssh-install',test_persistent_ssh,args:[get_option('persistent_host_bundle')],timeout:90)
     test('persistent-ssh-proxyjump',test_persistent_ssh,args:[get_option('persistent_host_bundle'),'--jump'],timeout:90)
 endif
+
+if have_pulse
+    pulse_test = executable('test_rd_audio_pulse', 'test_rd_audio_pulse.c',
+        c_args: ['-DHAVE_PULSE'], include_directories: core_priv_inc, dependencies: harbor_core_dep)
+    test('rd-audio-pulse', pulse_test)
+    test('rd-audio-pulse-server', find_program('python3'),
+        args: [files('run-pulse-audio.py'), pulse_test], timeout: 60)
+endif
+
+test('platform-abi', executable('test_platform', 'test_platform.c', dependencies: harbor_core_dep))
+test('client-policy', executable('test_client_policy', 'test_client_policy.c', dependencies: harbor_core_dep))

@@ -51,6 +51,8 @@ const char *hb_strerror(hb_err e)
     case HB_ERR_INVALID:   return "invalid argument";
     case HB_ERR_EXISTS:    return "already exists";
     case HB_ERR_PASSPHRASE:return "wrong passphrase";
+    case HB_ERR_UNSUPPORTED: return "unsupported";
+    case HB_ERR_CANCELLED:   return "cancelled";
     }
     return "unknown error";
 }

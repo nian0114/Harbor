@@ -2,6 +2,8 @@
 #define HB_CORE_H
 
 #include "common.h"
+#include "platform.h"
+#include "client_policy.h"
 #include "vault.h"
 #include "vt.h"
 #include "pty.h"

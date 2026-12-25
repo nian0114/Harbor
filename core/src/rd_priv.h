@@ -175,7 +175,7 @@ bool hb__rd_opts_copy(hb_rd *rd, const hb_rd_opts *o);
 void hb__rd_opts_free(hb_rd *rd);
 bool hb__rd_clip_send(hb_rd *rd);
 bool hb__rd_clip_receive(hb_rd *rd);
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(HAVE_PULSE)
 void hb__rd_audio_volume(hb_rd *rd); /* caller owns in_mu */
 #endif
 

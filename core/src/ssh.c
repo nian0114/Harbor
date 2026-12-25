@@ -1,3 +1,4 @@
+#include "harbor/platform.h"
 /*
  * SSH 传输：libssh2（OpenSSL 后端）。一个 hb_session 一条 SSH 连接，
  * 支持 ProxyJump 跳板链（direct-tcpip + socketpair 泵线程）、TOFU/MITM
@@ -837,7 +838,7 @@ static int auth_agent(hb_ssh *h, hop *hp, int64_t dl)
     LIBSSH2_AGENT *ag;
     struct libssh2_agent_publickey *id = NULL, *prev = NULL;
     int rc = -1, w = 0, ok = 1;
-    const char *sock = getenv("SSH_AUTH_SOCK");
+    const char *sock = hb_platform_path("ssh_auth_sock");
 
     if(h->noninteractive)return 1;
     if (!sock || !*sock)
@@ -845,6 +846,11 @@ static int auth_agent(hb_ssh *h, hop *hp, int64_t dl)
     ag = libssh2_agent_init(hp->sess);
     if (!ag)
         return 1;
+    if (hb_platform_registered()) {
+        libssh2_agent_set_identity_path(ag, sock);
+        const char *path = libssh2_agent_get_identity_path(ag);
+        if (!path || strcmp(path, sock)) goto out;
+    }
     SSH_LOOP(h, hp, dl, libssh2_agent_connect(ag), rc, w);
     if (w) {
         ok = w;
@@ -1388,7 +1394,7 @@ static int do_auth(hb_ssh *h, hop *hp, int64_t dl)
             static const char *defs[] = {
                 "id_ed25519", "id_ecdsa", "id_rsa"
             };
-            const char *home = getenv("HOME");
+            const char *home = hb_platform_path("home");
             size_t di;
             for (di = 0; home && di < sizeof defs / sizeof defs[0]; di++) {
                 char path[1080];

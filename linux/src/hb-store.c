@@ -1,3 +1,5 @@
+#include "harbor/client_policy.h"
+#include "harbor/platform.h"
 #include "hb-store.h"
 #include "hb-dek.h"
 
@@ -157,7 +159,8 @@ static void hb_store_class_init(HbStoreClass *klass)
 
 static void hb_store_init(HbStore *st)
 {
-    const char *env = g_getenv("HARBOR_DATA_DIR");
+    const char *env = hb_platform_registered() ? hb_platform_path("data") : g_getenv("HARBOR_DATA_DIR");
+    if (hb_platform_registered() && !env) return;
     char *vault_path;
     uint8_t dek[32];
     hb_err rc;
@@ -171,7 +174,7 @@ static void hb_store_init(HbStore *st)
 
     hb_core_init();     /* sodium_init（幂等） */
 
-    vault_path = g_build_filename(st->data_dir, "vault.db", NULL);
+    if (hb_vault_db_path(st->data_dir, &vault_path) != HB_OK) return;
     enum hb_dek_source source = hb_dek_load(st->data_dir, dek, lookup_dek, store_dek);
     st->dek_fallback = source == HB_DEK_FILE;
     if (source == HB_DEK_FAILED) {

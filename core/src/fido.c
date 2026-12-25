@@ -1,3 +1,4 @@
+#include "harbor/platform.h"
 #include "harbor/fido.h"
 #include "fido_priv.h"
 #include <stdlib.h>
@@ -27,6 +28,7 @@ void hb_fido_devices_free(hb_fido_device *devices,size_t count)
 hb_err hb_fido_devices(hb_fido_device **out,size_t *count)
 {
     if(!out||!count)return HB_ERR_INVALID;*out=NULL;*count=0;
+    if (hb_platform_probe(HB_PLATFORM_FIDO2)) return HB_ERR_UNSUPPORTED;
 #ifdef HAVE_FIDO2
     pthread_once(&once,initialize);size_t n=0;
     fido_dev_info_t *info=fido_dev_info_new(64);if(!info)return HB_ERR_NOMEM;
@@ -44,12 +46,13 @@ hb_err hb_fido_devices(hb_fido_device **out,size_t *count)
     }
     fido_dev_info_free(&info,64);*out=devices;return HB_OK;
 #else
-    return HB_ERR_NOT_FOUND;
+    return HB_ERR_UNSUPPORTED;
 #endif
 }
 hb_err hb_fido_generate(const char *path,const char *pin,const char *comment,hb_key_info *out,char **error)
 {
     if(error)*error=NULL;if(!out)return HB_ERR_INVALID;memset(out,0,sizeof *out);
+    if (hb_platform_probe(HB_PLATFORM_FIDO2)) return HB_ERR_UNSUPPORTED;
     if(!path||!*path)return HB_ERR_NOT_FOUND;
 #ifdef HAVE_FIDO2
     hb_core_init();pthread_once(&once,initialize);
@@ -75,7 +78,7 @@ hb_err hb_fido_generate(const char *path,const char *pin,const char *comment,hb_
 done:
     if(opened)fido_dev_close(dev);fido_dev_free(&dev);fido_cred_free(&cred);return e;
 #else
-    (void)pin;(void)comment;return HB_ERR_NOT_FOUND;
+    (void)pin;(void)comment;return HB_ERR_UNSUPPORTED;
 #endif
 }
 hb_err hb__fido_sign(const hb_sk_key *key,const unsigned char *data,size_t len,
@@ -83,6 +86,7 @@ hb_err hb__fido_sign(const hb_sk_key *key,const unsigned char *data,size_t len,
 {
     if(error)*error=NULL;
     if(!key||!key->application||!key->handle||!data||!signature||!flags||!counter)return HB_ERR_INVALID;
+    if (hb_platform_probe(HB_PLATFORM_FIDO2)) return HB_ERR_UNSUPPORTED;
 #ifdef HAVE_FIDO2
     hb_core_init();hb_fido_device *devices=NULL;size_t n=0;hb_err e=hb_fido_devices(&devices,&n);
     if(e!=HB_OK)return e;if(!n){hb_fido_devices_free(devices,n);return HB_ERR_NOT_FOUND;}
@@ -115,6 +119,6 @@ next:
     }
     sodium_memzero(hash,sizeof hash);hb_fido_devices_free(devices,n);return e;
 #else
-    (void)len;(void)pin;return HB_ERR_NOT_FOUND;
+    (void)len;(void)pin;return HB_ERR_UNSUPPORTED;
 #endif
 }

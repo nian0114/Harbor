@@ -1,3 +1,4 @@
+#include "harbor/platform.h"
 /* rd_rdp.c — RDP 后端（FreeRDP 3 client-common）。所有 FreeRDP 调用只在 rd worker
  * 线程发生；UI 线程仅经输入队列/答复通道交互。
  *
@@ -15,6 +16,10 @@
 #include <freerdp/freerdp.h>
 #include <freerdp/config.h>
 #include <freerdp/client.h>
+#ifdef __linux__
+#include <freerdp/addin.h>
+#include <freerdp/client/channels.h>
+#endif
 #include <freerdp/client/cmdline.h>
 #include <freerdp/channels/channels.h>
 #include <freerdp/client/cliprdr.h>
@@ -865,8 +870,28 @@ static BOOL hb_rdp_load_channels(freerdp *instance)
 #else
 static BOOL hb_rdp_load_channels(freerdp *instance)
 {
+#ifdef HAVE_PULSE
+    /* load_addins implicitly adds a second rdpsnd for device redirection.
+     * Resolve the required channels explicitly, as on Darwin. */
+    rdpContext *ctx = instance->context;
+    rdpSettings *settings = ctx->settings;
+    extern BOOL hb_rdpsnd_entry(PCHANNEL_ENTRY_POINTS_EX, PVOID);
+    const char *names[] = {"rdpdr", "cliprdr", "drdynvc", "rail"};
+    size_t count = freerdp_settings_get_bool(settings,FreeRDP_RemoteApplicationMode) ? 4 : 3;
+    for (size_t i=0; i<count; i++) {
+        union { PVIRTUALCHANNELENTRY base; PVIRTUALCHANNELENTRYEX ex; } entry;
+        entry.base = freerdp_channels_load_static_addin_entry(names[i],NULL,NULL,
+            FREERDP_ADDIN_CHANNEL_STATIC | FREERDP_ADDIN_CHANNEL_ENTRYEX);
+        if (!entry.ex || freerdp_channels_client_load_ex(ctx->channels,settings,entry.ex,settings) != CHANNEL_RC_OK)
+            return FALSE;
+    }
+    return hb_platform_probe(HB_PLATFORM_AUDIO) != HB_OK ||
+        freerdp_channels_client_load_ex(ctx->channels,settings,hb_rdpsnd_entry,settings) == CHANNEL_RC_OK;
+#else
+
     return freerdp_client_load_addins(instance->context->channels,
                                       instance->context->settings) != 0;
+#endif
 }
 #endif
 
@@ -1188,6 +1213,9 @@ static void rdp_init_log(void)
 {
     /* 预期路径（证书询问、Kerberos 探测、登录失败）也会产生 ERROR 日志；
      * 技术细节已通过 ERROR 事件的 text2 上报，这里彻底静音。 */
+#ifdef __linux__
+    freerdp_register_addin_provider(freerdp_channels_load_static_addin_entry, 0);
+#endif
     WLog_SetLogLevel(WLog_GetRoot(), WLOG_OFF);
 }
 
@@ -1331,10 +1359,10 @@ static bool rdp_run_attempt(hb_rd *rd, bool force_32)
         if (tmo_ms > 0xFFFFFFFFLL) tmo_ms = 0xFFFFFFFFLL;
         freerdp_settings_set_uint32(s, FreeRDP_TcpConnectTimeout, (UINT32)tmo_ms);
     }
-#ifdef __APPLE__
-    freerdp_settings_set_bool(s, FreeRDP_AudioPlayback, TRUE);
+#if defined(__APPLE__) || defined(HAVE_PULSE)
+    freerdp_settings_set_bool(s, FreeRDP_AudioPlayback, hb_platform_probe(HB_PLATFORM_AUDIO) == HB_OK);
 #else
-    freerdp_settings_set_bool(s, FreeRDP_AudioPlayback, rd->o.audio);
+    freerdp_settings_set_bool(s, FreeRDP_AudioPlayback, !hb_platform_registered() && rd->o.audio);
 #endif
     freerdp_settings_set_uint32(s, FreeRDP_AuthenticationLevel, 2);
     if (rd->o.freerdp_config_dir)

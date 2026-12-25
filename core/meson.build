@@ -24,7 +24,17 @@ util_dep = cc.find_library('util', required: false)
 math_dep = cc.find_library('m', required: true)
 
 # NLS：dgettext 在 glibc/libintl 可用时启用 HB_TR() 翻译（msgid 是中文）。
-core_c_args = []
+core_c_args = ['-DHB_CLIENT_CORE']
+audio_sources = []
+have_pulse = false
+if host_machine.system() == 'linux'
+    pulse = dependency('libpulse', required: false)
+    if pulse.found()
+        have_pulse = true
+        core_c_args += '-DHAVE_PULSE'
+        audio_sources += 'src/rd_audio_pulse.c'
+    endif
+endif
 if host_machine.system() == 'darwin'
     core_c_args += '-DHAVE_FIDO2'
 endif
@@ -44,6 +54,13 @@ if host_machine.system() == 'darwin'
     freerdp_deps += dependency('appleframeworks', modules: ['AudioToolbox', 'Security', 'CoreFoundation'])
 endif
 
+if have_pulse
+    freerdp_deps += pulse
+endif
+if cc.has_member('rfbClient', 'GotXCutTextUTF8', prefix: '#include <rfb/rfbclient.h>', dependencies: vncclient_dep) and cc.has_function('SendClientCutTextUTF8', prefix: '#include <rfb/rfbclient.h>', dependencies: vncclient_dep)
+    core_c_args += '-DHB_VNC_EXTENDED_CLIPBOARD'
+endif
+
 # vendored cJSON：第三方代码，单独 target 关闭警告
 cjson_lib = static_library('harbor-cjson',
     'third_party/cjson/cJSON.c',
@@ -53,6 +70,8 @@ cjson_lib = static_library('harbor-cjson',
 
 harbor_core_lib = static_library('harbor-core',
     'src/common.c',
+    'src/platform.c',
+    'src/client_policy.c',
     'src/agent_askpass.c',
     'src/obj.c',
     'src/vault.c',
@@ -82,6 +101,7 @@ harbor_core_lib = static_library('harbor-core',
     'src/rd_vnc.c',
     'src/rd_rdp.c',
     'src/rd_audio.c',
+    audio_sources,
     'src/sync.c',
     'src/team.c',
     'src/team_wire.c',

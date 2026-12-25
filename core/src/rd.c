@@ -758,7 +758,7 @@ void hb_rd_set_clipboard_policy(hb_rd *rd, hb_rd_clipboard_policy policy) {
 }
 void hb_rd_set_audio(hb_rd *rd, bool enabled) {
     atomic_store(&rd->audio_enabled,enabled);
-#ifdef __APPLE__
+#if defined(__APPLE__) || defined(HAVE_PULSE)
     pthread_mutex_lock(&rd->in_mu); hb__rd_audio_volume(rd); pthread_mutex_unlock(&rd->in_mu);
 #endif
 }

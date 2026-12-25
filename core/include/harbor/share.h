@@ -114,6 +114,8 @@ bool hb_share_owner_next_event(hb_share_owner *o, hb_share_event *ev);
 
 /* 定时器：下次需要 tick 的 hb_now_ms 时刻，-1 = 无。 */
 int64_t hb_share_owner_next_ms(hb_share_owner *o);
+/* Relative delay until the next owner tick in milliseconds, -1 = none. */
+int64_t hb_share_owner_delay_ms(hb_share_owner *o);
 void     hb_share_owner_tick(hb_share_owner *o);
 
 void hb_share_owner_set_mode(hb_share_owner *o, int mode);

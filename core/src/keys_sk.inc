@@ -5,6 +5,7 @@ hb_err hb__key_sk_stub(const unsigned char pub[32],const char *application,
                        const char *comment,hb_key_info *out)
 {
     if(!out)return HB_ERR_INVALID;memset(out,0,sizeof *out);
+    if (hb_platform_probe(HB_PLATFORM_SECURE_KEY)) return HB_ERR_UNSUPPORTED;
     if(!pub||!application||strncmp(application,"ssh:",4)||strlen(application)>1024||!handle||!len||len>4096)return HB_ERR_INVALID;
     const char *alg="sk-ssh-ed25519@openssh.com";wbuf blob={0},secret={0};char *pem=NULL;hb_err e=HB_ERR_NOMEM;
     if(!wb_cstr(&blob,alg)||!wb_str(&blob,pub,32)||!wb_cstr(&blob,application)||
@@ -23,7 +24,10 @@ void hb__key_sk_clear(hb_sk_key *key)
 }
 hb_err hb__key_sk_parse(const char *text,hb_sk_key *out)
 {
-    memset(out,0,sizeof *out);if(!text||strlen(text)>1048576)return HB_ERR_INVALID;
+    if (!out) return HB_ERR_INVALID;
+    memset(out,0,sizeof *out);
+    if (hb_platform_probe(HB_PLATFORM_SECURE_KEY)) return HB_ERR_UNSUPPORTED;
+    if(!text||strlen(text)>1048576)return HB_ERR_INVALID;
     /* Decode the armored container. OpenSSH source-encrypted SK imports are
      * deliberately rejected: the Vault already encrypts newly created stubs. */
     const char *begin=strstr(text,"-----BEGIN OPENSSH PRIVATE KEY-----");

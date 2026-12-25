@@ -138,7 +138,7 @@ final class Fr19VerificationTests: XCTestCase {
         XCTAssertTrue(right.state == .browse && right.fs === rightFs && right.transferGeneration == rightGeneration)
         XCTAssertEqual(right.cwd, rightCwd)
         XCTAssertGreaterThanOrEqual(page.lines.count, 5, "\(page.lines)")
-        XCTAssertFalse(page.lines.contains { $0.contains("连接失败") })
+        XCTAssertFalse(page.lines.contains { $0.contains(L("连接失败")) })
         left.connFailed(oldController, code: 1, title: "late old failure", details: nil)
         left.connDisconnected(oldController)
         XCTAssertEqual(left.state, .browse)
