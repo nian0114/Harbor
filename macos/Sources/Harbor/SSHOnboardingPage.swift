@@ -75,8 +75,8 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate, FormKeyboardRe
         self.init(host:target.host,persistence:persistence)
     }
     private static func needsUsername(_ host: HostRec) -> Bool {
-        // Saved VNC password authentication can restore without a username.
-        host.user.isEmpty && !(host.proto == "vnc" && !host.id.isEmpty && host.auth == "password")
+        // VNC password authentication does not require a username.
+        host.user.isEmpty && !(host.proto == "vnc" && host.auth == "password")
     }
     init(host:HostRec,persistence:QuickSSHHostStore = QuickSSHHostStore()) {
         self.host = host; phase = Self.needsUsername(host) ? .username : .connecting

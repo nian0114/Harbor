@@ -10,7 +10,16 @@ public struct SSHQuickTarget: Equatable {
     public static func normalized(_ raw: String) -> (target: String, prefixed: Bool) {
         let text = String(raw.drop(while: { $0.isWhitespace }))
         let prefix = text.prefix(3).lowercased() == "ssh" && text.dropFirst(3).first?.isWhitespace == true
-        return ((prefix ? String(text.dropFirst(3)) : text).trimmingCharacters(in:.whitespacesAndNewlines), prefix)
+        let target = (prefix ? String(text.dropFirst(3)) : text).trimmingCharacters(in:.whitespacesAndNewlines)
+        let parts = target.split { $0 == " " || $0 == "\t" }
+        if prefix, parts.count == 3, parts[1] == "-p",
+           parts[2].utf8.allSatisfy({ (48...57).contains($0) }),
+           let port = UInt16(parts[2]), port > 0,
+           let host = parts[0].split(separator:"@").last,
+           !host.contains(":") || host.hasSuffix("]") {
+            return ("\(parts[0]):\(port)", true)
+        }
+        return (target, prefix)
     }
     public init?(_ raw: String) {
         let query = Self.normalized(raw).target

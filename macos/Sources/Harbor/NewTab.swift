@@ -56,7 +56,7 @@ final class NewTabPage: NSView, NSTextFieldDelegate {
         searchBox.addSubview(searchIcon)
         search.isBordered = false; search.drawsBackground = false; search.focusRingType = .none
         search.font = .systemFont(ofSize: 14); search.textColor = Theme.dyn("text")
-        search.placeholderAttributedString = NSAttributedString(string: L("搜索主机，或输入 user@host[:port] / ssh user@host[:port]"),
+        search.placeholderAttributedString = NSAttributedString(string: L("搜索主机，或输入 user@host[:port] / ssh user@host -p 端口 / rdp:// / vnc://"),
             attributes: [.font: search.font!, .foregroundColor: Theme.dyn("text3")])
         search.delegate = self; search.target = self; search.action = #selector(submit)
         search.setAccessibilityIdentifier("new-tab-search")
@@ -126,11 +126,11 @@ final class NewTabPage: NSView, NSTextFieldDelegate {
             row.fire = { [weak self] in self?.connectSaved(host.id) }
             recents.addSubview(row); rows.append(row)
         }
-        if visibleHosts.isEmpty, case .quick(let raw) = HostConnectIntent.resolve(search.stringValue,hosts:store.hosts,visible:visibleHosts),
-           let target = SSHQuickTarget(raw) {
+        if visibleHosts.isEmpty, let intent = HostConnectIntent.resolve(search.stringValue,hosts:store.hosts,visible:visibleHosts),
+           let target = intent.temporaryHost {
             recentTitle.stringValue = L("快速连接未保存主机")
             let row = NewTabCard(title:target.address,
-                subtitle:"SSH " + (target.user.isEmpty ? "" : target.user+"@") + target.address + ":\(target.port) · " + L("输入凭据连接"),
+                subtitle:target.proto.uppercased() + " " + (target.user.isEmpty ? "" : target.user+"@") + target.address + ":\(target.port) · " + L("输入凭据连接"),
                 icon:"unsaved",quick:false)
             row.setAccessibilityIdentifier("new-tab-quick-connect")
             row.fire = { [weak self] in self?.submit() }
@@ -163,8 +163,9 @@ final class NewTabPage: NSView, NSTextFieldDelegate {
             return
         }
         guard let intent = HostConnectIntent.resolve(search.stringValue, hosts: store.hosts, visible: visibleHosts) else {
-            OperationFeedback.info(L("格式：user@host[:port] 或 ssh user@host[:port]"), in: self); return
+            OperationFeedback.info(L("格式：user@host[:port]、ssh user@host -p 端口、rdp://host 或 vnc://host"), in: self); return
         }
+        if case .desktop = intent { search.stringValue = "" }
         if case .saved(let id) = intent { connectSaved(id) } else { onConnect?(intent) }
     }
     func clearSearch() {

@@ -561,7 +561,7 @@ final class DesktopTab: TermTab, ConnDelegate {
         else { return }
         if source.moveTab(self,to:target,at:embeddedIndex) { independentWindow = false; embeddedOwner = nil; refreshRemoteControls() }
     }
-    override var referencedHostIDs: Set<String> { [hostId] }
+    override var referencedHostIDs: Set<String> { hostId.isEmpty ? [] : [hostId] }
     override var sessionListState: SessionListState {
         if restorationPending { return .ready }
         if connected { return .ready }
@@ -577,7 +577,9 @@ final class DesktopTab: TermTab, ConnDelegate {
         return sessionListState.label
     }
     override var sessionListIcon: String { proto }
-    private let hostId: String
+    private var hostId: String
+    private let temporaryHost: HostRec?
+    private var initialPassword: String?
     private var proto = "vnc"
     /// 主机快照（linux load_host → p->h*）
     private var hname = "", haddr = "", huser = "", hdomain = ""
@@ -756,11 +758,14 @@ final class DesktopTab: TermTab, ConnDelegate {
         deferSessionStart(message:authentication ? L("已恢复 · 待认证") : L("已恢复 · 待连接"))
     }
 
-    init(hostId: String, title: String, launch: RemoteAppLaunchRequest? = nil, shortcutKey: String? = nil) {
+    init(hostId: String, title: String, launch: RemoteAppLaunchRequest? = nil, shortcutKey: String? = nil, quick:DesktopQuickTarget? = nil) {
         self.hostId = hostId
+        temporaryHost = quick?.host
+        initialPassword = quick?.password
         self.shortcutKey = shortcutKey
         remoteAppRequest = launch
-        if let o = Vault.shared.get(hostId) {
+        if let quick { proto = quick.proto }
+        else if let o = Vault.shared.get(hostId) {
             proto = hb_obj_get_str(o, "proto").str
             hb_obj_free(o)
         }
@@ -776,6 +781,13 @@ final class DesktopTab: TermTab, ConnDelegate {
     // ---------- 主机快照（linux load_host） ----------
     @discardableResult
     private func loadHost() -> Bool {
+        if hostId.isEmpty, let host = temporaryHost {
+            hname = host.address; haddr = host.address; hport = host.port
+            huser = host.user; hdomain = host.domain
+            fullscreenName.stringValue = hname
+            refreshRemoteControls()
+            return true
+        }
         let v = Vault.shared
         guard let h = v.get(hostId) else {
             showError(L("主机对象不存在或已删除"), nil)
@@ -1052,7 +1064,7 @@ final class DesktopTab: TermTab, ConnDelegate {
             returnUnattendedToGate(authentication:true); return
         }
         if let connectionHost {
-            guard QuickSSHHostStore().matchesTarget(connectionHost) else {
+            guard hostId.isEmpty || QuickSSHHostStore().matchesTarget(connectionHost) else {
                 if unattendedConnection { returnUnattendedToGate(authentication:true); return }
                 showError(L("主机已更改或删除，请重新打开连接"),nil); return
             }
@@ -1062,7 +1074,9 @@ final class DesktopTab: TermTab, ConnDelegate {
         if !useTunnel {
             stage(0, String(format: L("正在连接 %@:%d…"),
                             haddr, hport), " ")
-            startRd(haddr, hport)
+            let password = initialPassword
+            initialPassword = nil
+            startRd(haddr, hport, password:password)
             return
         }
         startTunnel()
@@ -1084,11 +1098,15 @@ final class DesktopTab: TermTab, ConnDelegate {
             onboarding?.remoteLog(L("远程桌面已连接"),glyph:"monitor")
             boK = 0; stopBackoff(); hideDisc()
             let page = onboarding
-            page?.connected { [weak self,weak page] in
+            let savedID = page?.connected { [weak self,weak page] in
                 guard let self, self.onboarding === page, !self.dead, self.connected else { return }
                 self.stageView?.isHidden = true; self.desktopView?.isHidden = false
                 if !self.remoteAppActive, !self.view.isHiddenOrHasHiddenAncestor { self.view.window?.makeFirstResponder(self.canvas) }
                 self.activateRestoredPresentationIfReady()
+            }
+            if hostId.isEmpty, let savedID, !savedID.isEmpty {
+                hostId = savedID
+                connectionHost = page?.host
             }
             refreshCapabilities()
             canvas?.sess = remoteAppActive ? nil : rd
@@ -1561,9 +1579,9 @@ final class DesktopTab: TermTab, ConnDelegate {
     }
     private func installConnectionPage() {
         let store = HostStore(); store.reload()
-        var host = store.hosts.first { $0.id == hostId } ?? HostRec(id:hostId)
+        var host = store.hosts.first { $0.id == hostId } ?? temporaryHost ?? HostRec(id:hostId)
         host.proto = proto
-        if let connectionHost, QuickSSHHostStore().matchesTarget(connectionHost) {
+        if let connectionHost, hostId.isEmpty || QuickSSHHostStore().matchesTarget(connectionHost) {
             host.user = connectionHost.user; host.domain = connectionHost.domain
         }
         onboarding?.invalidate(); stageView?.removeFromSuperview()
@@ -1587,7 +1605,9 @@ final class DesktopTab: TermTab, ConnDelegate {
         page.onRemoteSettings = { [weak self] in self?.showRemoteSettings() }
         page.onAdvancedSaved = { [weak self] saved,_ in
             guard let self,!self.dead else { return }
+            self.initialPassword = nil
             if saved.proto == self.proto {
+                self.hostId = saved.id
                 self.connectionHost = nil; self.gen += 1; self.detachSession(); self.installConnectionPage()
                 self.onboarding?.focusInitial()
                 if self.onboarding?.phase == .connecting { self.onboarding?.beginConnection() }
