@@ -92,7 +92,7 @@
 
 ## 修复与当前复验状态
 
-Linux 当前 HEAD 为 `83c721d0`。SSH 再次在认证前报 `No route to host`（退出 255）。**以下八项 Mac 界面修复的 Mac 编译、XCTest、修复后实窗复拍均为 BLOCKED**。这些待复验项与表内历史结果分开记录，不再增加矩阵分母。
+当前仓库 HEAD 为 `a5b8b1a5`。SSH 再次在认证前报 `No route to host`（退出 255）。**以下八项 Mac 界面修复的 Mac 编译、XCTest、修复后实窗复拍均为 BLOCKED**。这些待复验项与表内历史结果分开记录，不再增加矩阵分母。
 
 | 提交 | 修复的偏差 | 回归与复拍检查 |
 | --- | --- | --- |
@@ -122,7 +122,7 @@ Linux 当前 HEAD 为 `83c721d0`。SSH 再次在认证前报 `No route to host`�
 
 ### Mac 最短复验步骤
 
-1. 恢复授权 Mac 的 SSH 网络和已登录桌面，准备独立临时 checkout、对应本机依赖、Chrome 和采集脚本依赖。干净的 `c19bef15` 缺少 SM-N-070/071 两行。索引目录中的 `matrix-inputs.patch` 只保存本次使用的基线、配方与矩阵测试的工作区差异，未提交。将其放到 Mac 的 `/tmp/harbor-40-matrix.patch`，仅对独立干净副本应用。已在 Linux 导出的独立副本检查补丁，重现相同基线哈希和 1,574 行，下列 16 个 ID 均有双端配方（`replay.log`）。
+1. 恢复授权 Mac 的 SSH 网络和已登录桌面，准备独立临时 checkout、对应本机依赖、Chrome 和采集脚本依赖。源码 checkout 使用本报告 HEAD `a5b8b1a5`。原步骤使用的 `c19bef15` 比当前 HEAD 少五个提交，包含协作圆桌实现修复和监控采集修复，因此不能用于这些修复的复验。索引目录中的 `matrix-inputs.patch` 只保存本次使用的基线、配方与矩阵测试工作区差异，未提交。将其放到 Mac 的 `/tmp/harbor-40-matrix.patch`，仅对独立副本应用。已在 Linux 导出的 HEAD 归档上检查并应用该补丁，重现 1,574 行矩阵且包含 SM-N-070/071。
 2. 在该副本根目录执行。构建和测试共用同一临时目录的 `link-args.json`。测试脚本使用临时数据。若依赖在副本外，先把 `HARBOR_MACOS_SYSROOT` 指向已有依赖目录。
 
 ```sh
@@ -133,7 +133,7 @@ source scripts/env-macos.sh
 build=$(mktemp -d /tmp/harbor-40-build.XXXXXX)
 python3 scripts/build-macos-dev.py --build-dir "$build"
 APP="$build/Harbor.app"
-python3 scripts/test-macos-controllers.py --build-dir "$build" --filter 'NewTabPageTests|HostMetadataTests|HostTagTypographyTests|HostListMetricsTests|ForwardTableLayoutTests|ForwardTooltipTests|VaultTableLayoutTests|SessionEmptyLayoutTests|SessionsCardLayoutTests|VaultPageScrollLayoutTests'
+python3 scripts/test-macos-controllers.py --build-dir "$build" --filter 'NewTabPageTests|HostMetadataTests|HostTagTypographyTests|HostListMetricsTests|ForwardTableLayoutTests|ForwardTooltipTests|VaultTableLayoutTests|SessionEmptyLayoutTests|SessionsCardLayoutTests|VaultPageScrollLayoutTests|CollaborationCanvasAppearanceTests'
 out=$(mktemp -d /tmp/harbor-ui-40-run.XXXXXX)
 python3 scripts/capture-ui-diff/capture.py all SM-N-070 SM-N-071 SM-N-072 SM-N-073 SM-N-074 SM-N-075 SM-23 SM-24 SM-N-004 --foreground --prototype-mode mac --app "$APP" --out "$out"
 extra=$(mktemp -d /tmp/harbor-ui-40-extra.XXXXXX)
