@@ -20,6 +20,7 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
     private var dragKind = 0,dragWork:UUID?,dragMember:UUID?,dragSource:UUID?,start = CGPoint.zero,originalPan = CGPoint.zero,originalPosition = Graph.Point()
     private var movingPosition:Graph.Point?,moved = false
     private var hoverMember:(work:UUID,member:UUID)?
+    private var hoverDiscussion:UUID?
     private var hoverLink:Link?,tracking:NSTrackingArea?,themeObserver:NSObjectProtocol?
     private var inline:NSTextField?,inlineTarget:(UUID,Inline)?
     private var poolTarget:UUID?,motionTimer:Timer?,motionObserver:NSObjectProtocol?,occlusionObserver:NSObjectProtocol?
@@ -339,12 +340,30 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
         }
         return false
     }
+    private func discussionSymbol(_ work:Graph.Work) -> CGRect {
+        let bounds = Self.rect(work)
+        return CGRect(x:bounds.midX-34,y:bounds.minY+112-34,width:68,height:68)
+    }
+    private func discussionCount(_ work:Graph.Work) -> String {
+        String(format:L("%d 人讨论"),work.assignments.count)
+    }
+    private func drawDiscussionSymbol(_ work:Graph.Work) {
+        let rect = discussionSymbol(work)
+        let active = selectedWork == work.id || poolTarget == work.id || hoverDiscussion == work.id
+        Theme.color(active ? "accentRing" : "accentSoft").setFill()
+        NSBezierPath(ovalIn:rect.insetBy(dx:-8,dy:-8)).fill()
+        let badge = NSBezierPath(ovalIn:rect.insetBy(dx:1,dy:1))
+        Theme.color("card").setFill(); badge.fill()
+        Theme.color(active ? "blue" : "accentBorder").setStroke(); badge.lineWidth=2; badge.stroke()
+        hbIcon("nodes",size:26,tint:Theme.dyn("blue")).draw(in:rect.insetBy(dx:21,dy:21),
+            from:.zero,operation:.sourceOver,fraction:1,respectFlipped:true,hints:nil)
+    }
     private func draw(_ work:Graph.Work,in graph:Graph) {
         let bounds = Self.rect(work),r = body(work),color = Theme.color(tone(work.kind))
         if work.kind == .discussion {
             let ring = NSBezierPath(ovalIn:.init(x:bounds.minX+52,y:bounds.minY+4,width:216,height:216))
             color.withAlphaComponent(0.06).setFill(); ring.fill(); color.withAlphaComponent(0.25).setStroke(); ring.lineWidth=2; ring.stroke()
-            label(String(format:L("%d 人讨论"),work.assignments.count),in:.init(x:bounds.minX+80,y:bounds.minY+98,width:160,height:28),size:16,color:"blue",bold:true,center:true)
+            drawDiscussionSymbol(work)
         }
         let path = NSBezierPath(roundedRect:r,xRadius:12,yRadius:12)
         Theme.color("card").setFill(); path.fill(); (poolTarget == work.id ? Theme.color("green") : selectedWork == work.id ? color : Theme.color("line")).setStroke(); path.lineWidth = selectedWork == work.id || poolTarget == work.id ? 2 : 1; path.stroke()
@@ -464,7 +483,8 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
     override func mouseMoved(with event:NSEvent) {
         let point = viewport.world(convert(event.locationInWindow,from:nil))
         let previous=hoverMember
-        hoverMember=nil
+        hoverMember=nil; hoverDiscussion=nil
+        var help:String?
         for work in graph.works.reversed() {
             let seats=avatars(work)
             if previous?.work == work.id, let seat=seats.first(where:{ $0.0.memberID == previous?.member }),
@@ -476,13 +496,18 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
                 hoverMember=(work.id,hit.0.memberID)
                 break
             }
-            if Self.rect(work).contains(point) { break }
+            if Self.rect(work).contains(point) {
+                if work.kind == .discussion,NSBezierPath(ovalIn:discussionSymbol(work)).contains(point) {
+                    hoverDiscussion=work.id; help=discussionCount(work)
+                }
+                break
+            }
         }
         hoverLink=hitLink(point); previewPoint=point; needsDisplay=true
-        let name=hoverMember.flatMap { hit in graph.members.first { $0.id == hit.member }?.name }
-        if toolTip != name { toolTip=name }
+        if let hit=hoverMember { help=graph.members.first { $0.id == hit.member }?.name }
+        if toolTip != help { toolTip=help }
     }
-    override func mouseExited(with event:NSEvent) { hoverMember=nil; toolTip=nil; hoverLink=nil; needsDisplay=true }
+    override func mouseExited(with event:NSEvent) { hoverMember=nil; hoverDiscussion=nil; toolTip=nil; hoverLink=nil; needsDisplay=true }
     override func mouseDown(with event:NSEvent) {
         window?.makeFirstResponder(self); start=convert(event.locationInWindow,from:nil); let point=viewport.world(start); moved=false
         if let link=selectedLink {
@@ -639,6 +664,7 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
             let local=CGRect(origin:origin,size:.init(width:rect.width*viewport.zoom,height:rect.height*viewport.zoom))
             element.setAccessibilityRole(.button); element.setAccessibilityParent(self)
             element.setAccessibilityIdentifier("collaboration-work-"+work.id.uuidString); element.setAccessibilityLabel(work.name)
+            if work.kind == .discussion { element.setAccessibilityHelp(discussionCount(work)) }
             element.setAccessibilityFrame(window?.convertToScreen(convert(local,to:nil)) ?? .zero)
             element.press={ [weak self] in self?.select(work.id) }; return element
         }
