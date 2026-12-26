@@ -11,6 +11,7 @@ final class SessionsPage: NSView {
     private let heading = InheritingTextField(labelWithString: L("会话"))
     private let local = HBtn(L("本地终端"), style: .gray, icon: "terminal")
     private let workspace = HBtn(L("工作区"), style: .gray, icon: "cols")
+    private let divider = NSView()
     private var entries: [SessionListItem] = []
     private var cards: [SessionCard] = []
     private var empty: NSView?
@@ -28,16 +29,13 @@ final class SessionsPage: NSView {
         workspace.setAccessibilityIdentifier("sessions-new-workspace")
         local.onTap = { [weak self] in self?.owner?.newLocalTab() }
         workspace.onTap = { [weak self] in self?.owner?.openWorkspacePicker() }
-        for button in [local, workspace] {
-            button.constrainToContent(minimumWidth: 110)
-            addSubview(button)
-        }
-        NSLayoutConstraint.activate([
-            local.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18),
-            local.topAnchor.constraint(equalTo: topAnchor, constant: 18),
-            workspace.leadingAnchor.constraint(equalTo: local.trailingAnchor, constant: 8),
-            workspace.centerYAnchor.constraint(equalTo: local.centerYAnchor),
-        ])
+        local.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMinXMaxYCorner]
+        workspace.layer?.maskedCorners = [.layerMaxXMinYCorner, .layerMaxXMaxYCorner]
+        divider.wantsLayer = true
+        divider.layer?.hbBg = "lineStrong"
+        addSubview(local)
+        addSubview(divider)
+        addSubview(workspace)
         heading.font = .systemFont(ofSize: 13, weight: .bold)
         heading.hbText = "inherit"
         addSubview(heading)
@@ -97,6 +95,13 @@ final class SessionsPage: NSView {
     }
     override func layout() {
         super.layout()
+        // sessionsView uses a .btn-split with two independent commands.
+        let first = local.paddedContentSize, second = workspace.paddedContentSize
+        let height = max(first.height, second.height)
+        local.frame = NSRect(x: 18, y: 12, width: first.width, height: height)
+        divider.frame = NSRect(x: local.frame.maxX, y: 12, width: 1, height: height)
+        // The trailing half has 8pt horizontal padding instead of 14pt.
+        workspace.frame = NSRect(x: divider.frame.maxX, y: 12, width: second.width - 12, height: height)
         heading.frame = NSRect(x: 20, y: 72, width: max(0, bounds.width - 40), height: 18)
         scroll.frame = NSRect(x: 0, y: 100, width: bounds.width, height: max(0, bounds.height - 100))
         let width = scroll.contentSize.width
