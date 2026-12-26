@@ -137,9 +137,10 @@ final class NewTabPage: NSView, NSTextFieldDelegate {
            let target = intent.temporaryHost {
             recentTitle.stringValue = L("快速连接未保存主机")
             let row = NewTabCard(title:target.address,
-                subtitle:target.proto.uppercased() + " " + (target.user.isEmpty ? "" : target.user+"@") + target.address + ":\(target.port) · " + L("输入凭据连接"),
+                subtitle:target.proto.uppercased() + " " + (target.user.isEmpty ? "" : target.user+"@") + target.address + ":\(target.port)",
                 icon:"unsaved",quick:false)
             row.setAccessibilityIdentifier("new-tab-quick-connect")
+            row.setAccessibilityHelp(L("输入凭据连接"))
             row.fire = { [weak self] in self?.submit() }
             recents.addSubview(row); rows.append(row)
         }

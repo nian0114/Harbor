@@ -59,6 +59,25 @@ final class NewTabPageTests: XCTestCase {
         XCTAssertEqual(opened,[.saved(next)])
         XCTAssertEqual(page.visibleHosts.first?.id,next)
     }
+    func testQuickResultShowsOnlyTheEndpointAndKeepsTheConnectionIntent() throws {
+        let page = NewTabPage(store: HostStore(vault: nil))
+        var opened: [HostConnectIntent] = []
+        page.onConnect = { opened.append($0) }
+        for (query, endpoint) in [("new-host.example:2222", "new-host.example:2222"),
+                                  ("ssh demo@new-host.example:2222", "demo@new-host.example:2222")] {
+            page.search.stringValue = query
+            page.reload()
+            let row = try XCTUnwrap(descendants(page).first {
+                $0.accessibilityIdentifier() == "new-tab-quick-connect"
+            } as? NSButton)
+            XCTAssertEqual(row.accessibilityLabel(), "new-host.example · SSH " + endpoint)
+            XCTAssertEqual(row.accessibilityHelp(), L("输入凭据连接"))
+            XCTAssertTrue(opened.isEmpty)
+            row.performClick(nil)
+            XCTAssertEqual(opened, [.quick(endpoint)])
+            opened.removeAll()
+        }
+    }
     func testEmptyLibraryReturnDoesNotInventAQuickConnection() {
         let page = NewTabPage(store:HostStore(vault:nil))
         XCTAssertTrue(page.visibleHosts.isEmpty)
