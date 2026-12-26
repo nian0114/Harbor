@@ -19,6 +19,13 @@ def prepare_new_tab(dev, state):
     query = QUERIES[state]
     if query:
         dev('dialog-fill new-tab-search ' + query)
+        focus = json.loads(dev('ui-focus-info'))
+        if focus.get('id') != 'new-tab-search' or not focus.get('window'):
+            raise RuntimeError('New Tab search lost native input focus after entry')
+        # dialog-fill replaces NSTextField.stringValue, which leaves the full
+        # value selected on macOS. A real typed query leaves the insertion
+        # point at the end, matching the prototype's programmatic fill state.
+        dev('postkey right --window ' + str(focus['window']))
     expected = ({fixture['host_ids']['h2']} if state == 'filtered' else
                 set() if state in ('empty', 'quick-host', 'quick-user') else set(fixture['host_ids'].values()))
     quick = state.startswith('quick-')

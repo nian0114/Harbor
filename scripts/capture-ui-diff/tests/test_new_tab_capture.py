@@ -49,7 +49,7 @@ class NewTabCaptureTests(unittest.TestCase):
             if command == 'ui-click id=tab-new': state['opened'] = True
             if command.startswith('dialog-fill new-tab-search '): state['query'] = command.split(' ', 2)[2]
             if command == 'dialogs': return '[]'
-            if command == 'ui-focus-info': return json.dumps({'id':'wrong-focus' if failure == 'focus' else 'new-tab-search'})
+            if command == 'ui-focus-info': return json.dumps({'id':'wrong-focus' if failure == 'focus' else 'new-tab-search', 'window':7})
             if command.startswith('ui-info '):
                 selector = command.removeprefix('ui-info ')
                 if selector == 'id=new-tab-page': return '[{}]' if state['opened'] else '[]'
@@ -76,7 +76,9 @@ class NewTabCaptureTests(unittest.TestCase):
                 self.assertEqual(commands.count('ui-click id=tab-new'), 1)
                 self.assertEqual(len(hosts), 6)
                 self.assertTrue(all(h['address'] == '127.0.0.1' for h in hosts))
-                self.assertFalse(any(c.startswith(('connect ', 'newtab', 'type ', 'postkey ', 'ui-click id=new-tab-recent-', 'ui-click id=new-tab-quick-connect')) for c in commands))
+                keypresses = [c for c in commands if c.startswith('postkey ')]
+                self.assertEqual(keypresses, ['postkey right --window 7'] if QUERIES[state] else [])
+                self.assertFalse(any(c.startswith(('connect ', 'newtab', 'type ', 'ui-click id=new-tab-recent-', 'ui-click id=new-tab-quick-connect')) for c in commands))
                 before = len(commands)
                 check = capture.complete_mac_capture(dev)
                 self.assertEqual(check['status'], 'not_run')
