@@ -12,7 +12,7 @@
 | --- | --- | --- | --- |
 | New Tab 六个重点场景 SM-N-070..075 | 上轮 Mac 1400×900 截图已与对应原型图逐对检查整体布局；查询状态的 Mac 文本呈全选蓝色，原型文字未选中。本轮修正采集配方，查询输入后验证焦点和窗口 ID，再将插入点移至末尾。修复后的 Mac 截图尚未重采，视觉修复结果未确认。 | 历史截图：native-priority/manifest.json、native-priority.log、native-priority/macos/SM-N-070..075.png；配方回归：scripts/capture-ui-diff/tests/test_new_tab_capture.py | 6/6 仅有历史整体布局检查；配方单测通过。修复后视觉重采和逐图复核未完成，不计视觉 PASS。 |
 | 片段主题 6 个场景 SM-V4-010/043/076/109/142/175 | 原配方寻找文本 group:prod，实际 DOM 将分组标签放在 .sc-title .tag，代码在 .sc-code。调整配方后，六主题的默认、悬停、按下、分组标签、代码块和空搜索状态都在 Mac Chrome 159、1400×900 实际采集。悬停与按下由 CDP 真实指针状态确认。 | snippet-retry/manifest.json、snippet-retry.log | 6/6 场景采集成功，尚未完成逐图视觉判定。首轮未命中证据保留在 proto-matrix.log。 |
-| 会话监控和规则测试 SM-23/24 | 通过所选终端标签的右键菜单打开 Harbor 自定义菜单项；实际检查监控开关、展开高级规则、无效规则拒绝保存、有效规则保存、规则命中与未命中、关闭后的默认行为。默认禁用符合 PRD 6.1；额外等待输入和终端信号也按 PRD 保留。 | watch-red.log、watch2.log、verifywatch.log、verifywatch2.log 与 verifywatch2/ | SM-23、SM-24、SM-116 组件验证退出码 0。旧采集入口 ws-watch 不存在，已修为真实右键菜单路径并加单测。 |
+| 会话监控和规则测试 SM-23/24 | 基线规定点击“规则测试器”后显示命中/未命中 Toast 并关闭监控弹窗；原型 testRule() 只显示固定样例结果。Mac 则打开第二个“规则测试器”弹窗，提供终端输出编辑区、“关闭”和“测试”按钮，并调用监控引擎处理用户输入。该差异由当前实现与矩阵语义确认；Mac 交互满足 PRD 6.1 的粘贴样例验证要求，差异来源是原型演示占位。 | docs/dev/ui-baseline.md C-D-366；prototype/app.js testRule()；macos/Sources/Harbor/WatchDialog.swift WatchTester；watch-red.log、watch2.log、verifywatch.log、verifywatch2.log | 记录为原型与 Mac 的行为/弹层差异，不判为 Mac 缺陷。历史截图身份未作本轮确认，需在可用 Mac GUI 会话中重采 SM-23/24 后再完成视觉验收。 |
 | 监控截图中的状态栏 | 通过 ui-info id=terminal-status-watch 查询空状态栏字段时，自动化接口不返回隐藏字段。该项原检查报 IndexError，界面本身及状态栏默认隐藏逻辑由现有 WorkspaceStatusFieldsTests 覆盖。 | watch.log | 不能据此认定 UI 故障；完整状态栏视觉核验仍未完成。 |
 
 片段配方变更只用于读取原型现有 DOM 结构，未改原型本身。Mac 场景中状态栏与终端画面的离屏渲染边界仍然存在，不能将终端内容的像素结果作为通过依据。
