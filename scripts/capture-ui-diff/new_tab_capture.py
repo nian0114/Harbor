@@ -26,6 +26,10 @@ def prepare_new_tab(dev, state):
         # value selected on macOS. A real typed query leaves the insertion
         # point at the end, matching the prototype's programmatic fill state.
         dev('postkey right --window ' + str(focus['window']))
+        from native import wait_state
+        wait_state(dev, 'ui-focus-info', lambda raw: (
+            json.loads(raw).get('id') == 'new-tab-search' and
+            json.loads(raw).get('selection') == f'{{{len(query)}, 0}}'))
     expected = ({fixture['host_ids']['h2']} if state == 'filtered' else
                 set() if state in ('empty', 'quick-host', 'quick-user') else set(fixture['host_ids'].values()))
     quick = state.startswith('quick-')
@@ -43,8 +47,11 @@ def prepare_new_tab(dev, state):
         fields = info('id=new-tab-search')
         if len(fields) != 1 or fields[0]['text'] != query or not ready():
             raise RuntimeError('New Tab query or visible results differ from the requested state')
-        if json.loads(dev('ui-focus-info')).get('id') != 'new-tab-search':
+        focus = json.loads(dev('ui-focus-info'))
+        if focus.get('id') != 'new-tab-search':
             raise RuntimeError('New Tab search lost native input focus')
+        if query and focus.get('selection') != f'{{{len(query)}, 0}}':
+            raise RuntimeError('New Tab search still has a selected range: ' + str(focus.get('selection')))
         if quick:
             row = info('id=new-tab-quick-connect')[0]
             label = row.get('label', '')
