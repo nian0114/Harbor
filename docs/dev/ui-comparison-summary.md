@@ -2,7 +2,7 @@
 
 ## 总判定
 
-尚不能作为最终验收结论。当前只能判为部分通过。已有配对截图和构建、静态检查结果，但没有完成全量页面状态的逐对视觉判定。截图采集数量不作为通过数量。当前没有根据已完成的逐对检查确认并登记的新 UI 缺陷。
+尚不能作为最终验收结论。当前只能判为部分通过。已有配对截图和构建、静态检查结果，但没有完成全量页面状态的逐对视觉判定。截图采集数量不作为通过数量。新鲜 New Tab 配对图确认查询文字仍被全选，当前归类为采集状态缺陷。
 
 ## 2026-12-25 Mac 续查
 
@@ -10,24 +10,26 @@
 
 | 项目 | 原型预期与实测 | 证据 | 结论 |
 | --- | --- | --- | --- |
-| New Tab 六个重点场景 SM-N-070..075 | 上轮 Mac 1400×900 截图已与对应原型图逐对检查整体布局；查询状态的 Mac 文本呈全选蓝色，原型文字未选中。本轮修正采集配方，查询输入后验证焦点和窗口 ID，再将插入点移至末尾。修复后的 Mac 截图尚未重采，视觉修复结果未确认。 | 历史截图：native-priority/manifest.json、native-priority.log、native-priority/macos/SM-N-070..075.png；配方回归：scripts/capture-ui-diff/tests/test_new_tab_capture.py | 6/6 仅有历史整体布局检查；配方单测通过。修复后视觉重采和逐图复核未完成，不计视觉 PASS。 |
+| New Tab 六个重点场景 SM-N-070..075 | 在 nt2、nt3 两批新鲜 Mac 1400×900 截图中逐张对照原型参考。SM-N-070 最近主机顺序不同，Mac 将 10.87.102.179 排在 10.88.2.11 前面；场景种子没有真实连接历史，排序差异待归因。SM-N-071..075 查询字段均呈全选高亮，原型参考中查询文字未选中。manifest 中 postkey right --window … 已执行且焦点检查通过，但截图仍保留选区。 | /tmp/harbor-ui-40/review/audit/nt2/manifest.json、nt2.log、nt2/macos/SM-N-070..071.png；nt3/manifest.json、nt3.log、nt3/macos/SM-N-072..075.png；refs/SM-N-070..075.png | 6/6 新鲜采集并逐对复核。6 项均有可见差异，其中 5 项确认选区问题，1 项排序差异待归因。 |
 | 片段主题 6 个场景 SM-V4-010/043/076/109/142/175 | 原配方寻找文本 group:prod，实际 DOM 将分组标签放在 .sc-title .tag，代码在 .sc-code。调整配方后，六主题的默认、悬停、按下、分组标签、代码块和空搜索状态都在 Mac Chrome 159、1400×900 实际采集。悬停与按下由 CDP 真实指针状态确认。 | snippet-retry/manifest.json、snippet-retry.log | 6/6 场景采集成功，尚未完成逐图视觉判定。首轮未命中证据保留在 proto-matrix.log。 |
-| 会话监控和规则测试 SM-23/24 | 基线规定点击“规则测试器”后显示命中/未命中 Toast 并关闭监控弹窗；原型 testRule() 只显示固定样例结果。Mac 则打开第二个“规则测试器”弹窗，提供终端输出编辑区、“关闭”和“测试”按钮，并调用监控引擎处理用户输入。该差异由当前实现与矩阵语义确认；Mac 交互满足 PRD 6.1 的粘贴样例验证要求，差异来源是原型演示占位。 | docs/dev/ui-baseline.md C-D-366；prototype/app.js testRule()；macos/Sources/Harbor/WatchDialog.swift WatchTester；watch-red.log、watch2.log、verifywatch.log、verifywatch2.log | 记录为原型与 Mac 的行为/弹层差异，不判为 Mac 缺陷。历史截图身份未作本轮确认，需在可用 Mac GUI 会话中重采 SM-23/24 后再完成视觉验收。 |
+| 会话监控和规则测试 SM-23/24 | 新鲜 Mac 图与 refs/SM-23.png、refs/SM-24.png 配对核实。SM-23 确认为监控设置页。SM-24 Mac 显示第二个“规则测试器”原生弹层；原型显示固定样例结果 Toast 并关闭监控弹窗。该差异符合原型 testRule() 固定演示逻辑。 | /tmp/harbor-ui-40/review/audit/verifywatch2/manifest.json、verifywatch2.log、verifywatch2/macos/SM-23.png、SM-24.png、refs/SM-23.png、refs/SM-24.png；docs/dev/ui-baseline.md C-D-366；prototype/app.js testRule()；macos/Sources/Harbor/WatchDialog.swift WatchTester | 2/2 新鲜采集并逐对核实。SM-24 差异归为原型演示占位，不登记为 Mac 缺陷。 |
 | 监控截图中的状态栏 | 通过 ui-info id=terminal-status-watch 查询空状态栏字段时，自动化接口不返回隐藏字段。该项原检查报 IndexError，界面本身及状态栏默认隐藏逻辑由现有 WorkspaceStatusFieldsTests 覆盖。 | watch.log | 不能据此认定 UI 故障；完整状态栏视觉核验仍未完成。 |
 
 片段配方变更只用于读取原型现有 DOM 结构，未改原型本身。Mac 场景中状态栏与终端画面的离屏渲染边界仍然存在，不能将终端内容的像素结果作为通过依据。
 
-### 本次接手的连接复核
+### 本次复核与当前连接限制
 
-本次在 Linux SSH 终端重新检查 Mac 访问条件。当前 SSH 配置中的 mac 目标主机名无法解析（SSH 批处理探测返回 Could not resolve hostname mac）；当前会话没有 macOS GUI 运行器或可用的远端 Mac 地址。因此本次不能执行修复后的采集。历史 native-priority manifest 将 SM-N-070..075、SM-23 和 SM-24 标为 captured，窗口为 1400×900；同时记录 paired_reference_requested=false、native_window_requested=false。历史截图可证明当时的单侧采集完成，不能证明本次修复后的状态，也不计作本次新增的配对视觉判定。
+本次确认 ssh mac 仍因主机名无法解析而失败。审计目录中发现此前未纳入报告的 nt2、nt3、watch2 和 verifywatch2 Mac 批次。New Tab 两批生成于 2026-12-26 04:13 和 04:17 UTC，监控批次生成于 05:26 UTC。New Tab manifest 未请求自动配对图，但目录已有对应原型参考，本次已人工逐对查看。
 
-| 本次待验场景 | 新鲜 Mac 配对采集 | 本次视觉判定 | 状态与阻塞原因 |
+SM-N-071..075 的新鲜截图仍保留完整蓝色文本选区。SM-N-071 和 SM-N-073 放大图位于 /tmp/harbor-ui-40/review/audit/crop-071.jpg 和 crop-073.jpg。证据指向采集器清选区动作未生效，不能推断为产品默认焦点缺陷。当前 Mac 连接不可用，无法继续修复或重采。
+
+| 本次复核场景 | 新鲜 Mac 图 | 逐对视觉判定 | 结论 |
 | --- | ---: | ---: | --- |
-| SM-N-070..075 | 0/6 | 0/6 | BLOCKED；当前没有可解析的 Mac SSH 主机或 macOS GUI 会话。历史图保留，仅作旧的单侧采集证据。 |
-| SM-23/24 | 0/2 | 0/2 | BLOCKED；同一连接条件缺失，旧图未重新核实身份或配对内容，manifest 也未请求配对参考图。 |
-| 合计 | 0/8 | 0/8 | BLOCKED；本次没有新增 PASS、FAIL 或 SKIP。 |
+| SM-N-070..075 | 6/6 | 6/6 | 5 项选区差异，1 项最近主机顺序差异待归因。 |
+| SM-23/24 | 2/2 | 2/2 | 场景身份和弹层差异已核实，SM-24 判为原型占位。 |
+| 合计 | 8/8 | 8/8 | 5 项采集状态差异、1 项待归因排序差异、2 项监控场景核实。正式矩阵其余范围未复核。 |
 
-这次连接复核没有改变整体验收结论，仍为部分通过。
+验收仍为部分通过。当前连接不可用阻止了选区问题修复和重采，报告已按新证据更正，不再将这 8 项误报为 BLOCKED。
 
 ## 基线与范围
 
