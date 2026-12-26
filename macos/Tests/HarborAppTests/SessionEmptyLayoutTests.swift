@@ -8,6 +8,35 @@ final class SessionEmptyLayoutTests: XCTestCase {
     private func settle(_ view: NSView) {
         for _ in 0..<5 { view.needsLayout = true; view.layoutSubtreeIfNeeded() }
     }
+    func testSessionCommandsShareOneSeamAndKeepIndependentActions() throws {
+        let page = SessionsPage(frame: NSRect(x: 0, y: 0, width: 1200, height: 848), owner: nil, entries: { [] })
+        let buttons = page.subviews.compactMap { $0 as? HBtn }
+        let local = try XCTUnwrap(buttons.first { $0.accessibilityIdentifier() == "sessions-new-local" })
+        let workspace = try XCTUnwrap(buttons.first { $0.accessibilityIdentifier() == "sessions-new-workspace" })
+        XCTAssertNotNil(local.onTap)
+        XCTAssertNotNil(workspace.onTap)
+        for width: CGFloat in [1200, 440, 1200] {
+            page.setFrameSize(NSSize(width: width, height: 500))
+            settle(page)
+            XCTAssertEqual(local.frame.origin, NSPoint(x: 18, y: 12))
+            XCTAssertEqual(local.frame.width, local.paddedContentSize.width, accuracy: 0.01)
+            XCTAssertEqual(workspace.frame.minX, local.frame.maxX + 1, accuracy: 0.01)
+            let seam = NSRect(x: local.frame.maxX, y: 12, width: 1, height: local.frame.height)
+            XCTAssertTrue(page.subviews.contains { $0.frame == seam && $0.layer?.hbBg == "lineStrong" })
+            XCTAssertEqual(workspace.frame.minY, local.frame.minY)
+            XCTAssertEqual(workspace.frame.height, local.frame.height)
+            let content = workspace.measuredTextSize.width + workspace.contentIconSize + 6
+            XCTAssertEqual(workspace.frame.width, content + 16, accuracy: 0.02)
+            XCTAssertLessThanOrEqual(workspace.frame.maxX, width - 18)
+        }
+        var taps: [String] = []
+        local.onTap = { taps.append("local") }
+        workspace.onTap = { taps.append("workspace") }
+        local.performClick(nil)
+        workspace.performClick(nil)
+        XCTAssertEqual(taps, ["local", "workspace"])
+    }
+
     func testActualSessionsEmptyUsesInlinePaddingAndKeepsAllContentInTheScrollDocument() throws {
         let page = SessionsPage(frame: NSRect(x: 0, y: 0, width: 1200, height: 848), owner: nil, entries: { [] })
         settle(page)
