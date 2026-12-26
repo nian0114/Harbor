@@ -1014,14 +1014,29 @@ def verify_mac_forward_chrome(n,dev,data):
     rect=lambda value:list(map(float,re.findall(r'-?\d+(?:\.\d+)?',value)))
     evidence={'samples':[]}
     def sample(name):
-        rows=info('class=ForwardTableRow');layout=json.loads(dev('ui-layout'))
+        layout = json.loads(dev('ui-layout'))  # Flush pending layout before reading frames.
+        rows = info('class=ForwardTableRow')
+        headers = [rect(row['frame']) for row in rows if row['header']]
+        if len(headers) != 1:
+            raise RuntimeError('Expected one forwarding table header')
+        left, _, width, _ = headers[0]
+        # FR-06 reserves the last three columns even when the first four shrink.
+        if width <= 312 or left + width > layout['viewportWidth'] - 17:
+            raise RuntimeError('Forward table does not fit the actual viewport')
+        text = [82, width * .20, width * .22, max(76, width * .58 - 394)]
+        scale = (width - 312) / sum(text)
+        expected = [value * scale for value in text] + [88, 94, 130]
         for row in rows:
             columns=list(map(rect,row['columns']))
             if len(columns)!=7:raise RuntimeError('Forward table has no seven-column layout')
-            if max(abs(column[2]-columns[0][2]) for column in columns[:6])>.5 or abs(columns[-1][2]-126)>.5:
-                raise RuntimeError('Forward columns are not equal with the native action area: '+str(row))
-            x,y,w,h=rect(row['frame'])
-            if x+w>layout['viewportWidth']-17:raise RuntimeError('Forward table extends past the actual viewport')
+            x, _, w, _ = rect(row['frame'])
+            if abs(x - left) > .5 or abs(w - width) > .5 or row['actionClipped']:
+                raise RuntimeError('Forward row is misaligned or clips its action area')
+            origin = 0
+            for index, (column, target) in enumerate(zip(columns, expected)):
+                if abs(column[0] - origin) > .5 or abs(column[2] - target) > .5:
+                    raise RuntimeError(f'Forward column {index} violates FR-06: {column}')
+                origin += target
         state={'layout':layout,'rows':rows,'bindings':info('class=NSTextField')}
         path=out/(key+'-forward-'+name+'.png');dev('snapshot-ui '+str(path))
         evidence['samples'].append({'name':name,'state':state,'screenshot':str(path.relative_to(out.parents[2]))});return state
