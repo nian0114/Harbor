@@ -109,8 +109,18 @@ final class ForwardPage: NSView {
         addSubview(search)
     }
     private func makeHeader() -> NSView {
+        let headerLabel: (String) -> NSTextField = { text in
+            let label = vLabel(text, head: true)
+            // The compact prototype wraps this header. Keep the native title
+            // readable when the forwarding table compresses its text columns.
+            label.maximumNumberOfLines = 2
+            label.lineBreakMode = .byWordWrapping
+            label.cell?.usesSingleLineMode = false
+            label.cell?.wraps = true
+            return label
+        }
         let row = ForwardTableRow(contents: [L("类型"), L("监听"), L("目标"),
-            L("经由 SSH 主机"), L("流量"), L("状态"), ""].map { vLabel($0, head: true) }, isHeader: true)
+            L("经由 SSH 主机"), L("流量"), L("状态"), ""].map(headerLabel), isHeader: true)
         row.setAccessibilityIdentifier("fwd-header")
         return row
     }

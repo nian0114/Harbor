@@ -24,6 +24,9 @@ final class ForwardTableLayoutTests: XCTestCase {
             let fields = descendants(page).compactMap { $0 as? NSTextField }
             let titles = [L("类型"), L("监听"), L("目标"), L("经由 SSH 主机"), L("流量"), L("状态")]
             let headers = try titles.map { text in try XCTUnwrap(fields.first { $0.stringValue == text }) }
+            XCTAssertEqual(headers[3].maximumNumberOfLines, 2)
+            XCTAssertEqual(headers[3].lineBreakMode, .byWordWrapping)
+            XCTAssertFalse(headers[3].cell?.usesSingleLineMode ?? true)
             let widths = headers.map { $0.alignmentRect(forFrame: $0.frame).width }
             let table = try XCTUnwrap(descendants(page).compactMap { $0 as? ForwardTableRow }.first { $0.isHeader })
             let expected = ForwardTableRow.columnWidths(table.bounds.width)
