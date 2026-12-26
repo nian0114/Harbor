@@ -35,7 +35,7 @@ class NewTabCaptureTests(unittest.TestCase):
 
     def fixture(self, *, failure=None):
         commands, hosts = [], []
-        state = {'query': '', 'opened': False}
+        state = {'query': '', 'opened': False, 'selection': None}
         def cards():
             query = state['query']
             return [{'id':'new-tab-recent-' + host['id']} for host in hosts
@@ -47,9 +47,14 @@ class NewTabCaptureTests(unittest.TestCase):
                 row['id'] = 'host-' + str(len(hosts)); hosts.append(row)
                 return 'OK id=' + row['id']
             if command == 'ui-click id=tab-new': state['opened'] = True
-            if command.startswith('dialog-fill new-tab-search '): state['query'] = command.split(' ', 2)[2]
+            if command.startswith('dialog-fill new-tab-search '):
+                state['query'] = command.split(' ', 2)[2]
+                state['selection'] = f'{{0, {len(state["query"])}}}'
+            if command.startswith('postkey right --window '): state['selection'] = f'{{{len(state["query"])}, 0}}'
             if command == 'dialogs': return '[]'
-            if command == 'ui-focus-info': return json.dumps({'id':'wrong-focus' if failure == 'focus' else 'new-tab-search', 'window':7})
+            if command == 'ui-focus-info':
+                selection = '{0, 0}' if failure == 'selection' and state['query'] else state['selection'] or '{0, 0}'
+                return json.dumps({'id':'wrong-focus' if failure == 'focus' else 'new-tab-search', 'window':7, 'selection':selection})
             if command.startswith('ui-info '):
                 selector = command.removeprefix('ui-info ')
                 if selector == 'id=new-tab-page': return '[{}]' if state['opened'] else '[]'
@@ -88,7 +93,7 @@ class NewTabCaptureTests(unittest.TestCase):
                 self.assertEqual(check['capture_state_checks']['saved_host_count'], counts[state])
 
     def test_native_rejects_wrong_focus_query_username_and_wrong_driver(self):
-        for state, failure in [('focus','focus'), ('filtered','query'), ('quick-user','user')]:
+        for state, failure in [('focus','focus'), ('filtered','query'), ('quick-user','user'), ('filtered','selection')]:
             dev, _, _ = self.fixture(failure=failure)
             with self.subTest(state=state), patch.object(native, 'wait_state', side_effect=self.wait):
                 with self.assertRaises(RuntimeError): native.mac_recipe(81, dev, Path('/tmp'), new_tab_state=state)
