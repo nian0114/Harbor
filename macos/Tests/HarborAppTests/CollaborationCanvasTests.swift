@@ -18,6 +18,36 @@ final class CollaborationCanvasAppearanceTests:XCTestCase {
         image.getPixel(&rgba,atX:x,y:y)
         return rgba
     }
+    func testDiscussionSymbolKeepsMemberCountAndSelection() throws {
+        var graph = try CollaborationGraph.preset(.discussion)
+        graph.works[0].position = .init(x:40,y:88)
+        let canvas = CollaborationCanvas(editor:try CollaborationEditor(graph))
+        canvas.frame = CGRect(x:0,y:0,width:400,height:400)
+        let count = String(format:L("%d 人讨论"),3)
+        let element = try XCTUnwrap(canvas.accessibilityChildren()?.first as? NSAccessibilityElement)
+        XCTAssertEqual(element.accessibilityLabel(),graph.works[0].name)
+        XCTAssertEqual(element.accessibilityHelp(),count)
+
+        let normal = try render(canvas,scale:2)
+        let card = pixel(normal,440,400)
+        // The nodes icon has two upper circles and one centered below them.
+        for (x,y) in [(387,388),(413,388),(400,413)] {
+            XCTAssertEqual(pixel(normal,x,y),card)
+            XCTAssertTrue((3...7).contains { pixel(normal,x+$0,y) != card })
+        }
+        let event = try XCTUnwrap(NSEvent.mouseEvent(with:.mouseMoved,
+            location:canvas.convert(CGPoint(x:200,y:200),to:nil),modifierFlags:[],timestamp:0,
+            windowNumber:0,context:nil,eventNumber:1,clickCount:0,pressure:0))
+        canvas.mouseMoved(with:event)
+        XCTAssertEqual(canvas.toolTip,count)
+        canvas.mouseExited(with:event)
+        XCTAssertNil(canvas.toolTip)
+        XCTAssertTrue(element.accessibilityPerformPress())
+        XCTAssertEqual(canvas.selectedWork,graph.works[0].id)
+        let selected = try render(canvas,scale:2)
+        XCTAssertNotEqual(pixel(normal,466,400),pixel(selected,466,400))
+        XCTAssertEqual(canvas.editor.graph,graph)
+    }
     func testStageDotsStayCenteredInTwentyPointTilesWhenViewportMoves() throws {
         let canvas = CollaborationCanvas(editor:try CollaborationEditor(CollaborationGraph()))
         canvas.frame = CGRect(x:0,y:0,width:240,height:200)
