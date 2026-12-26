@@ -6,6 +6,25 @@ import XCTest
 
 final class ForwardTableLayoutTests: XCTestCase {
     private func descendants(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(descendants) }
+    func testEmptyVaultShowsNoMatchesUntilSearchIsCleared() throws {
+        _ = try XCTUnwrap(Vault.shared.vault)
+        let page = ForwardPage(frame: NSRect(x: 0, y: 0, width: 900, height: 700))
+        let search = try XCTUnwrap(descendants(page).compactMap { $0 as? VField }
+            .first { $0.entry.accessibilityIdentifier() == "fwd-search" })
+        let initial = L("还没有转发规则。点击「＋ 新建转发」创建第一条。")
+        let noMatches = L("无匹配规则")
+        func messages() -> [String] {
+            descendants(page).compactMap { ($0 as? NSTextField)?.stringValue }
+                .filter { $0 == initial || $0 == noMatches }
+        }
+        XCTAssertEqual(messages(), [initial])
+        for (query, expected) in [("???", noMatches), ("   ", initial), ("xyz", noMatches), ("", initial)] {
+            search.stringValue = query
+            search.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification, object: search.entry))
+            XCTAssertEqual(messages(), [expected])
+        }
+    }
+
     func testHeadersEndpointsAndActionsUseProportionedColumnsThroughRealWindowResizing() throws {
         let vault = try XCTUnwrap(Vault.shared.vault)
         let rule = try XCTUnwrap(hb_obj_new("forward")); defer { hb_obj_free(rule) }
