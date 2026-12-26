@@ -24,4 +24,29 @@ final class HostMetadataTests:XCTestCase {
         XCTAssertTrue(labels.label.stringValue.contains("production"))
     }
 
+    func testGroupTagFitsTheColumnAndResetsWhenReused() throws {
+        let cell = HostListCell(column: NSUserInterfaceItemIdentifier("group"))
+        cell.frame = NSRect(x: 0, y: 0, width: 150, height: 48)
+        cell.configure("prod")
+        cell.layoutSubtreeIfNeeded()
+        let tag = try XCTUnwrap(cell.label as? HostTagLabel)
+        XCTAssertTrue(tag.isInline)
+        XCTAssertEqual(tag.frame.size, tag.intrinsicContentSize)
+        XCTAssertEqual(tag.frame.midY, cell.bounds.midY)
+
+        cell.frame.size.width = 72
+        cell.configure("production · staging")
+        cell.layoutSubtreeIfNeeded()
+        XCTAssertEqual(tag.frame.width, 44)
+        XCTAssertEqual(tag.toolTip, "production · staging")
+        XCTAssertEqual(tag.accessibilityIdentifier(), "host-cell-text")
+        cell.configure("—", dim: true)
+        XCTAssertNil(tag.superview)
+        XCTAssertFalse(cell.label is HostTagLabel)
+        XCTAssertEqual(cell.label.stringValue, "—")
+        cell.configure("prod")
+        XCTAssertTrue(cell.label is HostTagLabel)
+        XCTAssertEqual(cell.subviews.count, 1)
+    }
+
 }
