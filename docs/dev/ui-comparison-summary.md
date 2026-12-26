@@ -6,7 +6,7 @@
 
 ## 2026-12-26 重点证据复核
 
-总体验收仍为**部分通过**，尚未结束。正式矩阵为 1,574 条场景记录。此前已在 macOS 26.7.1 登录桌面会话中，通过独立 d36cb5e6 checkout 和构建目录重采 6 个 New Tab 状态及 SM-23/24。两份新 manifest 的 revision 均为 `d36cb5e62f8f4aa44619983ebcc5e09718dd2371`，画面均为 1400×900。Mac 原 checkout `19328497` 及其中未跟踪文件没有改动。本轮当前 Linux 会话的 SSH 公钥认证未成功，因此没有声称本轮执行了 Mac 重采。
+总体验收仍为**部分通过**，尚未结束。正式矩阵为 1,574 条场景记录。此前已在 macOS 26.7.1 登录桌面会话中，通过独立 d36cb5e6 checkout 和构建目录重采 6 个 New Tab 状态及 SM-23/24。两份新 manifest 的 revision 均为 `d36cb5e62f8f4aa44619983ebcc5e09718dd2371`，画面均为 1400×900。Mac 原 checkout `19328497` 及其中未跟踪文件没有改动。本轮尝试连接 `nian@192.168.8.10:22` 时系统返回 `No route to host`，尚未进入 SSH 认证阶段，因此没有执行 Mac 重采。
 
 新鲜 Mac 图位于 `/tmp/harbor-ui-40/review/audit/recheck/fresh-07071/macos/` 和 `/tmp/harbor-ui-40/review/audit/recheck/fresh-72-75-watch/macos/`，配对原型图位于 `/tmp/harbor-ui-40/review/audit/matrix/proto/`。新 manifest 对 SM-N-070 至 075 记录隔离六主机夹具和搜索焦点；SM-N-071 至 074 在截图前执行 `postkey right`。新鲜重点 8 对及两张历史重点图判定如下。
 
@@ -25,11 +25,11 @@
 
 本次重点复核合计 **3 PASS、2 FAIL、5 SKIP**，包含 8 对新鲜图和 2 对历史图。SM-N-071 至 074 均未出现蓝色选区，修复后的真实 AppKit 截图证实清除选区动作有效。SM-N-073/074 的失败项是副标题文案差异，当前尚未确认它们是 Mac 缺陷。SM-N-070/075 的最近主机顺序来自隔离夹具缺少等价连接历史，不能判为排序缺陷。SM-N-004 与 SM-116 的历史图来自 c9afac6f 基线，未作为修复后重采证据。
 
-历史概括批次有 1,080 对，覆盖 16 页、45 个状态、六主题、两种 DPR 和两种窗口尺寸。复核元数据发现原批次有 88 份 Mac 图记录 appActive 与 keyWindow 均为 false。recap 目录有对应 88 份重采图和元数据，记录前台和 key window 均有效，图像尺寸与原配对相符。11 张缩略配对页已用于视觉初筛，覆盖这 88 对。缩略初筛本身不计 PASS / FAIL；其中 `hosts/list` 两对、`forward/modal` 两对、`keys/modal` 一对、`snippets/modal` 一对、`logs/empty` 一对和 `sessions/empty` 一对已全尺寸复核并形成结论，共 8 对。`share/empty` 另有 4 对在两种窗口尺寸和两种 DPR 下完成全尺寸复核，但 prototype 显示已登录并有一台其它设备共享卡片，Mac 处于未登录状态且显示登录入口，因账号状态夹具不等价，四对均记为 SKIP。另有 16 份 Mac recap manifest 记录了非空文本选区，涉及主机搜索、已知主机搜索、密钥名称、转发绑定和命令面板搜索等状态。`known/empty` 的 DPR 1 和 DPR 2 两对截图均可见搜索文本被全选，标为 BLOCKED，未计 PASS / FAIL / SKIP。其余 74 对尚未全尺寸终判。正式矩阵的 1,574 条记录和 1,080 对概括截图属于不同统计口径。
+历史概括批次有 1,080 对，覆盖 16 页、45 个状态、六主题、两种 DPR 和两种窗口尺寸。复核元数据发现原批次有 88 份 Mac 图记录 appActive 与 keyWindow 均为 false。recap 目录有对应 88 份重采图和元数据，记录前台和 key window 均有效，图像尺寸与原配对相符。11 张缩略配对页已用于视觉初筛，覆盖这 88 对。缩略初筛本身不计 PASS / FAIL；其中 `hosts/list` 两对、`forward/modal` 两对、`keys/modal` 一对、`snippets/modal` 一对、`logs/empty` 一对和 `sessions/empty` 一对已全尺寸复核并形成结论，共 8 对。`share/empty` 另有 4 对在两种窗口尺寸和两种 DPR 下完成全尺寸复核，但 prototype 显示已登录并有一台其它设备共享卡片，Mac 处于未登录状态且显示登录入口，因账号状态夹具不等价，四对均记为 SKIP。另有 16 份 Mac recap manifest 记录了非空文本选区。逐对查看这 16 张 Mac 图及对应 prototype 图后，确认 Mac 的主机搜索（hosts/empty 两种窗宽、hosts/failed 两种 DPR）、已知主机搜索（known/empty 两种 DPR）、密钥名称（keys/modal 两种 DPR）、转发绑定（forward/modal 四种主题/DPR 组合）和命令面板搜索（palette/empty 两种 DPR）都呈现蓝色全选，而对应 prototype 文本没有选中。16 对均标为 BLOCKED，不计 PASS / FAIL / SKIP。recap 的 88 对中，12 对已形成 PASS / FAIL / SKIP 结论，16 对因输入选区不等价而 BLOCKED，余下 60 对尚未全尺寸终判。正式矩阵的 1,574 条记录和 1,080 对概括截图属于不同统计口径。
 
 ## 88 张 recap 图的视觉初筛
 
-缩略页逐屏显示 prototype 与 Mac recap 配对。当前已全尺寸复核 6 对并形成结论，新增 SM-N-002 正式矩阵场景 FAIL；`known/empty` 的 DPR 1、DPR 2 两对均因输入文本处于全选状态而阻塞，未计入视觉结论。
+缩略页逐屏显示 prototype 与 Mac recap 配对。当前已有 12 对全尺寸复核并形成结论，新增 SM-N-002 正式矩阵场景 FAIL；另有 16 对因 Mac 输入文本处于全选状态、对应 prototype 未选中文字而 BLOCKED，未计入 PASS / FAIL / SKIP。
 
 | 场景 | 初筛观察与依据 | 当前处理 | 证据 |
 | --- | --- | --- | --- |
@@ -42,6 +42,7 @@
 | `sessions/empty` | 同为 1400×900 暗色主题，标题、空态图标和工具按钮布局相近。prototype 说明为“从 Hosts 双击主机建立连接，或新建 Local 终端 / Workspace 分屏。”Mac 说明为“从主机页建立连接，或新建本地终端 / 工作区分屏。”两者有操作细节和术语差异。 | **SKIP**，可见文案不同，语义及本地化用词待按 PRD 核验；不能仅凭截图判 Mac 缺陷 | `recap/harbor-theme5-dpr1-regular-sessions-empty.png`、`screens/prototype-theme5-dpr1-regular-sessions-empty.png`、同名 recap JSON、基线 C-D-104 |
 | `share/empty` | 四对图覆盖主题 5 的常规窗和主题 6 的紧凑窗，各自 DPR 1/2。prototype 中“来自其它设备的共享”展示 Pixel 8 共享卡片；Mac 该区域显示登录提示和“前往账号登录”。SM-N-022 明确包含固定 Pixel 卡片，当前 Mac 账号夹具没有等价登录态。 | **SKIP**，账号和远端共享设备状态不等价，需准备等价账号状态后再比较；不据此登记 Mac 产品缺陷 | `recap/harbor-theme5-dpr1-regular-share-empty.png`、`harbor-theme5-dpr2-regular-share-empty.png`、`harbor-theme6-dpr1-compact-share-empty.png`、`harbor-theme6-dpr2-compact-share-empty.png`、对应 prototype 图、基线 SM-N-022 |
 | `known/empty` | prototype 搜索字段显示 `???` 且没有选区。Mac recap 图的 DPR 1 和 DPR 2 两张图中同一文本均呈蓝色全选，对应 manifest 的 `focus.selection` 和 `after.selection` 均为 `{0, 3}`。虽然 appActive 与 keyWindow 为 true，输入状态仍不等价。 | **BLOCKED**，两种 DPR 的图都不能用于产品视觉判定；需修正聚焦后的选区状态并重采 | `recap/harbor-theme5-dpr1-regular-known-empty.png`、`recap/harbor-theme5-dpr2-regular-known-empty.png`、同名 JSON、对应 prototype 图 |
+| 另外 14 对选区不等价状态 | `hosts/empty` 两种窗宽、`hosts/failed` 两种 DPR、`keys/modal` 两种 DPR、`forward/modal` 四种主题/DPR 组合及 `palette/empty` 两种 DPR。Mac recap 截图均能看到文本全选，对应 prototype 图没有选区；非空 `selection` manifest 与目视结果一致。 | **BLOCKED**，14 对均不用于产品视觉 PASS / FAIL / SKIP 判定；需修正输入焦点状态后重采 | `/tmp/harbor-ui-40/review/audit/recap/harbor-theme*-dpr*-*-{hosts-empty,hosts-failed,keys-modal,forward-modal,palette-empty}.png` 及同名 JSON、`/tmp/harbor-ui-40/screens/prototype-*.png` |
 | `account/normal` | Mac 登录画面多出“注册新账号”和“配置服务器”。PRD FR-11 明确要求 macOS 账号页提供独立“配置服务器”入口；基线 `C-N-018` 描述的是原型登录与恢复表单。该入口差异符合原型简化，不能据此判 Mac 偏差。 | 记录为原型未覆盖的 Mac 规格能力，不计视觉 PASS / FAIL | `recap/harbor-theme1-dpr1-compact-account-normal.png`、`matrix/proto/harbor-theme1-dpr1-compact-account-normal.png`、PRD FR-11、基线 `C-N-018` |
 
 SM-N-002 的视觉差异已在两种 DPR 下复现，当前只判画面失败，不宣称根因已确认，也不据此修改实现。SM-41 的两组转发弹窗因承载主机夹具缺失而跳过。SM-39 与 SM-43 两组弹窗分别受 Touch ID 环境能力和 prototype 字段覆盖影响，均不能据此登记 Mac 缺陷。Snippets 确认框需要能读到原生弹窗文本的证据后再判断平台外观差异。
@@ -49,7 +50,7 @@ SM-N-002 的视觉差异已在两种 DPR 下复现，当前只判画面失败，
 | 验收范围 | 分母 | 本轮逐对判定 | PASS | FAIL | SKIP | 未完成或阻塞 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | 正式矩阵 | 1,574 条记录 | 16 个重点场景 | 3 | 3 | 10 | 1,558 条未完成 |
-| 概括配对截图 | 1,080 对 | 22 对全尺寸终判，另 2 对 BLOCKED | 3 | 4 | 15 | 1,056 对未形成 PASS / FAIL / SKIP 终判，其中 recap 余下 74 对尚未全尺寸复核 |
+| 概括配对截图 | 1,080 对 | 22 对全尺寸终判，另 16 对 BLOCKED | 3 | 4 | 15 | 1,042 对尚未形成 PASS / FAIL / SKIP 终判，其中 recap 余下 60 对尚未全尺寸复核 |
 | 修复后重点 Mac 重采 | 8 个目标 | 8 个已采集并逐对复核 | 2 | 2 | 4 | 0 未采集；4 项仍需等价夹具或语义核实 |
 
 采集器首轮因场景绑定与基线文案不符而拒绝 SM-N-070/071，随后在独立 clone 中修正绑定并完成采集；Mac 原 checkout 的 `.shots/control` 既存锁及控制文件均未改动。FIDO2 bootstrap 曾向 Mac 用户 sysroot 添加构建依赖。截图通过清单 SHA-256 核验，且配方检查与视觉判定分别记录。
@@ -61,14 +62,14 @@ SM-N-002 的视觉差异已在两种 DPR 下复现，当前只判画面失败，
 - 本轮自建的概括执行清单：/tmp/harbor-ui-40/pages.csv 与 /tmp/harbor-ui-40/states.csv，统计为 22 个页面和 207 个页面状态。这是抽样状态清单，不代表覆盖完整原型矩阵的 1,572 / 1,574 条场景。
 - 截图证据：/tmp/harbor-ui-40/screens/，原型 1,080 张、Mac 1,080 张、配对元数据 1,080 份，匹配成 1,080 对。按文件名复算，它们覆盖 **16 个页面、45 个页面状态**，并在 6 套主题、2 种截图 DPR 和 2 种窗口尺寸下采集。遗漏协作页会把页面数误报为 15。
 - 原协作截图误标为 `collab-modal`，实际画面是协作工作区，不是模态框。我已将 96 个相关截图和元数据文件改名为 `collab-workspace`，并同步修正临时采集脚本与 `states.csv`。图片没有重采，也没有因此增加视觉验收通过数。
-- Mac 截图通过应用离屏渲染生成。DPR 1 和 2 表示截图倍率，不证明两种物理显示器环境均已验证。另有 88 / 1,080 份原批次 Mac 截图元数据记录 `appActive=false` 且 `keyWindow=false`。recap 中已有 88 份前台有效、尺寸匹配的重采图，已通过缩略配对页初筛；其中 8 对已全尺寸终判，`share/empty` 四对因账号登录态不等价而 SKIP，`known/empty` 两对因搜索文本全选而 BLOCKED，另外 74 对尚未全尺寸复核。另有 14 份非空选区 manifest 需要进一步核对相应截图目标状态。该发现表明前台状态字段不能单独证明输入状态等价。
+- Mac 截图通过应用离屏渲染生成。DPR 1 和 2 表示截图倍率，不证明两种物理显示器环境均已验证。另有 88 / 1,080 份原批次 Mac 截图元数据记录 `appActive=false` 且 `keyWindow=false`。recap 中已有 88 份前台有效、尺寸匹配的重采图，已通过缩略配对页初筛；其中 12 对已全尺寸终判，16 对的 Mac 输入选区与 prototype 不等价而 BLOCKED，另有 60 对尚未全尺寸复核。逐对目视核验了全部 16 份非空选区 manifest 对应图像，证实元数据与 Mac 图中的蓝色全选一致，且对应 prototype 图没有选区。该发现表明前台状态字段不能单独证明输入状态等价。
 - 原先 8 对新鲜重点图和 2 对历史重点图为 3 PASS、2 FAIL、5 SKIP。recap 另增加 SM-N-002、SM-N-022 两项正式矩阵场景，故当前 16 个重点场景为 3 PASS、3 FAIL、10 SKIP。其余 6 个页面和 162 个概括页面状态没有进入历史概括截图。正式矩阵的全量场景还远大于这 207 个概括状态。
 
 ## 覆盖记录
 
 | 范围 | 已采集 | 已逐对判定 | 结论 |
 | --- | ---: | ---: | --- |
-| 16 个页面、45 个概括状态的配对截图 | 1,080 对 | 22 对已全尺寸终判；另有 2 对 BLOCKED，74 对 recap 状态未全尺寸复核 | 3 PASS、4 FAIL、15 SKIP；另 2 对 BLOCKED，1,056 对尚无 PASS / FAIL / SKIP 终判 |
+| 16 个页面、45 个概括状态的配对截图 | 1,080 对 | 22 对已全尺寸终判；另有 16 对 BLOCKED，60 对 recap 状态未全尺寸复核 | 3 PASS、4 FAIL、15 SKIP；另 16 对 BLOCKED，1,042 对尚无 PASS / FAIL / SKIP 终判 |
 | 其余 6 个页面、162 个概括状态 | 0 对 | 0 | NOT RUN |
 | 正式截图矩阵 | 当前 1,574 条 | 重点状态复核 16 个 | 3 PASS、3 FAIL、10 SKIP；1,558 条未完成 |
 
@@ -100,7 +101,7 @@ SM-N-002 的视觉差异已在两种 DPR 下复现，当前只判画面失败，
 
 ## 下一步清单
 
-1. `collab-modal` 已改名为 `collab-workspace`。对现有 1,080 对截图逐对视觉判定，并记录页面状态、主题、DPR、窗口、PASS / FAIL / SKIP / BLOCKED 和证据路径；recap 中 8 对已形成非 SKIP 全尺寸结论，`share/empty` 四对因登录态不等价而 SKIP，`known/empty` 两对因文本选区不等价而 BLOCKED，另 74 对仍需全尺寸逐对复核，并核对另 14 份非空选区 manifest 对应的实际截图状态。
+1. `collab-modal` 已改名为 `collab-workspace`。对现有 1,080 对截图逐对视觉判定，并记录页面状态、主题、DPR、窗口、PASS / FAIL / SKIP / BLOCKED 和证据路径；recap 中 12 对已形成 PASS / FAIL / SKIP 全尺寸结论，`share/empty` 四对因登录态不等价而 SKIP，16 对因文本选区不等价而 BLOCKED，另 60 对仍需全尺寸逐对复核。
 2. 把两条新增基线场景 SM-N-070 / SM-N-071 纳入执行清单，并为剩余 6 个页面、162 个概括状态及正式矩阵中尚未执行的场景建立真实可复现配方。
 3. 每发现一个视觉差异，先复现并记录原型预期、Mac 实测、根因和回归路径，再决定是否修复。
 4. 在可用 Mac 环境复核既有 Mac core 与 AppKit 测试失败，区分基线失败和本轮回归。
