@@ -15,6 +15,25 @@ enum TableHeaderTypography {
             NSSize(width: lines.map { $0.size.width }.max() ?? 0,
                    height: lines.reduce(0) { $0+$1.size.height })
         }
+        func draw(in rect: NSRect, flipped: Bool) {
+            guard let context = NSGraphicsContext.current?.cgContext else { return }
+            context.saveGState()
+            defer { context.restoreGState() }
+            context.setShouldSmoothFonts(false)
+            let height = size.height
+            var top: CGFloat = 0
+            for line in lines {
+                context.saveGState()
+                context.textMatrix = .identity
+                let baseline = flipped ? rect.midY-height/2+top+line.ascent
+                    : rect.midY+height/2-top-line.ascent
+                context.translateBy(x: rect.minX, y: baseline)
+                if flipped { context.scaleBy(x: 1, y: -1) }
+                CTLineDraw(line.text, context)
+                context.restoreGState()
+                top += line.size.height
+            }
+        }
     }
     static let font: NSFont = SystemFaceTypography.font(size: 12, weight: 600)
     static func text(_ title: String) -> NSAttributedString {
