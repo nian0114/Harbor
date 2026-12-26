@@ -17,6 +17,18 @@
 
 片段配方变更只用于读取原型现有 DOM 结构，未改原型本身。Mac 场景中状态栏与终端画面的离屏渲染边界仍然存在，不能将终端内容的像素结果作为通过依据。
 
+### 本次接手的连接复核
+
+本次在 Linux SSH 终端重新检查 Mac 访问条件。当前 SSH 配置中的 mac 目标主机名无法解析（SSH 批处理探测返回 Could not resolve hostname mac）；当前会话没有 macOS GUI 运行器或可用的远端 Mac 地址。因此本次不能执行修复后的采集。历史 native-priority manifest 将 SM-N-070..075、SM-23 和 SM-24 标为 captured，窗口为 1400×900；同时记录 paired_reference_requested=false、native_window_requested=false。历史截图可证明当时的单侧采集完成，不能证明本次修复后的状态，也不计作本次新增的配对视觉判定。
+
+| 本次待验场景 | 新鲜 Mac 配对采集 | 本次视觉判定 | 状态与阻塞原因 |
+| --- | ---: | ---: | --- |
+| SM-N-070..075 | 0/6 | 0/6 | BLOCKED；当前没有可解析的 Mac SSH 主机或 macOS GUI 会话。历史图保留，仅作旧的单侧采集证据。 |
+| SM-23/24 | 0/2 | 0/2 | BLOCKED；同一连接条件缺失，旧图未重新核实身份或配对内容，manifest 也未请求配对参考图。 |
+| 合计 | 0/8 | 0/8 | BLOCKED；本次没有新增 PASS、FAIL 或 SKIP。 |
+
+这次连接复核没有改变整体验收结论，仍为部分通过。
+
 ## 基线与范围
 
 - 仓库基线：c9afac6f9f7f7e11f62417a4653ab08253a20cc4。
