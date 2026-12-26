@@ -147,7 +147,14 @@ try {
           document.head.appendChild(style);
         })()`,frameContext);
       }
-      await evaluate(`(${recipes})({id:${JSON.stringify(request.id)},mode:${JSON.stringify(request.mode)},searchQuery:${JSON.stringify(request.searchQuery ?? null)},hostGroup:${JSON.stringify(request.hostGroup ?? null)},hostSort:${JSON.stringify(request.hostSort ?? null)},snippetState:${JSON.stringify(request.snippetState ?? null)},sessionState:${JSON.stringify(request.sessionState ?? null)},newTabState:${JSON.stringify(request.newTabState ?? null)},appTheme:${JSON.stringify(request.appTheme ?? null)},knownVariant:${JSON.stringify(request.knownVariant ?? null)},hostVariant:${JSON.stringify(request.hostVariant ?? null)},findLines:${JSON.stringify(findLines)},advance:async ms=>{__advance(ms);await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));}})`,frameContext);
+      const {id, searchQuery, hostGroup, hostSort, snippetState, sessionState, newTabState,
+        appTheme, knownVariant, hostVariant} = request;
+      const args = {id, mode:request.mode, searchQuery, hostGroup, hostSort, snippetState,
+        sessionState, newTabState, appTheme, knownVariant, hostVariant, findLines};
+      const recipeResult = await evaluate(`(${recipes})({ ...${JSON.stringify(args)}, advance:async ms=>{
+        __advance(ms);
+        await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+      }})`, frameContext);
       if ([174,175,178,179,180,181].includes(request.id)) {
         const selector = [174,175].includes(request.id) ? '.tab.active' : '.pane';
         const index = [180,181].includes(request.id) ? 1 : 0;
@@ -273,7 +280,12 @@ try {
       })()`,frameContext) : undefined;
       await releaseSnippet();
       if(snippetStateEvidence) await evaluate(`(() => {if(document.querySelector('#toastStack .toast'))throw Error('Snippet hold cancellation activated an action');})()`,frameContext);
-      emit({ok:true,mode:request.mode,...(request.hostVariant ? {capture_state_checks:{app_theme:request.appTheme,host_variant:request.hostVariant,scope:'DOM, query and pointer state; visual acceptance remains pending'}} : {}),...(snippetStateEvidence ? {capture_state_checks:snippetStateEvidence} : {}),...(request.knownVariant ? {capture_state_checks:{app_theme:request.appTheme,known_variant:request.knownVariant,scope:'DOM, theme and pointer state checked; visual acceptance remains separate'}} : {}),clock:'fixed date, seeded random, stepped timers',...(viewport ? {viewport} : {}),...(find ? {find} : {}),...(connection ? {connection} : {}),...(sftp ? {sftp} : {}),...(watch ? {watch} : {}),...(known ? {known} : {}),...(workspace ? {workspace} : {})});
+      const watchScene = request.mode === 'mac' && [23,24].includes(request.id);
+      emit({ok:true,mode:request.mode,...(watchScene ? {capture_state_checks:recipeResult} : {}),
+        ...(request.hostVariant ? {capture_state_checks:{app_theme:request.appTheme,host_variant:request.hostVariant,scope:'DOM, query and pointer state; visual acceptance remains pending'}} : {}),
+        ...(snippetStateEvidence ? {capture_state_checks:snippetStateEvidence} : {}),
+        ...(request.knownVariant ? {capture_state_checks:{app_theme:request.appTheme,known_variant:request.knownVariant,scope:'DOM, theme and pointer state checked; visual acceptance remains separate'}} : {}),
+        clock:'fixed date, seeded random, stepped timers',...(viewport ? {viewport} : {}),...(find ? {find} : {}),...(connection ? {connection} : {}),...(sftp ? {sftp} : {}),...(watch ? {watch} : {}),...(known ? {known} : {}),...(workspace ? {workspace} : {})});
     } catch(error) {await releaseSnippet().catch(()=>{});emit({ok:false,error:String(error.stack || error)});}
   }
 } catch(error) {emit({ready:false,error:String(error.stack || error)});process.exitCode=1;}
