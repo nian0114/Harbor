@@ -1,6 +1,18 @@
 import AppKit
 import HarborKit
 
+/// Keep the native field's text and accessibility while sharing line breaks
+/// and baselines with the other Vault headers.
+final class ForwardHeaderLabel: NSTextField {
+    override var alignmentRectInsets: NSEdgeInsets {
+        NSEdgeInsets(top: 0, left: 0, bottom: 0, right: 0)
+    }
+    override func draw(_ dirtyRect: NSRect) {
+        TableHeaderTypography.layout(stringValue, width: bounds.width, color: textColor)
+            .draw(in: bounds, flipped: isFlipped)
+    }
+}
+
 /// Fixed-layout forwarding cells share geometry between the header and every
 /// row. Text may truncate without imposing its natural width on the window.
 final class ForwardTableRow: NSView {
@@ -18,6 +30,7 @@ final class ForwardTableRow: NSView {
     private(set) var cells: [NSView] = []
     private(set) var contents: [NSView] = []
     let isHeader: Bool
+    private lazy var rowHeight = heightAnchor.constraint(equalToConstant: 48)
     var isLast = false { didSet { needsDisplay = true } }
     override var isFlipped: Bool { true }
 
@@ -26,7 +39,7 @@ final class ForwardTableRow: NSView {
         super.init(frame: .zero)
         wantsLayer = true
         if isHeader { layer?.hbBg = "tableHead" }
-        heightAnchor.constraint(equalToConstant: isHeader ? 37 : 48).isActive = true
+        rowHeight.isActive = true
         setContents(contents)
     }
     required init?(coder: NSCoder) { fatalError() }
@@ -48,6 +61,7 @@ final class ForwardTableRow: NSView {
         super.layout()
         guard cells.count == 7 else { return }
         let widths = Self.columnWidths(bounds.width)
+        var tallest: CGFloat = 0
         var x:CGFloat = 0
         for (index, cell) in cells.enumerated() {
             let cellWidth = widths[index]
@@ -56,7 +70,10 @@ final class ForwardTableRow: NSView {
             x += cellWidth
             let content = contents[index], available = max(0, cellWidth-28)
             if let text = content as? NSTextField, !(text is HostTagLabel) {
-                let height = ceil(text.intrinsicContentSize.height)
+                let height = isHeader
+                    ? TableHeaderTypography.layout(text.stringValue, width: available).size.height
+                    : ceil(text.intrinsicContentSize.height)
+                tallest = max(tallest, height)
                 let alignment = NSRect(x: 14, y: (bounds.height-height)/2, width: available, height: height)
                 text.frame = text.frame(forAlignmentRect: alignment)
                 text.toolTip = text.stringValue
@@ -66,6 +83,11 @@ final class ForwardTableRow: NSView {
                 content.frame = NSRect(x: index == 6 ? max(0,cellWidth-14-fitting.width) : 14, y: (bounds.height-height)/2,
                                        width: min(available, max(0, fitting.width)), height: height)
             }
+        }
+        // Match Vault's 11pt vertical padding and half-point border allocation.
+        let headerHeight = tallest + 22.5
+        if isHeader, bounds.width > 0, rowHeight.constant != headerHeight {
+            rowHeight.constant = headerHeight
         }
     }
     override func draw(_ dirtyRect: NSRect) {

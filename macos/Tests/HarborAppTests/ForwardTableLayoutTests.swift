@@ -37,21 +37,32 @@ final class ForwardTableLayoutTests: XCTestCase {
         window.isReleasedWhenClosed = false; defer { window.close() }
         let page = ForwardPage(frame: window.contentView!.bounds)
         page.autoresizingMask = [.width, .height]; window.contentView!.addSubview(page)
-        for width: CGFloat in [1400, 640, 900, 1400] {
+        for width: CGFloat in [1400, 838, 640, 900, 1400] {
             window.setContentSize(NSSize(width: width, height: 700))
             for _ in 0..<5 { window.contentView!.layoutSubtreeIfNeeded() }
             let fields = descendants(page).compactMap { $0 as? NSTextField }
             let titles = [L("类型"), L("监听"), L("目标"), L("经由 SSH 主机"), L("流量"), L("状态")]
             let headers = try titles.map { text in try XCTUnwrap(fields.first { $0.stringValue == text }) }
-            XCTAssertEqual(headers[3].maximumNumberOfLines, 2)
+            XCTAssertEqual(headers[3].maximumNumberOfLines, 0)
             XCTAssertEqual(headers[3].lineBreakMode, .byWordWrapping)
             XCTAssertFalse(headers[3].cell?.usesSingleLineMode ?? true)
             let widths = headers.map { $0.alignmentRect(forFrame: $0.frame).width }
             let table = try XCTUnwrap(descendants(page).compactMap { $0 as? ForwardTableRow }.first { $0.isHeader })
             let expected = ForwardTableRow.columnWidths(table.bounds.width)
             for (value,column) in zip(widths,expected) { XCTAssertEqual(value,max(0,column-28),accuracy:0.5) }
+            let heights = zip(titles, widths).map { title, width in
+                TableHeaderTypography.layout(title, width: width).size.height
+            }
+            let tallest = try XCTUnwrap(heights.max())
+            XCTAssertEqual(table.bounds.height, tallest + 22.5, accuracy: 0.5)
+            XCTAssertEqual(headers[3].frame.height, heights[3], accuracy: 0.5)
+            let singleLine = TableHeaderTypography.size(titles[3]).height
+            if width == 838 { XCTAssertGreaterThan(heights[3], singleLine) }
+            if width == 1400 { XCTAssertEqual(heights[3], singleLine) }
             XCTAssertGreaterThan(widths[2],widths[0])
             let dataRow = try XCTUnwrap(descendants(page).compactMap { $0 as? ForwardTableRow }.first { !$0.isHeader && $0.contents.count == 7 })
+            XCTAssertEqual(dataRow.bounds.height, 48, accuracy: 0.5)
+            XCTAssertEqual(dataRow.frame.minY, table.frame.maxY, accuracy: 0.5)
             XCTAssertFalse(dataRow.cells[6].layer?.masksToBounds ?? true)
             let actions = descendants(dataRow.cells[6]).compactMap { $0 as? NSControl }
             XCTAssertEqual(actions.count,3)

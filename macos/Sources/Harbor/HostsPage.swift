@@ -428,19 +428,7 @@ final class TableHeadCell: NSTableHeaderCell {
         let layout = textLayout(in: cellFrame), sz = layout.size
         NSGraphicsContext.saveGraphicsState()
         NSBezierPath(rect: cellFrame).addClip()
-        if let context = NSGraphicsContext.current?.cgContext {
-            context.setShouldSmoothFonts(false)
-            var top: CGFloat = 0
-            for line in layout.lines {
-                context.saveGState(); context.textMatrix = .identity
-                let baseline = controlView.isFlipped ? cellFrame.midY-sz.height/2+top+line.ascent
-                    : cellFrame.midY+sz.height/2-top-line.ascent
-                context.translateBy(x: cellFrame.minX+14, y: baseline)
-                if controlView.isFlipped { context.scaleBy(x: 1, y: -1) }
-                CTLineDraw(line.text, context); context.restoreGState()
-                top += line.size.height
-            }
-        }
+        layout.draw(in: cellFrame.insetBy(dx: 14, dy: 0), flipped: controlView.isFlipped)
         if let trailingIcon {
             hbIcon(trailingIcon, size: 13, tint: Theme.dyn("text2")).draw(
                 in: NSRect(x: cellFrame.minX+14+sz.width+4, y: cellFrame.midY-6.5, width: 13, height: 13),
