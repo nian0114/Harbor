@@ -250,7 +250,7 @@ final class HostListActions: NSView {
 }
 
 final class HostListCell: NSView {
-    let label=InheritingTextField(labelWithString: "")
+    private(set) var label: NSTextField = InheritingTextField(labelWithString: "")
     private var tile: NSView?
     private var icon: NSImageView?
     private var dot: HostColorDot?
@@ -271,9 +271,18 @@ final class HostListCell: NSView {
         }
     }
     func configure(_ text: String, dim: Bool = false, host: HostRec? = nil) {
+        // Reused group cells can alternate between a tag and the plain empty marker.
+        let tag = identifier?.rawValue == "group" && !dim
+        if tag != (label is HostTagLabel) {
+            label.removeFromSuperview()
+            label = tag ? hbTagLabel(text, inline: true) : vLabel(text, dim: true)
+            label.setAccessibilityIdentifier("host-cell-text")
+            addSubview(label)
+        }
         label.stringValue = text
-        label.hbText = dim ? "text3" : "inherit"
+        if !tag { label.hbText = dim ? "text3" : "inherit" }
         label.toolTip = text
+        needsLayout = true
         guard let host else { return }
         let system = HostPresentation.systemName(host)
         if !system.isEmpty { label.toolTip = text + " · " + system }
@@ -287,8 +296,10 @@ final class HostListCell: NSView {
         super.layout()
         tile?.frame=NSRect(x: 14,y: bounds.midY-11,width: 22,height: 22)
         let x: CGFloat=tile == nil ? 14 : 44
-        let height=ceil(label.intrinsicContentSize.height)
-        label.frame=label.frame(forAlignmentRect: NSRect(x: x,y: bounds.midY-height/2,width: max(0,bounds.width-x-14),height: height))
+        let size = label.intrinsicContentSize, height = ceil(size.height)
+        let available = max(0, bounds.width-x-14)
+        let width = label is HostTagLabel ? min(available, size.width) : available
+        label.frame=label.frame(forAlignmentRect: NSRect(x: x,y: bounds.midY-height/2,width: width,height: height))
     }
 }
 
