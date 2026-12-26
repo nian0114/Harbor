@@ -2,15 +2,15 @@
 
 ## 2026-12-26 总判定
 
-**部分通过，未完成验收。** 正式矩阵中有 10 个 ID 取得配对证据，确认 New Tab 搜索选区修复有效，同时发现两处快速连接副标题偏差。历史抽样另发现主机列表、转发空表及协作圆桌差异。以下 PASS 只覆盖指定的静态状态或区域，整页、跨屏、动效和点击范围仍待实测。
+**部分通过，未完成验收。** 正式矩阵中有 10 个 ID 取得配对证据，确认 New Tab 搜索选区修复有效，同时发现两个快速连接场景的副标题偏差，以及 Sessions 空态引导和工具栏差异。六项 Mac 实现修复均待新构建复验，判定沿用对应版本的实测画面。历史抽样另发现主机列表、转发空表及协作圆桌差异。以下 PASS 只覆盖指定的静态状态或区域，整页、跨屏、动效和点击范围仍待实测。
 
 | 范围 | 分母 | 已逐对检查 | PASS | FAIL | SKIP | BLOCKED |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| [正式矩阵](ui-baseline.md) 全平台 ID，按有无双端证据统计 | 1,574 | 10 | 3 | 2 | 5 | 1,564 |
-| 其中按当前采集器规则适用于 Mac 的 ID | 1,516 | 10 | 3 | 2 | 5 | 1,506 |
+| [正式矩阵](ui-baseline.md) 全平台 ID，按有无双端证据统计 | 1,574 | 10 | 3 | 3 | 4 | 1,564 |
+| 其中按当前采集器规则适用于 Mac 的 ID | 1,516 | 10 | 3 | 3 | 4 | 1,506 |
 | 其中选区修复后重点批次 | 8 | 8 | 2 | 2 | 4 | 0 |
-| 独立历史抽样，限关键区域 | 1,080 对 | 1,080 | 24 | 72 | 708 | 276 |
-| 其中 recap 前台重采子集 | 88 对 | 88 | 2 | 4 | 56 | 26 |
+| 独立历史抽样，限关键区域 | 1,080 对 | 1,080 | 24 | 96 | 684 | 276 |
+| 其中 recap 前台重采子集 | 88 对 | 88 | 2 | 8 | 52 | 26 |
 
 - 证据根目录为 `/tmp/harbor-ui-40/review/audit/`。下文索引目录为 `pairs.pU3NII/`。按现有工作区基线（SHA-256 前缀 `86c5be3245e6`）逐 ID 查找 manifest、核对主图 SHA-256，优先取修复后的批次。旧版的 16 项混入不同主题或尺寸的概括图，现只取正式双端交集。原型有图 168 个 ID，Mac 有图 10 个，158 个只有原型，1,406 个两端缺图。见 `formal.csv`。
 - `scope.csv` 另列 `capture.planned_result` 的 macOS 静态规划。全表缺配对的 1,564 条含 39 条新版平台排除和 19 条旧版平台排除（13 Linux、6 Android），这 58 条不列作 Mac 待办。Mac 缺证据的 1,506 条中，1,365 条缺配方，130 条有配方但缺 Mac 图，10 条需同步或共享服务，1 条缺最近连接历史夹具。规划原因不代表本次执行失败。Mac 范围内有 139 条仅有原型，1,367 条两端无图。
@@ -32,10 +32,10 @@
 | SM-N-075 | 两边均为空查询且输入框聚焦。最近主机顺序与 SM-N-070 相同地存在差异，夹具没有等价连接历史。Mac 可见插入光标，原型参考图未见光标，可能是闪烁相位差异。 | SKIP，需对齐连接历史并同步捕获焦点相位 | `recheck/fresh-72-75-watch/macos/SM-N-075.png`、`matrix/proto/SM-N-075.png` |
 | SM-23 | Mac 与原型的监控总开关和多个设置项不同，采集没有证明两端偏好及配置夹具等价。Mac 画面背景也处于原生遮罩下，暂不作视觉通过判断。 | SKIP，夹具未对齐 | `recheck/fresh-72-75-watch/macos/SM-23.png`、`matrix/proto/SM-23.png` |
 | SM-24 | 原型显示固定样例结果 Toast，Mac 显示可编辑测试器弹层。原型函数和基线记录为固定演示结果，PRD 6.2 描述测试规则能力；两图仍非同一交互终态。 | SKIP，差异符合原型演示简化的可能性，需等价终态复采 | `recheck/fresh-72-75-watch/macos/SM-24.png`、`matrix/proto/SM-24.png`、`ui-baseline.md` C-D-366 |
-| SM-N-004 | 两端均展示 Sessions 空状态，布局和层级相近；说明文字表述不同。 | SKIP，需按 PRD 核实文案等价性 | `native-priority/macos/SM-N-004.png`、`matrix/proto/SM-N-004.png` |
+| SM-N-004 | 两端均为无会话。Mac 提示缺少“双击主机”，两个按钮分离。原型有操作说明和连体按钮。 | FAIL，见 C-D-103/104 与下文逐页复核 | `native-priority/macos/SM-N-004.png`、`matrix/proto/SM-N-004.png` |
 | SM-116 | 两端均显示任务完成后的本地终端输出，均未见通知或角标，静态状态一致。 | PASS，限于该截图状态 | `native-priority/macos/SM-116.png`、`matrix/proto/SM-116.png` |
 
-本次重点复核合计 **3 PASS、2 FAIL、5 SKIP**，包含 8 对新鲜图和 2 对历史图。SM-N-071 至 074 均未出现蓝色选区，修复后的真实 AppKit 截图证实清除选区动作有效。SM-N-073/074 的失败项是副标题文案差异，PRD FR-01 要求提交后按用户名进入相应认证步骤，未要求把提示附在结果行。原型 `app.js:641` 仅显示协议、可选用户名和地址端口，Mac `NewTab.swift` 额外拼接提示。SM-N-070/075 的最近主机顺序来自隔离夹具缺少等价连接历史，不能判为排序缺陷。SM-N-004 与 SM-116 的历史图来自 c9afac6f 基线，未作为修复后重采证据。
+本次重点复核合计 **3 PASS、3 FAIL、4 SKIP**，包含 8 对新鲜图和 2 对历史图。SM-N-071 至 074 均未出现蓝色选区，修复后的真实 AppKit 截图证实清除选区动作有效。SM-N-073/074 的失败项是副标题文案差异，PRD FR-01 要求提交后按用户名进入相应认证步骤，未要求把提示附在结果行。原型 `app.js:641` 仅显示协议、可选用户名和地址端口，该批次的 Mac 额外拼接提示。SM-N-070/075 的最近主机顺序来自隔离夹具缺少等价连接历史，不能判为排序缺陷。SM-N-004 与 SM-116 的历史图来自 c9afac6f 基线，未作为修复后重采证据。
 
 ## 历史抽样的逐页检查
 
@@ -46,7 +46,7 @@
 | 页面 | 已采状态 / 清单 | 图对数 | PASS | FAIL | SKIP | BLOCKED | 已采状态 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
 | hosts | 10 / 11 | 240 | 0 | 24 | 144 | 72 | disabled, empty, failed, focus, hover, list, modal, normal, recovered, selected |
-| sessions | 1 / 9 | 24 | 0 | 0 | 24 | 0 | empty |
+| sessions | 1 / 9 | 24 | 0 | 24 | 0 | 0 | empty |
 | keys | 3 / 10 | 72 | 0 | 0 | 48 | 24 | empty, menu, modal |
 | forward | 3 / 10 | 72 | 0 | 24 | 24 | 24 | empty, menu, modal |
 | snippets | 8 / 13 | 192 | 0 | 0 | 180 | 12 | confirm, empty, hover, menu, modal, normal, restored, undo |
@@ -73,9 +73,10 @@
 | 观察区域 | 对数与判定 | 原型预期、Mac 实测和复验依据 |
 | --- | --- | --- |
 | known-modal | 24 PASS | 导入标题、说明、空字段、两按钮及初始焦点相符（原型 `pmVal`，Mac `known-import-text`）。离屏图边角可见白色，遮罩、圆角、阴影和按钮命中未签收。 |
+| sessions-empty | 24 FAIL | 复看 `sessions-notes.png` 与 `sessions-empty.png`，原型提示双击主机，Mac 仅说从主机页连接。PRD 主机验收区分单击详情与双击连接，C-D-104 明列双击。原型 `app.js:1677–1680` 和 `styles.css:755,770–772` 使用连体按钮，距顶部 12px，Mac 分离 8pt、距顶部 18pt。两个偏差按一对计，连同 SM-N-004 从 SKIP 改判。保留本地化名称及 PRD 要求的 Mac 会话入口。 |
 | hosts-list | 2 FAIL | 主题 5 常规窗两倍率，原型六行，Mac 计数 6 却只有表头。见 `recap/harbor-theme5-dpr1-regular-hosts-list.png` 及 2×。有行的图也未记录 NSTableView，批次只导出部分控件，不能据此推断未加载。需同时取系统窗口图和真实行数。 |
 | hosts-list | 22 FAIL | 其余图有六行。原型 `app.js:1659` 用分组标签，Mac `HostListCell` 显示普通文本。PRD §6.1 要求表格分组使用行内标签。行内编辑和删除另有 PRD 依据。 |
-| forward-empty | 24 FAIL | 双端空规则库搜索 `???`，原型“无匹配规则”，Mac 显示首次创建引导。`ForwardPage.fillRows` 只检查规则总数。见 `copy.png`、`search.png`、C-D-135 和 `app.js:1718`。正式 SM-98 会预置规则，须另测空库。 |
+| forward-empty | 24 FAIL | 双端空规则库搜索 `???`，原型“无匹配规则”，Mac 显示首次创建引导。旧版只检查规则总数。见 `copy.png`、`search.png`、C-D-135 和 `app.js:1718`。正式 SM-N-012 使用驱动 98，会预置规则，须另测空库。 |
 | 同一转发表头 | 上述 24 对中的 12 对 | 六主题紧凑窗原型换行完整，Mac 截成“经由 S…”，常规窗单行。见 `forward-empty0.png`、`forward-empty1.png`。`87c73a38` 改了换行属性，仍需检查窄列实际行高及回宽。 |
 | collab-workspace | 24 FAIL | 从 New Tab 进入三人圆桌，原型有图标节点、点阵和连线，Mac 实线圆环中心显示人数。见 `CollaborationCanvas.swift`、`app.js:8137`、C-V7-018/020、FR-23。只判画布局部偏差，拖动与命中待测。 |
 
@@ -85,28 +86,55 @@
 - **48 对焦点不一致**。notice-empty、hosts-recovered 中 Mac 保留 `hosts-search` 焦点框，原型未聚焦。**12 对确认框不可读**。主题 4–6 的 snippets-confirm 仅见白板与红按钮。**24 对预览内容缺失**。settings-normal、hover 常规窗的 Mac 终端预览只有背景。需将系统窗口图与离屏图对照，再判断原生弹窗及终端图层是否漏采。
 - **数据或状态不等价**。hosts-normal、focus、hover、selected 的首卡系统与组字段不同。hosts-modal、disabled 对应同一原型配方，Mac 缺地址时禁用保存，原型未生成相同禁用态。newtab-normal、hover、focus、recovered 最近首项是 Local 与 alpha。palette-normal、selected 的第三、四项次序不同。sftp-normal、ssh-loading 端点不同。share-empty 为未登录与固定远端共享卡。均 SKIP。
 - **平台或原型简化**。keys-empty、menu 涉及平台存储和凭据能力。account-normal、logs-empty、snippets-modal 涉及注册与服务器配置、JSON 导出与清空、变量帮助及回车运行选项，参照 FR-02/08/10/11。主题 1–3 的 snippets-confirm 为可读原生确认框与自绘框。均 SKIP。
-- **文案或可见范围不同**。sessions-empty、forward-menu 及 snippets 的 normal、empty、hover、menu、restored、undo 主要为工具栏、空态或撤销提示的中英术语差异。settings-normal、hover 紧凑窗主题说明不同，预览在首屏以下。均 SKIP，不推断交互相同。
+- **文案或可见范围不同**。forward-menu 及 snippets 的 normal、empty、hover、menu、restored、undo 主要为工具栏、空态或撤销提示的中英术语差异。settings-normal、hover 紧凑窗主题说明不同，预览在首屏以下。均 SKIP，不推断交互相同。
 
-## 本次验证及复验
+## 修复与当前复验状态
 
-Linux 工作区核对版本 `acc29de4`，保留既有修改。SSH 在认证前返回 `No route to host`，当前没有可用 Mac 桌面，未构建新版本或运行 AppKit。全局 `git diff --check` 报 `HostLifecycleTests.swift` 既有 12 处冲突标记，提交范围另查。
+Linux 已核对到 `c19bef15`。SSH 再次在认证前报 `No route to host`（退出 255）。**以下六项的 Mac 编译、XCTest、修复后实窗复拍均为 BLOCKED**。这些待复验项与表内历史结果分开记录，不再增加矩阵分母。
+
+| 提交 | 修复的偏差 | 回归与复拍检查 |
+| --- | --- | --- |
+| `cf26ac37` | 空规则库中搜索无结果时误显示首次创建引导 | `ForwardTableLayoutTests` 检查空库输入、空白和清除。另取空库前台图核实“无匹配规则” |
+| `ba35bc8d` | 快速连接副标题多出凭据提示，改放在辅助功能帮助中 | `NewTabPageTests` 检查有无用户名时的标签、帮助及点击意图。复拍 SM-N-073/074 并确认无选区 |
+| `701e5bc1` | 主机列表分组缺行内标签 | `HostMetadataTests` 检查限宽、复用、空值及提示。复核六主题列表的 group-tag 子图。主题 5 空行原因仍未知 |
+| `f80e2f44` | `87c73a38` 启用换行后仍固定 37pt。现与 Vault 共享断行和绘制，按最高列增加上下内距与分隔高度 | `ForwardTableLayoutTests` 检查 1400 → 838 → 640 → 900 → 1400 的换行、回宽与首行位置。复拍紧凑窗，并复查其它 Vault 表头 |
+| `6de59ca7` | Sessions 中英文空态缺少双击连接说明 | `SessionEmptyLayoutTests` 先检查真实文案，再测长说明及窄窗滚动 |
+| `c19bef15` | Sessions 工具栏按钮间距、顶部内距、宽度和圆角偏离原型 | 同一测试类检查中缝、宽度、缩放和独立点击。复拍 SM-N-004 并实测两项操作 |
+
+### 本地验证
 
 | 命令或改动 | 实测结果 | 索引目录中的证据 |
 | --- | --- | --- |
-| `acc29de4` 修正转发表格采集校验 | 旧校验要求等宽列和 126 操作列，违背 FR-06 比例列及 130 操作列。回归先出现 1 个失败和 1 个错误，修正后 `python3 -m unittest discover -s scripts/capture-ui-diff/tests` 105/105，退出 0。真实窗口校验待跑 | `forward-before.log`、`capture-after.log` |
-| `python3 scripts/check-i18n.py` | 退出 0，Mac 2,174 条，C 1,095 条 | `i18n.log` |
-| `python3 scripts/ui-verify/check_tokens.py` | 退出 0，6 套应用和 9 套终端主题，0 错误 | `tokens.log` |
-| 索引目录运行 `python3 index.py && python3 scope.py` | 核对路径、摘要、维度和静态规划，人工结论仅适用本批次 | `index.log`、`scope.log` 和三个 CSV |
+| `acc29de4` 修正转发采集校验 | 旧校验要求等宽列和 126 操作列，违背 FR-06 比例列和 130 操作列。修复前 1 失败、1 错误。真实窗口校验待跑 | `forward-before.log`、`capture-after.log` |
+| `python3 -m unittest discover -s scripts/capture-ui-diff/tests` | 当前工作区 105/105，退出 0。含模拟采集，不能签收实机 | `latest-capture.log` |
+| `python3 scripts/check-i18n.py` | 退出 0，Mac 2,174 条、C 1,095 条。首次替换词条时发现 Linux 仍用旧文案，保留旧译文并独立新增后复跑通过 | `session-after.log`、`session-retry.log`、`latest-i18n.log` |
+| `python3 scripts/ui-verify/check_tokens.py` | 退出 0，6 套应用和 9 套终端主题，0 错误 | `latest-tokens.log` |
+| 仓库根目录运行索引目录的 `parse.py` | Tree-sitter 对比 `2e861caf` 以来 11 个相关 Swift 文件，语法树无错误，退出 0。未做类型检查 | `latest-swift.log` |
+| 索引目录运行 `python3 index.py && python3 scope.py` | 核对路径、摘要、维度和规划，退出 0。人工结论仅适用本批次 | `index.log`、`scope.log`、三个 CSV。改判前数据留在 `before-sessions/` |
 
-1. 恢复授权 Mac 的 SSH 网络及已登录桌面，在独立副本使用相同版本的基线，运行 `source scripts/env-macos.sh` 和 `scripts/build-macos-app.sh --test`。不得把本地冲突带入测试副本。
-2. 使用独立 Debug 构建，按 `scripts/capture-ui-diff/README.md` 运行以下命令，保留失败轮次。对齐连接历史、监控偏好，先核实 SM-24 的交互终态。检查新 manifest、焦点与主图后重新判定。
+已检查本轮提交范围。工作区全局 `git diff --check` 仍报 `HostLifecycleTests.swift` 既有 12 处冲突标记，未改动。
+
+### Mac 最短复验步骤
+
+1. 恢复授权 Mac 的 SSH 网络和已登录桌面，准备独立临时 checkout、对应本机依赖、Chrome 和采集脚本依赖。干净的 `c19bef15` 缺少 SM-N-070/071 两行。索引目录中的 `matrix-inputs.patch` 只保存本次使用的基线、配方与矩阵测试的工作区差异，未提交。将其放到 Mac 的 `/tmp/harbor-40-matrix.patch`，仅对独立干净副本应用。已在 Linux 导出的独立副本检查补丁，重现相同基线哈希和 1,574 行，下列 16 个 ID 均有双端配方（`replay.log`）。
+2. 在该副本根目录执行。构建和测试共用同一临时目录的 `link-args.json`。测试脚本使用临时数据。若依赖在副本外，先把 `HARBOR_MACOS_SYSROOT` 指向已有依赖目录。
 
 ```sh
+set -e
+git apply --check /tmp/harbor-40-matrix.patch
+git apply /tmp/harbor-40-matrix.patch
+source scripts/env-macos.sh
+build=$(mktemp -d /tmp/harbor-40-build.XXXXXX)
+python3 scripts/build-macos-dev.py --build-dir "$build"
+APP="$build/Harbor.app"
+python3 scripts/test-macos-controllers.py --build-dir "$build" --filter 'NewTabPageTests|HostMetadataTests|HostTagTypographyTests|HostListMetricsTests|ForwardTableLayoutTests|ForwardTooltipTests|VaultTableLayoutTests|SessionEmptyLayoutTests|SessionsCardLayoutTests|VaultPageScrollLayoutTests'
 out=$(mktemp -d /tmp/harbor-ui-40-run.XXXXXX)
-python3 scripts/capture-ui-diff/capture.py all SM-N-070 SM-N-071 SM-N-072 SM-N-073 SM-N-074 SM-N-075 SM-23 SM-24 --foreground --prototype-mode mac --app "$APP" --out "$out"
+python3 scripts/capture-ui-diff/capture.py all SM-N-070 SM-N-071 SM-N-072 SM-N-073 SM-N-074 SM-N-075 SM-23 SM-24 SM-N-004 --foreground --prototype-mode mac --app "$APP" --out "$out"
+extra=$(mktemp -d /tmp/harbor-ui-40-extra.XXXXXX)
+python3 scripts/capture-ui-diff/capture.py all SM-N-012 SM-V4-006 SM-V4-039 SM-V4-072 SM-V4-105 SM-V4-138 SM-V4-171 --foreground --prototype-mode mac --app "$APP" --out "$extra"
 ```
 
-3. 单独复测主机列表、转发空库与圆桌，覆盖六主题、紧凑及常规窗，在 1× 和 2× 真实显示器检查缩放、切屏、遮挡与交互。按 `scope.csv` 补齐其余配方与夹具，另复核既有失败。
+3. 保留每批失败记录，逐项检查 manifest、实际取图方式、焦点、选区和子图。上述默认配方无法证明连接历史、监控偏好或 SM-24 交互终态等价。需另对齐夹具、补空规则库查询和圆桌，实测六主题、两档宽度、1× / 2× 真实显示器切屏和命中。按 `scope.csv` 继续补齐配方和服务。
 
 ## 历史验证，不能代表当前构建
 
