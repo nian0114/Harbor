@@ -1,6 +1,7 @@
 """A successful activation command is insufficient evidence of real focus."""
 import importlib.util
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import Mock,patch
@@ -11,6 +12,28 @@ spec.loader.exec_module(capture)
 
 
 class ForegroundCaptureTests(unittest.TestCase):
+    def test_isolated_mac_launch_uses_the_prototype_language(self):
+        class LaunchObserved(Exception):
+            pass
+
+        with tempfile.TemporaryDirectory() as directory:
+            data = Path(directory)
+            binary = data / 'Harbor.app/Contents/MacOS/Harbor'
+
+            def observe(command, **kwargs):
+                self.assertEqual(kwargs['env']['HARBOR_DATA_DIR'], str(data))
+                self.assertTrue((data / 'language').is_file())
+                self.assertEqual((data / 'language').read_text().strip(), 'zh_CN')
+                raise LaunchObserved
+
+            with patch.dict(sys.modules, {'native': Mock()}), \
+                    patch.object(capture, 'verify_mac_bundle_signature'), \
+                    patch.object(capture.subprocess, 'Popen', side_effect=observe):
+                for foreground in (True, False):
+                    with self.subTest(foreground=foreground), self.assertRaises(LaunchObserved):
+                        (data / 'language').unlink(missing_ok=True)
+                        capture.capture_mac(81, binary, data, data / 'shot.png', foreground)
+
     def test_already_active_key_window_needs_no_external_activation(self):
         activate = Mock()
         with patch.object(capture,'run') as run:

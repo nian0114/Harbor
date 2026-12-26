@@ -589,7 +589,9 @@ def capture_mac(n, binary, data, output, foreground=False, *, search_query=None,
     dev.capture_native_panel = lambda destination: capture_native_panel_from_desktop(dev, destination, env)
     dev.capture_native_window = lambda destination: capture_native_window_from_desktop(dev, destination, env)
     with (data / 'app.log').open('w+b') as logs:
-        arguments = ["-harbor.language", "zh_CN", "-NSNavLastRootDirectory", str(data),
+        # Lang.loadStartupSetting ignores UserDefaults when HARBOR_DATA_DIR is set.
+        (data / "language").write_text("zh_CN\n", encoding="utf-8")
+        arguments = ["-NSNavLastRootDirectory", str(data),
                      "-NSNavLastCurrentDirectory", str(data)]
         command = [str(binary), *arguments]
         launch_services = (foreground or n == 134) and bundle.suffix == '.app'
