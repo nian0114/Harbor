@@ -224,12 +224,26 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
         let targets=Array(Set(graph.works.compactMap(\.reworkTarget))).sorted { $0.uuidString < $1.uuidString }
         return ["amber","cPurple","blue","green","cPink"][(targets.firstIndex(of:target) ?? 0)%5]
     }
+    private func drawGrid(in dirtyRect:CGRect) {
+        // The stage stays fixed while the workflow pans and zooms above it.
+        let region = bounds.intersection(dirtyRect)
+        guard !region.isEmpty else { return }
+        let step:CGFloat = 20
+        let left = floor(region.minX/step)*step + step/2
+        let top = floor(region.minY/step)*step + step/2
+        let dots = NSBezierPath()
+        for y in stride(from:top,to:region.maxY+1,by:step) {
+            for x in stride(from:left,to:region.maxX+1,by:step) {
+                dots.appendOval(in:CGRect(x:x-1,y:y-1,width:2,height:2))
+            }
+        }
+        Theme.color("lineStrong").withAlphaComponent(0.56).setFill()
+        dots.fill()
+    }
     override func draw(_ dirtyRect:NSRect) {
         updateReturnMotion()
         Theme.color("content").setFill(); bounds.fill()
-        Theme.color("line").withAlphaComponent(0.45).setFill()
-        let spacing = max(8,22*viewport.zoom),ox = viewport.pan.x.truncatingRemainder(dividingBy:spacing),oy = viewport.pan.y.truncatingRemainder(dividingBy:spacing)
-        for x in stride(from:ox,to:bounds.width,by:spacing) { for y in stride(from:oy,to:bounds.height,by:spacing) { CGRect(x:x,y:y,width:1,height:1).fill() } }
+        drawGrid(in:dirtyRect)
         NSGraphicsContext.saveGraphicsState()
         let transform = NSAffineTransform(); transform.translateX(by:viewport.pan.x,yBy:viewport.pan.y); transform.scale(by:viewport.zoom); transform.concat()
         let graph = self.graph

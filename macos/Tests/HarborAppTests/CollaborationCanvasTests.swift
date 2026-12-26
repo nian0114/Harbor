@@ -6,6 +6,40 @@ import HarborFrameTestSupport
 import XCTest
 @testable import Harbor
 
+final class CollaborationCanvasAppearanceTests:XCTestCase {
+    private func render(_ canvas:CollaborationCanvas,scale:Int = 1) throws -> NSBitmapImageRep {
+        let width = Int(canvas.bounds.width)*scale, height = Int(canvas.bounds.height)*scale
+        let bitmap = try XCTUnwrap(UICaptureBitmap(width:width,height:height))
+        bitmap.paint(canvas,in:CGRect(x:0,y:0,width:CGFloat(width),height:CGFloat(height)))
+        return try XCTUnwrap(NSBitmapImageRep(data:try XCTUnwrap(bitmap.png)))
+    }
+    private func pixel(_ image:NSBitmapImageRep,_ x:Int,_ y:Int) -> [Int] {
+        var rgba = [Int](repeating:0,count:4)
+        image.getPixel(&rgba,atX:x,y:y)
+        return rgba
+    }
+    func testStageDotsStayCenteredInTwentyPointTilesWhenViewportMoves() throws {
+        let canvas = CollaborationCanvas(editor:try CollaborationEditor(CollaborationGraph()))
+        canvas.frame = CGRect(x:0,y:0,width:240,height:200)
+        for scale in [1,2] {
+            let before = try render(canvas,scale:scale)
+            let oldPan = canvas.viewport.pan
+            canvas.zoom(0.7,at:CGPoint(x:53,y:61))
+            XCTAssertNotEqual(canvas.viewport.pan,oldPan)
+            let after = try render(canvas,scale:scale)
+            let background = pixel(before,0,0)
+            for y in [10,30,50] {
+                for x in [10,30,50] {
+                    let dot = pixel(before,x*scale,y*scale)
+                    XCTAssertNotEqual(dot,background)
+                    XCTAssertEqual(pixel(after,x*scale,y*scale),dot)
+                    XCTAssertEqual(pixel(after,(x+2)*scale,y*scale),background)
+                }
+            }
+        }
+    }
+}
+
 final class CollaborationCanvasTests:AppControllerTestCase {
     private var previous:NSApplicationDelegate?,app:App!,root:URL!
     private var window:MainWindow { app.win }
