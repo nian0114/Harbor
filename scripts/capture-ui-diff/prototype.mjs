@@ -189,7 +189,7 @@ try {
         await call('Input.dispatchMouseEvent',{type:'mouseMoved',x:0,y:0});
         if (['card-hover','card-active'].includes(request.snippetState)) {
           const point=await evaluate(`(() => {
-            const el=[...document.querySelectorAll('.snippet-card')].find(e=>e.textContent.includes('group:prod'));
+            const el=[...document.querySelectorAll('.snippet-card')].find(e=>e.querySelector('.sc-title .tag')?.textContent.trim()==='分组: prod');
             if(!el)throw Error('Snippet pointer target missing');const r=el.getBoundingClientRect();
             return {x:r.x+r.width/2,y:r.y+r.height/2};
           })()`,frameContext);
@@ -200,7 +200,7 @@ try {
           }
         }
         snippetStateEvidence=await evaluate(`(() => {
-          const phase=${JSON.stringify(request.snippetState)}, card=[...document.querySelectorAll('.snippet-card')].find(e=>e.textContent.includes('group:prod'));
+          const phase=${JSON.stringify(request.snippetState)}, card=[...document.querySelectorAll('.snippet-card')].find(e=>e.querySelector('.sc-title .tag')?.textContent.trim()==='分组: prod');
           if(phase==='card-active'&&!card?.matches(':active'))throw Error('Snippet card is not actually held');
           if(phase==='card-hover'&&!card?.matches(':hover'))throw Error('Snippet card is not hovered');
           return {app_theme:${JSON.stringify(request.appTheme)},snippet_state:phase,
