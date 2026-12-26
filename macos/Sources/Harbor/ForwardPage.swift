@@ -313,7 +313,7 @@ final class ForwardPage: NSView {
             updateRow(r)
         }
         if views.isEmpty {
-            views = [vEmptyRow(objs.isEmpty
+            views = [vEmptyRow(objs.isEmpty && q.isEmpty
                 ? L("还没有转发规则。点击「＋ 新建转发」创建第一条。")
                 : L("无匹配规则"))]
         }
