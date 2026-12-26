@@ -1,4 +1,5 @@
 import AppKit
+import HarborKit
 import XCTest
 @testable import Harbor
 
@@ -14,6 +15,7 @@ final class SessionEmptyLayoutTests: XCTestCase {
         let tile = try XCTUnwrap(descendants(empty).first { $0.accessibilityIdentifier() == "empty-state-tile" })
         let subtitle = try XCTUnwrap(descendants(empty).compactMap { $0 as? NSTextField }
             .first { $0.accessibilityIdentifier() == "empty-state-subtitle" })
+        XCTAssertEqual(subtitle.stringValue, L("在主机页双击主机建立连接，或新建本地终端 / 工作区分屏。"))
         let scroll = try XCTUnwrap(empty.enclosingScrollView)
         let document = try XCTUnwrap(scroll.documentView)
         // Stress actual wrapping without replacing the production label/view.
