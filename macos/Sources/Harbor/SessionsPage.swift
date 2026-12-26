@@ -70,7 +70,7 @@ final class SessionsPage: NSView {
         empty = nil
         if entries.isEmpty {
             let placeholder = vEmptyState(icon: "terminal", title: L("暂无会话"),
-                sub: L("从主机页建立连接，或新建本地终端 / 工作区分屏。"),
+                sub: L("在主机页双击主机建立连接，或新建本地终端 / 工作区分屏。"),
                 padding: NSEdgeInsets(top: 40, left: 0, bottom: 40, right: 0))
             placeholder.setAccessibilityIdentifier("sessions-empty")
             placeholder.translatesAutoresizingMaskIntoConstraints = false

@@ -6822,6 +6822,9 @@ msgstr "Local · Local Terminal 2"
 msgid "从主机页建立连接，或新建本地终端 / 工作区分屏。"
 msgstr "Connect from Hosts, or open a local terminal or split workspace."
 
+msgid "在主机页双击主机建立连接，或新建本地终端 / 工作区分屏。"
+msgstr "Double-click a host to connect, or open a local terminal or split workspace."
+
 msgid "终端通知 · 本地"
 msgstr "Terminal Notification · Local"
 
