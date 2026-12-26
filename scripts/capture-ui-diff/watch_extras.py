@@ -49,6 +49,29 @@ def open_watch(dev):
     wait_state(dev, 'dialogs', lambda raw: any(row['kind'] == 'watch' for row in json.loads(raw)))
 
 
+def verify_watch_capture(n, dev):
+    """Check the photographed Local sheet before optional behavioral tests mutate it."""
+    kinds = [row['kind'] for row in json.loads(dev('dialogs'))]
+    expected = ['watch'] if n == 23 else ['watch', 'watch-rule-tester']
+    editors = json.loads(dev('ui-info id=watch-rule-test-text'))
+    if kinds != expected or len(editors) != int(n == 24) or json.loads(dev('ui-info id=watch-rules')):
+        raise RuntimeError('Unexpected watch dialog stack, rule editor or advanced section')
+    state = json.loads(dev('watch-state'))
+    if (state.get('ssh') is not False or state.get('defaultLocal') is not False or
+            state.get('enabled') is not False or state.get('signals') != (1 | 2 | 4 | 16 | 32)):
+        raise RuntimeError('Expected default Local watch policy and signals')
+    checks = {'surface': 'watch' if n == 23 else 'watch-with-rule-editor', 'default_local': state['defaultLocal']}
+    for key, control, expected_on in [('enabled', 'enabled', False), ('focus_dnd', 'focus-dnd', True),
+                                      ('eof', 'signal-1', True), ('ai', 'signal-4', True),
+                                      ('osc133', 'signal-2', True), ('idle', 'signal-8', False),
+                                      ('input', 'signal-32', True), ('terminal_notify', 'signal-16', True)]:
+        rows = json.loads(dev('ui-info id=watch-' + control))
+        if len(rows) != 1 or rows[0].get('on') is not expected_on:
+            raise RuntimeError('Unexpected watch control: ' + control)
+        checks[key] = rows[0]['on']
+    return checks
+
+
 def set_watch_control(dev, identifier, on):
     from native import wait_state
     selector = 'ui-info id=' + identifier

@@ -43,3 +43,32 @@ class WatchMenuTests(unittest.TestCase):
                 self.assertEqual([cmd for cmd in commands if cmd.startswith('ui-pointer-phase')], [
                     'ui-pointer-phase right-down 7 197.5 817.0', 'ui-pointer-phase right-up 7 197.5 817.0'])
                 self.assertEqual(dialogs[-1]['kind'], 'watch' if scene == 23 else 'watch-rule-tester')
+
+    def test_native_photo_gate_checks_defaults_controls_and_dialog_stack(self):
+        from watch_extras import verify_watch_capture
+        controls = {'enabled': False, 'focus-dnd': True, 'signal-1': True, 'signal-4': True,
+                    'signal-2': True, 'signal-8': False, 'signal-32': True, 'signal-16': True}
+        def fixture(scene=23, changes=None):
+            dialogs = [{'kind': 'watch'}] + ([{'kind': 'watch-rule-tester'}] if scene == 24 else [])
+            values = {'dialogs': json.dumps(dialogs), 'watch-state': json.dumps(
+                {'ssh': False, 'defaultLocal': False, 'enabled': False, 'signals': 55}),
+                'ui-info id=watch-rule-test-text': json.dumps([{}] if scene == 24 else []),
+                'ui-info id=watch-rules': '[]'}
+            values.update(changes or {})
+            values.update({'ui-info id=watch-' + key: json.dumps([{'on': value}])
+                           for key, value in controls.items()})
+            return lambda command: values[command]
+        for scene in (23, 24):
+            with self.subTest(scene=scene):
+                result = verify_watch_capture(scene, fixture(scene))
+                self.assertEqual(result['surface'], 'watch' if scene == 23 else 'watch-with-rule-editor')
+                self.assertFalse(result['enabled'])
+                self.assertTrue(result['terminal_notify'])
+        bad = [
+            (23, {'watch-state': json.dumps({'ssh': False, 'defaultLocal': False, 'enabled': True, 'signals': 55})}),
+            (23, {'dialogs': json.dumps([{'kind': 'watch-rule-tester'}])}),
+            (24, {'ui-info id=watch-rule-test-text': '[]'}),
+        ]
+        for scene, changes in bad:
+            with self.subTest(scene=scene, changes=changes), self.assertRaises(RuntimeError):
+                verify_watch_capture(scene, fixture(scene, changes))

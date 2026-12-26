@@ -315,8 +315,9 @@ def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=No
         if command == "recovery-fixture":
             if dev("dev-words-random").strip() != "disposable recovery fixture":raise RuntimeError("Recovery fixture was not created")
         elif command == "open-watch":
-            from watch_extras import open_watch
+            from watch_extras import open_watch, verify_watch_capture
             open_watch(dev)
+            dev.finalize_capture = lambda: {'capture_state_checks': verify_watch_capture(n, dev)}
         elif command == "watch-local":
             dev('setbool watch_default_local 1')
             dev('setbool watch_focus_dnd 1')

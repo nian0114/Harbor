@@ -34,6 +34,38 @@ async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hos
   const sess = () => tab().sess || tab().panes[tab().focused];
   const section = (name) => A.section(name);
   const local = () => A.openLocal();
+  const watchScene = () => {
+    local();
+    if (mode !== 'mac') {
+      A.watchModal(sess().id, tab().id);
+      if (id === 24) A.testRule();
+      return;
+    }
+    const active = $('.tab.term.active');
+    if (!sess().local || active?.dataset.tabId !== tab().id) throw Error('Expected active Local tab');
+    active.dispatchEvent(new MouseEvent('contextmenu', {bubbles:true, cancelable:true, button:2}));
+    const entry = [...document.querySelectorAll('#ctxMenu .m-lbl')]
+      .find(label => label.textContent === '会话监控配置')?.closest('button');
+    if (!entry?.getClientRects().length || entry.disabled) throw Error('Missing watch menu item');
+    entry.click();
+    // FR-13 starts native Local sessions with monitoring off. Keep the demo's
+    // original value in the evidence and change only this tab via its switch.
+    const initial = sess().watch;
+    if (typeof initial !== 'boolean') throw Error('Missing initial Local watch state');
+    if (initial) $('#modalRoot .check-row .switch .sl').click();
+    if (id === 24) $('#modalRoot .modal-foot [onclick="A.testRule()"]').click();
+    return initial;
+  };
+  const watchEvidence = initial => {
+    const toggles = [...document.querySelectorAll('#modalRoot .check-row input')].map(el => el.checked);
+    const toast = $('#toastStack .toast .n-body');
+    if (!$('#modalRoot .modal')?.getClientRects().length || sess().watch !== false ||
+        toggles.join() !== 'false,true,true,true,true,false' || $('#modalRoot details')?.open !== false ||
+        (id === 24 ? !toast?.getClientRects().length || !toast.textContent.startsWith('规则测试：样例') : !!toast))
+      throw Error('Unexpected Local watch controls or rule tester result');
+    return {initial_enabled:initial, enabled:toggles[0], focus_dnd:toggles[1], eof:toggles[2],
+      ai:toggles[3], osc133:toggles[4], idle:toggles[5], surface:id === 24 ? 'watch-with-demo-toast' : 'watch'};
+  };
   const command = (text) => runCommand(sess(), text);
   const ssh = async () => { A.openHost("h2"); await advance(3100); };
   const connect = async () => { A.openHost("h2"); await advance(700); };
@@ -121,8 +153,8 @@ async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hos
     20: async () => { local(); command("fail-task"); await advance(4900); },
     21: async () => { local(); command("ai-task"); await advance(450); A.aKey("ctrl"); A.aKey("ctrlc"); },
     22: () => { local(); command("exit"); },
-    23: () => { local(); A.watchModal(sess().id, tab().id); },
-    24: () => { local(); A.watchModal(sess().id, tab().id); A.testRule(); },
+    23: watchScene,
+    24: watchScene,
     25: async () => { await ssh(); find(); },
     26: async () => { await ssh(); find(); A.findNext(1); },
     27: ws,
@@ -345,6 +377,7 @@ async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hos
     return;
   }
 
+  let stepResult;
   if (Number.isInteger(id) && id >= 136 && id <= 159) {
     section("known");
     const action = knownVariant === null ? Math.floor((id-136)/2) :
@@ -355,8 +388,9 @@ async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hos
     if (action === 6) A.knownDetail("n3");
     if (action === 7 || action === 8) { A.delKnown("n3"); if (action === 8) A.confirmOk(); }
     if (action === 9 || action === 11) { A.importKnown(); if (action === 11) { fill("#pmVal", "10.88.2.11 ssh-ed25519 duplicate-fixture"); document.querySelector('#modalRoot .btn.primary').click(); } }
-  } else { await steps[id](); }
+  } else { stepResult = await steps[id](); }
   await advance(id === 134 ? 30 : 320);
+  if (mode === 'mac' && (id === 23 || id === 24)) return watchEvidence(stepResult);
   if (sessionState === 'empty' && (sessionTabs().length !== 0 || !$(".empty")?.getClientRects().length)) {
     throw Error('Sessions capture requires the actual empty page');
   }
