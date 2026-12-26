@@ -122,7 +122,8 @@ const fs=require('fs'),recipe=eval('('+fs.readFileSync(process.argv[1],'utf8')+'
 (async()=>{const results=[];
  for(const phase of ['card-hover','card-active','scope-tag','code-block','empty-search']){
   const calls=[];let query='';global.$=()=>({click(){}});global.S={prefs:{}};
-  global.document={body:{dataset:{}},querySelectorAll:s=>query?[]:[{textContent:'global'},{textContent:'group:prod'},{textContent:'tail -f {{path}}'}]};
+  const card={textContent:'Scope fixture tail -f {{path}}',matches:()=>false,querySelector:s=>s==='.sc-title .tag'?{textContent:'分组: prod'}:s==='.sc-code'?{textContent:'tail -f {{path}}'}:null};
+  global.document={body:{dataset:{}},querySelectorAll:s=>query?[]:[card,{textContent:'global',querySelector:()=>null},{textContent:'workspace',querySelector:()=>null}]};
   global.A={setPref:(key,value)=>{S.prefs[key]=value;document.body.dataset.appTheme=value;calls.push(['skin',value]);},
    section:name=>calls.push(['section',name]),filt:(key,value)=>{query=value;calls.push(['filter',key,value]);}};
   await recipe({id:42,mode:'mac',appTheme:'forest-night',snippetState:phase,advance:async()=>{}});results.push(calls);

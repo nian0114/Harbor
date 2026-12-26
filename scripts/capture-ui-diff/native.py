@@ -93,8 +93,8 @@ MAC = {
 MAC.update({
     18: ("watch-local", "task-ok", "wait-badge"),
     20: ("watch-local", "task-fail", "wait-badge"),
-    23: (*LOCAL, "click ws-watch", "wait-dialog watch", "sheet"),
-    24: (*LOCAL, "click ws-watch", "wait-dialog watch", "click watch-rule-tester", "wait-dialog watch-rule-tester", "sheet"),
+    23: (*LOCAL, "open-watch", "sheet"),
+    24: (*LOCAL, "open-watch", "click watch-rule-tester", "wait-dialog watch-rule-tester", "sheet"),
     69: ("watch-local", "terminal-notification", "click bell", "wait-notification"),
     83: section(1, "click kc-menu", "wait-view VMenuItem"),
     84: section(2, "click fwd-menu", "wait-view VMenuItem"),
@@ -314,6 +314,9 @@ def mac_recipe(n, dev, data, *, search_query=None, host_group=None, host_sort=No
             continue
         if command == "recovery-fixture":
             if dev("dev-words-random").strip() != "disposable recovery fixture":raise RuntimeError("Recovery fixture was not created")
+        elif command == "open-watch":
+            from watch_extras import open_watch
+            open_watch(dev)
         elif command == "watch-local":
             dev('setbool watch_default_local 1')
             dev('setbool watch_focus_dnd 1')

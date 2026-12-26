@@ -281,8 +281,8 @@ async ({ id, mode, advance, findLines, searchQuery = null, hostGroup = null, hos
     const cards = [...document.querySelectorAll('.snippet-card')];
     if (cards.length !== (snippetState === 'empty-search' ? 0 : 3))
       throw Error('Snippet theme state has the wrong visible catalog');
-    if (snippetState !== 'empty-search' && (!cards.some(e => e.textContent.includes('group:prod')) ||
-        !cards.some(e => e.textContent.includes('tail -f {{path}}'))))
+    if (snippetState !== 'empty-search' && (!cards.some(e => e.querySelector('.sc-title .tag')?.textContent.trim() === '分组: prod') ||
+        !cards.some(e => e.querySelector('.sc-code')?.textContent.trim() === 'tail -f {{path}}')))
       throw Error('Snippet theme state lost its scope or code fixture');
     return;
   }

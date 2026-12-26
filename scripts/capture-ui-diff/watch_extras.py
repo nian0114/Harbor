@@ -22,9 +22,51 @@ def wait_foreground_notice(dev, count, samples, timeout=10):
     raise RuntimeError('Foreground task did not produce its actual notification')
 
 
+def open_watch(dev):
+    """Right-click the selected terminal and choose Harbor's custom menu item."""
+    from native import wait_state
+    state_data = json.loads(dev('state'))
+    selected = state_data.get('sel', -1)
+    tabs = state_data.get('tabs', [])
+    if selected < 0 or selected >= len(tabs):
+        raise RuntimeError('No selected terminal tab for watch menu')
+    tab_id = tabs[selected]['id']
+    rows = json.loads(dev('ui-info id=tab-' + tab_id))
+    if len(rows) != 1:
+        raise RuntimeError('Selected terminal tab is not visible')
+    frame = [float(x) for x in re.findall(r'-?\d+(?:\.\d+)?', rows[0]['frame'])]
+    if len(frame) != 4 or frame[2] <= 0 or frame[3] <= 0:
+        raise RuntimeError('Selected terminal tab has no usable frame')
+    x, y, width, height = frame
+    for phase in ('right-down', 'right-up'):
+        dev(f"ui-pointer-phase {phase} {rows[0]['window']} {x + width / 2} {y + height / 2}")
+
+    def matches(raw):
+        return [row for row in json.loads(raw) if row.get('text') == '会话监控' and row.get('enabled')]
+
+    menu = wait_state(dev, 'ui-info class=VMenuItem', lambda raw: len(matches(raw)) == 1)
+    dev('ui-click id=' + matches(menu)[0]['id'])
+    wait_state(dev, 'dialogs', lambda raw: any(row['kind'] == 'watch' for row in json.loads(raw)))
+
+
+def set_watch_control(dev, identifier, on):
+    from native import wait_state
+    selector = 'ui-info id=' + identifier
+    if json.loads(dev(selector))[0]['on'] != on:
+        dev('ui-click id=' + identifier)
+        wait_state(dev, selector, lambda raw: json.loads(raw)[0]['on'] == on)
+
+
+def expand_watch_settings(dev):
+    from native import wait_state
+    dev('ui-click id=watch-advanced-toggle')
+    wait_state(dev, 'ui-info id=watch-rules', lambda raw: bool(json.loads(raw)))
+
+
 def verify_watch(n, dev, data):
     from native import wait_state
     root=Path(__file__).resolve().parents[2];out=root/'.shots/ui-fixes-macos/macos'
+    out.mkdir(parents=True, exist_ok=True)
     info=lambda selector:json.loads(dev('ui-info '+selector))
     state=lambda:json.loads(dev('watch-state'))
     notes=lambda:json.loads(dev('notifs'))
@@ -43,8 +85,6 @@ def verify_watch(n, dev, data):
     def wait_dialog(kind):wait_state(dev,'dialogs',lambda raw:any(row['kind']==kind for row in json.loads(raw)))
     def close_dialog():
         dev('postkey escape');time.sleep(.15)
-    def open_watch():
-        dev('click ws-watch');wait_dialog('watch')
     def close_all():
         while json.loads(dev('dialogs')):close_dialog()
         wait_state(dev,'ui-windows',lambda raw:not any(row['visible'] and row['sheet'] for row in json.loads(raw)))
@@ -60,10 +100,8 @@ def verify_watch(n, dev, data):
         focus()
         count=len(notes());emit('printf '+shlex.quote(r'\033]777;notify;'+title+';'+body+r'\007'))
         wait_foreground_notice(dev,count,evidence.setdefault('foreground_samples',[]))
-    def set_control(identifier,on):
-        button=info('id='+identifier)[0]
-        if bool(button['state'])!=on:dev('ui-click id='+identifier)
-        if bool(info('id='+identifier)[0]['state'])!=on:raise RuntimeError('Native monitor switch did not change: '+identifier)
+    def set_control(identifier, on):
+        set_watch_control(dev, identifier, on)
     def focus():
         # NSApp.activate can race LaunchServices or sheet dismissal. Bring this
         # exact bundle forward through the desktop session, then require real
@@ -96,11 +134,11 @@ def verify_watch(n, dev, data):
         # Start another actual Local PTY, preserving the main running-task PNG.
         dev('newtab');wait_state(dev,'state',lambda raw:json.loads(raw)['tabs'][-1].get('running'))
         initial=state();evidence['new_session_defaults']=initial
-        if initial['enabled'] or not initial['defaultSSH'] or initial['defaultLocal'] or initial['signals']!=23:
+        if initial['enabled'] or not initial['defaultSSH'] or initial['defaultLocal'] or initial['signals'] != (1 | 2 | 4 | 16 | 32):
             raise RuntimeError('Built-in real Local/SSH/idle defaults changed: '+str(initial))
-        open_watch();sample('defaults-local-off')
+        open_watch(dev);sample('defaults-local-off')
         set_control('watch-enabled',True)
-        for bit in (1,2,4,16):set_control('watch-signal-'+str(bit),False)
+        for bit in (1,2,4,16,32):set_control('watch-signal-'+str(bit),False)
         set_control('watch-signal-8',True);close_all();clear()
         dev('set watch_dnd 00:00-00:00');dev('setbool watch_focus_dnd 1')
         focus();calls=dev('sysnotifs')
@@ -114,7 +152,7 @@ def verify_watch(n, dev, data):
         if dev('sysnotifs')!=calls:raise RuntimeError('Focused idle task bypassed DND')
         show_notice('actual-idle-low-confidence')
         # EOF is an actual shell exit, not a fabricated WatchRoute event.
-        open_watch();set_control('watch-signal-8',False);set_control('watch-signal-1',True);close_all();clear()
+        open_watch(dev);set_control('watch-signal-8',False);set_control('watch-signal-1',True);close_all();clear()
         emit('exit 7');wait_state(dev,'notifs',lambda raw:bool(json.loads(raw)))
         if notes()[0]['kind']!='err' or 'exit 7' not in notes()[0]['body']:raise RuntimeError('Actual EOF exit status was lost')
         show_notice('actual-eof-failure')
@@ -144,13 +182,13 @@ def verify_watch(n, dev, data):
             wait_state(dev,'notifs',lambda raw:len(json.loads(raw))>count)
             if dev('sysnotifs')!=calls:raise RuntimeError('Background terminal event bypassed quiet hours')
             dev('tab-sel '+str(target));show_notice('background-quiet-hours')
-            dev('set watch_dnd 00:00-00:00');open_watch();set_control('watch-host-only',True);close_all();clear()
+            dev('set watch_dnd 00:00-00:00');open_watch(dev);expand_watch_settings(dev);set_control('watch-host-only',True);close_all();clear()
             terminal_notice('PRIVATE_TITLE','PRIVATE_OUTPUT');item=notes()[0]
             if 'PRIVATE_' in item['title']+item['body']:raise RuntimeError('Host-only privacy leaked terminal metadata')
             show_notice('host-only-private-notice')
     elif n==23:
         evidence['prototype']=prototype_references(root/'.shots/ui-fixes-macos/proto')
-        close_all();open_watch();initial=state();sample('current-default-policy')
+        close_all();open_watch(dev);expand_watch_settings(dev);initial=state();sample('current-default-policy')
         if not info('id=watch-default-policy') or initial['enabled']:raise RuntimeError('Local default explanation or off state missing')
         set_control('watch-enabled',True);sample('current-session-enabled')
         if state()['defaultLocal']:raise RuntimeError('Current-session switch changed the new Local default')
@@ -158,7 +196,7 @@ def verify_watch(n, dev, data):
         if state()['enabled']:raise RuntimeError('A per-session toggle leaked to the next Local session')
         sample('next-local-remains-off')
     elif n==24:
-        close_all();open_watch()
+        close_all();open_watch(dev);expand_watch_settings(dev)
         def edit_rules(text):
             dev('dialog-fill watch-rules '+text);dev('ui-focus id=watch-rules')
             window=json.loads(dev('ui-focus-info'))['window'];dev('postkey space --window '+str(window));time.sleep(.1)
