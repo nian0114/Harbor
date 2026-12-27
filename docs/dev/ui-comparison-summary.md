@@ -39,6 +39,8 @@
 
 本轮提交 `83c721d0` 后，在 Linux 无头 Chrome 重新采集 9 张原型图，目录为 `/tmp/harbor-ui-40/review/audit/pairs.pU3NII/watch-compare.FqI7I5/post-83-proto/`。SM-23/24 manifest 记录相同的六个共有开关状态：监控关、免打扰开、EOF/AI/OSC133 开、空闲关。原型初始监控为开，采集操作将它关掉以对应 PRD 的 Mac 本地默认值。SM-24 的实际点击保持监控弹窗并出现固定演示 Toast，没有关闭父弹窗。历史 Mac 图没有这些状态元数据，本轮无法重采 Mac，因此两项仍为 SKIP，且不把 Linux 原型图当作 Mac 证据。SSH 重试仍在认证前返回 `No route to host`（退出 255）。
 
+本次续查时，`192.168.8.10` 已可 ping 通，SSH TCP 连接也到达认证阶段；使用当前非交互认证设置时返回 `Permission denied (publickey,password,keyboard-interactive)`（退出 255）。因此本次仍未登录 Mac、未启动 GUI 或采集进程。此前记录的 `No route to host` 是较早一次连通性结果，不代表本次状态。
+
 ## 历史抽样的逐页检查
 
 `/tmp/harbor-ui-40/pages.csv` 和 `states.csv` 列出 22 页、207 个抽样状态，已取得 16 页、45 个状态的图，尚缺 162 个状态。每个已采状态含六主题 × 两档宽度（900 / 1400，高 900）× 两档离屏渲染倍率。两档倍率来自同一布局，不能证明真实屏幕切换正常。
@@ -92,7 +94,7 @@
 
 ## 修复与当前复验状态
 
-Mac 复验所需的实现基线为 `a5b8b1a5`。SSH 再次在认证前报 `No route to host`（退出 255）。**以下八项 Mac 界面修复的 Mac 编译、XCTest、修复后实窗复拍均为 BLOCKED**。这些待复验项与表内历史结果分开记录，不再增加矩阵分母。
+Mac 复验所需的实现基线为 `a5b8b1a5`。本次 SSH 到达认证阶段但认证未通过，尚未进入 Mac 会话。**以下八项 Mac 界面修复的 Mac 编译、XCTest、修复后实窗复拍均为 BLOCKED**。这些待复验项与表内历史结果分开记录，不再增加矩阵分母。
 
 | 提交 | 修复的偏差 | 回归与复拍检查 |
 | --- | --- | --- |
