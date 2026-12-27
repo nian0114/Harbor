@@ -1,6 +1,7 @@
 """Known Hosts import scenes must work without an SSH daemon or account lookup."""
 import base64
 import hashlib
+from datetime import datetime
 import json
 from pathlib import Path
 import struct
@@ -44,12 +45,16 @@ class KnownFixtureTests(unittest.TestCase):
         for scene in (136, 140):
             with tempfile.TemporaryDirectory() as directory:
                 rows = []
+                added = []
 
                 def dev(command):
                     if command == 'known-state':
                         return json.dumps(rows)
                     if command == 'toast-state':
                         return '[]'
+                    if command.startswith('setfield '):
+                        millis = int(command.split('|added=')[1].removesuffix('#i'))
+                        added.append(datetime.fromtimestamp(millis / 1000).isoformat())
                     if command.startswith('known-import '):
                         source = Path(command.removeprefix('known-import '))
                         self.assertTrue(source.is_relative_to(Path(directory)))
@@ -62,6 +67,7 @@ class KnownFixtureTests(unittest.TestCase):
                     result = prepare_known_scene(scene, dev, directory)
                     self.assertEqual(dev.after_capture()['known_scene_action'], (scene-136)//2)
                 self.assertEqual(len(rows), 4)
+                self.assertEqual(added, [date + 'T12:00:00' for date in result['known_hosts_fixture']['dates']])
                 self.assertEqual(result['known_hosts_fixture']['transport'], 'local real import parser, no SSH connection')
                 self.assertFalse(list(Path(directory).glob('known-ecdsa*')))
         self.assertEqual(imports[0], imports[1])
