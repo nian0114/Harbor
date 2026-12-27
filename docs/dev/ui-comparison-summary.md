@@ -1,20 +1,52 @@
 # Mac 原型 UI 对比汇总
 
-## 2026-12-26 总判定
+## 2026-12-27 总判定
 
-**部分通过，未完成验收。** 正式矩阵 10 个 ID 有双端图并逐对复核。最新 a5b8b1a5 Mac 构建通过，9 个场景在登录桌面重采，27 项定向 controller XCTest 通过。SM-N-073/074 副标题修复及 SM-N-004 空态说明已在新图中确认。SM-N-071、SM-N-070、SM-N-075 因夹具数据或焦点相位不等价列为 SKIP。SM-23/24 仍按原型演示占位或交互语义差异列为 SKIP。历史抽样仍有主机列表、转发空表及协作圆桌差异。PASS 只覆盖指定静态状态或区域，整页、跨屏、动效和点击范围仍待实测。
+**部分通过，未完成验收。** 正式矩阵 17 个 ID 有完整配对。六项 FAIL 来自旧构建同一个分隔线问题。修复后 18 项定向 XCTest 通过，六主题 AppKit 逐行复验通过，整窗仍待复拍。此前 a5b8b1a5 Mac 构建通过，9 个场景在登录桌面重采，27 项定向 controller XCTest 通过。SM-N-073/074 副标题修复及 SM-N-004 空态说明已在新图中确认。SM-N-071、SM-N-070、SM-N-075 因夹具数据或焦点相位不等价列为 SKIP。SM-23/24 仍按原型演示占位或交互语义差异列为 SKIP。历史抽样仍有主机列表、转发空表及协作圆桌差异。PASS 只覆盖指定静态状态或区域，整页、跨屏、动效和点击范围仍待实测。
 
 | 范围 | 分母 | 已逐对检查 | PASS | FAIL | SKIP | BLOCKED |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
-| [正式矩阵](ui-baseline.md) 全平台 ID，按有无双端证据统计 | 1,574 | 10 | 5 | 0 | 5 | 1,564 |
-| 其中按当前采集器规则适用于 Mac 的 ID | 1,516 | 10 | 5 | 0 | 5 | 1,506 |
+| [正式矩阵](ui-baseline.md) 全平台 ID，按有无双端证据统计 | 1,574 | 17 | 6 | 6 | 5 | 1,557 |
+| 其中按当前采集器规则适用于 Mac 的 ID | 1,516 | 17 | 6 | 6 | 5 | 1,499 |
 | 其中选区修复后重点批次 | 8 | 8 | 3 | 0 | 5 | 0 |
 | 独立历史抽样，限关键区域 | 1,080 对 | 1,080 | 24 | 96 | 684 | 276 |
 | 其中 recap 前台重采子集 | 88 对 | 88 | 2 | 8 | 52 | 26 |
 
-- 证据根目录为 `/tmp/harbor-ui-40/review/audit/`。下文索引目录为 `pairs.pU3NII/`。按现有工作区基线（SHA-256 前缀 `86c5be3245e6`）逐 ID 查找 manifest、核对主图 SHA-256，优先取修复后的批次。旧版的 16 项混入不同主题或尺寸的概括图，现只取正式双端交集。原型有图 168 个 ID，Mac 有图 10 个，158 个只有原型，1,406 个两端缺图。见 `formal.csv`。
-- `scope.csv` 另列 `capture.planned_result` 的 macOS 静态规划。全表缺配对的 1,564 条含 39 条新版平台排除和 19 条旧版平台排除（13 Linux、6 Android），这 58 条不列作 Mac 待办。Mac 缺证据的 1,506 条中，1,365 条缺配方，130 条有配方但缺 Mac 图，10 条需同步或共享服务，1 条缺最近连接历史夹具。规划原因不代表本次执行失败。Mac 范围内有 139 条仅有原型，1,367 条两端无图。
+- 证据根目录为 `/tmp/harbor-ui-40/review/audit/`。最新索引目录为 `host-review.NBNFOe/`，旧索引保留在 `pairs.pU3NII/`。按现有工作区基线（SHA-256 前缀 `86c5be3245e6`）逐 ID 查找 manifest、核对主图 SHA-256，优先取修复后的批次。旧版的 16 项混入不同主题或尺寸的概括图，现只取正式双端交集。原型有图 168 个 ID，Mac 完整配对 17 个，151 个只有原型，1,406 个两端缺图。见 `formal.csv`。
+- `scope.csv` 另列 `capture.planned_result` 的 macOS 静态规划。全表缺配对的 1,557 条含 39 条新版平台排除和 19 条旧版平台排除（13 Linux、6 Android），这 58 条不列作 Mac 待办。Mac 缺证据的 1,499 条中，1,365 条缺配方，123 条有配方但缺 Mac 图，10 条需同步或共享服务，1 条缺最近连接历史夹具。规划原因不代表本次执行失败。Mac 范围内有 132 条仅有原型，1,367 条两端无图。
 - FAIL 代表观察到可复现的画面差异，根因单独判断。SKIP 表示数据、原型覆盖或平台语义不等价。BLOCKED 表示缺证据或采集状态无效。行之间有包含关系，抽样图不折算成正式 ID。
+
+## 2026-12-27 主机列表及端口转发复测
+
+在 macOS 26.7.1 x86_64 登录桌面使用独立 checkout 499c8dac 和工作区三文件矩阵补丁。Linux Chromium 以 mac 模式重采 7 个 ID。主机三态均为 1400×900，主图复制自 row-hover，只计一次。表中保留最近可判读的完整画面结论，修复后的 AppKit 局部复验单列。
+
+| 场景 | 预期与实测 | 结论 | 修复后 AppKit 逐行分隔色 |
+| --- | --- | --- | --- |
+| SM-V4-006 | harbor-light 旧实窗缺五条行底线 | FAIL，修复后实窗待复拍 | #ebf1f3 |
+| SM-V4-039 | nordic-mist 旧实窗缺五条行底线 | FAIL，修复后实窗待复拍 | #edf2f7 |
+| SM-V4-072 | warm-sand 旧实窗缺五条行底线 | FAIL，修复后实窗待复拍 | #efe7dc |
+| SM-V4-105 | midnight-slate 旧实窗缺五条行底线 | FAIL，修复后实窗待复拍 | #1e2942 |
+| SM-V4-138 | graphite-pro 旧实窗缺五条行底线 | FAIL，修复后实窗待复拍 | #242731 |
+| SM-V4-171 | forest-night 旧实窗缺五条行底线 | FAIL，修复后实窗待复拍 | #1c2f28 |
+| SM-N-012 | 预置规则后搜索 ???，原型和新构建 AppKit 整窗都显示“无匹配规则” | PASS，限静态搜索空态 | 空库、窄列和选区另验 |
+
+- 依据 prototype/styles.css 第 846–849 行及 PRD §6.1。两端六个主题均可见六行、行内分组标签和第三行悬停。切换到按钮悬停后，表内变化集中于该行的连接按钮。Mac 另有编辑和删除动作。分组图在 x 为 510、715、862、1002、1200 处检查 y 为 328、378、428、478、528 的五条横线，旧实窗在边界前后连续同色。8b1cf695 将绘制移至 HostRowView.draw，避免 plain 表格跳过 drawSeparator。新增六皮肤位图测试覆盖末行不画线。
+- 上次五个重试目录名称含 a5b8b1a5，实际采集脚本 revision 为 19328497，基线前缀 68951f00，窗口用英文 Connect。旧脚本只识别中文。499c8dac 补充英文标题及同窗口、同一行唯一命中检查。回归先复现 1 个错误，修复后 107/107 通过。本次 006 沿用 recheck/native-window-a5b8b1a5，其余五项由 499c8dac 采集器驱动此前获授权的 a5b8b1a5 应用，5/5 成功。manifest 的 revision 标识采集器，应用版本另见 mac/binaries.txt 和旧构建路径。
+- 新构建两项实窗试拍均被屏幕录制权限阻塞，按用户选择改用 AppKit。默认缓存仅见表头，171 首次因 host-sel 报 no host，单项复跑成功。仅在 Mac 临时副本使用 mac/rows.patch，将已显示的行视图按实际坐标缓存至画布。六主题 × 三态的 18 张子图在五个横向采样点均仅于预期五处出现对应 line-soft 颜色，行悬停采样与原型一致，按钮变化位于 x 1236–1279、y 390–417。该方法漏掉卡片底色，不能证明整窗合成、圆角裁切或物理点击。诊断补丁已撤回并重建，应用已退出，未改动 Mac 原 checkout。
+- 本轮目录为 /tmp/harbor-ui-40/review/audit/host-review.NBNFOe/。checked.csv 逐图列出 68 个文件的路径和 SHA-256，含主图副本。prototype/proto 为原型，mac/old-window/macos 为旧构建补拍，mac/appkit/macos 为新构建默认缓存，mac/rows/macos 为逐行诊断。mac/trial.log、mac/appkit.log、mac/appkit-retry.log 记录失败和重试，mac/rows.log 记录 7/7 成功。mac/build.log、mac/tests.log、mac/final-build.log 对应构建、18 个测试及撤回诊断补丁后的重建，均退出 0。capture-after.log、i18n.log、tokens.log 分别记录采集器、国际化、主题检查，均退出 0。
+
+在 Mac 保留的独立源码目录中可复跑定向回归。默认整窗缓存仍有上述限制。
+
+~~~sh
+set -e
+cd /tmp/harbor40-mac.c77h0P/src
+export HARBOR_MACOS_SYSROOT="$HOME/.local/harbor-macos"
+source scripts/env-macos.sh
+python3 scripts/build-macos-dev.py --build-dir ../build
+python3 scripts/test-macos-controllers.py --build-dir ../build --filter 'HostMetadataTests|ForwardTableLayoutTests|NewTabPageTests|SessionEmptyLayoutTests|CollaborationCanvasAppearanceTests|HostCardThemeTests|KnownTableHoverTests'
+out=$(mktemp -d /tmp/harbor40-review.XXXXXX)
+python3 scripts/capture-ui-diff/capture.py app SM-V4-006 SM-V4-039 SM-V4-072 SM-V4-105 SM-V4-138 SM-V4-171 SM-N-012 --foreground --app ../build/Harbor.app --out "$out"
+~~~
 
 ## 2026-12-26 Mac 复测与配对结论
 
@@ -39,7 +71,7 @@
 | SM-N-004 | 新 Mac 图显示“在主机页双击主机建立连接”及 Local/Workspace 新建提示，和原型空态的操作含义一致。侧栏和导航分组仍因原生页面组织不同。 | PASS，限空态内容和创建入口 | Mac 同目录 SM-N-004.png、matrix/proto/SM-N-004.png |
 | SM-116 | 两端均显示任务完成后的本地终端输出，未见通知或角标，静态状态一致。 | PASS，限截图状态 | native-priority/macos/SM-116.png、matrix/proto/SM-116.png |
 
-本轮正式矩阵为 **5 PASS、0 FAIL、5 SKIP**。SM-N-073/074 新鲜图推翻了旧构建上的两个 FAIL，确认修复有效。SM-N-004 的新鲜空态图也确认提示已补齐，旧 FAIL 改为限定区域 PASS。SM-N-071 从 PASS 改为 SKIP，依据是 endpoint 不同，不把回环地址截图包装成等价数据。SM-N-070/075 保持 SKIP。SM-23/24 的 Mac 和原型图已是新鲜配对证据，但原型语义和覆盖范围不同，继续按 SKIP 处理。
+12 月 26 日的十项为 **5 PASS、0 FAIL、5 SKIP**。SM-N-073/074 新鲜图推翻了旧构建上的两个 FAIL，确认修复有效。SM-N-004 的新鲜空态图也确认提示已补齐，旧 FAIL 改为限定区域 PASS。SM-N-071 从 PASS 改为 SKIP，依据是 endpoint 不同，不把回环地址截图包装成等价数据。SM-N-070/075 保持 SKIP。SM-23/24 的 Mac 和原型图已是新鲜配对证据，但原型语义和覆盖范围不同，继续按 SKIP 处理。
 
 ## 历史抽样的逐页检查
 
@@ -72,7 +104,7 @@
 | watch | 0 / 9 | 0 | 0 | 0 | 0 | 0 | 未采 |
 | restore | 0 / 9 | 0 | 0 | 0 | 0 | 0 | 未采 |
 
-2026-12-27 补充检查了 SM-V4 主机列表真实窗口。用户开启屏幕与系统音频录制权限后，SM-V4-006 实际窗口图显示完整六行；此前隔离截图中只见表头属于采集遗漏，不能据此认定 Mac 列表缺行。SM-V4-039、072、105、138、171 各取得 row-hover 与 group-tag 实际窗口图，但 action-hover 子状态均报 `compound_state_incomplete: action-hover`，所以五个场景均未形成完整复采。该补充批次只作为诊断证据，不改变正式矩阵或历史抽样计数，也不新增视觉 PASS/FAIL。证据保存在 `/tmp/harbor-ui-40/review/audit/recheck/native-window-a5b8b1a5/` 及同级 `native-window-a5b8b1a5-SM-V4-*-retry/` 目录。屏幕录制权限已生效；剩余阻塞是交互状态采集完整性。
+历史抽样维持原账。六主题列表实窗和逐行复验见上方 12 月 27 日记录，旧离屏图缺行不能证明产品缺行。
 
 ### 有效画面与偏差
 
@@ -98,13 +130,13 @@
 
 ## 修复与当前复验状态
 
-实现基线 a5b8b1a5 已在 Mac 构建成功，定向 controller XCTest 为 27/27 通过。八项修复均进入本次构建。SM-N-073/074 的快速连接副标题与 SM-N-004 的空态说明获得新鲜实窗复拍支持。其它修复目前有代码级回归，但主机分组、空规则库、转发窄列及协作圆桌仍缺相应构建的配对实窗图，不能视为视觉复验完成。
+实现基线 a5b8b1a5 已在 Mac 构建成功，定向 controller XCTest 为 27/27 通过。八项修复均进入本次构建。SM-N-073/074 的快速连接副标题与 SM-N-004 的空态说明获得新鲜实窗复拍支持。其它修复目前有代码级回归，但新版本整窗、空规则库、转发窄列及协作圆桌仍缺相应构建的配对实窗图，不能视为视觉复验完成。
 
 | 提交 | 修复的偏差 | 回归与复拍检查 |
 | --- | --- | --- |
 | cf26ac37 | 空规则库中搜索无结果时误显示首次创建引导 | ForwardTableLayoutTests 检查空库输入、空白和清除。另取空库前台图核实“无匹配规则” |
 | ba35bc8d | 快速连接副标题多出凭据提示，改放在辅助功能帮助中 | NewTabPageTests 检查有无用户名时的标签、帮助及点击意图。新鲜 SM-N-073/074 已确认副标题修复及无选区 |
-| 701e5bc1 | 主机列表分组缺行内标签 | HostMetadataTests 检查限宽、复用、空值及提示。复核六主题列表的 group-tag 子图。当前实窗复采证实 SM-V4-006 有六行；其余五个变体仅取得 row-hover 和 group-tag 图，action-hover 子状态均被 `compound_state_incomplete: action-hover` 阻塞。 |
+| 701e5bc1 | 主机列表分组缺行内标签 | HostMetadataTests 检查限宽、复用、空值及提示。复核六主题列表的 group-tag 子图。六主题旧版实窗均显示六行及分组标签，三态已采齐。 |
 | f80e2f44 | 87c73a38 启用换行后仍固定 37pt。现与 Vault 共享断行和绘制，按最高列增加上下内距与分隔高度 | ForwardTableLayoutTests 检查 1400 → 838 → 640 → 900 → 1400 的换行、回宽与首行位置。复拍紧凑窗，并复查其它 Vault 表头 |
 | 6de59ca7 | Sessions 中英文空态缺少双击连接说明 | SessionEmptyLayoutTests 检查真实文案、长说明及窄窗滚动。新鲜 SM-N-004 已确认空态引导 |
 | c19bef15 | Sessions 工具栏按钮间距、顶部内距、宽度和圆角偏离原型 | 同一测试类检查中缝、宽度、缩放和独立点击。新鲜截图覆盖空态与 Local/Workspace 创建入口，命中行为未实测 |
@@ -137,7 +169,9 @@
 
 ```sh
 set -e
-python3 /tmp/harbor-ui-40/review/audit/pairs.pU3NII/verify-report.py
+audit=/tmp/harbor-ui-40/review/audit/host-review.NBNFOe
+(cd "$audit" && python3 compare.py && python3 scope.py)
+python3 "$audit/verify-report.py"
 ```
 
 ## 历史验证，不能代表当前构建
