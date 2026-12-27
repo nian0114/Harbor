@@ -52,6 +52,30 @@ def prepare_known_scene(number, dev, data, *, search_query=None, app_theme=None,
         query = '10.88' if action==1 else ('no-such-host' if search_query is None else search_query)
         dev('ui-click id=known-search-toggle');dev('dialog-fill known-search '+query)
         wait_state(dev,'known-state',lambda raw:len(json.loads(raw))==(1 if action==1 else 0))
+        # AppKit reports the editor's NSRange in UTF-16 code units.
+        length = len(query.encode('utf-16-le')) // 2
+        caret = f'{{{length}, 0}}'
+        focus = json.loads(dev('ui-focus-info'))
+        window = focus.get('window')
+        if focus.get('id') != 'known-search' or not window:
+            raise RuntimeError('Known Hosts search lost focus after entry')
+        if length and focus.get('selection') == f'{{0, {length}}}':
+            dev(f'postkey right --window {window}')
+        wait_state(dev, 'ui-focus-info', lambda raw: json.loads(raw).get('selection') == caret)
+
+        def verify_search():
+            current = json.loads(dev('ui-focus-info'))
+            if current.get('id') != 'known-search' or current.get('window') != window:
+                raise RuntimeError('Known Hosts search lost focus')
+            if current.get('selection') != caret:
+                raise RuntimeError('Unexpected Known Hosts search selection')
+            matches = [row['host'] for row in json.loads(dev('known-state'))]
+            if matches != ([target['host']] if action == 1 else []):
+                raise RuntimeError('Unexpected Known Hosts search results')
+            return {'query': query, 'selection': caret, 'search_window': window, 'matches': matches}
+
+        verify_search()
+        dev.finalize_capture = lambda: {'capture_state_checks': verify_search()}
     elif action==2:dev('ui-click id=known-view-toggle')
     elif action in (3,4):
         dev('ui-click id=known-sort')

@@ -34,12 +34,18 @@ class SearchParameterTests(unittest.TestCase):
                     98: 'dialog-fill fwd-search ', 99: 'dialog-fill snip-search ',
                     146: 'dialog-fill known-search '}
         for number, prefix in expected.items():
-            for query in ('???', '??? {literal} 中文 "\\'):
+            for query in ('???', '??? {literal} 中文 "\\', '🌊'):
                 with self.subTest(number=number, query=query), tempfile.TemporaryDirectory() as directory:
                     calls, rows = [], []
+                    length = len(query.encode('utf-16-le')) // 2
+                    focus = {'id': 'known-search', 'selection': f'{{0, {length}}}', 'window': 12}
 
                     def dev(command):
                         calls.append(command)
+                        if command == 'ui-focus-info':
+                            return json.dumps(focus)
+                        if command == 'postkey right --window 12':
+                            focus['selection'] = f'{{{length}, 0}}'
                         if command == 'known-state':
                             return json.dumps(rows)
                         if command == 'toast-state':
@@ -53,6 +59,12 @@ class SearchParameterTests(unittest.TestCase):
 
                     mac_recipe(number, dev, Path(directory), search_query=query)
                     self.assertIn(prefix + query, calls)
+                    if number == 146:
+                        self.assertIn('postkey right --window 12', calls)
+                        self.assertEqual(dev.finalize_capture()['capture_state_checks']['selection'], f'{{{length}, 0}}')
+                        focus['selection'] = f'{{0, {length}}}'
+                        with self.assertRaisesRegex(RuntimeError, 'selection'):
+                            dev.finalize_capture()
                     self.assertFalse(any('no-match-ui-capture' in call or 'no-such-host' in call for call in calls))
         with self.assertRaisesRegex(ValueError, 'not supported'):
             mac_recipe(38, lambda _: None, Path('/tmp'), search_query='???')
