@@ -1,6 +1,6 @@
 """Known Hosts desktop recipes; only disposable Vault data and real UI actions."""
 import base64
-from datetime import datetime, timezone
+from datetime import datetime
 import json
 from pathlib import Path
 import re
@@ -40,7 +40,8 @@ def prepare_known_scene(number, dev, data, *, search_query=None, app_theme=None,
     rows = json.loads(dev('known-state'))
     for host, date in zip(hosts,dates):
         item = next(row for row in rows if row['host']==host)
-        added = int(datetime.fromisoformat(date).replace(tzinfo=timezone.utc).timestamp()*1000)
+        # KnownPage displays local calendar dates. Local noon also avoids DST transitions.
+        added = int(datetime.fromisoformat(date).replace(hour=12).timestamp()*1000)
         dev('setfield '+item['id']+'|added='+str(added)+'#i')
     # Let actual import feedback expire before any visual state is captured.
     wait_state(dev,'toast-state',lambda raw:not json.loads(raw),timeout=9)
