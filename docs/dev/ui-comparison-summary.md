@@ -72,6 +72,8 @@
 | watch | 0 / 9 | 0 | 0 | 0 | 0 | 0 | 未采 |
 | restore | 0 / 9 | 0 | 0 | 0 | 0 | 0 | 未采 |
 
+2026-12-27 补充检查了 SM-V4 主机列表真实窗口。用户开启屏幕与系统音频录制权限后，SM-V4-006 实际窗口图显示完整六行；此前隔离截图中只见表头属于采集遗漏，不能据此认定 Mac 列表缺行。SM-V4-039、072、105、138、171 各取得 row-hover 与 group-tag 实际窗口图，但 action-hover 子状态均报 `compound_state_incomplete: action-hover`，所以五个场景均未形成完整复采。该补充批次只作为诊断证据，不改变正式矩阵或历史抽样计数，也不新增视觉 PASS/FAIL。证据保存在 `/tmp/harbor-ui-40/review/audit/recheck/native-window-a5b8b1a5/` 及同级 `native-window-a5b8b1a5-SM-V4-*-retry/` 目录。屏幕录制权限已生效；剩余阻塞是交互状态采集完整性。
+
 ### 有效画面与偏差
 
 此处 24 对 sessions-empty 属于早期独立历史抽样，不是上文新鲜 SM-N-004 单对。新鲜图确认空态引导内容已修复；早期 24 对仍按旧构建画面计为 FAIL，不能回写为当前构建结果。
@@ -80,7 +82,7 @@
 | --- | --- | --- |
 | known-modal | 24 PASS | 导入标题、说明、空字段、两按钮及初始焦点相符（原型 `pmVal`，Mac `known-import-text`）。离屏图边角可见白色，遮罩、圆角、阴影和按钮命中未签收。 |
 | sessions-empty | 24 FAIL（历史构建） | 该独立抽样取自旧构建，原型提示双击主机，旧 Mac 图仅说从主机页连接。PRD 主机验收区分单击详情与双击连接，C-D-104 明列双击。新构建的 SM-N-004 单对已显示完整双击说明和创建入口，不能把旧 24 对统计回写成当前构建结果。 |
-| hosts-list | 2 FAIL | 主题 5 常规窗两倍率，原型六行，Mac 计数 6 却只有表头。见 `recap/harbor-theme5-dpr1-regular-hosts-list.png` 及 2×。有行的图也未记录 NSTableView，批次只导出部分控件，不能据此推断未加载。需同时取系统窗口图和真实行数。 |
+| hosts-list | 2 FAIL（旧离屏图结论待重分类） | 旧主题 5 常规窗两倍率的离屏图只有表头，曾据此记为 FAIL。2026-12-27 的 SM-V4-006 实际窗口图显示六行，证明该旧观察不能作为当前 Mac 列表缺行的产品证据。旧两对计数暂留在历史账目，需按原始配对重新登记后再调整汇总。证据见 `recheck/native-window-a5b8b1a5/macos/SM-V4-006.png`。 |
 | hosts-list | 22 FAIL | 其余图有六行。原型 `app.js:1659` 用分组标签，Mac `HostListCell` 显示普通文本。PRD §6.1 要求表格分组使用行内标签。行内编辑和删除另有 PRD 依据。 |
 | forward-empty | 24 FAIL | 双端空规则库搜索 `???`，原型“无匹配规则”，Mac 显示首次创建引导。旧版只检查规则总数。见 `copy.png`、`search.png`、C-D-135 和 `app.js:1718`。正式 SM-N-012 使用驱动 98，会预置规则，须另测空库。 |
 | 同一转发表头 | 上述 24 对中的 12 对 | 六主题紧凑窗原型换行完整，Mac 截成“经由 S…”，常规窗单行。见 `forward-empty0.png`、`forward-empty1.png`。`87c73a38` 改了换行属性，仍需检查窄列实际行高及回宽。 |
@@ -102,7 +104,7 @@
 | --- | --- | --- |
 | cf26ac37 | 空规则库中搜索无结果时误显示首次创建引导 | ForwardTableLayoutTests 检查空库输入、空白和清除。另取空库前台图核实“无匹配规则” |
 | ba35bc8d | 快速连接副标题多出凭据提示，改放在辅助功能帮助中 | NewTabPageTests 检查有无用户名时的标签、帮助及点击意图。新鲜 SM-N-073/074 已确认副标题修复及无选区 |
-| 701e5bc1 | 主机列表分组缺行内标签 | HostMetadataTests 检查限宽、复用、空值及提示。复核六主题列表的 group-tag 子图。主题 5 空行原因仍未知 |
+| 701e5bc1 | 主机列表分组缺行内标签 | HostMetadataTests 检查限宽、复用、空值及提示。复核六主题列表的 group-tag 子图。当前实窗复采证实 SM-V4-006 有六行；其余五个变体仅取得 row-hover 和 group-tag 图，action-hover 子状态均被 `compound_state_incomplete: action-hover` 阻塞。 |
 | f80e2f44 | 87c73a38 启用换行后仍固定 37pt。现与 Vault 共享断行和绘制，按最高列增加上下内距与分隔高度 | ForwardTableLayoutTests 检查 1400 → 838 → 640 → 900 → 1400 的换行、回宽与首行位置。复拍紧凑窗，并复查其它 Vault 表头 |
 | 6de59ca7 | Sessions 中英文空态缺少双击连接说明 | SessionEmptyLayoutTests 检查真实文案、长说明及窄窗滚动。新鲜 SM-N-004 已确认空态引导 |
 | c19bef15 | Sessions 工具栏按钮间距、顶部内距、宽度和圆角偏离原型 | 同一测试类检查中缝、宽度、缩放和独立点击。新鲜截图覆盖空态与 Local/Workspace 创建入口，命中行为未实测 |
