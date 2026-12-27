@@ -38,19 +38,23 @@ def prepare_host_theme(dev, theme, phase):
         selector = 'id=host-row-' + fixture['host_ids']['h2']
         dev('ui-hover ' + selector)
         if phase == 'action-hover':
-            row = info(selector)[0]; x, y, width, height = rect(row['frame'])
+            row, = info(selector)
+            x, y, width, height = rect(row['frame'])
             matches = []
             for button in info('class=HBtn'):
-                if button.get('text', '').replace('\ufffc', '').strip() != '连接': continue
+                if not row.get('window') or button.get('window') != row['window']: continue
+                title = button.get('text', '').replace('\ufffc', '').strip()
+                if title not in ('连接', 'Connect'): continue
                 bx, by, bw, bh = rect(button['frame'])
-                if x <= bx+bw/2 <= x+width and y <= by+bh/2 <= y+height:
-                    matches.append((bx+bw/2-x, button))
+                if x <= bx+bw/2 < x+width and by <= y+height/2 < by+bh:
+                    matches.append((bx+bw/2-x, button, title))
             if len(matches) != 1: raise RuntimeError('Cannot identify the actual row connection button')
-            offset, button = matches[0]
+            offset, button, title = matches[0]
             reply = dev(f'ui-hover {selector} --at {offset} {height/2} --hit')
             if reply.removeprefix('OK ').strip() != 'target=HBtn':
                 raise RuntimeError('capture_target_unavailable: DEBUG hover did not hit the row HBtn')
-            hover_target = {'row_id': fixture['host_ids']['h2'], 'button_frame': button['frame'], 'receipt': reply}
+            hover_target = {'row_id': fixture['host_ids']['h2'], 'button_frame': button['frame'],
+                            'button_text': title, 'window': row['window'], 'receipt': reply}
 
     def verify():
         expected = set() if phase == 'no-match' else expected_ids

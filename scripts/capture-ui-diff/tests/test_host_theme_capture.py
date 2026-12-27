@@ -84,8 +84,10 @@ class HostThemeCaptureTests(unittest.TestCase):
                 if selector=='id=hosts-table':return json.dumps([{'rowCount':len(visible())}] if state['list'] else [])
                 if selector=='class=HostTagLabel':return json.dumps([{'text':r['group']} for r in rows] if state['list'] else [])
                 if selector=='id=host-drawer':return '[{}]' if state['drawer'] else '[]'
-                if selector.startswith('id=host-row-'):return '[{"frame":"{{200,450},{1000,52}}"}]'
-                if selector=='class=HBtn':return '[{"text":"连接","frame":"{{600,800},{70,30}}"},{"text":"连接","frame":"{{1120,461},{68,30}}"}]'
+                if selector.startswith('id=host-row-'):return '[{"window":5,"frame":"{{200,450},{1000,52}}"}]'
+                if selector=='class=HBtn':return json.dumps(state.get('buttons',[
+                    {'window':5,'text':'连接','frame':'{{600,800},{70,30}}'},
+                    {'window':5,'text':'连接','frame':'{{1120,461},{68,30}}'}]))
             return 'OK'
         return dev,commands,state
 
@@ -109,6 +111,24 @@ class HostThemeCaptureTests(unittest.TestCase):
                     self.assertFalse(any(c.startswith(('connect ','newtab','ui-click text=连接','ui-pointer-click ')) for c in commands))
                     state['extra_tab']=True
                     with self.assertRaisesRegex(RuntimeError,'started a session'):dev.finalize_capture()
+
+    def test_english_connect_hover_requires_one_button_in_the_actual_row_and_window(self):
+        button = {'window': 5, 'text': 'Connect', 'frame': '{{1120,461},{68,30}}'}
+        for count in (1, 0, 2):
+            with self.subTest(count=count), patch.object(native, 'wait_state', side_effect=self.wait):
+                dev, commands, state = self.fixture()
+                state['buttons'] = [dict(button, window=7), dict(button, text='Edit'),
+                                    dict(button, frame='{{600,800},{70,30}}')] + [button] * count
+                if count != 1:
+                    with self.assertRaisesRegex(RuntimeError, 'Cannot identify'):
+                        native.mac_recipe(5, dev, Path('/tmp'), app_theme='nordic-mist', host_variant='action-hover')
+                    self.assertFalse(any(c.endswith(' --hit') for c in commands))
+                    continue
+                native.mac_recipe(5, dev, Path('/tmp'), app_theme='nordic-mist', host_variant='action-hover')
+                target = capture.complete_mac_capture(dev)['capture_state_checks']['row_hover_target']
+                self.assertEqual(target['button_text'], 'Connect')
+                self.assertEqual(target['receipt'], 'target=HBtn')
+                self.assertIn('ui-hover id=host-row-host1 --at 954.0 26.0 --hit', commands)
 
     def test_missing_hit_hook_is_blocked_without_falling_back_to_the_toolbar_button(self):
         dev,commands,_=self.fixture(bad_hit=True)
