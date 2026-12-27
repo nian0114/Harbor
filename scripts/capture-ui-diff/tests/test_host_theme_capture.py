@@ -68,9 +68,12 @@ class HostThemeCaptureTests(unittest.TestCase):
             if command=='ui-click id=hosts-mode-list':state['list']=True
             if command=='ui-click id=hosts-mode':state['list']=False
             if command=='ui-focus id=hosts-search':state['focus']='hosts-search'
-            if command.startswith('dialog-fill hosts-search '):state['query']=command.split(' ',2)[2]
-            if command=='ui-click id=hosts-empty-clear':state['query']='';state['focus']='hosts-empty-clear'
-            if command=='ui-focus-info':return json.dumps({'id':state['focus']})
+            if command.startswith('dialog-fill hosts-search '):
+                state['query']=command.split(' ',2)[2]
+                state['selection']='{0, 3}'
+            if command=='postkey right --window 5':state['selection']='{3, 0}'
+            if command=='ui-click id=hosts-empty-clear':state['query']='';state['selection']='{0, 0}'
+            if command=='ui-focus-info':return json.dumps({'id':state['focus'],'window':5,'selection':state.get('selection','{0, 0}')})
             if command=='dialogs':return '[]'
             if command.startswith('ui-hover ') and command.endswith(' --hit'):return 'target=NSView' if bad_hit else 'target=HBtn'
             if command.startswith('ui-info '):
@@ -111,6 +114,19 @@ class HostThemeCaptureTests(unittest.TestCase):
                     self.assertFalse(any(c.startswith(('connect ','newtab','ui-click text=连接','ui-pointer-click ')) for c in commands))
                     state['extra_tab']=True
                     with self.assertRaisesRegex(RuntimeError,'started a session'):dev.finalize_capture()
+
+    def test_search_caret_is_at_end_before_and_after_capture(self):
+        for phase in HOST_SEARCH_VARIANTS:
+            with self.subTest(phase=phase), patch.object(native,'wait_state',side_effect=self.wait):
+                dev,commands,state=self.fixture()
+                native.mac_recipe(4,dev,Path('/tmp'),app_theme='harbor-light',host_variant=phase)
+                self.assertEqual(commands.count('postkey right --window 5'), int(phase!='search-focus'))
+                check=dev.finalize_capture()['capture_state_checks']
+                self.assertEqual(check['selection'], '{3, 0}' if phase=='no-match' else '{0, 0}')
+                state['selection']='{0, 3}'
+                with self.assertRaisesRegex(RuntimeError,'selection'):dev.after_capture()
+                state['focus']='other-field'
+                with self.assertRaisesRegex(RuntimeError,'focus'):dev.finalize_capture()
 
     def test_english_connect_hover_requires_one_button_in_the_actual_row_and_window(self):
         button = {'window': 5, 'text': 'Connect', 'frame': '{{1120,461},{68,30}}'}

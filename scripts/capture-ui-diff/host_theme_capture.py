@@ -25,12 +25,24 @@ def prepare_host_theme(dev, theme, phase):
     expected_ids = set(fixture['host_ids'].values())
     wait_state(dev, 'ui-info class=HostsPage', lambda _: visible_ids() == expected_ids)
     hover_target = None
+    search_window = None
     if not is_list:
         dev('ui-focus id=hosts-search')
         wait_state(dev, 'ui-focus-info', lambda raw: json.loads(raw).get('id') == 'hosts-search')
+        focus = json.loads(dev('ui-focus-info'))
+        search_window = focus.get('window')
+        if focus.get('id') != 'hosts-search' or not search_window:
+            raise RuntimeError('Cannot identify focused Hosts search window')
         if phase in ('no-match', 'clear-filter'):
             dev('dialog-fill hosts-search ???')
             wait_state(dev, 'ui-info id=hosts-empty-clear', lambda raw: len(json.loads(raw)) == 1)
+            # AppKit can select the entire replacement string after dialog-fill.
+            focus = json.loads(dev('ui-focus-info'))
+            if focus.get('id') != 'hosts-search' or focus.get('window') != search_window:
+                raise RuntimeError('Hosts search focus was lost after entry')
+            if focus.get('selection') == '{0, 3}':
+                dev(f'postkey right --window {search_window}')
+            wait_state(dev, 'ui-focus-info', lambda raw: json.loads(raw).get('selection') == '{3, 0}')
             if phase == 'clear-filter':
                 dev('ui-click id=hosts-empty-clear')
                 wait_state(dev, 'ui-info class=HostsPage', lambda _: visible_ids() == expected_ids)
@@ -64,8 +76,12 @@ def prepare_host_theme(dev, theme, phase):
             raise RuntimeError('Hosts search query differs from the requested state')
         clear = info('id=hosts-empty-clear')
         if bool(clear) != (phase == 'no-match'): raise RuntimeError('Hosts empty-state action visibility is wrong')
-        if phase == 'search-focus' and json.loads(dev('ui-focus-info')).get('id') != 'hosts-search':
-            raise RuntimeError('Hosts search focus was lost')
+        if not is_list:
+            focus = json.loads(dev('ui-focus-info'))
+            if focus.get('id') != 'hosts-search' or focus.get('window') != search_window:
+                raise RuntimeError('Hosts search focus was lost')
+            if focus.get('selection') != ('{3, 0}' if phase == 'no-match' else '{0, 0}'):
+                raise RuntimeError('Unexpected Hosts search selection: ' + str(focus.get('selection')))
         table = info('id=hosts-table')
         if bool(table) != is_list or is_list and table[0].get('rowCount') != 6:
             raise RuntimeError('Hosts grid/list mode differs from requested state')
@@ -78,6 +94,7 @@ def prepare_host_theme(dev, theme, phase):
         pages = info('class=HostsPage')
         if len(pages) != 1: raise RuntimeError('Hosts page is missing')
         return {'app_theme': theme, 'host_variant': phase, 'visible_count': len(expected),
+                **({'selection': focus['selection'], 'search_window': search_window} if not is_list else {}),
                 'query': fields[0]['text'], 'content_color': pages[0].get('backgroundColor'),
                 'reference_content_color': APP_THEMES[theme][1], 'row_hover_target': hover_target,
                 'scope': 'actual requested-state checks; colors/hover rendering/physical acceptance require image review'}
