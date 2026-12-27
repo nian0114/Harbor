@@ -453,7 +453,7 @@ class TableHeaderView: NSTableHeaderView {
 final class HostRowView: NSTableRowView {
     var contextActive = false { didSet { needsDisplay = true } }
     var multiSelected = false { didSet { needsDisplay = true } }
-    var hasBottomSeparator=true
+    var hasBottomSeparator = true { didSet { needsDisplay = true } }
     var hostDragging = false { didSet { needsDisplay = true } }
     private var hovered = false { didSet { needsDisplay = true } }
     override init(frame: NSRect) {
@@ -473,11 +473,13 @@ final class HostRowView: NSTableRowView {
         }
         if multiSelected { Theme.blue.color.setFill(); NSRect(x:0,y:0,width:3,height:bounds.height).fill() }
     }
-    override func drawSeparator(in dirtyRect: NSRect) {
+    // A plain, gridless NSTableView can skip drawSeparator(in:).
+    override func draw(_ dirtyRect: NSRect) {
+        super.draw(dirtyRect)
         guard hasBottomSeparator else { return }
-        Theme.dyn("rowLine").setFill()
-        NSRect(x: 0, y: bounds.maxY - 1, width: bounds.width,
-               height: 1).fill()
+        Theme.rowLine.color.setFill()
+        let y = isFlipped ? bounds.maxY - 1 : bounds.minY
+        NSRect(x: bounds.minX, y: y, width: bounds.width, height: 1).fill()
     }
     override func drawSelection(in dirtyRect: NSRect) {}
 }
