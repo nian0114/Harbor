@@ -24,6 +24,31 @@ final class HostMetadataTests:XCTestCase {
         XCTAssertTrue(labels.label.stringValue.contains("production"))
     }
 
+    func testHostListDrawsOneBottomLineExceptOnLastRowInEverySkin() throws {
+        let oldID = Theme.appThemeID, oldMode = Theme.mode
+        defer { Theme.appThemeID = oldID; Theme.mode = oldMode; Theme.reapply() }
+        let row = HostRowView(frame: NSRect(x: 0, y: 0, width: 120, height: 50))
+        for skin in AppTheme.all {
+            Theme.appThemeID = skin.id; Theme.mode = skin.isDark ? .dark : .light; Theme.reapply()
+            let line = skin.color("line-soft")
+            let expected = [line.r, line.g, line.b].map { Int(($0 * 255).rounded()) }
+            for hasLine in [true, false] {
+                row.hasBottomSeparator = hasLine
+                let canvas = try XCTUnwrap(UICaptureBitmap(width: 120, height: 50))
+                canvas.paint(row, in: row.bounds)
+                let image = try XCTUnwrap(NSBitmapImageRep(data: try XCTUnwrap(canvas.png)))
+                for x in [1, 60, 118] {
+                    let lines = (0..<50).filter { y in
+                        var pixel = [Int](repeating: 0, count: 4)
+                        image.getPixel(&pixel, atX: x, y: y)
+                        return Array(pixel.prefix(3)) == expected && pixel[3] == 255
+                    }
+                    XCTAssertEqual(lines, hasLine ? [49] : [], skin.id)
+                }
+            }
+        }
+    }
+
     func testGroupTagFitsTheColumnAndResetsWhenReused() throws {
         let cell = HostListCell(column: NSUserInterfaceItemIdentifier("group"))
         cell.frame = NSRect(x: 0, y: 0, width: 150, height: 48)
