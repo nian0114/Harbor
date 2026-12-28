@@ -2,7 +2,11 @@
 #include "harbor/platform.h"
 #include "harbor/vault.h"
 #include "cJSON.h"
+#ifdef _WIN32
+#include "net.h"
+#else
 #include <arpa/inet.h>
+#endif
 #include <sodium.h>
 #include <stdlib.h>
 #include <string.h>
