@@ -486,7 +486,7 @@ final class TabStrip: NSView {
         VMenu.show(anchor:cell,entries:entries,style:.titlebar,point:NSPoint(x:point.x,y:cell.bounds.maxY))
     }
     func beginRename(_ tab: TermTab) {
-        guard tabs.contains(where: { $0 === tab }), tab.closable, !(tab is NewTab) else { return }
+        guard tabs.contains(where: { $0 === tab }), tab.closable else { return }
         VMenu.close(); cancelDragTracking()
         if let old = renamingID { cells[old]?.finishRename(commit:true) }
         renamingID = tab.id; animateLayout = false
@@ -568,7 +568,14 @@ final class TabStrip: NSView {
     }
     private func finishDrag(with event:NSEvent) {
         guard dragID != nil else { return }
-        guard event.type == .leftMouseUp,dragIndex(for:event) != nil else { cancelDrag();return }
+        guard event.type == .leftMouseUp,let index = dragIndex(for:event) else { cancelDrag();return }
+        // Wait for release so a second press can still become a reorder or tear-off.
+        if !dragged, let cell = dragCell, let tab = dragTab,
+           let root = window?.contentView, root.hitTest(root.convert(event.locationInWindow,from:nil)) === cell,
+           layoutFor(index).close?.contains(convert(event.locationInWindow,from:nil)) != true, event.clickCount == 2 {
+            beginRename(tab)
+            return
+        }
         if dragged,windowDrag?.finish(with:event) == true { cancelDragTracking();return }
         if dragged && (dragPointCovered || (window as? MainWindow)?.isDockPointCovered(event.locationInWindow) == true) {
             cancelDrag();return
