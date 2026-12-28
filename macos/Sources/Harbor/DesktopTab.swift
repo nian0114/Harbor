@@ -2217,7 +2217,7 @@ extension DesktopTab {
         window.onReturn = { [weak self] in self?.restoreFromPopout() }
         window.onEnterFullscreen = { [weak self] in
             guard let self,self.popoutWindow != nil else { return }
-            ViewEntrance.show(self.desktopView,duration:0.24,scale:0.985,fromOpacity:1,key:"harbor-remote-fullscreen")
+            ViewEntrance.show(self.desktopView,duration:0.24,scale:0.985,fromOpacity:0,key:"harbor-remote-fullscreen")
             if let floating = self.floatingToolbar { ViewEntrance.show(floating,duration:0.28,offset:-12,delay:0.04,key:"harbor-remote-bar") }
         }
         refreshRemoteControls()
