@@ -54,7 +54,8 @@ cd "$DEBCACHE"
 failed=()
 for p in "${PKGS[@]}"; do
     # 虚包没有候选版本，跳过
-    apt-cache policy "$p" 2>/dev/null | grep -q 'Candidate: [0-9]' || continue
+    # 读完输出，避免 grep -q 提前退出使 apt-cache 在 pipefail 下收到 SIGPIPE。
+    LC_ALL=C apt-cache policy "$p" 2>/dev/null | grep 'Candidate: [0-9]' >/dev/null || continue
     apt-get download "$p" >/dev/null 2>&1 || failed+=("$p")
 done
 if ((${#failed[@]})); then
