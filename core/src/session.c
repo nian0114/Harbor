@@ -2125,15 +2125,7 @@ void hb_session_free(hb_session *s)
     while (s->ev_head) {
         n = s->ev_head;
         s->ev_head = n->next;
-        free(n->ev.text);
-        free(n->ev.text2);
-        free(n->ev.extra);
-        if (n->ev.watch) {
-            hb_watch_hit_clear(n->ev.watch);
-            free(n->ev.watch);
-        }
-        if (n->ev.sftp)
-            hb_sftp_result_free(n->ev.sftp);
+        hb_sess_event_clear(&n->ev);
         free(n);
     }
     channel_close(s->cmd_r); channel_close(s->cmd_w);
