@@ -83,7 +83,21 @@ final class CollaborationWorkspace:NSObject {
     deinit { runtimeTimer?.invalidate(); if let metadataObserver { NotificationCenter.default.removeObserver(metadataObserver) }; board.close() }
     func close() { closed=true; pendingDelivery.removeAll(); runtimeTimer?.invalidate(); runtimeTimer=nil;  board.close(); view.removeFromSuperview() }
     func showDesign() { view.isHidden=false; view.layoutSubtreeIfNeeded(); canvas.fit(); canvas.updateReturnMotion(); view.window?.makeFirstResponder(canvas) }
-    func showTerminal() { view.isHidden=true; canvas.updateReturnMotion(); if let owner { SessionRestoration.activateReopened(owner) }; view.window?.makeFirstResponder(owner?.ws.focusedLeaf?.term) }
+    func showTerminal() {
+        view.isHidden=true; canvas.updateReturnMotion()
+        if let owner { SessionRestoration.activateReopened(owner); owner.ws.updateCollaborationStage() }
+        view.window?.makeFirstResponder(owner?.ws.focusedLeaf?.term)
+    }
+    var externalMember:Graph.Member? {
+        editor.graph.members.first { member in
+            guard let binding=member.binding,binding.tabID != owner?.id else { return false }
+            return boundLeaf(binding)?.running == true
+        }
+    }
+    func openOrAddMember() {
+        if let member=externalMember,let binding=member.binding { focusMemberTerminal(member.id,binding) }
+        else { showDesign(); addMember() }
+    }
     func adoptAgentCandidates(_ candidates:[UUID:Graph.Tool]) {
         guard let owner else { return }
         let sources=owner.ws.leavesList.compactMap { leaf -> (Graph.Binding,String,Graph.Tool,String?)? in
@@ -865,7 +879,9 @@ final class CollaborationWorkspace:NSObject {
             defer { free(text) }
             next[member.id]=AgentScreenState.detect(String(cString:text))
         }
-        if screenStates != next { screenStates=next; updateCommunicationStatus() }
+        if screenStates != next {
+            screenStates=next; updateCommunicationStatus(); owner?.ws.updateCollaborationStage()
+        }
     }
     private func updateMemberChips() {
         let states=screenStates

@@ -11166,3 +11166,33 @@ msgstr "Plan the work"
 
 msgid "先想清楚怎么做，再安排谁来做"
 msgstr "Decide how to approach it, then assign the work"
+
+msgid "添加 Agent"
+msgstr "Add Agent"
+
+msgid "最小化成员，保留后台终端"
+msgstr "Minimize member and keep the terminal running"
+
+msgid "已最小化 · %d 位成员仍在后台运行"
+msgstr "Minimized · %d members running in the background"
+
+msgid "恢复后可继续使用原来的终端和分屏布局。"
+msgstr "Restore to resume with the same terminals and split layout."
+
+msgid "成员正在其他标签页运行"
+msgstr "Members are running in other tabs"
+
+msgid "切换到成员的原终端查看进度。"
+msgstr "Switch to a member’s original terminal to check progress."
+
+msgid "查看成员终端"
+msgstr "View member terminal"
+
+msgid "当前编队暂无活跃 Agent"
+msgstr "No active agents on this team"
+
+msgid "添加成员后，可绑定已有终端或启动新终端。"
+msgstr "Add a member to link an existing terminal or start a new one."
+
+msgid "查看原分屏"
+msgstr "Show original panes"
