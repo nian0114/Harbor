@@ -426,9 +426,9 @@ final class TabStrip: NSView {
         }
         let single = (tab as? WsTab).flatMap { !$0.ws.isWorkspace && $0.ws.focusedLeaf?.session != nil ? $0 : nil }
         if single != nil {
-            result += [entry(L("复制标签页"),"copy") { [weak self,weak tab] in
+            result += [entry(L("复制窗口"),"copy") { [weak self,weak tab] in
                 guard let tab else { return }; (self?.window as? MainWindow)?.duplicateTab(tab,inNewWindow:false)
-            }, entry(L("复制到新窗口"),"extWin") { [weak self,weak tab] in
+            }, entry(L("复制窗口到新窗口"),"extWin") { [weak self,weak tab] in
                 guard let tab else { return }; (self?.window as? MainWindow)?.duplicateTab(tab,inNewWindow:true)
             }, .separator]
         }
@@ -438,40 +438,51 @@ final class TabStrip: NSView {
             },.separator]
         }
         if let ssh=single?.ws.focusedLeaf as? SSHTab,ssh.conn.persistentEnabled {
-            result += [entry(L("持久会话…"),"term") { [weak ssh] in ssh?.openPersistentSession() },.separator]
+            result += [entry(L("持久会话…"),"terminal") { [weak ssh] in ssh?.openPersistentSession() },.separator]
         }
         if let desktop = tab as? DesktopTab {
-            result += [entry(desktop.independentWindow ? L("收回原 Tab") : L("移至独立窗口"),"extWin") { [weak desktop] in
+            result += [entry(desktop.independentWindow ? L("收回原 Tab") : L("移至独立窗口"),desktop.independentWindow ? "shrink" : "extWin") { [weak desktop] in
                 guard let desktop else { return }
                 if desktop.independentWindow { desktop.returnToEmbeddedWindow() }
                 else { desktop.moveToIndependentWindow() }
-            },.separator]
+            }]
             if desktop.supportsRemoteApp {
-                result.append(entry(desktop.remoteAppActive ? L("退出融合") : L("融合窗口模式…"),"extWin") { [weak desktop] in
+                result.append(entry(desktop.remoteAppActive ? L("退出融合模式") : L("融合窗口模式 (RAIL)"),"grid") { [weak desktop] in
                     guard let desktop else { return }
                     if desktop.remoteAppActive { desktop.exitRemoteApp() } else { desktop.configureRemoteApp() }
                 })
-                result.append(.separator)
             }
+            result.append(.separator)
         }
-        result.append(entry(L("重命名"),"edit") { [weak self,weak tab] in if let tab { self?.beginRename(tab) } })
+        result.append(entry(L("重命名 Tab 名"),"edit") { [weak self,weak tab] in if let tab { self?.beginRename(tab) } })
         result.append(.separator)
         if let ws = single {
-            result += [entry(L("向右分屏"),"cols",shortcut:"⌘D") { [weak self,weak ws] in guard let ws else { return }; self?.select(ws.id); _ = ws.ws.splitFocused(horizontal:true) },
-                entry(L("向下分屏"),"rows",shortcut:"⌘⇧D") { [weak self,weak ws] in guard let ws else { return }; self?.select(ws.id); _ = ws.ws.splitFocused(horizontal:false) },
-                entry(L("会话监控"),"eye",badge:ws.ws.focusedLeaf?.watchOn == true ? L("已开启") : nil) { [weak self,weak ws] in guard let ws else { return }; self?.select(ws.id); ws.ws.focusedLeaf?.openWatch() }, .separator]
+            result += [entry(L("横排分屏"),"cols",shortcut:shortcutLabel("split-right")) { [weak self,weak ws] in guard let ws else { return }; self?.select(ws.id); _ = ws.ws.splitFocused(horizontal:true) },
+                entry(L("竖排分屏"),"rows",shortcut:shortcutLabel("split-down")) { [weak self,weak ws] in guard let ws else { return }; self?.select(ws.id); _ = ws.ws.splitFocused(horizontal:false) },
+                entry(L("会话监控配置"),"eye",badge:ws.ws.focusedLeaf?.watchOn == true ? L("已开") : nil) { [weak self,weak ws] in guard let ws else { return }; self?.select(ws.id); ws.ws.focusedLeaf?.openWatch() }, .separator]
         }
-        result.append(entry(L("关闭标签页"),"x",red:true) { [weak self,weak tab] in
+        result.append(entry(L("关闭"),"x",red:true) { [weak self,weak tab] in
             guard let self,let tab,let index = self.tabs.firstIndex(where: { $0 === tab }) else { return }; self.onClose?(index)
         })
         return result
     }
+    private func shortcutLabel(_ id:String) -> String? {
+        ShortcutKit.shared.rows.first { $0.id == id && !$0.key.isEmpty }
+            .map { ShortcutTable.label(key:$0.key,mods:$0.mods) }
+    }
     func backgroundContextEntries() -> [VMenuEntry] {
         guard let owner = window as? MainWindow else { return [] }
-        let shortcut = ShortcutKit.shared.rows.first { $0.id == "reopen-tab" && !$0.key.isEmpty }
-            .map { ShortcutTable.label(key:$0.key,mods:$0.mods) }
-        return [VMenuEntry(L("重新打开关闭的标签页"),enabled:owner.closedSessionStack.count > 0,
-            icon:"refresh",shortcut:shortcut,validate:{ [weak owner] in (owner?.closedSessionStack.count ?? 0) > 0 }) { [weak owner] in owner?.reopenClosedTab() }]
+        return backgroundContextEntries(stack:owner.closedSessionStack) { [weak owner] in owner?.reopenClosedTab() }
+    }
+    func backgroundContextEntries(stack:ClosedSessionStack, reopen:@escaping () -> Void) -> [VMenuEntry] {
+        let tab = stack.latest?.tab
+        let title = [tab?.customTitle, tab?.title].compactMap { $0?.trimmingCharacters(in:.whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
+        let label = title.map { String(format:L("重新打开「%@」"),$0) } ?? L("重新打开上次关闭的标签页")
+        return [VMenuEntry(label,enabled:tab != nil,icon:"refresh",shortcut:shortcutLabel("reopen-tab"),
+                           validate:{ [weak stack, id = tab?.id] in id != nil && stack?.latest?.tab.id == id },fire:reopen),
+                .separator,
+                VMenuEntry(L("新建标签页"),icon:"plus",shortcut:shortcutLabel("new-local")) { [weak self] in self?.newTab() }]
     }
     override func rightMouseDown(with event:NSEvent) {
         guard renamingID == nil else { return }
@@ -486,7 +497,7 @@ final class TabStrip: NSView {
         VMenu.show(anchor:cell,entries:entries,style:.titlebar,point:NSPoint(x:point.x,y:cell.bounds.maxY))
     }
     func beginRename(_ tab: TermTab) {
-        guard tabs.contains(where: { $0 === tab }), tab.closable, !(tab is NewTab) else { return }
+        guard tabs.contains(where: { $0 === tab }), tab.closable else { return }
         VMenu.close(); cancelDragTracking()
         if let old = renamingID { cells[old]?.finishRename(commit:true) }
         renamingID = tab.id; animateLayout = false
@@ -568,7 +579,14 @@ final class TabStrip: NSView {
     }
     private func finishDrag(with event:NSEvent) {
         guard dragID != nil else { return }
-        guard event.type == .leftMouseUp,dragIndex(for:event) != nil else { cancelDrag();return }
+        guard event.type == .leftMouseUp,let index = dragIndex(for:event) else { cancelDrag();return }
+        // Wait for release so a second press can still become a reorder or tear-off.
+        if !dragged, let cell = dragCell, let tab = dragTab,
+           let root = window?.contentView, root.hitTest(root.convert(event.locationInWindow,from:nil)) === cell,
+           layoutFor(index).close?.contains(convert(event.locationInWindow,from:nil)) != true, event.clickCount == 2 {
+            beginRename(tab)
+            return
+        }
         if dragged,windowDrag?.finish(with:event) == true { cancelDragTracking();return }
         if dragged && (dragPointCovered || (window as? MainWindow)?.isDockPointCovered(event.locationInWindow) == true) {
             cancelDrag();return

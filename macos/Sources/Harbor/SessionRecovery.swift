@@ -186,9 +186,9 @@ final class SessionRecoveryCoordinator {
         let waiting=app.mainWindows.map { ($0,SessionRestoration.pendingLeaves(in:$0)) }
         let state=pending.flatMap { $0.tabs.map { $0.id.uuidString } }.joined(separator:",")+"/"+waiting.map { $0.0.sessionLayoutID.uuidString+":"+$0.1.map { $0.wsLeafId.uuidString }.joined(separator:",") }.joined(separator:";")
         guard state != bannerState else { return }; bannerState=state
-        app.mainWindows.forEach { $0.setRecoveryBanner(nil) }
         guard pendingTabCount > 0,let window = app.mainWindows.first else {
-            for (window,leaves) in waiting where !leaves.isEmpty {
+            for (window,leaves) in waiting {
+                guard !leaves.isEmpty else { window.setRecoveryBanner(nil); continue }
                 let message = leaves.count == 1 ? L("1 个恢复会话待连接") : String(format:L("%d 个恢复会话待连接"),leaves.count)
                 let banner = SessionRecoveryBar.pending(message:message, count:leaves.count) { [weak self,weak window] in
                     guard let window else { return }
@@ -201,19 +201,24 @@ final class SessionRecoveryCoordinator {
         }
         let message = pendingTabCount == 1 ? L("Harbor 上次异常退出 · 是否恢复之前的 1 个标签页与分屏布局？")
             : String(format:L("Harbor 上次异常退出 · 是否恢复之前的 %d 个标签页与分屏布局？"),pendingTabCount)
-        window.setRecoveryBanner(SessionRecoveryBar(message:message,
+        for (other,_) in waiting where other !== window { other.setRecoveryBanner(nil) }
+        window.showCrashRecovery(message:message,
             recover:{ [weak self] in self?.recover() },
-            ignore:{ [weak self] in self?.ignore() }))
+            ignore:{ [weak self] in self?.ignore() })
     }
 }
 
 final class SessionRecoveryBar: TabNoticeBar {
+    enum Kind { case crash, pending }
+    let kind: Kind
+    private let label = NSTextField(labelWithString:"")
+    private var hasEntered = false
     private let primary: TBtn
     private let performPrimary: () -> Void
     private let ignore: (() -> Void)?
 
     static func pending(message:String, count:Int, connect:@escaping () -> Void) -> SessionRecoveryBar {
-        let bar = SessionRecoveryBar(message:message, primaryTitle:L("全部连接") + " (\(count))", action:connect)
+        let bar = SessionRecoveryBar(kind:.pending, message:message, primaryTitle:L("全部连接") + " (\(count))", action:connect)
         bar.setAccessibilityIdentifier("session-restore-status")
         bar.primary.setAccessibilityIdentifier("session-restore-connect-all")
         bar.primary.toolTip = L("仅自动连接无需交互认证的会话，其他会话请单独连接或启动。")
@@ -221,26 +226,49 @@ final class SessionRecoveryBar: TabNoticeBar {
     }
 
     convenience init(message:String, recover:@escaping () -> Void, ignore:@escaping () -> Void) {
-        self.init(message:message, primaryTitle:L("恢复上次会话"), action:recover, ignore:ignore)
+        self.init(kind:.crash, message:message, primaryTitle:L("恢复上次会话"), action:recover, ignore:ignore)
         setAccessibilityIdentifier("session-recovery-banner")
         primary.setAccessibilityIdentifier("session-recover")
     }
 
-    private init(message:String, primaryTitle:String, action:@escaping () -> Void, ignore:(() -> Void)? = nil) {
+    private init(kind:Kind, message:String, primaryTitle:String, action:@escaping () -> Void, ignore:(() -> Void)? = nil) {
+        self.kind = kind
         primary = TBtn(primaryTitle)
         performPrimary = action
         self.ignore = ignore
         super.init(frame:.zero)
         wantsLayer = true
-        layer?.backgroundColor = Theme.RGBA(0x131c2b).color.blended(withFraction:0.16, of:Theme.blue.color)?.cgColor
         let line = NSView()
         line.wantsLayer = true
-        line.layer?.backgroundColor = Theme.RGBA(0x1f2e45).color.blended(withFraction:0.36, of:Theme.blue.color)?.cgColor
-        let ink = Theme.RGBA(0xcfe4ff).color
-        let clock = NSImageView(image:hbIcon("clock", size:14, tint:ink))
-        let label = NSTextField(labelWithString:message)
-        label.toolTip = message
-        label.textColor = ink
+        updateMessage(message)
+        let icon: NSView
+        switch kind {
+        case .crash:
+            layer?.hbBgResolver = {
+                ControlColorMotion.interpolate(Theme.c("card").color,Theme.amber.color,fraction:0.14,space:.sRGB).cgColor
+            }
+            line.layer?.hbBgResolver = {
+                ControlColorMotion.interpolate(Theme.line.color,Theme.amber.color,fraction:0.42,space:.sRGB).cgColor
+            }
+            label.hbText = "text"
+            let tile = NSView()
+            tile.wantsLayer = true; tile.layer?.cornerRadius = 7
+            let glyph = NSImageView(image:hbIcon("info",size:14,tint:Theme.dyn("amber")))
+            glyph.frame = NSRect(x:5,y:5,width:14,height:14)
+            tile.addSubview(glyph)
+            tile.layer?.hbBgResolver = { [weak glyph] in
+                glyph?.needsDisplay = true
+                return Theme.amber.withAlpha(0.22).color.cgColor
+            }
+            NSLayoutConstraint.activate([tile.widthAnchor.constraint(equalToConstant:24),tile.heightAnchor.constraint(equalToConstant:24)])
+            icon = tile
+        case .pending:
+            layer?.hbBgResolver = { Theme.RGBA(0x131c2b).color.blended(withFraction:0.16, of:Theme.blue.color)?.cgColor }
+            line.layer?.hbBgResolver = { Theme.RGBA(0x1f2e45).color.blended(withFraction:0.36, of:Theme.blue.color)?.cgColor }
+            let ink = Theme.RGBA(0xcfe4ff).color
+            label.textColor = ink
+            icon = NSImageView(image:hbIcon("clock",size:14,tint:ink))
+        }
         primary.target = self
         primary.action = #selector(runPrimary)
         var actions = [primary]
@@ -249,9 +277,18 @@ final class SessionRecoveryBar: TabNoticeBar {
             dismiss.setAccessibilityIdentifier("session-recovery-ignore")
             actions.append(dismiss)
         }
-        installRow(message:label, icon:clock, trailing:actions, line:line)
+        installRow(message:label, icon:icon, trailing:actions, line:line, style:kind == .crash ? .crashWarning : .standard)
     }
     required init?(coder:NSCoder) { nil }
+    func updateMessage(_ message:String) {
+        label.stringValue = message
+        label.toolTip = message
+    }
+    func enterIfVisible() {
+        guard kind == .crash, !hasEntered, window?.isVisible == true, !isHiddenOrHasHiddenAncestor else { return }
+        hasEntered = true
+        ViewEntrance.show(self,duration:0.2,offset:8,fromOpacity:0)
+    }
     @objc private func runPrimary() { performPrimary() }
     @objc private func runIgnore() { ignore?() }
 }

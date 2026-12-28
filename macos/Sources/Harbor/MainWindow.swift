@@ -664,6 +664,12 @@ final class MainWindow: NSWindow, NSWindowDelegate {
             let onBell = hit === bell || hit?.isDescendant(of:bell) == true
             if !inside && !onBell { closeNotifs(panel,restoreFocus:false) }
         }
+        // TabStrip passes whitespace through to the chrome for native window dragging.
+        if event.type == .rightMouseDown, let windowChrome, attachedSheet == nil,
+           WindowOverlay.hit(in:self,at:event.locationInWindow) === windowChrome {
+            strip.rightMouseDown(with:event)
+            return
+        }
         if event.type == .leftMouseDown {
             if hasWorkspaceDragFeedback { cancelDocking() }
             dockCancelled = false
@@ -1012,11 +1018,23 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         alignTrafficLights()
     }
     func windowDidMove(_ n:Notification) { SessionLayoutEvents.changed() }
+    func showCrashRecovery(message:String, recover:@escaping () -> Void, ignore:@escaping () -> Void) {
+        if let recoveryBanner, recoveryBanner.kind == .crash {
+            recoveryBanner.updateMessage(message)
+            return
+        }
+        setRecoveryBanner(SessionRecoveryBar(message:message,recover:recover,ignore:ignore))
+    }
+    // Startup recovery runs before the first window is ordered on screen.
+    func windowDidBecomeKey(_ notification:Notification) { recoveryBanner?.enterIfVisible() }
     func setRecoveryBanner(_ banner:SessionRecoveryBar?) {
+        guard recoveryBanner !== banner else { return }
         let restoreFocus = recoveryBanner.map { (firstResponder as? NSView)?.isDescendant(of:$0) == true } ?? false
-        recoveryBanner?.removeFromSuperview(); recoveryBanner = banner
+        if let recoveryBanner { ViewEntrance.cancel(in:recoveryBanner); recoveryBanner.removeFromSuperview() }
+        recoveryBanner = banner
         if let banner { contentView?.addSubview(banner) }
         refreshRemoteImmersion()
+        banner?.enterIfVisible()
         if restoreFocus { restoreFocusToTab() }
     }
     private(set) var frameBeforeFullScreen: NSRect?
