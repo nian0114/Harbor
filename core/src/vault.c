@@ -3,6 +3,7 @@
 #include "obj_priv.h"
 #include "vault_priv.h"
 #include "team_priv.h"
+#include "fsutil.h"
 
 #include <errno.h>
 #include <stdarg.h>
@@ -120,17 +121,29 @@ static hb_err mkdir_p(const char *path, mode_t mode)
     char *p;
     if (!tmp)
         return HB_ERR_NOMEM;
-    for (p = tmp + 1; *p; p++) {
-        if (*p == '/') {
+    p = tmp;
+#ifdef _WIN32
+    size_t root = hb__win_root_len(tmp);
+    if (root && !tmp[root]) { free(tmp); return HB_OK; }
+    p += root;
+#endif
+    if (*p) ++p;
+    for (; *p; p++) {
+        if (*p == '/'
+#ifdef _WIN32
+            || *p == '\\'
+#endif
+        ) {
+            char separator = *p;
             *p = 0;
-            if (mkdir(tmp, mode) != 0 && errno != EEXIST) {
+            if (hb__mkdir(tmp, mode) != 0 && errno != EEXIST) {
                 free(tmp);
                 return HB_ERR_IO;
             }
-            *p = '/';
+            *p = separator;
         }
     }
-    if (mkdir(tmp, mode) != 0 && errno != EEXIST) {
+    if (hb__mkdir(tmp, mode) != 0 && errno != EEXIST) {
         free(tmp);
         return HB_ERR_IO;
     }
@@ -141,6 +154,12 @@ static hb_err mkdir_p(const char *path, mode_t mode)
 static char *dir_name(const char *path)
 {
     const char *slash = strrchr(path, '/');
+#ifdef _WIN32
+    const char *backslash = strrchr(path, '\\');
+    if (backslash && (!slash || backslash > slash)) slash = backslash;
+    if (hb__win_root_len(path) == 3 && slash == path + 2)
+        return strndup(path, 3);
+#endif
     if (!slash)
         return xstrdup(".");
     if (slash == path)
@@ -452,7 +471,9 @@ hb_err hb_vault_open(const char *path, const uint8_t dek[32], hb_vault **out)
         e = HB_ERR_DB;
         goto fail;
     }
+#ifndef _WIN32
     chmod(path, 0600);
+#endif
 
     if (sql_exec(v, "PRAGMA journal_mode=WAL") != HB_OK ||
         sql_exec(v, "PRAGMA foreign_keys=ON") != HB_OK ||
@@ -2022,7 +2043,7 @@ hb_err hb_vault_log_export_csv(hb_vault *v, char **out)
         struct tm tmv;
         char dbuf[32];
         const char *s;
-        localtime_r(&secs, &tmv);
+        if (hb__localtime(&secs, &tmv) != 0) memset(&tmv, 0, sizeof tmv);
         strftime(dbuf, sizeof dbuf, "%Y-%m-%d %H:%M:%S", &tmv);
         sb_add_quoted(&b, dbuf);
         for (int col = 1; col <= 5; col++) {

@@ -1,4 +1,5 @@
 #include "test.h"
+#include "../src/fsutil.h"
 #include "harbor/harbor_core.h"
 #include "harbor/fido.h"
 #include "harbor/share.h"
@@ -49,8 +50,38 @@ static hb_err pair(void *ctx,const char *s,const char *a)
 static hb_err toggle(void *ctx,bool value) { (void)ctx; return value ? HB_OK : HB_ERR_CANCELLED; }
 static hb_err attach(void *ctx,void *window) { return window==ctx ? HB_OK : HB_ERR_INVALID; }
 
+static void test_paths(void)
+{
+    const char *valid[] = {"C:\\", "z:/data", "C:\\Users\\test", "\\\\server\\share", "\\\\server\\share\\data"};
+    const char *invalid[] = {"", "C", "C:", "C:relative", "1:/data", "\\data", "\\\\", "\\\\server", "\\\\server\\", "\\\\\\share"};
+    hb_platform_v1 h = {.abi_version=HB_PLATFORM_ABI_V1, .struct_size=sizeof h};
+    for (size_t i=0; i<sizeof valid/sizeof *valid; ++i) {
+        CHECK(hb__win_root_len(valid[i]) > 0);
+        h.data_dir = valid[i];
+#ifdef _WIN32
+        CHECK_EQ_INT(hb_platform_register_v1(&h), HB_OK);
+        hb_platform_unregister_v1();
+#else
+        CHECK_EQ_INT(hb_platform_register_v1(&h), HB_ERR_INVALID);
+#endif
+    }
+    for (size_t i=0; i<sizeof invalid/sizeof *invalid; ++i) {
+        CHECK(!hb__win_root_len(invalid[i]));
+        h.data_dir = invalid[i];
+        CHECK_EQ_INT(hb_platform_register_v1(&h), HB_ERR_INVALID);
+    }
+    CHECK(!hb__win_root_len("/root/data"));
+}
+
+#ifdef _WIN32
+#define ROOT "C:"
+#else
+#define ROOT ""
+#endif
+
 int main(void)
 {
+    test_paths();
     mock m = {.now=42};
     hb_platform_v1 h = {.abi_version=2,.struct_size=sizeof h,.context=&m,.destroy=destroy};
     CHECK_EQ_INT(hb_platform_register_v1(&h),HB_ERR_INVALID);
@@ -58,7 +89,7 @@ int main(void)
     CHECK_EQ_INT(hb_platform_register_v1(&h),HB_ERR_INVALID);
     h.struct_size++; h.data_dir="relative";
     CHECK_EQ_INT(hb_platform_register_v1(&h),HB_ERR_INVALID);
-    h.data_dir="/root/data/";
+    h.data_dir=ROOT "/root/data/";
     CHECK_EQ_INT(hb_platform_register_v1(&h),HB_OK);
     CHECK_EQ_INT(hb_platform_register_v1(&h),HB_ERR_EXISTS);
     CHECK_EQ_INT(hb_platform_capabilities(),0);
@@ -80,8 +111,8 @@ int main(void)
     CHECK_EQ_INT(hb_fido_generate("fixture",NULL,NULL,&key,NULL),HB_ERR_UNSUPPORTED);
     hb_platform_unregister_v1(); hb_platform_unregister_v1();
     CHECK_EQ_INT(m.closed,1);
-    h.capabilities=UINT64_MAX; h.home_dir="/tmp"; h.temp_dir="/tmp/staging";
-    h.shell="/bin/sh"; h.ssh_auth_sock="/tmp/agent"; h.monotonic_ms=clock_ms;
+    h.capabilities=UINT64_MAX; h.home_dir=ROOT "/tmp"; h.temp_dir=ROOT "/tmp/staging";
+    h.shell=ROOT "/bin/sh"; h.ssh_auth_sock=ROOT "/tmp/agent"; h.monotonic_ms=clock_ms;
     h.credential_get=get; h.credential_set=set; h.credential_delete=pair;
     h.notify=pair; h.tray_set_visible=toggle; h.autostart_set_enabled=toggle; h.window_attach=attach;
     CHECK_EQ_INT(hb_platform_register_v1(&h),HB_OK);
@@ -89,15 +120,19 @@ int main(void)
     CHECK_EQ_STR(hb_platform_path("temp"),h.temp_dir);
     CHECK_EQ_STR(hb_platform_path("ssh_auth_sock"),h.ssh_auth_sock);
     CHECK_EQ_INT(hb_vault_db_path(NULL,&value),HB_OK);
-    CHECK_EQ_STR(value,"/root/data/vault.db"); free(value);
+    CHECK_EQ_STR(value,ROOT "/root/data/vault.db"); free(value);
     CHECK_EQ_INT(hb_sshcfg_parse_string(config,NULL,&cfg),HB_OK);
     CHECK_EQ_INT(cfg.n,1);
     if (cfg.n) {
-        CHECK_EQ_STR(cfg.hosts[0].identity_file,"/tmp/.ssh/test");
-        CHECK_EQ_STR(cfg.hosts[0].certificate_file,"/tmp/cert");
+        CHECK_EQ_STR(cfg.hosts[0].identity_file,ROOT "/tmp/.ssh/test");
+        CHECK_EQ_STR(cfg.hosts[0].certificate_file,ROOT "/tmp/cert");
     }
     hb_sshcfg_free(&cfg);
+#ifdef _WIN32
+    CHECK_EQ_INT(hb_pty_spawn(&opts,&pty),HB_ERR_UNSUPPORTED);
+#else
     CHECK_EQ_INT(hb_pty_spawn(&opts,&pty),HB_OK);
+#endif
     if (pty) hb_pty_free(pty);
     CHECK_EQ_INT(hb_platform_credential_get("vault","test",&value),HB_ERR_IO); CHECK(!value);
     CHECK_EQ_INT(hb_platform_credential_get("vault","test",&value),HB_ERR_CANCELLED); CHECK(!value);
@@ -106,9 +141,9 @@ int main(void)
     h.home_dir=NULL;
     hb_platform_unregister_v1();
     CHECK_EQ_INT(hb_platform_register_v1(&h),HB_OK);
-    opts.shell="/bin/sh";
+    opts.shell=ROOT "/bin/sh";
     CHECK_EQ_INT(hb_pty_spawn(&opts,&pty),HB_ERR_UNSUPPORTED);
-    h.home_dir="/tmp";
+    h.home_dir=ROOT "/tmp";
     hb_platform_unregister_v1();
     CHECK_EQ_INT(hb_platform_register_v1(&h),HB_OK);
     CHECK_EQ_INT(hb_platform_credential_set("vault","test","fixture"),HB_ERR_IO);
