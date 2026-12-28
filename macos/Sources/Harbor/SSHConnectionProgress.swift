@@ -18,15 +18,15 @@ final class SSHConnectionProgress: NSView {
         if #available(macOS 14, *) { clipsToBounds = false }
         layer?.masksToBounds = false
         let track = NSView(); track.wantsLayer = true; track.layer?.cornerRadius = 1.5
-        track.layer?.backgroundColor = Theme.RGBA(0xd5dbe3).color.cgColor
+        track.layer?.hbBg = "trackBg"
         fill.wantsLayer = true; fill.layer?.hbBg = "blue"; track.addSubview(fill)
         addSubview(track); bars = [track]
-        for (index, glyph) in ["refresh","terminal"].enumerated() {
+        for index in 0..<2 {
             let node = NSView(); node.wantsLayer = true; node.layer?.cornerRadius = 17
             node.setAccessibilityIdentifier(index == 0 ? "conn-node-start" : "conn-node-end")
             node.setAccessibilityElement(true); node.setAccessibilityRole(.image)
             node.setAccessibilityLabel(index == 0 ? L("正在建立连接") : L("SSH 终端"))
-            let image: NSView = index == 0 ? ConnectionSpinnerView() : NSImageView(image: hbIcon(glyph,size:17,tint:Theme.RGBA(0x687486).color))
+            let image: NSView = index == 0 ? ConnectionSpinnerView() : NSImageView()
             node.addSubview(image); addSubview(node); nodes.append(node)
         }
         refresh()
@@ -41,16 +41,21 @@ final class SSHConnectionProgress: NSView {
         if let image = nodes[1].subviews.first as? NSImageView {
             image.layer?.removeAnimation(forKey:"harbor-node-glyph")
             image.wantsLayer = true
-            image.image = hbIcon("terminal",size:17,tint:complete ? .white : Theme.RGBA(0x687486).color)
+            image.image = hbIcon("terminal",size:17,tint:complete ? .white : Theme.dyn("text2"))
             if complete,window?.isVisible == true,!ViewEntrance.reduceMotion {
                 let fade = CATransition(); fade.type = .fade; fade.duration = 0.18
                 fade.timingFunction = CAMediaTimingFunction(controlPoints:0.25,0.1,0.25,1)
                 ViewEntrance.add(fade,to:image.layer!,key:"harbor-node-glyph")
             }
         }
-        nodes[0].layer?.hbBgResolver = { [weak self] in (self?.failed == true ? Theme.red : Theme.blue).color.cgColor }
-        nodes[1].layer?.hbBgResolver = { [weak self] in (self?.current == 4 && self?.failed == false ? Theme.blue : Theme.RGBA(0xd5dbe3)).color.cgColor }
-        nodes[0].layer?.shadowColor = Theme.blue.color.cgColor
+        nodes[0].layer?.hbBgResolver = { [weak self] in
+            self?.nodes[0].layer?.shadowColor = Theme.blue.color.cgColor
+            return (self?.failed == true ? Theme.red : Theme.blue).color.cgColor
+        }
+        nodes[1].layer?.hbBgResolver = { [weak self] in
+            self?.nodes[1].subviews.first?.needsDisplay = true
+            return Theme.c(complete ? "blue" : "trackBg").color.cgColor
+        }
         nodes[0].layer?.shadowOpacity = 0.1; nodes[0].layer?.shadowRadius = 0; nodes[0].layer?.shadowOffset = .zero
         nodes[0].setAccessibilityValue(failed ? L("连接失败") : current.map { Self.titles[$0] } ?? L("等待"))
         nodes[1].setAccessibilityValue(complete ? L("已完成") : L("等待"))
