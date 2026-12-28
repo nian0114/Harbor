@@ -1001,6 +1001,7 @@ scrollbar > range > trough {
     min-width: 9px; min-height: 9px; padding: 0;
 }
 scrollbar > range > trough > slider {
+    margin: 0; /* Reset Adwaita overlay margins for our narrower thumb. */
     min-width: 9px; min-height: 9px; border-radius: 5px;
     border: 2px solid transparent; background-clip: content-box;
     background-color: @hb_scroll_thumb;
