@@ -11158,3 +11158,7 @@ msgstr "Submitted, but assignment update failed. Check the terminal."
 #, c-format
 msgid "关闭“%s”将结束该标签页中的会话。"
 msgstr "Closing “%s” will end the sessions in this tab."
+
+# --- ui-mac/b-markdown ---
+msgid "任务未完成"
+msgstr "Task incomplete"

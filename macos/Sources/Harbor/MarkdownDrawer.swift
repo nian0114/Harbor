@@ -112,6 +112,54 @@ final class MarkdownDrawer: NSView {
         field.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
         return field
     }
+    private func quote(_ value: String) -> NSView {
+        let box = NSView()
+        box.setAccessibilityIdentifier("markdown-quote")
+        box.wantsLayer = true
+        box.layer?.hbBg = "accent-soft"
+        box.layer?.cornerRadius = 8
+        box.layer?.maskedCorners = [.layerMaxXMinYCorner, .layerMaxXMaxYCorner]
+        let stripe = NSView()
+        stripe.wantsLayer = true
+        stripe.layer?.hbBg = "blue"
+        let label = text(value,size:12.5,token:"text2")
+        for view in [stripe,label] { view.translatesAutoresizingMaskIntoConstraints = false; box.addSubview(view) }
+        NSLayoutConstraint.activate([
+            stripe.widthAnchor.constraint(equalToConstant:3), stripe.leadingAnchor.constraint(equalTo:box.leadingAnchor),
+            stripe.topAnchor.constraint(equalTo:box.topAnchor), stripe.bottomAnchor.constraint(equalTo:box.bottomAnchor),
+            label.leadingAnchor.constraint(equalTo:stripe.trailingAnchor,constant:12),
+            label.trailingAnchor.constraint(equalTo:box.trailingAnchor,constant:-12),
+            label.topAnchor.constraint(equalTo:box.topAnchor,constant:8),
+            label.bottomAnchor.constraint(equalTo:box.bottomAnchor,constant:-8)])
+        return box
+    }
+
+    private func task(_ value: String, checked: Bool) -> NSView {
+        let box = NSImageView()
+        box.setAccessibilityIdentifier("markdown-task")
+        box.setAccessibilityElement(true)
+        box.setAccessibilityLabel(checked ? L("任务已完成") : L("任务未完成"))
+        box.wantsLayer = true
+        box.layer?.cornerRadius = 4
+        box.layer?.borderWidth = 1.5
+        box.layer?.hbBorder = checked ? "green" : "line-strong"
+        if checked {
+            box.layer?.hbBg = "green"
+            box.image = hbIcon("check",size:12,tint:.white,strokeWidth:3)
+        }
+        let row = NSView()
+        let label = text(value)
+        for view in [box,label] { view.translatesAutoresizingMaskIntoConstraints = false; row.addSubview(view) }
+        NSLayoutConstraint.activate([
+            box.widthAnchor.constraint(equalToConstant:14), box.heightAnchor.constraint(equalToConstant:14),
+            box.leadingAnchor.constraint(equalTo:row.leadingAnchor,constant:2),
+            box.centerYAnchor.constraint(equalTo:label.firstBaselineAnchor,constant:-5),
+            label.leadingAnchor.constraint(equalTo:box.trailingAnchor,constant:7),
+            label.trailingAnchor.constraint(equalTo:row.trailingAnchor),
+            label.topAnchor.constraint(equalTo:row.topAnchor), label.bottomAnchor.constraint(equalTo:row.bottomAnchor)])
+        return row
+    }
+
     private func append(_ view:NSView) {
         body.addArrangedSubview(view); view.translatesAutoresizingMaskIntoConstraints = false
         view.widthAnchor.constraint(equalTo:body.widthAnchor,constant:-40).isActive = true
@@ -135,7 +183,8 @@ final class MarkdownDrawer: NSView {
                     append(rule)
                 }
             case let .paragraph(value): append(text(value))
-            case let .quote(value): append(text("▎ "+value,token:"text2"))
+            case let .quote(value): append(quote(value))
+            case let .task(checked,value): append(task(value,checked:checked))
             case let .list(value): append(text(value))
             case .rule:
                 let line = NSBox(); line.boxType = .separator; append(line)

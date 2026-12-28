@@ -6,6 +6,7 @@ public struct MarkdownDocument: Equatable {
     public static let maximumBytes = 256*1024
     public enum Block: Equatable {
         case heading(Int,String), paragraph(String), quote(String), list(String)
+        case task(checked: Bool, text: String)
         case code(language:String,source:String), table([[String]]), rule
     }
     public let source: String
@@ -14,7 +15,7 @@ public struct MarkdownDocument: Equatable {
         guard source.utf8.count <= Self.maximumBytes,!source.contains("\0") else { return nil }
         self.source = source
         var result:[Block] = [],paragraph:[String] = []
-        let lines = source.components(separatedBy:"\n"); var i = 0
+        let lines = source.replacingOccurrences(of:"\r\n",with:"\n").components(separatedBy:"\n"); var i = 0
         func flush() { if !paragraph.isEmpty { result.append(.paragraph(paragraph.joined(separator:"\n"))); paragraph = [] } }
         func cells(_ line:String) -> [String] {
             var text = line.trimmingCharacters(in:.whitespaces)
@@ -28,7 +29,10 @@ public struct MarkdownDocument: Equatable {
                 var code:[String] = []; i += 1
                 while i < lines.count,!lines[i].trimmingCharacters(in:.whitespaces).hasPrefix(fence) { code.append(lines[i]); i += 1 }
                 result.append(.code(language:language,source:code.joined(separator:"\n")))
-            } else if line.contains("|"),i+1 < lines.count {
+                i += 1
+                continue
+            }
+            if line.contains("|"),i+1 < lines.count {
                 let separator = cells(lines[i+1])
                 if separator.count >= 2,separator.allSatisfy({ $0.replacingOccurrences(of:":",with:"").count >= 3 && $0.allSatisfy { $0 == "-" || $0 == ":" } }) {
                     flush(); var rows = [cells(line)]; i += 2
@@ -36,13 +40,28 @@ public struct MarkdownDocument: Equatable {
                         rows.append(cells(lines[i])); i += 1
                     }
                     result.append(.table(rows)); continue
-                } else { paragraph.append(line) }
-            } else if trim.isEmpty { flush() }
+                }
+            }
+            if trim.isEmpty { flush() }
             else if ["---","***","___"].contains(trim) { flush(); result.append(.rule) }
             else if trim.hasPrefix("#"),let space = trim.firstIndex(of:" "),(1...6).contains(trim.distance(from:trim.startIndex,to:space)),trim[..<space].allSatisfy({ $0 == "#" }) {
                 flush(); result.append(.heading(trim.distance(from:trim.startIndex,to:space),String(trim[trim.index(after:space)...])))
-            } else if trim.hasPrefix("> ") { flush(); result.append(.quote(String(trim.dropFirst(2)))) }
-            else if trim.range(of:#"^(?:[-*+] |[0-9]+[.)] )"#,options:.regularExpression) != nil {
+            } else if trim.hasPrefix(">") {
+                flush()
+                var quote: [String] = []
+                while i < lines.count {
+                    let next = lines[i].drop(while: { $0.isWhitespace })
+                    guard next.first == ">" else { break }
+                    quote.append(String(next.dropFirst(next.hasPrefix("> ") ? 2 : 1)))
+                    i += 1
+                }
+                result.append(.quote(quote.joined(separator:"\n")))
+                continue
+            } else if let marker = trim.range(of:#"^[-*+]\s+\[[ xX]\]\s+"#,options:.regularExpression) {
+                flush()
+                let checked = trim[marker].contains("x") || trim[marker].contains("X")
+                result.append(.task(checked:checked,text:String(trim[marker.upperBound...])))
+            } else if trim.range(of:#"^(?:[-*+] |[0-9]+[.)] )"#,options:.regularExpression) != nil {
                 flush(); result.append(.list(line))
             } else { paragraph.append(line) }
             i += 1
@@ -55,7 +74,7 @@ public struct MarkdownDocument: Equatable {
         for block in document.blocks {
             switch block {
             case .heading: headings += 1
-            case .list: lists += 1
+            case .list, .task: lists += 1
             case .code: fences += 1
             case .quote: quotes += 1
             case .table: tables += 1
