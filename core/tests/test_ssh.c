@@ -1059,6 +1059,58 @@ static void test_password_retry(void)
     waitpid(pw, NULL, 0);
 }
 
+/* `auth=ask` maps to AUTO with no loaded password: real sshd must request an
+ * interactive password, and cancellation must terminate without auth retry. */
+static void test_ask_auth_prompts_without_saved_secret(void)
+{
+    pid_t pw = fixture_spawn_pw();
+    hb_ssh_opts o;
+    hb_session *s;
+    drv d;
+    const char *old_home = getenv("HOME");
+    char *saved_home = old_home ? strdup(old_home) : NULL;
+    char *isolated_home = NULL;
+    if (pw < 0) return;
+    isolated_home = strdup("/tmp/harbor-ask-home-XXXXXX");
+    if (isolated_home && !mkdtemp(isolated_home)) {
+        free(isolated_home);
+        isolated_home = NULL;
+    }
+    CHECK(isolated_home != NULL);
+    if (!isolated_home || (old_home && !saved_home) || setenv("HOME", isolated_home, 1)) {
+        CHECK(0);
+        goto done;
+    }
+    o = pw_opts();
+    o.target.auth = HB_SSH_AUTH_AUTO;
+    o.target.password = NULL;
+    o.target.passphrase = NULL;
+    drv_init(&d);
+    d.hk_reply = 1;
+    d.prompt_replies[0] = NULL;
+    d.n_prompts_set = 1;
+    s = hb_session_new_ssh(&o, 24, 80, 200);
+    CHECK(s != NULL);
+    if (s) {
+        CHECK(drv_run(s, &d, 30000));
+        CHECK_EQ_INT(d.prompt_n, 1);
+        CHECK_EQ_INT(d.prompt_codes[0], 0);
+        CHECK_EQ_INT(d.connected, 0);
+        CHECK_EQ_INT(d.err_code, HB_SSH_ERR_CANCELLED);
+        hb_session_free(s);
+    }
+    if (saved_home) setenv("HOME", saved_home, 1);
+    else unsetenv("HOME");
+done:
+    free(saved_home);
+    if (isolated_home) {
+        rmdir(isolated_home);
+        free(isolated_home);
+    }
+    kill(pw, SIGTERM);
+    waitpid(pw, NULL, 0);
+}
+
 /* Inline method choice must remain available on a key-only server, while
  * callers which did not opt in retain immediate unsupported-method failure. */
 static void test_inline_identity_choice(void)
@@ -1952,6 +2004,7 @@ int main(int argc, char **argv)
     test_pem_enc_auth();
     test_auth_failed();
     test_password_retry();
+    test_ask_auth_prompts_without_saved_secret();
     test_inline_identity_choice();
     test_password_cancel();
     test_password_kbi_fallback();
