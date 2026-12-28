@@ -90,15 +90,16 @@ char *hb_ssh_randomart(const char *keytype_label,
             if (x > RA_X - 1) x = RA_X - 1;
             if (y < 0) y = 0;
             if (y > RA_Y - 1) y = RA_Y - 1;
-            if (field[x][y] < alen - 2)
+            /* S/E are separate markers, not entries in aug. */
+            if (field[x][y] < alen - 1)
                 field[x][y]++;
             input >>= 2;
         }
     }
-    field[RA_X / 2][RA_Y / 2] = (unsigned char)(alen - 1);   /* S */
-    field[x][y] = (unsigned char)alen;                     /* E */
+    field[RA_X / 2][RA_Y / 2] = (unsigned char)alen;         /* S */
+    field[x][y] = (unsigned char)(alen + 1);                /* E */
 
-    snprintf(title, sizeof title, "[%s]", keytype_label ? keytype_label : "?");
+    snprintf(title, sizeof title, "[%.*s]", RA_X - 2, keytype_label ? keytype_label : "?");
     out = malloc((RA_X + 4) * (RA_Y + 2) + 8);
     if (!out)
         return NULL;
@@ -109,12 +110,12 @@ char *hb_ssh_randomart(const char *keytype_label,
         *p++ = '|';
         for (x = 0; x < RA_X; x++) {
             int v = field[x][y];
-            if (v == alen - 1)
+            if (v == alen)
                 *p++ = 'S';
-            else if (v == alen)
+            else if (v == alen + 1)
                 *p++ = 'E';
             else
-                *p++ = aug[v > alen ? alen : v];
+                *p++ = aug[v];
         }
         *p++ = '|';
         *p++ = '\n';

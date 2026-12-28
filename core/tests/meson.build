@@ -236,3 +236,7 @@ endif
 
 test('platform-abi', executable('test_platform', 'test_platform.c', dependencies: harbor_core_dep))
 test('client-policy', executable('test_client_policy', 'test_client_policy.c', dependencies: harbor_core_dep))
+
+test_ssh_randomart = executable('test_ssh_randomart', 'test_ssh_randomart.c',
+    include_directories: core_priv_inc, dependencies: harbor_core_dep)
+test('ssh-randomart', test_ssh_randomart, suite: 'core')
