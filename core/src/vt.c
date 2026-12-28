@@ -2651,8 +2651,13 @@ static uint32_t fold_cp(uint32_t cp, bool ci)
     return cp;
 }
 
+/* One word per display cell. Zero marks a wide continuation. Only cells
+ * with combining characters need a separate, immutable codepoint sequence. */
+#define SEARCH_CLUSTER UINT32_C(0x80000000)
+typedef struct { uint32_t chars[HB_VT_MAX_CHARS]; } search_cluster;
 struct hb_vt_search_snapshot {
     hb_vt_search_info info;
+    search_cluster *clusters;
     uint32_t cells[];
 };
 
@@ -2668,6 +2673,8 @@ hb_vt_search_snapshot *hb_vt_search_snapshot_new(hb_vt *v, hb_vt_search_info *in
     }
     snapshot = malloc(sizeof(*snapshot) + rows * (size_t)v->cols * sizeof(uint32_t));
     if (!snapshot) { unlock(v); return NULL; }
+    size_t count = 0, capacity = 0;
+    snapshot->clusters = NULL;
     snapshot->info = (hb_vt_search_info) {
         .generation = v->gen, .total_pushed = v->total_pushed,
         .first_row = -v->sb_len, .rows = (int)rows, .cols = v->cols,
@@ -2684,15 +2691,39 @@ hb_vt_search_snapshot *hb_vt_search_snapshot_new(hb_vt *v, hb_vt_search_info *in
             cells = line->cells; used = line->used;
         }
         uint32_t *destination = snapshot->cells + (size_t)(row + v->sb_len) * v->cols;
-        for (int col = 0; col < v->cols; col++)
-            destination[col] = col < used && cells[col].width > 0 ? cell_cp(&cells[col]) : ' ';
+        for (int col = 0; col < v->cols; col++) {
+            if (col >= used) destination[col] = ' ';
+            else if (!cells[col].width) destination[col] = 0;
+            else if (!cells[col].chars[1]) destination[col] = cell_cp(&cells[col]);
+            else {
+                if (count == capacity) {
+                    size_t next = capacity ? capacity * 2 : 16;
+                    if (next > SEARCH_CLUSTER || next > SIZE_MAX / sizeof(search_cluster))
+                        goto failed;
+                    search_cluster *grown = realloc(snapshot->clusters, next * sizeof *grown);
+                    if (!grown) goto failed;
+                    snapshot->clusters = grown;
+                    capacity = next;
+                }
+                memcpy(snapshot->clusters[count].chars, cells[col].chars, sizeof cells[col].chars);
+                destination[col] = SEARCH_CLUSTER | (uint32_t)count++;
+            }
+        }
     }
     if (info) *info = snapshot->info;
     unlock(v);
     return snapshot;
+failed:
+    unlock(v);
+    hb_vt_search_snapshot_free(snapshot);
+    return NULL;
 }
 
-void hb_vt_search_snapshot_free(hb_vt_search_snapshot *snapshot) { free(snapshot); }
+void hb_vt_search_snapshot_free(hb_vt_search_snapshot *snapshot)
+{
+    if (snapshot) free(snapshot->clusters);
+    free(snapshot);
+}
 
 size_t hb_vt_search_snapshot_find(const hb_vt_search_snapshot *snapshot, const char *needle, bool case_insensitive,
                     hb_vt_match **out)
@@ -2724,17 +2755,31 @@ size_t hb_vt_search_snapshot_find(const hb_vt_search_snapshot *snapshot, const c
 
     for (r = 0; r < snapshot->info.rows; r++) {
         int col = 0;
-        while (col <= snapshot->info.cols - (int)nlen) {
-            size_t k;
+        const uint32_t *row = snapshot->cells + (size_t)r * snapshot->info.cols;
+        while (col < snapshot->info.cols) {
+            size_t k = 0;
+            int end = col;
             bool match = true;
-            for (k = 0; k < nlen; k++) {
-                uint32_t cp = snapshot->cells[(size_t)r * snapshot->info.cols + col + k];
-                if (fold_cp(cp, case_insensitive) != npat[k]) {
-                    match = false;
-                    break;
+            while (k < nlen && end < snapshot->info.cols) {
+                uint32_t cell = row[end];
+                if (!cell) break;
+                const uint32_t *chars = &cell;
+                int limit = 1;
+                if (cell & SEARCH_CLUSTER) {
+                    chars = snapshot->clusters[cell & ~SEARCH_CLUSTER].chars;
+                    limit = HB_VT_MAX_CHARS;
                 }
+                for (int j = 0; j < limit && chars[j] && k < nlen; j++) {
+                    if (fold_cp(chars[j], case_insensitive) != npat[k++]) {
+                        match = false;
+                        break;
+                    }
+                }
+                if (!match) break;
+                end++;
+                if (end < snapshot->info.cols && !row[end]) end++;
             }
-            if (match) {
+            if (match && k == nlen) {
                 if (nres == cap) {
                     size_t ncap = cap ? cap * 2 : 16;
                     hb_vt_match *na = realloc(res, ncap * sizeof *na);
@@ -2748,9 +2793,9 @@ size_t hb_vt_search_snapshot_find(const hb_vt_search_snapshot *snapshot, const c
                 }
                 res[nres].row = r + snapshot->info.first_row;
                 res[nres].col = col;
-                res[nres].len = (int)nlen;
+                res[nres].len = end - col;
                 nres++;
-                col += (int)nlen;
+                col = end;
             } else {
                 col++;
             }
