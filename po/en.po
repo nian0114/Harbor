@@ -11192,3 +11192,7 @@ msgstr "Exit Seamless Mode"
 
 msgid "融合窗口模式 (RAIL)"
 msgstr "Seamless Mode (RAIL)"
+
+# --- ui-mac/b-markdown ---
+msgid "任务未完成"
+msgstr "Task incomplete"

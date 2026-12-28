@@ -14,7 +14,7 @@ final class TerminalMarkdownPreview {
     private var loading = false
     private var reader: MarkdownRemoteReader?
     private(set) var pill: NSView?
-    private var shortcutObserver: NSObjectProtocol?
+    private var pillObservers: [NSObjectProtocol] = []
     private(set) var drawer: MarkdownDrawer?
     private var monitor: Any?
     private weak var host: MainWindow?
@@ -103,43 +103,99 @@ final class TerminalMarkdownPreview {
     }
     private func showPill() {
         hidePill(); guard let leaf,let term = leaf.term,!term.isHiddenOrHasHiddenAncestor else { return }
-        let open = HBtn(L("预览 Markdown"),style:.ghost,sm:true,icon:"file")
-        open.contentFontOverride = .systemFont(ofSize:11.5,weight:.semibold)
-        open.iconSizeOverride = 13
-        let openHeight = max(14,ceil(open.measuredTextSize.height)) + 6
-        open.layer?.cornerRadius = openHeight/2
-        func updateHint(_ button:HBtn) {
+        let open = MarkdownPillButton(term:term,dismiss:false)
+        let openHeight = open.intrinsicContentSize.height
+        func updateHint(_ button:MarkdownPillButton) {
             let shortcut = ShortcutKit.shared.rows.first { $0.id == "markdown-preview" && !$0.key.isEmpty }
             button.toolTip = shortcut.map { $0.label + " · " + ShortcutTable.label(key:$0.key,mods:$0.mods) }
         }
         updateHint(open)
-        shortcutObserver = NotificationCenter.default.addObserver(forName:ShortcutKit.bindingsChanged,
+        let center = NotificationCenter.default
+        pillObservers.append(center.addObserver(forName:ShortcutKit.bindingsChanged,
             object:nil,queue:.main) { [weak open] _ in
             if let open { updateHint(open) }
-        }
+        })
         open.setAccessibilityIdentifier("markdown-preview-pill"); open.onTap = { [weak self] in self?.open() }
-        let dismiss = HBtn("",style:.ghost,sm:true,icon:"x")
-        dismiss.iconSizeOverride = 13
-        dismiss.layer?.cornerRadius = 10
+        let dismiss = MarkdownPillButton(term:term,dismiss:true)
         dismiss.setAccessibilityLabel(L("关闭 Markdown 预览提示"))
         dismiss.setAccessibilityIdentifier("markdown-pill-dismiss"); dismiss.onTap = { [weak self] in self?.hidePill() }
         let row = NSStackView(views:[open,dismiss]); row.spacing = 2; row.edgeInsets = .init(top:4,left:7,bottom:4,right:5)
         row.alignment = .centerY
+        let surface = NSView()
+        surface.wantsLayer = true
+        let radius = (openHeight+8)/2
+        surface.layer?.cornerRadius = radius
+        let cast = NSShadow()
+        cast.shadowColor = NSColor.black.withAlphaComponent(0.28)
+        cast.shadowOffset = NSSize(width:0,height:-8)
+        cast.shadowBlurRadius = 12 // CSS blur 24
+        surface.shadow = cast
+        let blur = NSVisualEffectView()
+        blur.material = .popover
+        blur.blendingMode = .withinWindow
+        blur.state = .active
+        for view in [blur,row] {
+            view.wantsLayer = true
+            view.layer?.cornerRadius = radius
+            view.layer?.masksToBounds = true
+            view.translatesAutoresizingMaskIntoConstraints = false
+            surface.addSubview(view)
+            NSLayoutConstraint.activate([
+                view.leadingAnchor.constraint(equalTo:surface.leadingAnchor),
+                view.trailingAnchor.constraint(equalTo:surface.trailingAnchor),
+                view.topAnchor.constraint(equalTo:surface.topAnchor),
+                view.bottomAnchor.constraint(equalTo:surface.bottomAnchor)])
+        }
+        row.layer?.borderWidth = 1
+        func border(_ term: TerminalView) -> CGColor {
+            ControlColorMotion.interpolate(term.theme.border.color,Theme.blue.color,fraction:0.42,space:.sRGB).cgColor
+        }
+        row.layer?.hbBorderResolver = { [weak term] in term.map(border) }
+        row.layer?.backgroundColor = term.theme.bar.withAlpha(0.9).color.cgColor
+        pillObservers.append(center.addObserver(forName:TerminalView.nTheme,object:term,queue:.main) {
+            [weak term,weak row,weak open,weak dismiss] _ in
+            guard let term else { return }
+            row?.layer?.backgroundColor = term.theme.bar.withAlpha(0.9).color.cgColor
+            row?.layer?.borderColor = border(term)
+            open?.needsDisplay = true; dismiss?.needsDisplay = true
+        })
+        surface.translatesAutoresizingMaskIntoConstraints = false
+        leaf.view.addSubview(surface)
+        let trailing = surface.trailingAnchor.constraint(equalTo:leaf.view.trailingAnchor)
+        let bottom = surface.bottomAnchor.constraint(equalTo:leaf.view.bottomAnchor).withPriority(999)
         NSLayoutConstraint.activate([
-            open.widthAnchor.constraint(equalToConstant:ceil(open.measuredTextSize.width)+13+6+12),
             open.heightAnchor.constraint(equalToConstant:openHeight),
-            dismiss.widthAnchor.constraint(equalToConstant:20),
-            dismiss.heightAnchor.constraint(equalToConstant:20)
-        ])
-        row.wantsLayer = true; row.layer?.hbBgResolver = { Theme.c("subtle").color.withAlphaComponent(0.94).cgColor }; row.layer?.cornerRadius = (openHeight+8)/2
-        row.layer?.borderWidth = 1; row.layer?.hbBorder = "line"
-        row.translatesAutoresizingMaskIntoConstraints = false; leaf.view.addSubview(row)
-        NSLayoutConstraint.activate([row.trailingAnchor.constraint(equalTo:leaf.view.trailingAnchor,constant:-12),row.bottomAnchor.constraint(equalTo:leaf.view.bottomAnchor,constant:(leaf as? SSHTab)?.fileDrop.progressPill == nil ? -12 : -90),row.widthAnchor.constraint(lessThanOrEqualTo:leaf.view.widthAnchor,constant:-20)])
-        pill = row
+            dismiss.widthAnchor.constraint(equalToConstant:20),dismiss.heightAnchor.constraint(equalToConstant:20),
+            surface.widthAnchor.constraint(lessThanOrEqualTo:leaf.view.widthAnchor,constant:-20).withPriority(999),
+            trailing,bottom])
+        // The leaf already ends above the status bar. Transfers can start or
+        // finish after an offer, and splitting a tab can reparent this leaf.
+        weak var avoided: NSView?
+        var clearance: NSLayoutConstraint?
+        let position = { [weak leaf,weak surface] in
+            guard let leaf,let surface else { return }
+            let pane = leaf.wsLeaf?.isWorkspace == true
+            let right: CGFloat = pane ? -10 : -16
+            let inset: CGFloat = pane ? -10 : Workspace.statusBarHeight-38
+            if trailing.constant != right { trailing.constant = right }
+            if bottom.constant != inset { bottom.constant = inset }
+            let progress = (leaf as? SSHTab)?.fileDrop.progressPill
+            guard progress !== avoided else { return }
+            clearance?.isActive = false
+            avoided = progress
+            clearance = progress.map { surface.bottomAnchor.constraint(lessThanOrEqualTo:$0.topAnchor,constant:-10) }
+            clearance?.isActive = true
+        }
+        position()
+        pillObservers.append(center.addObserver(forName:NSWindow.didUpdateNotification,object:leaf.view.window,
+                                               queue:.main) { _ in position() })
+        pill = surface
+        leaf.view.layoutSubtreeIfNeeded()
+        ViewEntrance.show(surface,duration:0.20,offset:6,scale:0.96,key:"markdown-pill-in")
     }
     func hidePill() {
-        if let shortcutObserver { NotificationCenter.default.removeObserver(shortcutObserver) }
-        shortcutObserver = nil
+        pillObservers.forEach(NotificationCenter.default.removeObserver)
+        pillObservers.removeAll()
         pill?.removeFromSuperview()
         pill = nil
     }
@@ -188,7 +244,16 @@ final class TerminalMarkdownPreview {
             }
             return event
         }
-        ViewEntrance.show(drawer,duration:0.22,offset:12)
+        guard !ViewEntrance.reduceMotion,window.isVisible,let layer = drawer.layer else { return }
+        let slide = CABasicAnimation(keyPath:"transform.translation.x")
+        slide.fromValue = 30; slide.toValue = 0
+        let fade = CABasicAnimation(keyPath:"opacity")
+        fade.fromValue = 0; fade.toValue = 1
+        let entrance = CAAnimationGroup()
+        entrance.animations = [slide,fade]
+        entrance.duration = 0.22
+        entrance.timingFunction = CAMediaTimingFunction(controlPoints:0.22,1,0.36,1)
+        ViewEntrance.add(entrance,to:layer,key:"markdown-drawer-in",owner:drawer)
     }
     private func cancelRead() {
         guard loading else { return }
@@ -213,4 +278,46 @@ final class TerminalMarkdownPreview {
 
 private extension NSLayoutConstraint {
     func withPriority(_ value:Float) -> NSLayoutConstraint { priority = .init(rawValue:value); return self }
+}
+
+private final class MarkdownPillButton: FocusVisibleButton {
+    private weak var term: TerminalView?
+    private let dismiss: Bool
+    private var hovered = false
+    init(term: TerminalView,dismiss: Bool) {
+        self.term = term; self.dismiss = dismiss
+        super.init(frame:.zero)
+        isBordered = false
+        focusRingType = .exterior
+        title = dismiss ? "" : L("预览 Markdown")
+        font = .systemFont(ofSize:11.5,weight:.semibold)
+        wantsLayer = true
+        layer?.cornerRadius = intrinsicContentSize.height/2
+        addTrackingArea(NSTrackingArea(rect:.zero,options:[.mouseEnteredAndExited,.activeInKeyWindow,.inVisibleRect],
+                                       owner:self,userInfo:nil))
+    }
+    required init?(coder:NSCoder) { nil }
+    override var intrinsicContentSize: NSSize {
+        if dismiss { return NSSize(width:20,height:20) }
+        let text = (title as NSString).size(withAttributes:[.font:font!])
+        return NSSize(width:ceil(text.width)+31,height:max(14,ceil(text.height))+6)
+    }
+    override func mouseEntered(with event:NSEvent) { hovered = true; needsDisplay = true }
+    override func mouseExited(with event:NSEvent) { hovered = false; needsDisplay = true }
+    override func draw(_ dirtyRect:NSRect) {
+        guard let theme = term?.theme else { return }
+        if hovered {
+            (dismiss ? theme.border.withAlpha(0.75) : Theme.blue.withAlpha(0.18)).color.setFill()
+            NSBezierPath(roundedRect:bounds,xRadius:bounds.height/2,yRadius:bounds.height/2).fill()
+        }
+        let bright = theme.ansi[15].color
+        let icon = hbIcon(dismiss ? "x" : "file",size:13,
+                          tint:dismiss ? (hovered ? bright : theme.muted.color) : theme.ansi[6].color)
+        icon.draw(in:NSRect(x:dismiss ? bounds.midX-6.5 : 6,y:bounds.midY-6.5,width:13,height:13))
+        if !dismiss {
+            let attributes: [NSAttributedString.Key:Any] = [.font:font!, .foregroundColor:bright]
+            let height = (title as NSString).size(withAttributes:attributes).height
+            (title as NSString).draw(at:NSPoint(x:25,y:bounds.midY-height/2),withAttributes:attributes)
+        }
+    }
 }
