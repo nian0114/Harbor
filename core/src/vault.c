@@ -1,4 +1,5 @@
 #include "harbor/vault.h"
+#include "harbor/keys.h"
 
 #include "obj_priv.h"
 #include "vault_priv.h"
@@ -1385,7 +1386,38 @@ hb_err hb_vault_update_credential(hb_vault *v, const char *id, const char *name,
     return e;
 }
 
-hb_err hb_vault_update_key_metadata(hb_vault *v, const char *id, const char *name, int confirm)
+hb_err hb_vault_update_snippet(hb_vault *v, const char *id, const char *title,
+                               const char *body, const char *scope, bool run)
+{
+    hb_obj *snippet = NULL;
+    hb_err e;
+    bool changed = false;
+    uint64_t counter;
+    if (!v || !id || !*id || !title || !body || !scope)
+        return HB_ERR_INVALID;
+    if ((e = txn_begin(v)) != HB_OK) return e;
+    counter = v->counter;
+    e = load_obj(v, id, &snippet);
+    if (e == HB_OK && snippet->tombstone) e = HB_ERR_NOT_FOUND;
+    if (e == HB_OK && strcmp(snippet->type, "snippet")) e = HB_ERR_INVALID;
+    if (e == HB_OK) {
+        hb_obj_set_str(snippet, "title", title);
+        hb_obj_set_str(snippet, "body", body);
+        hb_obj_set_str(snippet, "scope", scope);
+        hb_obj_set_bool(snippet, "run", run);
+        e = put_locked(v, snippet, &changed);
+        if (e == HB_OK) e = txn_commit(v);
+    }
+    if (e != HB_OK) {
+        txn_rollback(v);
+        v->counter = counter;
+    } else if (changed) notify(v, "snippet", id);
+    hb_obj_free(snippet);
+    return e;
+}
+
+hb_err hb_vault_update_key_details(hb_vault *v, const char *id, const char *name,
+                                    const char *comment, int confirm)
 {
     hb_err e;
     hb_obj *key = NULL;
@@ -1400,6 +1432,7 @@ hb_err hb_vault_update_key_metadata(hb_vault *v, const char *id, const char *nam
     if (e == HB_OK && strcmp(key->type, "key")) e = HB_ERR_INVALID;
     if (e == HB_OK) {
         hb_obj_set_str(key, "name", name);
+        if (comment) hb_obj_set_str(key, "comment", comment);
         if (confirm >= 0) hb_obj_set_bool(key, "confirm", confirm != 0);
         e = put_locked(v, key, &changed);
         if (e == HB_OK) e = txn_commit(v);
@@ -1408,6 +1441,42 @@ hb_err hb_vault_update_key_metadata(hb_vault *v, const char *id, const char *nam
         txn_rollback(v);
         v->counter = counter;
     } else if (changed) { notify(v, "key", id); }
+    hb_obj_free(key);
+    return e;
+}
+
+hb_err hb_vault_update_key_metadata(hb_vault *v, const char *id, const char *name, int confirm)
+{
+    return hb_vault_update_key_details(v, id, name, NULL, confirm);
+}
+
+hb_err hb_vault_attach_key_certificate(hb_vault *v, const char *id, const char *line)
+{
+    hb_obj *key = NULL;
+    hb_key_certificate cert = {0};
+    hb_err e;
+    bool changed = false;
+    uint64_t counter;
+    if (!v || !id || !*id || !line || !*line || strlen(line) > 131072)
+        return HB_ERR_INVALID;
+    if ((e = txn_begin(v)) != HB_OK) return e;
+    counter = v->counter;
+    e = load_obj(v, id, &key);
+    if (e == HB_OK && key->tombstone) e = HB_ERR_NOT_FOUND;
+    if (e == HB_OK && strcmp(key->type, "key")) e = HB_ERR_INVALID;
+    if (e == HB_OK)
+        e = hb_key_certificate_inspect(line, hb_obj_get_str(key, "public"),
+                                       (uint64_t)time(NULL), &cert);
+    if (e == HB_OK) {
+        hb_obj_set_str(key, "certificate", cert.public_line);
+        e = put_locked(v, key, &changed);
+        if (e == HB_OK) e = txn_commit(v);
+    }
+    if (e != HB_OK) {
+        txn_rollback(v);
+        v->counter = counter;
+    } else if (changed) notify(v, "key", id);
+    hb_key_certificate_clear(&cert);
     hb_obj_free(key);
     return e;
 }

@@ -34,6 +34,13 @@ bool        hb_obj_get_bool(const hb_obj *o, const char *key, bool def);
 /* 返回元素数；*out 为 malloc 的指针数组（元素为借用指针），调用方 free() 数组本身。 */
 size_t      hb_obj_get_strv(const hb_obj *o, const char *key, const char ***out);
 
+/* Strict bounded string-list read. Missing field is an empty list; wrong
+ * type, non-string elements or exceeding limit returns INVALID. Allocation
+ * failure returns NOMEM. On failure outputs are NULL/0; elements are borrowed.
+ * Unlike get_strv, this never silently drops malformed entries. */
+hb_err hb_obj_get_strv_checked(const hb_obj *o, const char *key, size_t limit,
+                                const char ***out, size_t *count);
+
 /* val == NULL 表示删除该字段。键以 '_' 开头会被拒绝（保留前缀）。 */
 void hb_obj_set_str(hb_obj *o, const char *key, const char *val);
 void hb_obj_set_int(hb_obj *o, const char *key, int64_t val);
@@ -67,6 +74,11 @@ hb_err hb_vault_wipe(hb_vault *v);
 const char *hb_vault_device_id(const hb_vault *v);
 
 hb_err hb_vault_put(hb_vault *v, hb_obj *o);
+/* Update only editable snippet fields on the current live object, atomically.
+ * Missing/deleted or wrong-type IDs fail without creating or restoring a row.
+ * Other metadata is preserved; failed writes roll back without notifications. */
+hb_err hb_vault_update_snippet(hb_vault *v, const char *id, const char *title,
+                               const char *body, const char *scope, bool run);
 /* 返回 tombstoned 对象时需检查 hb_obj_tombstone。未找到返回 HB_ERR_NOT_FOUND。 */
 hb_err hb_vault_get(hb_vault *v, const char *id, hb_obj **out);
 /* 非 tombstone，按 int 字段 "order" 升序、再按 "name"/"title" NOCASE 排序。 */
@@ -110,6 +122,17 @@ hb_err hb_vault_update_credential(hb_vault *v, const char *id, const char *name,
  * Unrelated fields and encrypted secrets are retained. Failure rolls back;
  * a changed successful commit emits one key notification, a no-op emits none. */
 hb_err hb_vault_update_key_metadata(hb_vault *v, const char *id, const char *name, int confirm);
+
+/* Same live-record transaction as update_key_metadata, with an optional
+ * comment: NULL preserves the current value, empty string clears its text.
+ * All other metadata (including certificates) and secrets are preserved. */
+hb_err hb_vault_update_key_details(hb_vault *v, const char *id, const char *name,
+                                    const char *comment, int confirm);
+
+/* Validate and attach a user certificate to the current live key atomically.
+ * Rechecks signature, current validity and matching public key on commit.
+ * Missing/tombstoned keys fail, other fields/secrets are preserved. */
+hb_err hb_vault_attach_key_certificate(hb_vault *v, const char *id, const char *line);
 
 /* 变更通知：commit 后在调用线程同步回调。 */
 typedef void (*hb_vault_change_cb)(hb_vault *v, const char *type, const char *id, void *ud);

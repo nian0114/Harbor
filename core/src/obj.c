@@ -161,6 +161,30 @@ size_t hb_obj_get_strv(const hb_obj *o, const char *key, const char ***out)
     return i;
 }
 
+hb_err hb_obj_get_strv_checked(const hb_obj *o, const char *key, size_t limit,
+                                const char ***out, size_t *count)
+{
+    if (out) *out = NULL;
+    if (count) *count = 0;
+    if (!out || !count || !o || !key) return HB_ERR_INVALID;
+    const cJSON *arr = get_item(o, key), *it;
+    if (!arr) return HB_OK;
+    if (!cJSON_IsArray(arr)) return HB_ERR_INVALID;
+    size_t n = 0;
+    cJSON_ArrayForEach(it, arr) {
+        if (!cJSON_IsString(it) || n == limit) return HB_ERR_INVALID;
+        ++n;
+    }
+    if (!n) return HB_OK;
+    if (n > SIZE_MAX / sizeof(const char *)) return HB_ERR_NOMEM;
+    const char **values = malloc(n * sizeof(*values));
+    if (!values) return HB_ERR_NOMEM;
+    size_t i = 0;
+    cJSON_ArrayForEach(it, arr) values[i++] = it->valuestring;
+    *out = values; *count = n;
+    return HB_OK;
+}
+
 static bool key_reserved(const char *key)
 {
     return !key || key[0] == '_';
