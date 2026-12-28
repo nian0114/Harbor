@@ -54,16 +54,31 @@ public struct BoardMessage: Codable, Equatable {
     public func visible(to member:UUID) -> Bool { member == sender || recipients.contains(member) }
 }
 
+/// Owner annotations are display-only. Mentions are part of the note, never
+/// delivery targets, Agent credentials, task instructions or workflow events.
+public struct BoardNote: Codable, Equatable {
+    public let id:UUID, createdAt:Date, text:String
+    fileprivate func validate() throws {
+        guard createdAt.timeIntervalSince1970.isFinite, BoardWorkAction.validReason(text) else {
+            throw CollaborationError.invalidMessage
+        }
+    }
+}
+
 public struct CollaborationBoardSnapshot: Codable, Equatable {
     public var schema = 1
     public var engine:CollaborationEngine,availability:[UUID:AgentAvailability] = [:],messages:[BoardMessage] = []
     public var automatic = false
     public var ownerActions:[BoardWorkAction]?
+    public fileprivate(set) var ownerNotes:[BoardNote]?
     public init(engine:CollaborationEngine) { self.engine=engine }
     public func validate() throws {
         guard schema == 1,messages.count <= 5000,Set(messages.map(\.id)).count == messages.count,
               Set(engine.runs.keys) == Set(engine.graph.works.map(\.id)),availability.count <= 256 else { throw CollaborationError.invalidGraph }
         try engine.graph.validate()
+        let notes=ownerNotes ?? []
+        guard notes.count<=2000,Set(notes.map(\.id)).count==notes.count else { throw CollaborationError.invalidMessage }
+        for note in notes { try note.validate() }
         let actions=ownerActions ?? []
         guard actions.count<=2000,Set(actions.map(\.id)).count==actions.count else { throw CollaborationError.invalidGraph }
         for action in actions { try action.validate() }
@@ -323,6 +338,15 @@ public final class CollaborationBoard {
                   let receipt=message.deliveries[member],receipt != .acknowledged else { return false }
         }
         return queue()
+    }
+
+    public func addOwnerNote(_ text:String,at now:Date=Date()) throws {
+        lock.lock(); defer { lock.unlock() }
+        let note=BoardNote(id:UUID(),createdAt:now,text:text.trimmingCharacters(in:.whitespacesAndNewlines))
+        try note.validate()
+        try commit { snapshot in
+            snapshot.ownerNotes=(snapshot.ownerNotes ?? [])+[note]
+        }
     }
 
     /// Native owner only; this is deliberately not a board RPC/Agent verb.

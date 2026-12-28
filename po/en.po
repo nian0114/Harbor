@@ -11196,3 +11196,42 @@ msgstr "Add a member to link an existing terminal or start a new one."
 
 msgid "查看原分屏"
 msgstr "Show original panes"
+
+msgid "协作板"
+msgstr "Board"
+
+msgid "停靠协作板"
+msgstr "Dock board"
+
+msgid "改为浮动协作板"
+msgstr "Float board"
+
+msgid "收起协作板"
+msgstr "Close board"
+
+msgid "发布到协作板"
+msgstr "Post to board"
+
+msgid "@ 提及"
+msgstr "@ Mention"
+
+msgid "撰写协作板消息"
+msgstr "Write a board message"
+
+msgid "仅记录，不发送到终端"
+msgstr "Board only, no terminal input"
+
+msgid "共享协作板 · %d 人"
+msgstr "Shared board · %d members"
+
+msgid "工作"
+msgstr "Work"
+
+msgid "我的留言"
+msgstr "My note"
+
+msgid "暂无动态，输入 @ 可提及成员。"
+msgstr "No activity yet. Type @ to mention a member."
+
+msgid "留言未保存，请检查长度和本地存储空间"
+msgstr "Note not saved. Check its length and available disk space."

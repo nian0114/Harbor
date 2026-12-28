@@ -540,6 +540,9 @@ final class Workspace: NSObject, NSSplitViewDelegate {
 
     let view = ViewportContentView()
     private let bodyHost = NSView()
+    private var bodyTrailing:NSLayoutConstraint!
+    private var boardWidth:NSLayoutConstraint?
+    private lazy var boardButton=WorkspaceStatusButton(L("协作板"),icon:"nodes",kind:.mini,target:self,action:#selector(toggleBoard))
     private var treeView: NSView?
     private let bar = NSView()
     private let barSep = NSView()
@@ -606,7 +609,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         isWorkspace = seed is WorkspacePickerTab || additionalSeeds.count > 0 || restoreWorkspaceMode
         super.init()
         buildChrome()
-        view.onViewportChange = { [weak self] in self?.applyAssistViewport() }
+        view.onViewportChange = { [weak self] in self?.applyAssistViewport(); self?.layoutBoard() }
         view.onVisibilityChange = { [weak self] in
             guard let self else { return }
             if self.metadataVisibility?() ?? (self.view.window != nil && !self.view.isHiddenOrHasHiddenAncestor) {
@@ -693,9 +696,10 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         [bodyHost,statusView,statusSep,leftStack,stSb].forEach { $0.translatesAutoresizingMaskIntoConstraints = false }
         view.addSubview(bodyHost); view.addSubview(statusView)
         statusView.addSubview(statusSep); statusView.addSubview(leftStack); statusView.addSubview(stSb)
+        bodyTrailing=bodyHost.trailingAnchor.constraint(equalTo:view.trailingAnchor)
         statusHeight = statusView.heightAnchor.constraint(equalToConstant: Self.statusBarHeight)
         NSLayoutConstraint.activate([
-            bodyHost.leadingAnchor.constraint(equalTo:view.leadingAnchor), bodyHost.trailingAnchor.constraint(equalTo:view.trailingAnchor),
+            bodyHost.leadingAnchor.constraint(equalTo:view.leadingAnchor), bodyTrailing,
             bodyHost.topAnchor.constraint(equalTo:view.topAnchor), bodyHost.bottomAnchor.constraint(equalTo:statusView.topAnchor),
             statusView.leadingAnchor.constraint(equalTo:view.leadingAnchor),statusView.trailingAnchor.constraint(equalTo:view.trailingAnchor),
             statusView.bottomAnchor.constraint(equalTo:view.bottomAnchor),statusHeight,
@@ -741,8 +745,34 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     func collaborationChanged() {
         restoreBtn.setAccessibilityIdentifier("workspace-restore-members")
         leftStack.addArrangedSubview(restoreBtn)
+        if let drawer=collaboration?.drawer {
+            boardButton.setAccessibilityIdentifier("workspace-board")
+            leftStack.addArrangedSubview(boardButton)
+            drawer.translatesAutoresizingMaskIntoConstraints=false; drawer.isHidden=true
+            view.addSubview(drawer,positioned:.above,relativeTo:bodyHost)
+            let width=drawer.widthAnchor.constraint(equalToConstant:0)
+            boardWidth=width
+            NSLayoutConstraint.activate([width,drawer.trailingAnchor.constraint(equalTo:view.trailingAnchor),
+                drawer.topAnchor.constraint(equalTo:bodyHost.topAnchor),drawer.bottomAnchor.constraint(equalTo:bodyHost.bottomAnchor)])
+            drawer.onLayoutChange={ [weak self] in self?.layoutBoard() }
+            drawer.onClose={ [weak self] in self?.toggleBoard() }
+        }
         // A single terminal keeps its Tab identity, with a header while collaborating.
         rebuild(); layoutNow()
+    }
+    private func layoutBoard() {
+        guard let drawer=collaboration?.drawer,let boardWidth else { return }
+        let width=drawer.pinned ? min(332,view.bounds.width*0.34) : min(380,view.bounds.width*0.42)
+        let inset=drawer.pinned && !drawer.isHidden ? -width : 0
+        if boardWidth.constant != width { boardWidth.constant=width }
+        if bodyTrailing.constant != inset { bodyTrailing.constant=inset }
+    }
+    @objc private func toggleBoard() {
+        guard let drawer=collaboration?.drawer else { return }
+        drawer.isHidden.toggle(); boardButton.isOn = !drawer.isHidden
+        layoutBoard(); layoutNow()
+        if drawer.isHidden { restoreTerminalFocus() }
+        else { drawer.refresh(); drawer.focusComposer() }
     }
     @objc private func minimizeMember(_ sender:NSButton) {
         guard collaboration != nil,let id=leafOfBtn(sender),let leaf=pages[id],
@@ -857,7 +887,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         presetStack.arrangedSubviews.compactMap { $0 as? WorkspaceStatusButton }.forEach { $0.applyTheme(t) }
         bcastBtn.applyTheme(t)
         collaborationBtn.applyTheme(t)
-        if collaboration != nil { restoreBtn.applyTheme(t) }
+        if collaboration != nil { restoreBtn.applyTheme(t); boardButton.applyTheme(t) }
         for b in [watchBtn, shareBtn, searchBtn, reconnBtn,
                   assistBtn, focusBtn] { b?.applyTheme(t) }
         for (id, h) in heads {

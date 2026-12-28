@@ -34,6 +34,7 @@ final class CollaborationWorkspace:NSObject {
     weak var owner:WsTab?
     let view:NSView
     let board:CollaborationBoard
+    lazy var drawer=CollaborationBoardDrawer(board:board)
     let canvas:CollaborationCanvas
     private var editors:[Graph.Scenario:CollaborationEditor]
     private let scenes=NSSegmentedControl(labels:Graph.Scenario.allCases.map(\.localizedTitle),trackingMode:.selectOne,target:nil,action:nil)
@@ -81,7 +82,7 @@ final class CollaborationWorkspace:NSObject {
         refresh()
     }
     deinit { runtimeTimer?.invalidate(); if let metadataObserver { NotificationCenter.default.removeObserver(metadataObserver) }; board.close() }
-    func close() { closed=true; pendingDelivery.removeAll(); runtimeTimer?.invalidate(); runtimeTimer=nil;  board.close(); view.removeFromSuperview() }
+    func close() { closed=true; pendingDelivery.removeAll(); runtimeTimer?.invalidate(); runtimeTimer=nil;  board.close(); drawer.removeFromSuperview(); view.removeFromSuperview() }
     func showDesign() { view.isHidden=false; view.layoutSubtreeIfNeeded(); canvas.fit(); canvas.updateReturnMotion(); view.window?.makeFirstResponder(canvas) }
     func showTerminal() {
         view.isHidden=true; canvas.updateReturnMotion()
@@ -863,6 +864,7 @@ final class CollaborationWorkspace:NSObject {
     }
     func synchronizeLocalRuntime() {
         guard !closed else { return }
+        if view.isHidden && !drawer.isHiddenOrHasHiddenAncestor { drawer.refresh() }
         for advance in Array(pendingDelivery.values) { advance() }
         var next:[UUID:AgentScreenState]=[:]
         let availability=board.snapshot.availability
