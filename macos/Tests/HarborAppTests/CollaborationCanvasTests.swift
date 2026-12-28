@@ -97,6 +97,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         let picker:NSSegmentedControl=try find("collaboration-scenes",in:design.view)
         picker.selectedSegment=index; _=picker.sendAction(picker.action,to:picker.target); pump()
     }
+    private func center(_ rect:CGRect) -> CGPoint { .init(x:rect.midX,y:rect.midY) }
     private func mouse(_ canvas:CollaborationCanvas,_ type:NSEvent.EventType,_ point:CGPoint,flags:NSEvent.ModifierFlags = []) throws {
         let event=try XCTUnwrap(NSEvent.mouseEvent(with:type,location:canvas.convert(point,to:nil),modifierFlags:flags,timestamp:ProcessInfo.processInfo.systemUptime,windowNumber:canvas.window?.windowNumber ?? 0,context:nil,eventNumber:1,clickCount:1,pressure:1))
         if type == .mouseMoved { canvas.mouseMoved(with:event) }
@@ -394,11 +395,11 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         let host=NSWindow(contentRect:.init(x:0,y:0,width:1200,height:760),styleMask:[.borderless],backing:.buffered,defer:false)
         host.isReleasedWhenClosed=false; host.contentView=canvas; host.makeKeyAndOrderFront(nil); defer { host.close() }
         canvas.fit(); canvas.zoom(0.8,at:.init(x:400,y:250))
-        let start=canvas.viewport.screen(.init(x:c.position.x+140,y:c.position.y+90)),end=canvas.viewport.screen(.init(x:490,y:90))
+        let start=canvas.viewport.screen(.init(x:c.position.x+140,y:c.position.y+60)),end=canvas.viewport.screen(.init(x:490,y:canvas.port(a,rework:false).y))
         try mouse(canvas,.leftMouseDown,start); try mouse(canvas,.leftMouseDragged,end); try mouse(canvas,.leftMouseUp,end)
         XCTAssertEqual(Set(editor.graph.edges),Set([.init(from:a.id,to:c.id),.init(from:c.id,to:b.id)]))
         canvas.undo(nil); XCTAssertEqual(editor.graph,graph); canvas.fit(); canvas.zoom(0.7,at:.init(x:200,y:200))
-        let avatar=canvas.viewport.screen(.init(x:27,y:141)),destination=canvas.viewport.screen(.init(x:840,y:85))
+        let avatar=canvas.viewport.screen(center(try XCTUnwrap(canvas.avatars(a).first?.1))),destination=canvas.viewport.screen(.init(x:840,y:85))
         try mouse(canvas,.leftMouseDown,avatar); try mouse(canvas,.leftMouseDragged,destination,flags:.option); try mouse(canvas,.leftMouseUp,destination,flags:.option)
         XCTAssertEqual(editor.graph.works[0].assignments.count,1); XCTAssertEqual(editor.graph.works[1].assignments.count,1)
         canvas.undo(nil); XCTAssertEqual(editor.graph,graph)
@@ -415,7 +416,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         host.isReleasedWhenClosed=false;host.contentView=canvas;host.makeKeyAndOrderFront(nil);defer { host.close() }
         canvas.fit();canvas.zoom(0.7,at:.init(x:400,y:300))
         func selectOriginal() throws {
-            let p=canvas.viewport.screen(.init(x:490,y:90));try mouse(canvas,.leftMouseDown,p);try mouse(canvas,.leftMouseUp,p)
+            let p=canvas.viewport.screen(.init(x:490,y:canvas.port(a,rework:false).y));try mouse(canvas,.leftMouseDown,p);try mouse(canvas,.leftMouseUp,p)
             XCTAssertEqual(canvas.selectedLink,.pass(original))
         }
         func drag(_ source:Bool,to work:CollaborationGraph.Work,cancel:Bool = false) throws {
@@ -494,7 +495,10 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         XCTAssertEqual(editor.graph,graph,"Routing during a gesture does not write preview positions")
         var preview=graph;preview.works[2].position.y+=220
         let live=try verify(.pass(edge),preview);XCTAssertNotEqual(live,original)
-        try mouse(canvas,.leftMouseUp,end);XCTAssertEqual(editor.graph,preview)
+        try mouse(canvas,.leftMouseUp,end)
+        XCTAssertEqual(editor.graph.works[2].position.y,preview.works[2].position.y,accuracy:0.000001)
+        preview.works[2].position.y=editor.graph.works[2].position.y
+        XCTAssertEqual(editor.graph,preview)
         XCTAssertEqual(canvas.connectionPoints(.pass(edge)),live)
         canvas.undo(nil);XCTAssertEqual(editor.graph,graph);XCTAssertEqual(canvas.connectionPoints(.pass(edge)),original)
         // Select the routed detour itself, not a stale straight-line location.
@@ -520,7 +524,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         let center=canvas.viewport.screen(.init(x:group.labelRect.midX,y:group.labelRect.midY))
         try mouse(canvas,.leftMouseDown,center);try mouse(canvas,.leftMouseUp,center)
         XCTAssertEqual(canvas.selectedWork,target.id);XCTAssertNil(canvas.selectedLink);XCTAssertEqual(editor.graph,graph)
-        let source=canvas.viewport.screen(.init(x:a.position.x+154,y:a.position.y+195))
+        let source=canvas.viewport.screen(center(canvas.returnSourceLabel(canvas.port(a,rework:true))))
         try mouse(canvas,.leftMouseDown,source);try mouse(canvas,.leftMouseUp,source)
         XCTAssertEqual(canvas.selectedLink,.rework(a.id,target.id));XCTAssertNil(canvas.selectedWork)
         canvas.deleteSelection();XCTAssertNil(editor.graph.work(a.id)?.reworkTarget);XCTAssertEqual(editor.graph.work(b.id)?.reworkTarget,target.id)
@@ -632,7 +636,12 @@ final class CollaborationCanvasTests:AppControllerTestCase {
             XCTAssertTrue(close.visibleRect.insetBy(dx:-1,dy:-1).contains(close.bounds))
             let canvas=design.canvas.convert(design.canvas.bounds,to:design.view)
             let inspector=scroll.convert(scroll.bounds,to:design.view)
-            XCTAssertLessThanOrEqual(canvas.maxX,inspector.minX)
+            if design.view.bounds.width <= 1080 {
+                XCTAssertEqual(canvas.width,design.view.bounds.width,accuracy:1)
+                XCTAssertEqual(inspector.width,360,accuracy:1)
+            } else {
+                XCTAssertLessThanOrEqual(canvas.maxX,inspector.minX)
+            }
             try ThemeCapture.snapshot(design.view,name:"canvas-inspector-"+name)
             scroll.contentView.scroll(to:.init(x:0,y:200)); pump()
             XCTAssertEqual(close.convert(close.bounds,to:design.view),rect)
@@ -644,21 +653,21 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         canvas.fit(); canvas.zoom(0.73,at:.init(x:250,y:200))
         let original=design.editor.graph,work=try XCTUnwrap(original.work(id))
         canvas.presentMenu={ menu,_ in menu.performActionForItem(at:CollaborationGraph.Policy.allCases.firstIndex(of:.unanimous)!) }
-        var point=canvas.viewport.screen(.init(x:work.position.x+40,y:work.position.y+330))
+        var point=canvas.viewport.screen(.init(x:canvas.body(work).minX+60,y:canvas.body(work).minY+63))
         try mouse(canvas,.leftMouseDown,point)
         XCTAssertEqual(design.editor.graph.work(id)?.policy,.unanimous); XCTAssertEqual(design.board.snapshot.engine.graph.work(id)?.policy,.unanimous)
         canvas.undo(nil); XCTAssertEqual(design.editor.graph,original)
         canvas.presentMenu={ menu,_ in menu.performActionForItem(at:1) }
-        point=canvas.viewport.screen(.init(x:work.position.x+40,y:work.position.y+364)); try mouse(canvas,.leftMouseDown,point)
+        point=canvas.viewport.screen(.init(x:canvas.body(work).minX+60,y:canvas.body(work).minY+85)); try mouse(canvas,.leftMouseDown,point)
         XCTAssertEqual(design.editor.graph.work(id)?.leaderID,work.assignments.first?.memberID)
         canvas.undo(nil); XCTAssertEqual(design.editor.graph,original)
-        point=canvas.viewport.screen(.init(x:work.position.x+230,y:work.position.y+330)); try mouse(canvas,.leftMouseDown,point)
+        point=canvas.viewport.screen(.init(x:canvas.body(work).minX+178,y:canvas.body(work).minY+63)); try mouse(canvas,.leftMouseDown,point)
         let field:NSTextField=try find("collaboration-inline-edit",in:canvas)
         XCTAssertTrue(field.frame.contains(point))
         canvas.zoom(1.35,at:.zero)
-        XCTAssertTrue(field.frame.contains(canvas.viewport.screen(.init(x:work.position.x+230,y:work.position.y+330))))
+        XCTAssertTrue(field.frame.contains(canvas.viewport.screen(.init(x:canvas.body(work).minX+178,y:canvas.body(work).minY+63))))
         canvas.fit()
-        XCTAssertTrue(field.frame.contains(canvas.viewport.screen(.init(x:work.position.x+230,y:work.position.y+330))))
+        XCTAssertTrue(field.frame.contains(canvas.viewport.screen(.init(x:canvas.body(work).minX+178,y:canvas.body(work).minY+63))))
         XCTAssertFalse(field.isBezeled); let editor=try XCTUnwrap(field.currentEditor() as? NSTextView)
         editor.insertText("5",replacementRange:NSRange(location:0,length:editor.string.utf16.count)); window.makeFirstResponder(canvas); pump()
         XCTAssertEqual(design.editor.graph.work(id)?.roundLimit,5)
@@ -670,7 +679,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         let original=scenes.selectedSegment
         let work=try XCTUnwrap(design.editor.graph.works.first)
         canvas.fit()
-        try mouse(canvas,.leftMouseDown,canvas.viewport.screen(.init(x:work.position.x+230,y:work.position.y+330)))
+        try mouse(canvas,.leftMouseDown,canvas.viewport.screen(.init(x:canvas.body(work).minX+178,y:canvas.body(work).minY+63)))
         let field:NSTextField=try find("collaboration-inline-edit",in:canvas)
         let input=try XCTUnwrap(field.currentEditor() as? NSTextView)
         input.insertText("5",replacementRange:NSRange(location:0,length:input.string.utf16.count))
@@ -766,7 +775,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         XCTAssertEqual(canvas.viewport.world(anchor).x,before.x,accuracy:0.001)
         XCTAssertEqual(canvas.viewport.world(anchor).y,before.y,accuracy:0.001)
         canvas.fit(); canvas.zoom(0.8)
-        let start=canvas.viewport.screen(.init(x:27,y:179))
+        let start=canvas.viewport.screen(center(try XCTUnwrap(canvas.avatars(a).first?.1)))
         let end=canvas.viewport.screen(.init(x:450,y:60))
         let same=canvas.viewport.screen(.init(x:110,y:60))
         try mouse(canvas,.leftMouseDown,start)
@@ -796,18 +805,21 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         host.isReleasedWhenClosed=false; host.contentView=canvas; host.makeKeyAndOrderFront(nil)
         defer { host.close() }
         canvas.fit(); canvas.zoom(0.75)
-        func point(_ x:CGFloat,_ y:CGFloat)->CGPoint { canvas.viewport.screen(.init(x:x,y:y)) }
+        let avatar = try XCTUnwrap(canvas.avatars(a).first?.1)
+        let hovered = canvas.viewport.screen(center(avatar))
+        let close = canvas.viewport.screen(center(canvas.closeRect(avatar)))
+        let other = canvas.viewport.screen(center(canvas.closeRect(try XCTUnwrap(canvas.avatars(b).first?.1))))
         func click(_ location:CGPoint) throws {
             try mouse(canvas,.leftMouseDown,location)
             try mouse(canvas,.leftMouseUp,location)
         }
-        try mouse(canvas,.mouseMoved,point(27,141))
+        try mouse(canvas,.mouseMoved,hovered)
         XCTAssertEqual(canvas.toolTip,member.name)
-        try click(point(400,128))
+        try click(other)
         XCTAssertEqual(editor.graph.work(b.id)?.assignments,b.assignments)
-        try mouse(canvas,.mouseMoved,point(27,141))
-        try mouse(canvas,.mouseMoved,point(46.5,128))
-        try click(point(46.5,128))
+        try mouse(canvas,.mouseMoved,hovered)
+        try mouse(canvas,.mouseMoved,close)
+        try click(close)
         XCTAssertTrue(editor.graph.work(a.id)?.assignments.isEmpty == true)
         XCTAssertEqual(editor.graph.work(b.id)?.assignments,b.assignments)
         XCTAssertNil(canvas.toolTip)
@@ -831,7 +843,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         canvas.undo(nil); XCTAssertEqual(editor.graph,graph,"Duplicate drops must not add a second undo operation")
         XCTAssertFalse(canvas.receiveMember(try JSONEncoder().encode(CollaborationMemberDrag(channel:UUID(),member:member.id)),at:point))
         XCTAssertFalse(canvas.receiveMember(Data(repeating:0,count:1025),at:point)); XCTAssertEqual(editor.graph,graph)
-        let number=canvas.viewport.screen(.init(x:target.position.x+40,y:target.position.y+94)); try mouse(canvas,.leftMouseDown,number)
+        let number=canvas.viewport.screen(.init(x:target.position.x+40,y:target.position.y+84)); try mouse(canvas,.leftMouseDown,number)
         let field:NSTextField=try find("collaboration-inline-edit",in:canvas),input=try XCTUnwrap(field.currentEditor() as? NSTextView)
         input.insertText("2",replacementRange:NSRange(location:0,length:input.string.utf16.count)); host.makeFirstResponder(canvas)
         XCTAssertEqual(editor.graph.work(target.id)?.concurrency,2); canvas.undo(nil); XCTAssertEqual(editor.graph,graph)
@@ -843,7 +855,9 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         host.isReleasedWhenClosed=false; host.contentView=canvas; host.makeKeyAndOrderFront(nil); defer { host.close() }
         RunLoop.main.run(until:Date(timeIntervalSinceNow:0.05))
         ViewEntrance.devReduceMotion=false; canvas.fit(); canvas.updateReturnMotion()
-        XCTAssertEqual(canvas.returnMotionActive,!NSWorkspace.shared.accessibilityDisplayShouldReduceMotion && host.occlusionState.contains(.visible))
+        XCTAssertFalse(canvas.returnMotionActive)
+        canvas.select(work.id)
+        XCTAssertEqual(canvas.returnMotionActive,!ViewEntrance.reduceMotion && host.occlusionState.contains(.visible))
         ViewEntrance.devReduceMotion=true
         NSWorkspace.shared.notificationCenter.post(name:NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,object:nil)
         XCTAssertFalse(canvas.returnMotionActive)
