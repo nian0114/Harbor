@@ -1,0 +1,1780 @@
+{
+  "schema_version": 2,
+  "name": "harbor-cross-platform-ui-orthogonal-v2",
+  "platform_config": "PLATFORM_CONFIG",
+  "prototype_fingerprint": {
+    "prototype/index.html": "02066a09ae43973f92e6df64d4084b38d871a0bc",
+    "prototype/styles.css": "4e0a847b7ae38c1fb25ec2638aeca4918071aa8b",
+    "prototype/app.js": "ef1f5f0dbb92272e733cb4534e693d5ed9ab10f7"
+  },
+  "core_scenes": [
+    {
+      "id": "UI-M01-01",
+      "module": "M01",
+      "title": "标签策略与固定项",
+      "page": "chrome",
+      "fixture": "three_sessions",
+      "baseline_ids": [
+        "SM-V7-017",
+        "SM-V7-021"
+      ],
+      "actions": [
+        {"op": "action", "name": "select", "target": "tabs.always"},
+        {"op": "action", "name": "select", "target": "tabs.auto"},
+        {"op": "action", "name": "select", "target": "tabs.never"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "labels.compact"},
+        {"op": "query_state", "after": 2, "expect": "overflow.auto"},
+        {"op": "query_state", "after": 3, "expect": "nonfixed_titles.visible"}
+      ]
+    },
+    {
+      "id": "UI-M01-02",
+      "module": "M01",
+      "title": "标签溢出",
+      "page": "chrome",
+      "fixture": "twelve_long_titles",
+      "baseline_ids": [
+        "SM-V7-017"
+      ],
+      "actions": [
+        {"op": "action", "name": "click", "target": "tabs.overflow"},
+        {"op": "action", "name": "choose", "target": "tabs.last"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "menu.active_checked"},
+        {"op": "query_state", "after": 2, "expect": "last.visible"}
+      ]
+    },
+    {
+      "id": "UI-M01-03",
+      "module": "M01",
+      "title": "标签改名、分类型右键与标题空白菜单",
+      "page": "chrome",
+      "fixture": "ssh_desktop_workspace_last_closed_local",
+      "baseline_ids": [
+        "SM-V7-018",
+        "SM-V7-019",
+        "SM-V7-020"
+      ],
+      "actions": [
+        {"op": "action", "name": "double_click", "target": "tab.ssh"},
+        {"op": "action", "name": "key", "target": "escape"},
+        {"op": "action", "name": "context", "target": "tab.ssh"},
+        {"op": "action", "name": "context", "target": "tab.workspace"},
+        {"op": "action", "name": "context", "target": "tab.rdp"},
+        {"op": "action", "name": "context", "target": "tab.vnc"},
+        {"op": "action", "name": "context", "target": "title.empty"},
+        {"op": "action", "name": "choose", "target": "new_tab"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "rename.focused"},
+        {"op": "query_state", "after": 2, "expect": "rename.closed"},
+        {"op": "query_state", "after": 3, "expect": "menu.rename"},
+        {"op": "query_state", "after": 4, "expect": "menu.close"},
+        {"op": "query_state", "after": 5, "expect": "menu.seamless"},
+        {"op": "query_state", "after": 6, "expect": "menu.no_seamless"},
+        {"op": "query_state", "after": 7, "expect": "menu.last_closed_and_new_tab"},
+        {"op": "query_state", "expect": "new_tab.visible", "after": 8}
+      ]
+    },
+    {
+      "id": "UI-M01-04",
+      "module": "M01",
+      "title": "导航与账号",
+      "page": "vault",
+      "fixture": "signed_in_two_devices",
+      "baseline_ids": [
+        "SM-V7-023"
+      ],
+      "actions": [
+        {"op": "action", "name": "hover", "target": "sidebar.hosts"},
+        {"op": "action", "name": "click", "target": "sidebar.keys"},
+        {"op": "action", "name": "hover", "target": "sidebar.account"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "icon.text"},
+        {"op": "query_state", "after": 2, "expect": "icon.blue"},
+        {"op": "query_state", "after": 3, "expect": "chip.hover"}
+      ],
+      "reduced_checks": {
+        "1": "hover.color_final"
+      }
+    },
+    {
+      "id": "UI-M02-01",
+      "module": "M02",
+      "title": "网格与详情",
+      "page": "hosts",
+      "fixture": "six_hosts_linux",
+      "baseline_ids": [
+        "SM-V7-001",
+        "SM-V7-114"
+      ],
+      "actions": [
+        {"op": "action", "name": "hover", "target": "card.linux"},
+        {"op": "action", "name": "click", "target": "card.linux"},
+        {"op": "action", "name": "key", "target": "escape"},
+        {"op": "action", "name": "context", "target": "card.first"},
+        {"op": "action", "name": "key", "target": "escape"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "avatar.complete"},
+        {"op": "query_state", "after": 2, "expect": "drawer.width_400"},
+        {"op": "query_state", "after": 3, "expect": "drawer.closed"},
+        {"op": "query_state", "after": 4, "expect": "outline.selected"},
+        {"op": "query_state", "after": 5, "expect": "outline.cleared"}
+      ]
+    },
+    {
+      "id": "UI-M02-02",
+      "module": "M02",
+      "title": "列表行与排序",
+      "page": "hosts",
+      "fixture": "mixed_groups",
+      "baseline_ids": [
+        "SM-V7-002"
+      ],
+      "actions": [
+        {"op": "action", "name": "click", "target": "hosts.list"},
+        {"op": "action", "name": "choose", "target": "sort.name"},
+        {"op": "action", "name": "choose", "target": "sort.protocol"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "rows.group_tags"},
+        {"op": "query_state", "after": 2, "expect": "first.alphabetical"},
+        {"op": "query_state", "after": 3, "expect": "rows.protocol_groups"}
+      ]
+    },
+    {
+      "id": "UI-M02-03",
+      "module": "M02",
+      "title": "搜索速连与键帽",
+      "page": "hosts",
+      "fixture": "six_hosts",
+      "baseline_ids": [
+        "SM-V7-001"
+      ],
+      "actions": [
+        {"op": "action", "name": "focus", "target": "hosts.search"},
+        {"op": "action", "name": "type", "target": "no_match"},
+        {"op": "action", "name": "type", "target": "ssh_address"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "keycap.same_surface"},
+        {"op": "query_state", "after": 2, "expect": "grid.empty"},
+        {"op": "query_state", "after": 3, "expect": "quick.ssh"}
+      ]
+    },
+    {
+      "id": "UI-M02-04",
+      "module": "M02",
+      "title": "拖组与排序",
+      "page": "hosts",
+      "fixture": "two_groups",
+      "baseline_ids": [
+        "SM-V7-001",
+        "SM-V7-002"
+      ],
+      "actions": [
+        {"op": "action", "name": "click", "target": "chip.all"},
+        {"op": "action", "name": "hold", "target": "card.first_250ms"},
+        {"op": "action", "name": "drag", "target": "card.first_to_last"},
+        {"op": "action", "name": "drag", "target": "card.first_to_group_b"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "grid.all"},
+        {"op": "query_state", "after": 2, "expect": "drag.ready"},
+        {"op": "query_state", "after": 3, "expect": "order.changed"},
+        {"op": "query_state", "after": 4, "expect": "group_b.incremented"}
+      ]
+    },
+    {
+      "id": "UI-M02-05",
+      "module": "M02",
+      "title": "多选与批量条",
+      "page": "hosts",
+      "fixture": "three_hosts",
+      "baseline_ids": [
+        "SM-V7-002",
+        "SM-V7-112"
+      ],
+      "actions": [
+        {"op": "action", "name": "multi_select", "target": "hosts.first_two"},
+        {"op": "action", "name": "context", "target": "selection"},
+        {"op": "action", "name": "choose", "target": "move_group"},
+        {"op": "action", "name": "key", "target": "escape"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "batch.count_2"},
+        {"op": "query_state", "after": 2, "expect": "menu.batch"},
+        {"op": "query_state", "after": 3, "expect": "dialog.group"},
+        {"op": "query_state", "after": 4, "expect": "selection.preserved"}
+      ],
+      "reduced_checks": {
+        "1": "batch.no_entrance"
+      }
+    },
+    {
+      "id": "UI-M03-01",
+      "module": "M03",
+      "title": "会话空态和卡片",
+      "page": "sessions",
+      "fixture": "empty_then_local",
+      "baseline_ids": [
+        "SM-V7-009"
+      ],
+      "actions": [
+        {"op": "action", "name": "observe", "target": "empty"},
+        {"op": "action", "name": "click", "target": "local"},
+        {"op": "action", "name": "navigate", "target": "sessions"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "empty.actions"},
+        {"op": "query_state", "after": 2, "expect": "session.running"},
+        {"op": "query_state", "after": 3, "expect": "card.local"}
+      ]
+    },
+    {
+      "id": "UI-M03-02",
+      "module": "M03",
+      "title": "密钥链表格和菜单",
+      "page": "keys",
+      "fixture": "biometric_on_off",
+      "baseline_ids": [
+        "SM-V7-003"
+      ],
+      "actions": [
+        {"op": "action", "name": "observe", "target": "rows"},
+        {"op": "action", "name": "click", "target": "keys.split"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "biometric.distinct"},
+        {"op": "query_state", "after": 2, "expect": "menu.import"}
+      ]
+    },
+    {
+      "id": "UI-M03-03",
+      "module": "M03",
+      "title": "三类转发和空搜索",
+      "page": "forwarding",
+      "fixture": "local_dynamic_remote",
+      "baseline_ids": [
+        "SM-V7-004"
+      ],
+      "actions": [
+        {"op": "action", "name": "observe", "target": "headers"},
+        {"op": "action", "name": "type", "target": "nonexistent"},
+        {"op": "action", "name": "clear", "target": "query"},
+        {"op": "action", "name": "use_fixture", "target": "empty_vault"},
+        {"op": "action", "name": "click", "target": "forwarding.split"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "all_titles.visible"},
+        {"op": "query_state", "after": 2, "expect": "rules.empty"},
+        {"op": "query_state", "after": 3, "expect": "rules.three"},
+        {"op": "query_state", "after": 4, "expect": "search.editable"},
+        {"op": "query_state", "after": 5, "expect": "menu.actions"}
+      ]
+    },
+    {
+      "id": "UI-M03-04",
+      "module": "M03",
+      "title": "作用域与删除撤销",
+      "page": "snippets",
+      "fixture": "global_and_group",
+      "baseline_ids": [
+        "SM-V7-005"
+      ],
+      "actions": [
+        {"op": "action", "name": "observe", "target": "cards"},
+        {"op": "action", "name": "delete", "target": "group_snippet"},
+        {"op": "action", "name": "click", "target": "undo"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "code_and_scope.visible"},
+        {"op": "query_state", "after": 2, "expect": "toast.undo"},
+        {"op": "query_state", "after": 3, "expect": "snippet.restored"}
+      ]
+    },
+    {
+      "id": "UI-M03-05",
+      "module": "M03",
+      "title": "指纹复制与日期",
+      "page": "known",
+      "fixture": "three_dates_known_hosts",
+      "baseline_ids": [
+        "SM-V7-006",
+        "SM-V7-007"
+      ],
+      "actions": [
+        {"op": "action", "name": "click", "target": "search.expand"},
+        {"op": "action", "name": "click", "target": "list"},
+        {"op": "action", "name": "cycle", "target": "sort.date"},
+        {"op": "action", "name": "click", "target": "copy.first"},
+        {"op": "action", "name": "advance", "target": "1400ms"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "search.focused"},
+        {"op": "query_state", "after": 2, "expect": "list.date_and_copy_visible"},
+        {"op": "query_state", "after": 3, "expect": "sort.three_states"},
+        {"op": "query_state", "after": 4, "expect": "feedback.success"},
+        {"op": "query_state", "after": 5, "expect": "feedback.reset"}
+      ]
+    },
+    {
+      "id": "UI-M03-06",
+      "module": "M03",
+      "title": "日志与导出",
+      "page": "logs",
+      "fixture": "success_denied_running",
+      "baseline_ids": [
+        "SM-V7-008"
+      ],
+      "actions": [
+        {"op": "action", "name": "choose", "target": "filter.denied"},
+        {"op": "action", "name": "click", "target": "export.csv"},
+        {"op": "action", "name": "cancel", "target": "export"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "pill.error"},
+        {"op": "query_state", "after": 2, "expect": "export.dialog"},
+        {"op": "query_state", "after": 3, "expect": "filter.preserved"}
+      ]
+    },
+    {
+      "id": "UI-M03-07",
+      "module": "M03",
+      "title": "本机与远端共享",
+      "page": "shared",
+      "fixture": "local_empty_peer_readonly",
+      "baseline_ids": [
+        "SM-V7-010"
+      ],
+      "actions": [
+        {"op": "action", "name": "observe", "target": "local"},
+        {"op": "action", "name": "observe", "target": "peer"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "empty.local"},
+        {"op": "query_state", "after": 2, "expect": "participants.visible"}
+      ]
+    },
+    {
+      "id": "UI-M03-08",
+      "module": "M03",
+      "title": "未登录状态",
+      "page": "account",
+      "fixture": "signed_out",
+      "baseline_ids": [
+        "SM-V7-012"
+      ],
+      "actions": [
+        {"op": "action", "name": "observe", "target": "login"},
+        {"op": "action", "name": "type", "target": "invalid_account"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "login.form"},
+        {"op": "query_state", "after": 2, "expect": "validation.visible"}
+      ]
+    },
+    {
+      "id": "UI-M03-09",
+      "module": "M03",
+      "title": "设备同步与加密",
+      "page": "account",
+      "fixture": "two_devices_logged_in",
+      "baseline_ids": [
+        "SM-V7-011"
+      ],
+      "actions": [
+        {"op": "action", "name": "observe", "target": "devices"},
+        {"op": "action", "name": "observe", "target": "sync"},
+        {"op": "action", "name": "observe", "target": "encryption"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "current.badge"},
+        {"op": "query_state", "after": 2, "expect": "sync.base_roles_and_protocol_overrides"},
+        {"op": "query_state", "after": 3, "expect": "e2ee.visible"}
+      ]
+    },
+    {
+      "id": "UI-M04-01",
+      "module": "M04",
+      "title": "应用皮肤预览",
+      "page": "appearance",
+      "fixture": "default_skins",
+      "baseline_ids": [
+        "SM-V7-013"
+      ],
+      "actions": [
+        {"op": "action", "name": "observe", "target": "app_grid"},
+        {"op": "action", "name": "hover", "target": "app.second"},
+        {"op": "action", "name": "select", "target": "app.second"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "cards.six"},
+        {"op": "query_state", "after": 2, "expect": "border.blue"},
+        {"op": "query_state", "after": 3, "expect": "check.second"}
+      ]
+    },
+    {
+      "id": "UI-M04-02",
+      "module": "M04",
+      "title": "终端主题卡",
+      "page": "appearance",
+      "fixture": "default_skins",
+      "baseline_ids": [
+        "SM-V7-013"
+      ],
+      "actions": [
+        {"op": "action", "name": "observe", "target": "terminal_grid"},
+        {"op": "action", "name": "select", "target": "terminal.nord"},
+        {"op": "action", "name": "choose", "target": "terminal.light"},
+        {"op": "action", "name": "choose", "target": "terminal.harbor"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "cards.eight"},
+        {"op": "query_state", "after": 2, "expect": "preview.nord"},
+        {"op": "query_state", "after": 3, "expect": "preview.fg_cursor_separate"},
+        {"op": "query_state", "after": 4, "expect": "preview.no_stale_color"}
+      ],
+      "reduced_checks": {
+        "2": "preview.no_motion"
+      }
+    },
+    {
+      "id": "UI-M04-03",
+      "module": "M04",
+      "title": "字体行高滑杆",
+      "page": "appearance",
+      "fixture": "mono_default",
+      "baseline_ids": [
+        "SM-V7-013"
+      ],
+      "actions": [
+        {"op": "action", "name": "select", "target": "font.second"},
+        {"op": "action", "name": "drag", "target": "font_size.max"},
+        {"op": "action", "name": "key", "target": "left"},
+        {"op": "action", "name": "drag", "target": "line_height.min"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "preview.font_changed"},
+        {"op": "query_state", "after": 2, "expect": "size.20"},
+        {"op": "query_state", "after": 3, "expect": "size.19"},
+        {"op": "query_state", "after": 4, "expect": "height.1_2"}
+      ]
+    },
+    {
+      "id": "UI-M04-04",
+      "module": "M04",
+      "title": "策略与退出开关",
+      "page": "appearance",
+      "fixture": "active_session",
+      "baseline_ids": [
+        "SM-V7-013",
+        "SM-V7-017"
+      ],
+      "actions": [
+        {"op": "action", "name": "choose", "target": "tabs.auto"},
+        {"op": "action", "name": "toggle", "target": "ssh_close_on_exit"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "policy.auto"},
+        {"op": "query_state", "after": 2, "expect": "setting.changed"}
+      ]
+    },
+    {
+      "id": "UI-M05-01",
+      "module": "M05",
+      "title": "最近连接和快速入口",
+      "page": "new_tab",
+      "fixture": "recent_three",
+      "baseline_ids": [
+        "SM-V7-014"
+      ],
+      "actions": [
+        {"op": "action", "name": "observe", "target": "shortcuts"},
+        {"op": "action", "name": "hover", "target": "recent.first"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "actions.four"},
+        {"op": "query_state", "after": 2, "expect": "recent.hover"}
+      ]
+    },
+    {
+      "id": "UI-M05-02",
+      "module": "M05",
+      "title": "地址解析与空态",
+      "page": "new_tab",
+      "fixture": "hosts_two",
+      "baseline_ids": [
+        "SM-V7-014"
+      ],
+      "actions": [
+        {"op": "action", "name": "type", "target": "known_name"},
+        {"op": "action", "name": "type", "target": "no_match"},
+        {"op": "action", "name": "type", "target": "ssh_address"},
+        {"op": "action", "name": "type", "target": "rdp_address"},
+        {"op": "action", "name": "type", "target": "vnc_address"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "results.match"},
+        {"op": "query_state", "after": 2, "expect": "results.empty"},
+        {"op": "query_state", "after": 3, "expect": "quick.ssh"},
+        {"op": "query_state", "after": 4, "expect": "quick.rdp"},
+        {"op": "query_state", "after": 5, "expect": "quick.vnc"}
+      ]
+    },
+    {
+      "id": "UI-M05-03",
+      "module": "M05",
+      "title": "面板循环与滚动",
+      "page": "palette",
+      "fixture": "nine_results",
+      "baseline_ids": [
+        "SM-V7-016"
+      ],
+      "actions": [
+        {"op": "action", "name": "key", "target": "palette"},
+        {"op": "action", "name": "key", "target": "up"},
+        {"op": "action", "name": "key", "target": "down"},
+        {"op": "action", "name": "type", "target": "no_match"},
+        {"op": "action", "name": "key", "target": "escape"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "rows.44_max340"},
+        {"op": "query_state", "after": 2, "expect": "selection.last"},
+        {"op": "query_state", "after": 3, "expect": "selection.first"},
+        {"op": "query_state", "after": 4, "expect": "results.empty"},
+        {"op": "query_state", "after": 5, "expect": "focus.restored"}
+      ],
+      "reduced_checks": {
+        "1": "palette.no_entrance"
+      }
+    },
+    {
+      "id": "UI-M05-04",
+      "module": "M05",
+      "title": "通知点击取消和空态",
+      "page": "notifications",
+      "fixture": "two_unread",
+      "baseline_ids": [
+        "SM-V7-015"
+      ],
+      "actions": [
+        {"op": "action", "name": "click", "target": "bell"},
+        {"op": "action", "name": "release_outside", "target": "first"},
+        {"op": "action", "name": "click", "target": "clear_all"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "panel.width_380"},
+        {"op": "query_state", "after": 2, "expect": "unread.two"},
+        {"op": "query_state", "after": 3, "expect": "panel.empty"}
+      ]
+    },
+    {
+      "id": "UI-M05-05",
+      "module": "M05",
+      "title": "消息堆叠与层级",
+      "page": "notifications",
+      "fixture": "transient_and_undo",
+      "baseline_ids": [
+        "SM-V7-022"
+      ],
+      "actions": [
+        {"op": "action", "name": "show", "target": "overlap"},
+        {"op": "action", "name": "observe", "target": "toasts"},
+        {"op": "action", "name": "advance", "target": "6000ms"},
+        {"op": "action", "name": "advance", "target": "3000ms"},
+        {"op": "action", "name": "advance", "target": "350ms"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "menu_notification_modal_toast_order"},
+        {"op": "query_state", "after": 2, "expect": "width.340"},
+        {"op": "query_state", "after": 3, "expect": "normal.exiting_undo.visible"},
+        {"op": "query_state", "after": 4, "expect": "undo.exiting"},
+        {"op": "query_state", "expect": "toasts.gone", "after": 5}
+      ],
+      "reduced_checks": {
+        "2": "toasts.no_entrance",
+        "3": "normal.exit_preserved"
+      }
+    },
+    {
+      "id": "UI-M06-01",
+      "module": "M06",
+      "title": "引导与动态节点",
+      "page": "connect",
+      "fixture": "ssh_username",
+      "baseline_ids": [
+        "SM-V7-024",
+        "SM-V7-026"
+      ],
+      "actions": [
+        {"op": "action", "name": "observe", "target": "panel"},
+        {"op": "action", "name": "submit", "target": "username"},
+        {"op": "action", "name": "advance", "target": "step_insert"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "width.max410"},
+        {"op": "query_state", "after": 2, "expect": "step.tcp"},
+        {"op": "query_state", "after": 3, "expect": "stepper.flip300"}
+      ],
+      "reduced_checks": {
+        "3": "stepper.static_halo_no_loop"
+      }
+    },
+    {
+      "id": "UI-M06-02",
+      "module": "M06",
+      "title": "远程跳板",
+      "page": "connect",
+      "fixture": "rdp_vnc_tunnel",
+      "baseline_ids": [
+        "SM-V7-029"
+      ],
+      "actions": [
+        {"op": "action", "name": "choose", "target": "rdp"},
+        {"op": "action", "name": "choose", "target": "vnc"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "steps.tunnel_rdp"},
+        {"op": "query_state", "after": 2, "expect": "steps.tunnel_vnc"}
+      ]
+    },
+    {
+      "id": "UI-M06-03",
+      "module": "M06",
+      "title": "指纹与认证选择",
+      "page": "connect",
+      "fixture": "ssh_new_key",
+      "baseline_ids": [
+        "SM-V7-025",
+        "SM-V7-027"
+      ],
+      "actions": [
+        {"op": "action", "name": "observe", "target": "fingerprint"},
+        {"op": "action", "name": "choose", "target": "trust_once"},
+        {"op": "action", "name": "choose", "target": "public_key"},
+        {"op": "action", "name": "use_fixture", "target": "ssh_changed_key"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "trust.inline"},
+        {"op": "query_state", "after": 2, "expect": "auth.password"},
+        {"op": "query_state", "after": 3, "expect": "auth.key"},
+        {"op": "query_state", "after": 4, "expect": "trust.accept_disabled"}
+      ]
+    },
+    {
+      "id": "UI-M06-04",
+      "module": "M06",
+      "title": "标签和分体菜单",
+      "page": "connect",
+      "fixture": "ssh_password",
+      "baseline_ids": [
+        "SM-V7-027"
+      ],
+      "actions": [
+        {"op": "action", "name": "focus", "target": "password"},
+        {"op": "action", "name": "hover", "target": "eye"},
+        {"op": "action", "name": "click", "target": "eye"},
+        {"op": "action", "name": "click", "target": "split.arrow"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "caption.blue"},
+        {"op": "query_state", "after": 2, "expect": "eye.hover"},
+        {"op": "query_state", "after": 3, "expect": "secret.revealed"},
+        {"op": "query_state", "after": 4, "expect": "menu.continue_once"}
+      ]
+    },
+    {
+      "id": "UI-M06-05",
+      "module": "M06",
+      "title": "错误级联和日志",
+      "page": "connect",
+      "fixture": "ssh_denied_three",
+      "baseline_ids": [
+        "SM-V7-028"
+      ],
+      "actions": [
+        {"op": "action", "name": "submit", "target": "third_invalid"},
+        {"op": "action", "name": "advance", "target": "45ms"},
+        {"op": "action", "name": "advance", "target": "500ms"},
+        {"op": "action", "name": "click", "target": "hide_logs"},
+        {"op": "action", "name": "click", "target": "retry"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "error.visible"},
+        {"op": "query_state", "after": 2, "expect": "nodes.staggered"},
+        {"op": "query_state", "after": 3, "expect": "logs.expanded"},
+        {"op": "query_state", "after": 4, "expect": "logs.hidden"},
+        {"op": "query_state", "after": 5, "expect": "step.reset"}
+      ],
+      "reduced_checks": {
+        "2": "nodes.no_stagger"
+      }
+    },
+    {
+      "id": "UI-M07-01",
+      "module": "M07",
+      "title": "单终端内距和底栏",
+      "page": "terminal",
+      "fixture": "local_fixed_output",
+      "baseline_ids": [
+        "SM-V7-030"
+      ],
+      "actions": [
+        {"op": "action", "name": "observe", "target": "terminal"},
+        {"op": "action", "name": "observe", "target": "status"},
+        {"op": "action", "name": "observe", "target": "output"},
+        {"op": "action", "name": "observe", "target": "cursor"},
+        {"op": "action", "name": "observe", "target": "toolbar"},
+        {"op": "action", "name": "key", "target": "find"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "padding.16x14"},
+        {"op": "query_state", "after": 2, "expect": "height.27"},
+        {"op": "query_state", "after": 3, "expect": "fg.default"},
+        {"op": "query_state", "after": 4, "expect": "cursor.theme"},
+        {"op": "query_state", "expect": "find_bar.absent", "after": 5},
+        {"op": "query_state", "after": 6, "expect": "find_bar.absent"}
+      ]
+    },
+    {
+      "id": "UI-M07-02",
+      "module": "M07",
+      "title": "分屏动作与广播",
+      "page": "workspace",
+      "fixture": "two_connected_one_ended",
+      "baseline_ids": [
+        "SM-V7-034",
+        "SM-V7-035"
+      ],
+      "actions": [
+        {"op": "action", "name": "hover", "target": "pane.first"},
+        {"op": "action", "name": "hover", "target": "pane.ended"},
+        {"op": "action", "name": "toggle", "target": "broadcast"},
+        {"op": "action", "name": "exclude", "target": "pane.second"},
+        {"op": "action", "name": "observe", "target": "workspace"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "actions.share_watch"},
+        {"op": "query_state", "after": 2, "expect": "actions.reconnect"},
+        {"op": "query_state", "after": 3, "expect": "participants.highlight"},
+        {"op": "query_state", "after": 4, "expect": "excluded.opacity_088"},
+        {"op": "query_state", "expect": "find_bar.absent", "after": 5}
+      ],
+      "reduced_checks": {
+        "1": "pane.actions_feedback_preserved"
+      }
+    },
+    {
+      "id": "UI-M07-03",
+      "module": "M07",
+      "title": "拖动浮标与停靠",
+      "page": "workspace",
+      "fixture": "two_panes",
+      "baseline_ids": [
+        "SM-V7-036",
+        "SM-V7-037"
+      ],
+      "actions": [
+        {"op": "action", "name": "drag", "target": "pane.first_over_second"},
+        {"op": "action", "name": "release", "target": "dock_right"},
+        {"op": "action", "name": "key", "target": "next_pane"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "preview.and_ghost"},
+        {"op": "query_state", "after": 2, "expect": "split.vertical"},
+        {"op": "query_state", "after": 3, "expect": "focus.moved"}
+      ]
+    },
+    {
+      "id": "UI-M07-04",
+      "module": "M07",
+      "title": "最小化与空舞台",
+      "page": "workspace",
+      "fixture": "agents_two",
+      "baseline_ids": [
+        "SM-V7-097",
+        "SM-V7-098"
+      ],
+      "actions": [
+        {"op": "action", "name": "click", "target": "minimize_all"},
+        {"op": "action", "name": "click", "target": "restore_one"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "empty.stage"},
+        {"op": "query_state", "after": 2, "expect": "pane.visible"}
+      ]
+    },
+    {
+      "id": "UI-M08-01",
+      "module": "M08",
+      "title": "预览入口",
+      "page": "terminal",
+      "fixture": "small_markdown",
+      "baseline_ids": [
+        "SM-V7-042"
+      ],
+      "actions": [
+        {"op": "action", "name": "run_fixture", "target": "cat_readme"},
+        {"op": "action", "name": "key", "target": "markdown"},
+        {"op": "action", "name": "use_fixture", "target": "ordinary_ls"},
+        {"op": "action", "name": "use_fixture", "target": "over_limit"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "pill.visible"},
+        {"op": "query_state", "after": 2, "expect": "drawer.open"},
+        {"op": "query_state", "after": 3, "expect": "pill.absent"},
+        {"op": "query_state", "after": 4, "expect": "preview.rejected"}
+      ],
+      "reduced_checks": {
+        "2": "drawer.no_slide"
+      }
+    },
+    {
+      "id": "UI-M08-02",
+      "module": "M08",
+      "title": "置顶与外点",
+      "page": "markdown",
+      "fixture": "markdown_open",
+      "baseline_ids": [
+        "SM-V7-043"
+      ],
+      "actions": [
+        {"op": "action", "name": "toggle", "target": "pin"},
+        {"op": "action", "name": "click", "target": "terminal"},
+        {"op": "action", "name": "toggle", "target": "pin"},
+        {"op": "action", "name": "click", "target": "terminal"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "pin.active"},
+        {"op": "query_state", "after": 2, "expect": "drawer.stays"},
+        {"op": "query_state", "after": 3, "expect": "pin.inactive"},
+        {"op": "query_state", "after": 4, "expect": "drawer.closed"}
+      ],
+      "reduced_checks": {
+        "1": "pin.final_angle"
+      }
+    },
+    {
+      "id": "UI-M08-03",
+      "module": "M08",
+      "title": "渲染结构与复制",
+      "page": "markdown",
+      "fixture": "headings_quote_tasks_table_code",
+      "baseline_ids": [
+        "SM-V7-043",
+        "SM-V7-044"
+      ],
+      "actions": [
+        {"op": "action", "name": "observe", "target": "document"},
+        {"op": "action", "name": "click", "target": "copy.code"},
+        {"op": "action", "name": "advance", "target": "1400ms"},
+        {"op": "action", "name": "click", "target": "raw"},
+        {"op": "action", "name": "key", "target": "escape"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "heading_quote_tasks_table_visible"},
+        {"op": "query_state", "after": 2, "expect": "feedback.success"},
+        {"op": "query_state", "after": 3, "expect": "feedback.reset"},
+        {"op": "query_state", "after": 4, "expect": "raw.complete"},
+        {"op": "query_state", "after": 5, "expect": "focus.terminal"}
+      ]
+    },
+    {
+      "id": "UI-M09-01",
+      "module": "M09",
+      "title": "紧凑选择器",
+      "page": "sftp",
+      "fixture": "two_empty_panes",
+      "baseline_ids": [
+        "SM-V7-038"
+      ],
+      "actions": [
+        {"op": "action", "name": "hover", "target": "target.first"},
+        {"op": "action", "name": "type", "target": "no_match"},
+        {"op": "action", "name": "click", "target": "clear"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "arrow.blue"},
+        {"op": "query_state", "after": 2, "expect": "clear.visible"},
+        {"op": "query_state", "after": 3, "expect": "search.focused"}
+      ]
+    },
+    {
+      "id": "UI-M09-02",
+      "module": "M09",
+      "title": "连接日志重置",
+      "page": "sftp",
+      "fixture": "connection_denied",
+      "baseline_ids": [
+        "SM-V7-039"
+      ],
+      "actions": [
+        {"op": "action", "name": "click", "target": "logs"},
+        {"op": "action", "name": "click", "target": "reset"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "log.visible"},
+        {"op": "query_state", "after": 2, "expect": "chooser.both"}
+      ]
+    },
+    {
+      "id": "UI-M09-03",
+      "module": "M09",
+      "title": "面包屑和目标",
+      "page": "sftp",
+      "fixture": "source_connected",
+      "baseline_ids": [
+        "SM-V7-040",
+        "SM-V7-041"
+      ],
+      "actions": [
+        {"op": "action", "name": "click", "target": "breadcrumb.parent"},
+        {"op": "action", "name": "double_click", "target": "file.first"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "path.parent"},
+        {"op": "query_state", "after": 2, "expect": "destination.chooser"}
+      ]
+    },
+    {
+      "id": "UI-M09-04",
+      "module": "M09",
+      "title": "传输队列",
+      "page": "sftp",
+      "fixture": "two_running_one_failed",
+      "baseline_ids": [
+        "SM-V7-041",
+        "SM-V7-138"
+      ],
+      "actions": [
+        {"op": "action", "name": "observe", "target": "queue"},
+        {"op": "action", "name": "advance", "target": "120ms"},
+        {"op": "action", "name": "click", "target": "retry"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "height.max180"},
+        {"op": "query_state", "after": 2, "expect": "progress.updated"},
+        {"op": "query_state", "after": 3, "expect": "transfer.running"}
+      ],
+      "reduced_checks": {
+        "2": "running.rotation_preserved"
+      }
+    },
+    {
+      "id": "UI-M09-05",
+      "module": "M09",
+      "title": "本地和分屏文件拖入",
+      "page": "terminal",
+      "fixture": "local_split_files",
+      "baseline_ids": [
+        "SM-V7-127",
+        "SM-V7-132"
+      ],
+      "actions": [
+        {"op": "action", "name": "drag", "target": "files.over_local"},
+        {"op": "action", "name": "modifier", "target": "alternate"},
+        {"op": "action", "name": "leave", "target": "drop"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "preview.path"},
+        {"op": "query_state", "after": 2, "expect": "preview.basename"},
+        {"op": "query_state", "after": 3, "expect": "preview.hidden"}
+      ]
+    },
+    {
+      "id": "UI-M09-06",
+      "module": "M09",
+      "title": "SSH双区传输",
+      "page": "workspace",
+      "fixture": "ssh_split_files",
+      "baseline_ids": [
+        "SM-V7-128",
+        "SM-V7-129",
+        "SM-V7-130",
+        "SM-V7-131",
+        "SM-V7-132"
+      ],
+      "actions": [
+        {"op": "action", "name": "drag", "target": "files.left"},
+        {"op": "action", "name": "drag", "target": "files.right"},
+        {"op": "action", "name": "drag", "target": "files.left"},
+        {"op": "action", "name": "release", "target": "upload"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "preview.upload"},
+        {"op": "query_state", "after": 2, "expect": "preview.remote_filename"},
+        {"op": "query_state", "after": 3, "expect": "preview.upload"},
+        {"op": "query_state", "after": 4, "expect": "pill.max350"}
+      ]
+    },
+    {
+      "id": "UI-M09-07",
+      "module": "M09",
+      "title": "RDP文件与拉回",
+      "page": "desktop",
+      "fixture": "rdp_clipboard_files",
+      "baseline_ids": [
+        "SM-V7-133",
+        "SM-V7-134",
+        "SM-V7-137"
+      ],
+      "actions": [
+        {"op": "action", "name": "drag", "target": "file.over_canvas"},
+        {"op": "action", "name": "release", "target": "clipboard"},
+        {"op": "action", "name": "open", "target": "remote_files"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "preview.rdp"},
+        {"op": "query_state", "after": 2, "expect": "transfer.paste_required"},
+        {"op": "query_state", "after": 3, "expect": "drawer.visible"}
+      ]
+    },
+    {
+      "id": "UI-M09-08",
+      "module": "M09",
+      "title": "VNC文件拖放",
+      "page": "desktop",
+      "fixture": "vnc_linked_and_direct",
+      "baseline_ids": [
+        "SM-V7-135",
+        "SM-V7-136",
+        "SM-V7-139"
+      ],
+      "actions": [
+        {"op": "action", "name": "drag", "target": "file.over_direct"},
+        {"op": "action", "name": "drag", "target": "file.over_linked"},
+        {"op": "action", "name": "leave", "target": "drop"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "warning.ssh_required"},
+        {"op": "query_state", "after": 2, "expect": "preview.sftp"},
+        {"op": "query_state", "after": 3, "expect": "preview.hidden"}
+      ]
+    },
+    {
+      "id": "UI-M10-01",
+      "module": "M10",
+      "title": "内嵌路由和分组菜单",
+      "page": "desktop",
+      "fixture": "rdp_via_ssh",
+      "baseline_ids": [
+        "SM-V7-047",
+        "SM-V7-048",
+        "SM-V7-049",
+        "SM-V7-050"
+      ],
+      "actions": [
+        {"op": "action", "name": "hover", "target": "route"},
+        {"op": "action", "name": "open", "target": "display"},
+        {"op": "action", "name": "open", "target": "forward"},
+        {"op": "action", "name": "open", "target": "view"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "tooltip.mapping"},
+        {"op": "query_state", "after": 2, "expect": "menu.depth"},
+        {"op": "query_state", "after": 3, "expect": "menu.audio"},
+        {"op": "query_state", "after": 4, "expect": "menu.four_modes"}
+      ]
+    },
+    {
+      "id": "UI-M10-02",
+      "module": "M10",
+      "title": "VNC能力",
+      "page": "desktop",
+      "fixture": "vnc_no_audio",
+      "baseline_ids": [
+        "SM-V7-054",
+        "SM-V7-055",
+        "SM-V7-056",
+        "SM-V7-057"
+      ],
+      "actions": [
+        {"op": "action", "name": "open", "target": "display"},
+        {"op": "action", "name": "open", "target": "forward"},
+        {"op": "action", "name": "open", "target": "view"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "menu.resolution"},
+        {"op": "query_state", "after": 2, "expect": "menu.text_only"},
+        {"op": "query_state", "after": 3, "expect": "menu.no_seamless"}
+      ]
+    },
+    {
+      "id": "UI-M10-03",
+      "module": "M10",
+      "title": "独立窗口缩放",
+      "page": "desktop",
+      "fixture": "remote_ready",
+      "baseline_ids": [
+        "SM-V7-051",
+        "SM-V7-058"
+      ],
+      "actions": [
+        {"op": "action", "name": "choose", "target": "view.window"},
+        {"op": "action", "name": "drag", "target": "window.corner"},
+        {"op": "action", "name": "click", "target": "return"},
+        {"op": "action", "name": "observe", "target": "window"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "bar.merged"},
+        {"op": "query_state", "after": 2, "expect": "frame.rescaled"},
+        {"op": "query_state", "after": 3, "expect": "tab.embedded"},
+        {"op": "query_state", "expect": "session.preserved", "after": 4}
+      ],
+      "variants": [
+        "rdp",
+        "vnc"
+      ]
+    },
+    {
+      "id": "UI-M10-04",
+      "module": "M10",
+      "title": "置顶和自动隐藏",
+      "page": "desktop",
+      "fixture": "remote_fullscreen",
+      "baseline_ids": [
+        "SM-V7-052",
+        "SM-V7-053",
+        "SM-V7-059",
+        "SM-V7-060"
+      ],
+      "actions": [
+        {"op": "action", "name": "observe", "target": "main_placeholder"},
+        {"op": "action", "name": "toggle", "target": "unpin"},
+        {"op": "action", "name": "move", "target": "outside_66"},
+        {"op": "action", "name": "advance", "target": "260ms"},
+        {"op": "action", "name": "advance", "target": "220ms"},
+        {"op": "action", "name": "move", "target": "top_16"},
+        {"op": "action", "name": "open", "target": "view"},
+        {"op": "action", "name": "key", "target": "escape"},
+        {"op": "action", "name": "key", "target": "escape"}
+      ],
+      "assertions": [
+        {"op": "query_state", "expect": "return_button.visible", "after": 1},
+        {"op": "query_state", "after": 2, "expect": "toolbar.auto"},
+        {"op": "query_state", "after": 3, "expect": "hide.scheduled"},
+        {"op": "query_state", "after": 4, "expect": "toolbar.hiding"},
+        {"op": "query_state", "after": 5, "expect": "notch.44x4"},
+        {"op": "query_state", "after": 6, "expect": "toolbar.revealed"},
+        {"op": "query_state", "after": 7, "expect": "menu.locked"},
+        {"op": "query_state", "after": 8, "expect": "menu.closed"},
+        {"op": "query_state", "after": 9, "expect": "tab.returned"}
+      ],
+      "variants": [
+        "rdp",
+        "vnc"
+      ],
+      "reduced_checks": {
+        "6": "toolbar.no_slide"
+      }
+    },
+    {
+      "id": "UI-M10-05",
+      "module": "M10",
+      "title": "融合窗口与切换",
+      "page": "desktop",
+      "fixture": "rail_published_two",
+      "baseline_ids": [
+        "SM-V7-061",
+        "SM-V7-062",
+        "SM-V7-063",
+        "SM-V7-064"
+      ],
+      "actions": [
+        {"op": "action", "name": "choose", "target": "view.seamless"},
+        {"op": "action", "name": "select", "target": "app.second"},
+        {"op": "action", "name": "open", "target": "config"},
+        {"op": "action", "name": "use_fixture", "target": "rail_unavailable"},
+        {"op": "action", "name": "choose", "target": "view.seamless"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "apps.two"},
+        {"op": "query_state", "after": 2, "expect": "window.active"},
+        {"op": "query_state", "after": 3, "expect": "policy.visible"},
+        {"op": "query_state", "after": 4, "expect": "rdp.connected"},
+        {"op": "query_state", "after": 5, "expect": "rail.fallback_or_publication_prompt"}
+      ]
+    },
+    {
+      "id": "UI-M10-06",
+      "module": "M10",
+      "title": "显示转发弹窗",
+      "page": "desktop",
+      "fixture": "rdp_connected",
+      "baseline_ids": [
+        "SM-V7-117"
+      ],
+      "actions": [
+        {"op": "action", "name": "open", "target": "remote_settings"},
+        {"op": "action", "name": "choose", "target": "resolution.custom"},
+        {"op": "action", "name": "type", "target": "invalid_width"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "dialog.visible"},
+        {"op": "query_state", "after": 2, "expect": "dimensions.visible"},
+        {"op": "query_state", "after": 3, "expect": "validation.visible"}
+      ]
+    },
+    {
+      "id": "UI-M11-01",
+      "module": "M11",
+      "title": "圆桌和普通卡片",
+      "page": "collaboration",
+      "fixture": "four_node_types",
+      "baseline_ids": [
+        "SM-V7-065",
+        "SM-V7-066",
+        "SM-V7-067",
+        "SM-V7-068",
+        "SM-V7-069",
+        "SM-V7-071"
+      ],
+      "actions": [
+        {"op": "action", "name": "observe", "target": "roundtable"},
+        {"op": "action", "name": "hover", "target": "leader"},
+        {"op": "action", "name": "drag", "target": "member.over_ring"},
+        {"op": "action", "name": "release", "target": "assign"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "ring.dashed"},
+        {"op": "query_state", "after": 2, "expect": "badge.visible"},
+        {"op": "query_state", "after": 3, "expect": "ring.solid"},
+        {"op": "query_state", "after": 4, "expect": "avatar.added"}
+      ]
+    },
+    {
+      "id": "UI-M11-02",
+      "module": "M11",
+      "title": "连线与聚合",
+      "page": "collaboration",
+      "fixture": "two_returns_one_target",
+      "baseline_ids": [
+        "SM-V7-073",
+        "SM-V7-074",
+        "SM-V7-075",
+        "SM-V7-076"
+      ],
+      "actions": [
+        {"op": "action", "name": "observe", "target": "flow"},
+        {"op": "action", "name": "hover", "target": "return"},
+        {"op": "action", "name": "click", "target": "bundle"},
+        {"op": "action", "name": "drag", "target": "node.over_edge"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "stroke.idle"},
+        {"op": "query_state", "after": 2, "expect": "trace.moving"},
+        {"op": "query_state", "after": 3, "expect": "target.selected"},
+        {"op": "query_state", "after": 4, "expect": "insert.green_dashed"}
+      ],
+      "reduced_checks": {
+        "2": "return.no_travel"
+      }
+    },
+    {
+      "id": "UI-M11-03",
+      "module": "M11",
+      "title": "成员指派和检查器",
+      "page": "collaboration",
+      "fixture": "review_member_pool",
+      "baseline_ids": [
+        "SM-V7-070",
+        "SM-V7-072",
+        "SM-V7-077",
+        "SM-V7-078",
+        "SM-V7-079",
+        "SM-V7-091"
+      ],
+      "actions": [
+        {"op": "action", "name": "drag", "target": "member.to_review"},
+        {"op": "action", "name": "click", "target": "member"},
+        {"op": "action", "name": "key", "target": "undo"},
+        {"op": "action", "name": "key", "target": "redo"},
+        {"op": "action", "name": "click", "target": "review"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "assignment.added"},
+        {"op": "query_state", "after": 2, "expect": "inspector.visible"},
+        {"op": "query_state", "after": 3, "expect": "assignment.removed"},
+        {"op": "query_state", "after": 4, "expect": "assignment.restored"},
+        {"op": "query_state", "expect": "inspector.visible", "after": 5}
+      ]
+    },
+    {
+      "id": "UI-M11-04",
+      "module": "M11",
+      "title": "讨论板停靠与提及",
+      "page": "board",
+      "fixture": "two_agents_messages",
+      "baseline_ids": [
+        "SM-V7-045",
+        "SM-V7-046"
+      ],
+      "actions": [
+        {"op": "action", "name": "toggle", "target": "dock"},
+        {"op": "action", "name": "type", "target": "mention"},
+        {"op": "action", "name": "key", "target": "down"},
+        {"op": "action", "name": "key", "target": "enter"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "board.docked"},
+        {"op": "query_state", "after": 2, "expect": "members.visible"},
+        {"op": "query_state", "after": 3, "expect": "mention.next"},
+        {"op": "query_state", "after": 4, "expect": "mention.inserted"}
+      ]
+    },
+    {
+      "id": "UI-M11-05",
+      "module": "M11",
+      "title": "关闭栈",
+      "page": "session",
+      "fixture": "twenty_closed",
+      "baseline_ids": [
+        "SM-V7-120"
+      ],
+      "actions": [
+        {"op": "action", "name": "key", "target": "reopen"},
+        {"op": "action", "name": "observe", "target": "restored"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "stack.count19"},
+        {"op": "query_state", "after": 2, "expect": "tab.original_index"}
+      ]
+    },
+    {
+      "id": "UI-M11-06",
+      "module": "M11",
+      "title": "退出询问",
+      "page": "session",
+      "fixture": "ask_with_active_tabs",
+      "baseline_ids": [
+        "SM-V7-121",
+        "SM-V7-122"
+      ],
+      "actions": [
+        {"op": "action", "name": "key", "target": "quit"},
+        {"op": "action", "name": "toggle", "target": "restore"},
+        {"op": "action", "name": "click", "target": "cancel"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "dialog.summary"},
+        {"op": "query_state", "after": 2, "expect": "restore.changed"},
+        {"op": "query_state", "after": 3, "expect": "sessions.alive"}
+      ]
+    },
+    {
+      "id": "UI-M11-07",
+      "module": "M11",
+      "title": "异常与惰性恢复",
+      "page": "session",
+      "fixture": "unclean_remote_layout",
+      "baseline_ids": [
+        "SM-V7-124",
+        "SM-V7-125",
+        "SM-V7-126"
+      ],
+      "actions": [
+        {"op": "action", "name": "observe", "target": "banner"},
+        {"op": "action", "name": "click", "target": "restore"},
+        {"op": "action", "name": "observe", "target": "auth_required"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "connections.zero"},
+        {"op": "query_state", "after": 2, "expect": "layout.restored"},
+        {"op": "query_state", "after": 3, "expect": "auth.deferred"}
+      ],
+      "reduced_checks": {
+        "1": "banner.no_entrance"
+      }
+    },
+    {
+      "id": "UI-M11-08",
+      "module": "M11",
+      "title": "新建和编辑主机",
+      "page": "forms",
+      "fixture": "host_drafts",
+      "baseline_ids": [
+        "SM-V7-103",
+        "SM-V7-104"
+      ],
+      "actions": [
+        {"op": "action", "name": "open", "target": "host.new"},
+        {"op": "action", "name": "select", "target": "rdp"},
+        {"op": "action", "name": "cancel", "target": "host"},
+        {"op": "action", "name": "open", "target": "host.edit"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "fields.ssh"},
+        {"op": "query_state", "after": 2, "expect": "fields.domain"},
+        {"op": "query_state", "after": 3, "expect": "focus.restored"},
+        {"op": "query_state", "after": 4, "expect": "fields.prefilled"}
+      ]
+    },
+    {
+      "id": "UI-M11-09",
+      "module": "M11",
+      "title": "密钥转发片段表单",
+      "page": "forms",
+      "fixture": "vault_drafts",
+      "baseline_ids": [
+        "SM-V7-108",
+        "SM-V7-109",
+        "SM-V7-110"
+      ],
+      "actions": [
+        {"op": "action", "name": "open", "target": "key.new"},
+        {"op": "action", "name": "cancel", "target": "key"},
+        {"op": "action", "name": "open", "target": "forward.new"},
+        {"op": "action", "name": "select", "target": "dynamic"},
+        {"op": "action", "name": "cancel", "target": "forward"},
+        {"op": "action", "name": "open", "target": "snippet.edit"},
+        {"op": "action", "name": "cancel", "target": "snippet"},
+        {"op": "action", "name": "open", "target": "key.import"},
+        {"op": "action", "name": "cancel", "target": "key"},
+        {"op": "action", "name": "open", "target": "snippet.new"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "fields.key"},
+        {"op": "query_state", "after": 2, "expect": "focus.restored"},
+        {"op": "query_state", "after": 3, "expect": "fields.forward"},
+        {"op": "query_state", "after": 4, "expect": "destination.hidden"},
+        {"op": "query_state", "after": 5, "expect": "focus.restored"},
+        {"op": "query_state", "after": 6, "expect": "code.prefilled"},
+        {"op": "query_state", "after": 7, "expect": "focus.restored"},
+        {"op": "query_state", "after": 8, "expect": "file_picker.available"},
+        {"op": "query_state", "after": 9, "expect": "focus.restored"},
+        {"op": "query_state", "after": 10, "expect": "code.empty"}
+      ]
+    },
+    {
+      "id": "UI-M11-10",
+      "module": "M11",
+      "title": "监控共享与恢复词",
+      "page": "forms",
+      "fixture": "monitor_share_recovery",
+      "baseline_ids": [
+        "SM-V7-105",
+        "SM-V7-106",
+        "SM-V7-107",
+        "SM-V7-111"
+      ],
+      "actions": [
+        {"op": "action", "name": "open", "target": "watch"},
+        {"op": "action", "name": "cancel", "target": "watch"},
+        {"op": "action", "name": "open", "target": "share"},
+        {"op": "action", "name": "cancel", "target": "share"},
+        {"op": "action", "name": "open", "target": "recovery_words"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "rules.visible"},
+        {"op": "query_state", "after": 2, "expect": "focus.restored"},
+        {"op": "query_state", "after": 3, "expect": "codebox.visible"},
+        {"op": "query_state", "after": 4, "expect": "focus.restored"},
+        {"op": "query_state", "after": 5, "expect": "synthetic_words.visible"}
+      ]
+    },
+    {
+      "id": "UI-M11-11",
+      "module": "M11",
+      "title": "确认与输入框",
+      "page": "forms",
+      "fixture": "confirmation_and_input",
+      "baseline_ids": [
+        "SM-V7-115"
+      ],
+      "actions": [
+        {"op": "action", "name": "open", "target": "confirm"},
+        {"op": "action", "name": "key", "target": "escape"},
+        {"op": "action", "name": "open", "target": "prompt"},
+        {"op": "action", "name": "key", "target": "tab"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "width.420"},
+        {"op": "query_state", "after": 2, "expect": "focus.restored"},
+        {"op": "query_state", "after": 3, "expect": "input.selected"},
+        {"op": "query_state", "after": 4, "expect": "focus.next"}
+      ]
+    },
+    {
+      "id": "UI-M11-12",
+      "module": "M11",
+      "title": "通用宽弹窗和开关",
+      "page": "forms",
+      "fixture": "long_wide_dialog",
+      "baseline_ids": [
+        "SM-V7-118",
+        "SM-V7-140",
+        "SM-V7-141",
+        "SM-V7-142"
+      ],
+      "actions": [
+        {"op": "action", "name": "open", "target": "wide"},
+        {"op": "action", "name": "hover", "target": "switch"},
+        {"op": "action", "name": "press", "target": "switch"},
+        {"op": "action", "name": "release", "target": "switch"},
+        {"op": "action", "name": "scroll", "target": "body.bottom"},
+        {"op": "action", "name": "submit", "target": "invalid"}
+      ],
+      "assertions": [
+        {"op": "query_state", "after": 1, "expect": "width.max640"},
+        {"op": "query_state", "after": 2, "expect": "track.38x20"},
+        {"op": "query_state", "after": 3, "expect": "thumb.width20"},
+        {"op": "query_state", "after": 4, "expect": "checked.blue"},
+        {"op": "query_state", "after": 5, "expect": "footer.fixed"},
+        {"op": "query_state", "after": 6, "expect": "first_error.focused"}
+      ],
+      "reduced_checks": {
+        "3": "switch.no_spring"
+      }
+    }
+  ],
+  "skin_sweep": {
+    "processes": 1,
+    "application_themes": [
+      "harbor-light",
+      "nordic-mist",
+      "warm-sand",
+      "midnight-slate",
+      "graphite-pro",
+      "forest-night"
+    ],
+    "terminal_themes": [
+      "harbor",
+      "nord",
+      "catppuccin",
+      "gruvbox",
+      "everforest",
+      "solarized",
+      "paper-warm",
+      "light"
+    ],
+    "sequence": [
+      "launch_isolated",
+      "resize",
+      "seed_fixture",
+      "action",
+      "query_state",
+      "snapshot"
+    ],
+    "fixture": "hosts_canvas_terminal",
+    "loop": "Use one process per side. Set one theme at a time. Query and capture each page in order. Restore defaults between axes and at end.",
+    "application_pages": [
+      "hosts",
+      "collaboration"
+    ],
+    "terminal_pages": [
+      "terminal"
+    ],
+    "application_checks": {
+      "hosts": [
+        "no_stale_colors"
+      ],
+      "collaboration": [
+        "local_roles.match"
+      ]
+    },
+    "terminal_checks": {
+      "terminal": [
+        "no_stale_colors",
+        "fg_cursor.independent"
+      ]
+    }
+  },
+  "responsive_scenes": [
+    {
+      "id": "RESP-900x900",
+      "viewport": {
+        "width": 900,
+        "height": 900
+      },
+      "replay": [
+        "UI-M01-04",
+        "UI-M02-01",
+        "UI-M04-01",
+        "UI-M11-03"
+      ],
+      "actions": [
+        {"op": "resize", "width": 900, "height": 900}
+      ],
+      "assertions": {
+        "UI-M01-04": {
+          "after": 3,
+          "expect": [
+            "sidebar.width_62"
+          ]
+        },
+        "UI-M02-01": {
+          "after": 2,
+          "expect": [
+            "drawer.within_viewport"
+          ]
+        },
+        "UI-M04-01": {
+          "after": 3,
+          "expect": [
+            "theme_grid.columns_2"
+          ]
+        },
+        "UI-M11-03": {
+          "after": 5,
+          "expect": [
+            "inspector.overlays"
+          ]
+        }
+      }
+    },
+    {
+      "id": "RESP-1400x600",
+      "viewport": {
+        "width": 1400,
+        "height": 600
+      },
+      "replay": [
+        "UI-M02-01",
+        "UI-M05-03",
+        "UI-M06-05",
+        "UI-M11-08",
+        "UI-M11-12"
+      ],
+      "actions": [
+        {"op": "resize", "width": 1400, "height": 600}
+      ],
+      "assertions": {
+        "UI-M02-01": {
+          "after": 2,
+          "expect": [
+            "drawer.footer_visible"
+          ]
+        },
+        "UI-M05-03": {
+          "after": 1,
+          "expect": [
+            "results.scrollable"
+          ]
+        },
+        "UI-M06-05": {
+          "after": 3,
+          "expect": [
+            "auth.actions_reachable"
+          ]
+        },
+        "UI-M11-08": {
+          "after": 4,
+          "expect": [
+            "dialog.body_scrolls",
+            "footer.visible"
+          ]
+        },
+        "UI-M11-12": {
+          "after": 5,
+          "expect": [
+            "dialog.body_scrolls",
+            "footer.visible"
+          ]
+        }
+      }
+    }
+  ],
+  "adapter_contract": {
+    "required_primitives": {
+      "launch_isolated": "start app with unique data directory and return handle",
+      "seed_fixture": "load deterministic records and named states",
+      "resize": "set client viewport in logical points",
+      "action": "dispatch named pointer/keyboard/text/drag action",
+      "query_state": "return semantic state and geometry",
+      "snapshot": "capture full app plus optional named regions"
+    },
+    "coordinates": "Logical points with explicit backing scale",
+    "capture_pair": "Match viewport, locale, scale normalization, fixture, actions, and settle conditions on both sides.",
+    "result_status": [
+      "PASS",
+      "REAL_BUG",
+      "MISSING_IMPL",
+      "PRD_OVERRIDE",
+      "NATIVE_WAIVER",
+      "PENDING_DEVICE_CAPTURE",
+      "BLOCKED_TCC"
+    ],
+    "lifecycle": [
+      "launch_isolated",
+      "resize",
+      "seed_fixture",
+      "action",
+      "query_state",
+      "snapshot"
+    ],
+    "execution": "Isolate each scene. Prepare fixture data before first render and open the page. After each numbered action (1-based), query its named predicate and snapshot each side even on mismatch. Record the observed value, logical bounds, time and scale. Unavailable fixtures or actions block the checkpoint. Never reuse a previous screenshot.",
+    "input": "Actions use semantic keys with synthetic data only. A new context or menu request dismisses the previous popup. type replaces input. advance steps the fixture clock. Wait for named state or record timeout.",
+    "artifact": "<run>/<side>/<id>--<checkpoint>.png",
+    "result_fields": [
+      "id",
+      "checkpoint",
+      "platform",
+      "fixture",
+      "viewport",
+      "scale",
+      "predicate",
+      "observed",
+      "region",
+      "path",
+      "sha256",
+      "reviewer",
+      "status",
+      "reason",
+      "revision",
+      "motion",
+      "locale",
+      "prototype_fingerprint",
+      "variant",
+      "observation"
+    ],
+    "variants": "Each protocol variant uses a separate fixture and process. A motion profile is set before launch, including on the prototype side. Capture final states, plus intermediate checkpoints only when motion applies."
+  },
+  "capture_policy": {
+    "paired_images_required": true,
+    "visual_readback_required": true,
+    "single_image_never_passes": true,
+    "pending_when_target_gui_unavailable": true,
+    "waiver_requires_reason_and_reference": true,
+    "prd_override_requires": [
+      "clause",
+      "reference",
+      "scope",
+      "platform"
+    ],
+    "native_waiver_requires": [
+      "system_drawn_region",
+      "reason",
+      "scope",
+      "platform"
+    ],
+    "missing_recipe": "PENDING_DEVICE_CAPTURE",
+    "no_external_service_waiver": true,
+    "record_tcc_only_if_denied": true,
+    "record_visual_review": [
+      "pair",
+      "region",
+      "observation",
+      "reviewer"
+    ],
+    "no_auto_pass": true,
+    "scope": "Use the platform PRD register for explicit overrides. Record prototype and target observations separately.",
+    "review_required_for_pass": [
+      "matched_input",
+      "pair",
+      "readback",
+      "region",
+      "observation",
+      "reviewer"
+    ]
+  },
+  "viewport": {
+    "width": 1400,
+    "height": 900
+  }
+}

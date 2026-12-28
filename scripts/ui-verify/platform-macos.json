@@ -1,0 +1,149 @@
+{
+  "platform": "macos",
+  "adapter": "swift_adapter",
+  "prototype_mode": "mac",
+  "ui_source_roots": [
+    "macos/Sources/Harbor",
+    "macos/Sources/HarborKit"
+  ],
+  "token_sources": [
+    "macos/Sources/HarborKit/AppTheme.swift",
+    "macos/Sources/HarborKit/TermTheme.swift"
+  ],
+  "palette_sources": [
+    "macos/Sources/HarborKit/Theme.swift"
+  ],
+  "icon_sources": [
+    "macos/Sources/HarborKit/Icons.swift",
+    "macos/Sources/HarborKit/Icon.swift",
+    "macos/Sources/Harbor/IconImage.swift"
+  ],
+  "icon_missing_allowlist": {
+    "battery": "Android status bar only",
+    "wifi": "Android status bar only"
+  },
+  "icon_aliases": {
+    "arrowUp": "up",
+    "arrowDown": "down",
+    "more": "dots"
+  },
+  "sidebar_source": "macos/Sources/Harbor/Sidebar.swift",
+  "component_sources": {
+    ".work-canvas": [
+      "macos/Sources/Harbor/Collaboration*.swift"
+    ]
+  },
+  "component_palette_source": "macos/Sources/HarborKit/Theme.swift",
+  "dev_driver": "scripts/dev-mac.sh",
+  "capture_tool": [
+    "scripts/capture-ui-diff/capture.py",
+    "scripts/ui-verify/verify.py"
+  ],
+  "build_and_test": "source scripts/env-macos.sh && python3 scripts/build-macos-dev.py && python3 scripts/test-macos-controllers.py --filter '.*'",
+  "report_output": [
+    "docs/dev/ui-audit-macos.md",
+    "docs/dev/ui-audit-macos.json"
+  ],
+  "literal_rules": [
+    {
+      "file": "macos/Sources/Harbor/HostsPage.swift",
+      "values": [
+        "e95420",
+        "a80030",
+        "294172",
+        "cc0000",
+        "932279",
+        "10b981",
+        "194d77",
+        "1793d1",
+        "0d597f",
+        "73ba25",
+        "649a2a",
+        "3b4559",
+        "3f8cff",
+        "0f6cbd"
+      ],
+      "context": "return (",
+      "kind": "allow",
+      "reason": "OS avatar palette, prototype/styles.css:L830-L836, docs/PRD.md:L935",
+      "category": "color"
+    },
+    {
+      "file": "macos/Sources/Harbor/DesktopTab.swift",
+      "values": [
+        "0a0e18"
+      ],
+      "context": "canvasWrap.layer",
+      "kind": "allow",
+      "reason": "fixed remote canvas",
+      "category": "color"
+    },
+    {
+      "file": "macos/Sources/Harbor/TerminalMetalRenderer.swift",
+      "values": [
+        "ffffff"
+      ],
+      "context": "quad(",
+      "kind": "allow",
+      "reason": "texture multiplication identity",
+      "category": "color"
+    },
+    {
+      "file": "macos/Sources/Harbor/AppearancePanel.swift",
+      "values": [
+        "🙂"
+      ],
+      "context": "Unicode:",
+      "kind": "allow",
+      "reason": "sample terminal output, outside chrome",
+      "category": "emoji"
+    },
+    {
+      "file": "macos/Sources/Harbor/SessionRecovery.swift",
+      "values": [
+        "131c2b",
+        "1f2e45",
+        "cfe4ff"
+      ],
+      "context": "Theme.RGBA",
+      "kind": "violation",
+      "reason": "Crash banner shares lazy style, prototype/styles.css:L646-L674. Lazy use alone is valid.",
+      "category": "color"
+    },
+    {
+      "file": "macos/Sources/Harbor/SSHConnectionProgress.swift",
+      "values": [
+        "d5dbe3",
+        "687486"
+      ],
+      "context": "Theme.RGBA",
+      "kind": "violation",
+      "reason": "fallback track-bg / text-2, CSS 940–946",
+      "category": "color"
+    },
+    {
+      "file": "macos/Sources/Harbor/SftpTargetPicker.swift",
+      "category": "color",
+      "context": "0x3b4559",
+      "values": [
+        "3b4559"
+      ],
+      "kind": "allow",
+      "reason": "Fixed Local avatar, prototype/styles.css:L830-L836"
+    },
+    {
+      "file": "macos/Sources/Harbor/RemoteOverlays.swift",
+      "category": "color",
+      "context": "0x0d1426,0.86",
+      "values": [
+        "0d1426"
+      ],
+      "kind": "violation",
+      "reason": "Floating toolbar tint .86 vs .88, prototype/styles.css:L2816"
+    }
+  ],
+  "dev_environment": {
+    "HARBOR_DEV_ACTIONS": "1",
+    "socket": "$HARBOR_DATA_DIR/dev.sock"
+  }
+}

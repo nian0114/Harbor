@@ -116,9 +116,6 @@ def parse_swift_app_themes(text: str):
     for tm in re.finditer(r'AppTheme\(id:"([^"]+)"[^[]*colors:\[(.*?)\n\s*\]\)', text, re.S):
         tid, body = tm.group(1), tm.group(2)
         cmap: dict[str, tuple[int, int, int, float]] = {}
-        for cm in re.finditer(r'"([^"]+)"\s*:\s*([^,\n]+(?:,\s*[0-9.]+)?)', body):
-            # Re-match full .init(...) safely
-            pass
         for cm in re.finditer(r'"([^"]+)"\s*:\s*(\.init\([^)]+\)|Theme\.RGBA\([^)]+\))', body):
             rgba = parse_swift_rgba(cm.group(2))
             if rgba is not None:
@@ -161,6 +158,12 @@ def run_check() -> dict:
     app_swift = APP_THEME_PATH.read_text(encoding="utf-8")
     term_swift = TERM_THEME_PATH.read_text(encoding="utf-8")
 
+    roles, app = parse_swift_app_themes(app_swift)
+    return compare_tokens(css, roles, app, parse_swift_term_themes(term_swift))
+
+
+def compare_tokens(css, roles, app, term) -> dict:
+    """Compare normalized adapter palettes against the shared prototype."""
     # 1. Parse CSS app themes with :root inheritance
     css_app: dict[str, dict[str, tuple[int, int, int, float]]] = {}
     root_vars: dict[str, tuple[int, int, int, float]] = {}
@@ -177,15 +180,14 @@ def run_check() -> dict:
             merged.update(parsed)
             css_app[tid] = merged
 
-    roles, swift_app = parse_swift_app_themes(app_swift)
     errors: list[str] = []
     checked_app = 0
 
     for tid, css_map in css_app.items():
-        if tid not in swift_app:
+        if tid not in app:
             errors.append(f"AppTheme missing theme '{tid}'")
             continue
-        smap = swift_app[tid]
+        smap = app[tid]
         for key, expected in sorted(css_map.items()):
             checked_app += 1
             if key not in smap:
@@ -194,7 +196,7 @@ def run_check() -> dict:
             actual = smap[key]
             if not rgba_equal(expected, actual):
                 errors.append(
-                    f"AppTheme[{tid}].{key} mismatch: CSS={expected} vs Swift={actual}"
+                    f"AppTheme[{tid}].{key} mismatch: CSS={expected} vs platform={actual}"
                 )
         for role, target in sorted(roles.items()):
             if target not in smap:
@@ -208,7 +210,6 @@ def run_check() -> dict:
             raise RuntimeError(f"Missing CSS terminal theme block for {tid}")
         css_term[tid] = parse_css_vars(m.group(1))
 
-    swift_term = parse_swift_term_themes(term_swift)
     term_field_map = {
         "t-bg": "bg",
         "t-bar": "bar",
@@ -227,19 +228,19 @@ def run_check() -> dict:
     }
     checked_term = 0
     for tid, css_map in css_term.items():
-        if tid not in swift_term:
+        if tid not in term:
             errors.append(f"TermTheme missing theme '{tid}'")
             continue
-        smap = swift_term[tid]
+        smap = term[tid]
         for css_key, swift_key in sorted(term_field_map.items()):
             checked_term += 1
             expected = css_map.get(css_key)
             actual = smap.get(swift_key)
             if expected is None or actual is None:
-                errors.append(f"TermTheme[{tid}].{css_key}->{swift_key} missing (CSS={expected}, Swift={actual})")
+                errors.append(f"TermTheme[{tid}].{css_key}->{swift_key} missing (CSS={expected}, platform={actual})")
             elif not rgba_equal(expected, actual):
                 errors.append(
-                    f"TermTheme[{tid}].{css_key}->{swift_key} mismatch: CSS={expected} vs Swift={actual}"
+                    f"TermTheme[{tid}].{css_key}->{swift_key} mismatch: CSS={expected} vs platform={actual}"
                 )
 
     return {
