@@ -5,11 +5,18 @@ import QuartzCore
 enum ViewEntrance {
     enum ReducedMotionPolicy { case suppress, preserve }
     #if DEBUG
+    // Opt in only for isolated automation on a desktop using Reduce Motion.
+    private static let testStandardMotion: Bool = {
+        let env = ProcessInfo.processInfo.environment
+        return env["HARBOR_TEST_STANDARD_MOTION"] == "1" && env["HARBOR_DEK_FILE"] == "1"
+            && env["HARBOR_DATA_DIR"]?.isEmpty == false && env["HARBOR_DEMO"] == "1"
+    }()
     static var devReduceMotion = false { didSet { if reduceMotion { finishAll(preservingReducedMotion:true); TactileFeedback.snapAll(preservingReducedMotion:true) } } }
     #endif
     static var reduceMotion: Bool {
         #if DEBUG
         if devReduceMotion { return true }
+        if testStandardMotion { return false }
         #endif
         return NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
     }
