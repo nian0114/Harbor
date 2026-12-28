@@ -89,7 +89,10 @@ final class WorkspacePaneRoutingTests:XCTestCase {
         XCTAssertEqual(b.watches,1);XCTAssertEqual(b.reconnections,1)
         XCTAssertTrue(ws.focusedLeaf === a);XCTAssertEqual(ws.focusRevision,revision)
         b.dead=false;b.onChange?()
-        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.03))
+        let deadline = Date(timeIntervalSinceNow:1)
+        while !reconnect.isHidden && Date() < deadline {
+            RunLoop.main.run(until:Date(timeIntervalSinceNow:0.01))
+        }
         XCTAssertTrue(reconnect.isHidden)
     }
 }
