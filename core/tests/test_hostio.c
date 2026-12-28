@@ -8,6 +8,7 @@
 #include <unistd.h>
 #include <sys/stat.h>
 #include <pwd.h>
+#include <sqlite3.h>
 
 #include "harbor/harbor_core.h"
 
@@ -518,6 +519,83 @@ static void test_json_roundtrip(void)
     rm_tmp();
 }
 
+static void test_json_preserves_existing(void)
+{
+    mk_tmp();
+    hb_vault *v = open_v();
+    hb_obj *host = hb_obj_new("host");
+    hb_obj_set_str(host, "name", "existing");
+    hb_obj_set_str(host, "address", "existing.invalid");
+    hb_obj_set_str(host, "proto", "ssh");
+    hb_obj_set_int(host, "port", 22);
+    hb_obj_set_str(host, "key_id", "temporarily-unavailable-key");
+    CHECK_EQ_INT(hb_vault_put(v, host), HB_OK);
+    char *before = hb_obj_to_json(host);
+    hb_import_result r = {0};
+    const char *bundle = "[{\"id\":\"foreign-id\",\"name\":\"existing\",\"address\":\"existing.invalid\",\"port\":22,\"proto\":\"ssh\"}]";
+    CHECK_EQ_INT(hb_hosts_import_json(v, bundle, &r), HB_OK);
+    CHECK_EQ_INT(r.created, 0);
+    CHECK_EQ_INT(r.skipped, 1);
+    CHECK_EQ_INT(r.nwarn, 0);
+    hb_obj *after = NULL;
+    CHECK_EQ_INT(hb_vault_get(v, hb_obj_id(host), &after), HB_OK);
+    char *after_json = hb_obj_to_json(after);
+    CHECK_EQ_STR(before, after_json);
+    free(before); free(after_json); hb_obj_free(after);
+    hb_import_result_free(&r);
+    /* New records without source IDs still require reference validation. */
+    CHECK_EQ_INT(hb_hosts_import_json(v,
+        "[{\"name\":\"new\",\"address\":\"new.invalid\",\"key_id\":\"missing-key\"}]", &r), HB_OK);
+    CHECK_EQ_INT(r.created, 1);
+    CHECK_EQ_INT(r.nwarn, 1);
+    after = find_host(v, "new");
+    CHECK(after != NULL);
+    if (after) CHECK(hb_obj_get_str(after, "key_id") == NULL);
+    hb_obj_free(after); hb_obj_free(host); hb_import_result_free(&r);
+    hb_vault_close(v); rm_tmp();
+}
+
+/* Fault injection exercises real Vault writes, including a failure after the
+ * target has committed. Import must report partial failure rather than success. */
+static void test_sshcfg_write_failures(void)
+{
+    for (int route_write = 0; route_write < 2; ++route_write) {
+        mk_tmp();
+        hb_vault *v = open_v();
+        sqlite3 *db = NULL;
+        CHECK_EQ_INT(sqlite3_open(dbpath, &db), SQLITE_OK);
+        const char *trigger = route_write ?
+            "CREATE TRIGGER fail_import BEFORE INSERT ON objects "
+            "WHEN json_extract(NEW.data,'$.jump') IS NOT NULL "
+            "BEGIN SELECT RAISE(ABORT,'route write failure'); END" :
+            "CREATE TRIGGER fail_import BEFORE INSERT ON objects "
+            "WHEN json_extract(NEW.data,'$.name')='jump.example' "
+            "BEGIN SELECT RAISE(ABORT,'jump write failure'); END";
+        CHECK_EQ_INT(sqlite3_exec(db, trigger, NULL, NULL, NULL), SQLITE_OK);
+        hb_sshcfg config = {0};
+        CHECK_EQ_INT(hb_sshcfg_parse_string(
+            "Host target\n HostName target.example\n ProxyJump jump.example\n",
+            tmpdir, &config), HB_OK);
+        hb_import_result result = {0};
+        CHECK_EQ_INT(hb_hosts_import_sshcfg(v, &config, &result), HB_ERR_DB);
+        CHECK_EQ_INT(result.created, 1);
+        CHECK_EQ_INT(result.jumps_created, route_write);
+        hb_obj *target = find_host(v, "target"), *jump = find_host(v, "jump.example");
+        CHECK(target != NULL);
+        CHECK((jump != NULL) == route_write);
+        if (target) {
+            const char **ids = NULL;
+            CHECK_EQ_INT(hb_obj_get_strv(target, "jump", &ids), 0);
+            free(ids);
+        }
+        hb_obj_free(target); hb_obj_free(jump);
+        hb_import_result_free(&result); hb_sshcfg_free(&config);
+        CHECK_EQ_INT(sqlite3_exec(db, "DROP TRIGGER fail_import", NULL, NULL, NULL), SQLITE_OK);
+        CHECK_EQ_INT(sqlite3_close(db), SQLITE_OK);
+        hb_vault_close(v); rm_tmp();
+    }
+}
+
 static void test_config_file_encoding(void)
 {
     mk_tmp();
@@ -583,6 +661,8 @@ int main(void)
     test_reimport_skip();
     test_json_roundtrip();
     certificate_file_config();
+    test_json_preserves_existing();
+    test_sshcfg_write_failures();
     test_config_file_encoding();
     fprintf(stderr, "test_hostio: %d checks, %d failures\n",
             hb_t_checks, hb_t_failures);
