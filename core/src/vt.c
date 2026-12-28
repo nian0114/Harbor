@@ -1,4 +1,4 @@
-#include "session_priv.h"
+#include "strutil.h"
 #include "harbor/vt.h"
 
 #include <pthread.h>

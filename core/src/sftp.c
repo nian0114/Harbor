@@ -28,6 +28,7 @@
 #include "harbor/sftp.h"
 
 #include "session_priv.h"
+#include "strutil.h"
 #include "sftp_priv.h"
 #include "ssh_priv.h"
 

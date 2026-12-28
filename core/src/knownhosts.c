@@ -12,6 +12,7 @@
 
 #include "harbor/knownhosts.h"
 #include "harbor/ssh.h"
+#include "strutil.h"
 
 #include <sodium.h>
 
@@ -149,7 +150,7 @@ static int parse_name(const char *tok, char **host_out, int *port_out,
     if (tok[0] == '[') {                       /* [host]:port */
         const char *rb = strchr(tok, ']');
         if (rb && rb[1] == ':' && rb + 2 < tok + l) {
-            *host_out = strndup(tok + 1, (size_t)(rb - tok - 1));
+            *host_out = hb__strndup(tok + 1, (size_t)(rb - tok - 1));
             *port_out = atoi(rb + 2);
             return *host_out != NULL;
         }

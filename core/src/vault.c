@@ -5,6 +5,7 @@
 #include "vault_priv.h"
 #include "team_priv.h"
 #include "fsutil.h"
+#include "strutil.h"
 
 #include <errno.h>
 #include <stdarg.h>
@@ -159,13 +160,13 @@ static char *dir_name(const char *path)
     const char *backslash = strrchr(path, '\\');
     if (backslash && (!slash || backslash > slash)) slash = backslash;
     if (hb__win_root_len(path) == 3 && slash == path + 2)
-        return strndup(path, 3);
+        return hb__strndup(path, 3);
 #endif
     if (!slash)
         return xstrdup(".");
     if (slash == path)
         return xstrdup("/");
-    return strndup(path, (size_t)(slash - path));
+    return hb__strndup(path, (size_t)(slash - path));
 }
 
 static void notify(hb_vault *v, const char *type, const char *id)
@@ -2349,7 +2350,7 @@ hb_err hb_vault_history_add(hb_vault *v, const char *host_id, const char *cmd)
     tlen = (size_t)(end - start);
     if (tlen == 0)
         return HB_OK;
-    trimmed = strndup(start, tlen);
+    trimmed = hb__strndup(start, tlen);
     if (!trimmed)
         return HB_ERR_NOMEM;
 

@@ -1,4 +1,4 @@
-#include "session_priv.h"
+#include "strutil.h"
 #include "harbor/platform.h"
 #include "harbor/keys.h"
 #include "harbor/ssh.h"

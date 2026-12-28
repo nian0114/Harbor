@@ -1,5 +1,6 @@
 /* Allocation faults must never turn a snippet into a partial command. */
 #include "test.h"
+#include "../src/strutil.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -12,16 +13,16 @@ static void *fault_realloc(void *ptr, size_t size)
 static char *fault_strndup(const char *s, size_t n)
 {
     if (allocation++ == fail_at) return NULL;
-    return strndup(s, n);
+    return hb__strndup(s, n);
 }
-#define strndup fault_strndup
+#define hb__strndup fault_strndup
 #define realloc fault_realloc
 #define hb_snippet_vars_checked fault_snippet_vars_checked
 #define hb_snippet_vars fault_snippet_vars
 #define hb_snippet_render fault_snippet_render
 #include "../src/snippet.c"
 #undef realloc
-#undef strndup
+#undef hb__strndup
 
 int main(void)
 {

@@ -1,6 +1,7 @@
 /* FR-08：Snippet {{var}} / {{var=default}} 变量提取与渲染。 */
 
 #include "harbor/snippet.h"
+#include "strutil.h"
 
 #include <stdint.h>
 #include <stdlib.h>
@@ -102,8 +103,8 @@ hb_err hb_snippet_vars_checked(const char *body, char ***names, char ***defaults
             if (!t) goto oom;
             ds = t;
         }
-        ns[n] = strndup(p + 2, (size_t)(ne - (p + 2)));
-        ds[n] = hd ? strndup(ne + 1, (size_t)(de - (ne + 1))) : NULL;
+        ns[n] = hb__strndup(p + 2, (size_t)(ne - (p + 2)));
+        ds[n] = hd ? hb__strndup(ne + 1, (size_t)(de - (ne + 1))) : NULL;
         if (!ns[n] || (hd && !ds[n])) {
             free(ns[n]); free(ds[n]);
             goto oom;
