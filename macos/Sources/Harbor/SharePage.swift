@@ -266,7 +266,8 @@ private final class ShareGrid: NSView {
     }
 }
 
-final class ShareCard: FocusVisibleButton {
+final class ShareCard: FocusVisibleButton, TactileTarget, PointerHoverAppearance {
+    var tactileStyle: TactileStyle { .hostCard }
     private let tile = NSView()
     private let name: NSTextField
     private let detail: NSTextField
@@ -314,13 +315,19 @@ final class ShareCard: FocusVisibleButton {
 
     required init?(coder: NSCoder) { nil }
     override func hitTest(_ point: NSPoint) -> NSView? { super.hitTest(point) == nil ? nil : self }
-    override func mouseEntered(with event: NSEvent) { hovered = true; restyle() }
-    override func mouseExited(with event: NSEvent) { hovered = false; restyle() }
-    private func restyle() {
+    override func mouseEntered(with event: NSEvent) {
+        guard isEnabled, !isHiddenOrHasHiddenAncestor, event.window === window else { return }
+        TactileFeedback.pointerEntered(self)
+    }
+    override func mouseExited(with event: NSEvent) { TactileFeedback.pointerExited(self) }
+    override func viewDidHide() { super.viewDidHide(); TactileFeedback.forView(self)?.finish() }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); TactileFeedback.forView(self)?.finish() }
+    func updatePointerHover(_ hovered: Bool, animated: Bool) {
+        guard self.hovered != hovered else { return }
+        self.hovered = hovered
         layer?.hbBorderResolver = { [weak self] in
             (self?.hovered == true ? Theme.cardHover : Theme.c("cardBorder")).color.cgColor
         }
-        vApplySurfaceShadow(self, hovered: hovered)
     }
 
     override func layout() {
