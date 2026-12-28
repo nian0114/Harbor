@@ -1,5 +1,7 @@
 # Linux 对标矩阵入口
 
+> 2026-12-28 · Windows 与 Linux 已在集成分支汇合，基线为最新本地 `main`（`12622933`）。V7 增量 FR-22（Markdown 阅读）、FR-23（多 Agent 协作）、FR-24（会话恢复）和 FR-25（跨协议文件拖拽与路径插入）留待下一阶段跟进，本轮仅验收合流范围。
+
 需求状态的唯一事实源为 [linux-parity-tracker.md](linux-parity-tracker.md)。
 沿用现有 FR 与 LIN ID，不复制第二份状态表。执行顺序按本次已接受计划：
 

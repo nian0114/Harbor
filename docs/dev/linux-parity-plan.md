@@ -1,5 +1,7 @@
 # Linux 与 macOS 功能一致性计划
 
+> 2026-12-28 · Windows 与 Linux 已在集成分支汇合，基线为最新本地 `main`（`12622933`）。V7 增量 FR-22（Markdown 阅读）、FR-23（多 Agent 协作）、FR-24（会话恢复）和 FR-25（跨协议文件拖拽与路径插入）留待下一阶段跟进，本轮仅验收合流范围。
+
 > 2026-12-09 执行更新：下文早期基线保留作历史参考；当前执行顺序见 linux-parity-matrix.md，状态与证据以 linux-parity-tracker.md 为准。6 套应用皮肤、8 套终端主题、Linux 测试底座与离线确认恢复已有实现，不重新立项。音频采用 PulseAudio，兼容 PipeWire PulseAudio 服务；不新增 RPM。
 
 

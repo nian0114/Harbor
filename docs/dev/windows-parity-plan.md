@@ -1,5 +1,7 @@
 # Windows parity work — 2026-12-09
 
+> 2026-12-28 · Windows and Linux are integrated on the latest local `main` baseline (`12622933`). The next phase covers V7 additions FR-22 (Markdown preview), FR-23 (multi-agent collaboration), FR-24 (session recovery) and FR-25 (cross-protocol file drag and drop and path insertion). These items are outside this integration review.
+
 The target remains the complete Windows desktop requested by the user, using
 C and native Win32 APIs with the macOS UI as the reference. This checklist
 extends the milestones in PRD section 8 and the implementation status in

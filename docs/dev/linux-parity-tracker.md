@@ -1,18 +1,20 @@
 # Linux × macOS 桌面一致性追踪表
 
-## 2026-12-28 Linux 合流检查点
+> 2026-12-28 · Windows 与 Linux 已在集成分支汇合，基线为最新本地 `main`（`12622933`）。V7 增量 FR-22（Markdown 阅读）、FR-23（多 Agent 协作）、FR-24（会话恢复）和 FR-25（跨协议文件拖拽与路径插入）留待下一阶段跟进，本轮仅验收合流范围。
 
-本次以冻结 Core f32a8ce9 为基线。下方历史记录中的版本、测试总数及环境差异仅用于追溯。当前合流状态以本节为准。
+## 2026-12-28 Wave 2 Linux 历史检查点
+
+Wave 2 以冻结 Core `f32a8ce9` 为基线。以下测试结果仅用于追溯。Wave 3 已补齐 81 条英译并通过国际化检查。
 
 - FR-02 遵循 D1。Secret Service 优先，仅无服务的新库可创建 0700 私有目录中的 0600 vault.key。已有库经 hb_vault_verify_key 验证，查询出错时停止。无本地主密码流程。设置页和密钥链保留文件保护边界提示。
 - 密钥链保留托管 SSH Agent，使用 Core 事务管理共享密码凭据。主机通过 cred_id 引用凭据。linux-keychain-gtk、linux-host-startup-gtk、linux-conn、linux-desktop-settings-gtk 覆盖回滚、重试、陈旧引用、凭据选择和桌面保存边界。
 - Sessions 聚合显示重连和安全输入。加测迟到按钮回调。SSH 区分恢复持久会话与标准重连，启动片段的真实 SSH 测试在对话框显示后再模拟输入。远程桌面音频按协议和平台能力启用。
 - 同步与共享遵循 D2。主机准入、重定向和 SPKI 校验分别调用 hb_client_host_allowed、hb_client_redirect_allowed、hb_tls_pin_check。Linux 负责 libsoup 接线、证书取值和本机 pin 文件。
-- 六套应用皮肤和八套终端配色通过 check_linux_tokens.py。X11 使用独立 D-Bus 和 Xvfb 做导航、截图与 GTK 警告检查。原型逐场景验收、真实 Wayland、桌面密钥环、硬件 FIDO2 与端到端远程桌面音频仍需实机证据。英文词条统一交由 Wave 3 合并。
+- 六套应用皮肤和八套终端配色通过 check_linux_tokens.py。X11 使用独立 D-Bus 和 Xvfb 做导航、截图与 GTK 警告检查。原型逐场景验收、真实 Wayland、桌面密钥环、硬件 FIDO2 与端到端远程桌面音频仍需实机证据。英文词条已在 Wave 3 合并。
 
-### 本轮验证
+### Wave 2 验证
 
-冻结基线的 Meson 回归完成 113 个目标，112 个通过。52 个 Core 和 50 个 Linux 目标均通过，含本地 SSH、私有 PulseAudio 服务、TLS/共享和 GTK 测试。唯一失败项为 i18n-coverage，81 条 Linux msgid 等待 Wave 3 英译，CJK 包裹检查通过。使用隔离的 FreeRDP Shadow 补跑可选 RDP 子例，桌面测试共 228 项检查通过，服务端未报告动态分辨率变化。
+冻结基线的 Meson 回归完成 113 个目标，112 个通过。52 个 Core 和 50 个 Linux 目标均通过，含本地 SSH、私有 PulseAudio 服务、TLS/共享和 GTK 测试。唯一失败项为 i18n-coverage，当时有 81 条 Linux msgid 待译，CJK 包裹检查通过。使用隔离的 FreeRDP Shadow 补跑可选 RDP 子例，桌面测试共 228 项检查通过，服务端未报告动态分辨率变化。
 
 ## 需求与历史证据
 本表是 FR-01~13、FR-15~16（仅 Linux 托盘/自启回归保护）、FR-18~21 与近期桌面增量的唯一状态源。仅页面/core 符号存在不构成完成证据；`通过` 必须同时具备行为、安全/错误路径测试、Linux 运行证据和原型场景比对证据。`已实现待验收` 表示代码接线存在但缺少完整平台/原型验收。Prototype 是视觉/交互参考，真实协议与安全行为仍以 PRD、`docs/api/` 为准。
@@ -184,7 +186,7 @@
 
 ## 最新验证与目标预期（2026-12-09，工作区）
 
-- **历史完整基线**：构建通过；最近完整 Meson 回归为 **52/53 通过、1 项 server 失败，零跳过、零超时**。失败在 `server/tests/test_server.c:1278` 附近：五次错误认证后恢复码轮换请求返回 200，预期 429，并引发 error/retry_after 两项关联断言失败。根因未确认，不将当前基线标记为全绿。结果见 `/tmp/harbor-linux-final-regression.txt`。
+- **历史完整基线**：构建通过；最近完整 Meson 回归为 **52/53 通过、1 项 server 失败，零跳过、零超时**。失败在 `server/tests/test_server.c:1278` 附近：五次错误认证后恢复码轮换请求返回 200，预期 429，并引发 error/retry_after 两项关联断言失败。根因未确认，不将当前基线标记为全绿。
 - **SFTP 修复**：Unix 会话唤醒使用管道，改用 read 排空，Windows 保留 socket recv；关闭 keepalive 时负等待值转为有限等待，避免违反 hb_net_wait 契约。新增空闲唤醒回归修复前 23 项检查中 8 项失败，修复后 23/23；原并发传输回归 22/22。修复后曾完整通过 52/52，最近 53 项回归中的 SFTP 也通过。GTK 双栏、重置及迟到回调仍待独立验收。
 - **音频恢复**：同一个 PulseAudio 输出对象在服务重启后定时重新连接，保留静音状态，丢弃断线期间 PCM，关闭时停止事件循环并释放重试计时器。私有服务重启测试修复前无法恢复写入，修复后通过；monitor 验证静音与恢复后的实际 PCM。测试先等待录音器产生数据再计时，未放宽静音断言。最新完整回归的 rd-audio-playback 通过。
 - **完成度口径**：Linux 已具备主要业务模块，主题、安全存储、认证接线、终端、Sessions、离线输入恢复及音频等已有实现和分层测试；完整行为、视觉及环境验收仍未收口。不以测试用例通过率代替 PRD 功能完成率，也不提供缺少逐项权重依据的总体百分比。
@@ -375,7 +377,7 @@
 
 - LIN-SHARE-01：共享列表显式展示加载中、服务错误与原位重试；手动刷新失败保留已有卡片，只有成功的空结果显示“暂无可用共享”。账号切换和页面隐藏清理旧状态，旧响应不能覆盖新的反馈。配对码入口按原型置于左侧，刷新位于右侧。
 - 同账号卡片加入显示等待指示及取消按钮；取消立即恢复操作，迟到成功释放连接，旧完成不能干扰新一次重试。文案新增英文目录；GTK 十个场景覆盖以上行为及已有生命周期/身份边界。
-- 构建及当前工作区完整 Meson 回归 **72/72 通过，零跳过、零超时**。临时 GTK/Cairo 夹具渲染 error/joining 两种 700×500 状态并检查文案/按钮可见，文件在 /tmp/harbor-share-feedback-_h3x4x02；夹具未加载产品皮肤，不作为原型主题或完整窗口验收。
+- 构建及当前工作区完整 Meson 回归 **72/72 通过，零跳过、零超时**。临时 GTK/Cairo 夹具渲染 error/joining 两种 700×500 状态并检查文案/按钮可见，夹具未加载产品皮肤，不作为原型主题或完整窗口验收。
 - 仍需对齐真实共享入口（当前 Linux SSH/Local 仍使用终端工具栏，Workspace compact 隐藏该栏）、对应本机空态引导、卡片表面及所有者弹窗；跨端、Wayland 和性能验收继续开放。
 
 
@@ -390,7 +392,7 @@
 - LIN-SHARE-01：SSH/Local 复用页面拥有的共享按钮，在单终端活动标签和 Workspace 对应 pane header 之间移动；移除终端工具栏旧入口，Workspace 标签不显示共享操作。按钮默认隐藏，hover/键盘聚焦显示；断开或连接中不可开启，重连、分屏和合并保留正确会话目标。
 - 仅真实活跃共享显示 share-on 和状态栏“共享中”，启动中不冒充成功；非活动标签按所有分屏汇总蓝点，未共享 pane 不再清除其它 pane 的提示，同时保留原有监控/连接角标。共享列表本机空态加入对应真实入口及键盘引导。
 - linux-share-entry-gtk 使用真实窗口、Workspace、本地 PTY 与受控共享服务/弹窗交付，验证目标路由、Tab 导航聚焦、hover/focus 渲染节点、状态汇总、分屏/合并、结束/重连和销毁后动作隔离；owner 回归增加 starting/active 区分，列表回归检查空态文案。
-- 构建及当前工作区完整 Meson 回归 **74/74 通过，零跳过、零超时**。X11/Cairo 实际窗口截图位于 /tmp/harbor-share-entry-images，已检查活动标签共享态与分屏共享/未共享焦点状态；两种分屏状态栏均验证映射/尺寸，共享栏还验证位于窗口内。截图使用受控共享状态，不代替真实 Relay 或 Linux↔macOS 验收。
+- 构建及当前工作区完整 Meson 回归 **74/74 通过，零跳过、零超时**。X11/Cairo 实际窗口截图已检查活动标签共享态与分屏共享/未共享焦点状态；两种分屏状态栏均验证映射/尺寸，共享栏还验证位于窗口内。截图使用受控共享状态，不代替真实 Relay 或 Linux↔macOS 验收。
 - 所有者弹窗生命周期/真实状态、参与者布局、共享卡片主题表面、Wayland 与跨端性能验收继续开放。
 
 
@@ -407,7 +409,7 @@
 - LIN-SHARE-01：标题对齐“共享 Console”；每次刷新按服务的原会话共享 ID 与 starting 状态决定开关/详情/绿色“共享中”标签，打开已有启动中共享不会冒充成功或重复发起操作。启动/停止显示进度，失败原位显示原因并保留权限草稿，成功/停止沿用同一组控件；停止或外部结束清除旧链接、配对码及参与者。
 - 保留常驻的共享说明；新增两条进度文案的英文翻译。停止状态仅覆盖平台服务的实际本地停止过程，不伪造服务端 DELETE 确认。
 - dialog GTK 回归扩至十个场景，新增真实状态切换、草稿/控件身份保留、同步失败、外部变化以及直接打开 starting/active 共享；构建及 dialog、owner、share-lifecycle、i18n 定向 **4/4 通过**，补充打开已有共享和截图后 dialog/i18n **2/2 通过**，均零跳过、零超时。
-- X11/Cairo + 产品 CSS 截图位于 /tmp/harbor-share-owner-images，已检查 starting/active/error；服务边界为受控夹具，非真实 Relay 验收。参与者真实权限与布局、共享卡片主题、跨端/Wayland/性能仍开放；本项未重跑全套。
+- X11/Cairo + 产品 CSS 截图已检查 starting/active/error；服务边界为受控夹具，非真实 Relay 验收。参与者真实权限与布局、共享卡片主题、跨端/Wayland/性能仍开放；本项未重跑全套。
 
 
 ## 2026-12-10 参与者身份与权限显示
@@ -422,7 +424,7 @@
 
 - LIN-SHARE-01：参与者行按图标 → 名称 → 权限 Pill → 可伸缩空白 → 移除排列，间隔 10px；短名称使用自然宽度，长名称尾部截断并保留完整 tooltip，权限与移除保持完整。设备图标映射对齐 macOS，数量标题、9px 纵向内边距与末行分隔线对齐原型。
 - 按参与者 ID 原位更新控件，并稳定排序；输出/权限/名称刷新不再重建行或丢失移除按钮键盘焦点。移除行或切换共享 ID 后旧按钮不能踢人，同一个 peer ID 在新共享中使用新控件。
-- GTK 新增焦点与布局场景（现 13 个）：修复前复现刷新重建行；修复后验证短/长名称、480px 窄窗边界、10px 间隔、不压缩权限/移除、逆序快照、焦点保留、实际移除目标与迟到旧按钮。X11/Cairo 产品 CSS 截图位于 /tmp/harbor-share-participant-images，已检查短名与窄窗长名。
+- GTK 新增焦点与布局场景（现 13 个）：修复前复现刷新重建行；修复后验证短/长名称、480px 窄窗边界、10px 间隔、不压缩权限/移除、逆序快照、焦点保留、实际移除目标与迟到旧按钮。X11/Cairo 产品 CSS 截图已检查短名与窄窗长名。
 - 构建及 dialog、owner、share-lifecycle、i18n 定向 **4/4 通过，零跳过、零超时**；服务边界仍为受控夹具，未重跑全套。共享卡片主题、真实跨端与平台验收保持开放。
 
 
@@ -430,7 +432,7 @@
 
 - LIN-SHARE-01：本机与其它设备共享卡片复用主机卡片表面，采用 10px 圆角、1px card-border 与 shadow-card；悬停使用 line-strong 与 shadow-hover。六套主题分别提供原型的阴影颜色和几何参数，切换主题立即应用，无需触发 hover。
 - linux-share-view-gtk 增加真实 GTK 样式快照回归：沿用同一批本机/远端/主机卡片切换全部六套主题再返回浅色主题，逐项验证背景、四边边框/圆角及普通/悬停阴影。改动前已复现共享卡片使用 hb_line 的错误边框。
-- 构建和当前工作区完整 Meson 回归 **75/75 通过，零跳过、零超时**；Linux token 检查通过（6 套应用皮肤、8 套终端主题）。X11/Cairo 产品样式截图位于 /tmp/harbor-share-card-images，已检查 harbor-light 与 midnight-slate。服务数据为受控夹具；真实跨端、Wayland 与性能验收保持开放。
+- 构建和当前工作区完整 Meson 回归 **75/75 通过，零跳过、零超时**；Linux token 检查通过（6 套应用皮肤、8 套终端主题）。X11/Cairo 产品样式截图已检查 harbor-light 与 midnight-slate。服务数据为受控夹具；真实跨端、Wayland 与性能验收保持开放。
 
 
 ## 2026-12-10 本机共享列表启动状态
@@ -449,7 +451,7 @@
 
 - LIN-WATCH-01：SSH/Local 监控操作改为页面拥有的图标按钮，在活动单终端 Tab 与对应 Workspace pane header 之间移动；移除工具栏和分屏常驻重复入口，Workspace Tab 不显示监控操作。按钮在对应 Tab/pane 悬停或标题操作区键盘聚焦时显示，实际开启状态、tooltip 与无障碍名称随会话变化。
 - 同一个监控按钮、图标及会话开关状态跨分屏/合并/重连保留；点击绑定原页面，关闭页面后保留的旧按钮无法再打开监控设置。扩展真实窗口/PTY 的 entry 回归，验证 Local 与 SSH 引导页入口、模式与焦点保留、独立 pane 悬停渲染，以及过期按钮隔离。
-- 新断言先复现页面未暴露监控入口，再验证修正。构建通过；entry（2 场景）及 sessions/dialog/owner/i18n 定向 **5/5 通过，零跳过、零超时**。X11/Cairo 产品样式截图位于 /tmp/harbor-watch-entry-images，已检查活动 Tab、分屏开启/关闭状态；监控弹窗交付为受控边界，真实通知 daemon、完整监控场景、Wayland 与原型验收仍开放。
+- 新断言先复现页面未暴露监控入口，再验证修正。构建通过；entry（2 场景）及 sessions/dialog/owner/i18n 定向 **5/5 通过，零跳过、零超时**。X11/Cairo 产品样式截图已检查活动 Tab、分屏开启/关闭状态；监控弹窗交付为受控边界，真实通知 daemon、完整监控场景、Wayland 与原型验收仍开放。
 
 
 ## 2026-12-10 拒绝已删除或类型错误的连接主机
@@ -474,7 +476,7 @@
 
 - LIN-WATCH-01：SSH 监控标题使用本次真实连接参数中的主机别名（无别名时用地址），不随远端 OSC 标题或连接后的 Vault 改名漂移；重试后读取新目标，参数尚未构造时使用引导名称。Local 保持“本地”。通用弹窗同步无障碍标题，长标题尾部省略并保留完整 tooltip。
 - 新增 watch-dialog GTK 三个场景，使用真实 Vault、页面与控制器，SSH 工作者由本地 PTY 替代；覆盖连接参数与旧页面名称不同、OSC/改名隔离、重试/删除失败、Local 默认关闭、当前会话开关及长名称边界。构建通过，补跑中断的 7 项全通过后，截图及 i18n 定向 2/2 再次通过。
-- X11/Cairo 产品 CSS 截图位于 /tmp/harbor-watch-title-verified，已检查长标题省略和窗口边界。监控弹窗的高级区、免打扰时段、编辑器及生命周期仍需对齐；本项不代表真实 SSH、通知 daemon、Wayland 或完整原型验收。
+- X11/Cairo 产品 CSS 截图已检查长标题省略和窗口边界。监控弹窗的高级区、免打扰时段、编辑器及生命周期仍需对齐；本项不代表真实 SSH、通知 daemon、Wayland 或完整原型验收。
 
 
 ## 2026-12-10 监控弹窗关闭后的回调隔离
@@ -488,7 +490,7 @@
 
 - LIN-WATCH-01：监控表单按 PRD §770 与原型将启用、聚焦免打扰置顶；信号按 EOF → AI CLI → OSC 133 → 空闲 → 终端通知排列。高级区默认折叠，收纳规则、默认策略说明、隐私、免打扰时段和安装器；测试器/完成固定在页脚两端。展开/折叠保留原输入控件、非法草稿与光标；对话框保持声明宽度并随展开重算高度。
 - 补齐 watch_dnd 编辑，输入时校验、Enter/失焦/关闭时保存有效值；空值关闭，非法时段保留原设置。真实 Vault 写入失败显示错误并保留草稿，可按 Enter 重试；避免替换文本的中间清空事件误删已保存时段。复用已有通知路由的跨零点时段逻辑。
-- watch-dialog GTK 现六场景，覆盖布局次序、真实会话信号开关、展开草稿/光标、时段持久化、范围/格式错误、SQLite 拒写、重试、失焦/关闭保存及页脚窗口边界。构建及 watch-dialog/i18n 定向 2/2 通过；截图 /tmp/harbor-watch-advanced 已检查折叠态和滚动后的高级表单。
+- watch-dialog GTK 现六场景，覆盖布局次序、真实会话信号开关、展开草稿/光标、时段持久化、范围/格式错误、SQLite 拒写、重试、失焦/关闭保存及页脚窗口边界。构建及 watch-dialog/i18n 定向 2/2 通过；截图已检查折叠态和滚动后的高级表单。
 - 本项不代表完整原型或通知 daemon 验收；公共开关开启时宽度不一致、规则编辑器两行/撤销、远端安装身份与通知标准场景仍待补齐。
 
 
@@ -496,7 +498,7 @@
 
 - LIN-THEME-01 / LIN-WATCH-01：移除开启态额外滑块边距，由 GtkSwitch 原生分配和移动滑块。可见轨道保持 38×20、滑块 16×16，距轨道左沿为 2/20px；切换不再改变最小宽度或挤动同排文字。保留原生开关角色、聚焦与激活动作。移除 GTK 4.14 不支持的 CSS media 规则，减少动态效果继续使用已有 GtkSettings 接线。
 - 新增 linux-switch-gtk：真实 GTK 样式/分配先复现关闭态最小宽度 46px，再验证全部六皮肤及切回浅色、开关往返、LTR/RTL、hover/focus、行宽稳定和原生激活仅发一次状态变更。
-- 构建及当前工作区完整 Meson 回归 **77/77 通过，零跳过、零超时**（build/meson-logs/linux-monitor-checkpoint.txt）；Linux token 校验通过，6 套应用皮肤、8 套终端主题。X11/Cairo 截图 /tmp/harbor-monitor-checkpoint 已检查监控折叠表单及开启/关闭开关。此结果不替代 Wayland、真实通知 daemon 或全部原型场景验收。
+- 构建及当前工作区完整 Meson 回归 **77/77 通过，零跳过、零超时**（build/meson-logs/linux-monitor-checkpoint.txt）；Linux token 校验通过，6 套应用皮肤、8 套终端主题。X11/Cairo 截图已检查监控折叠表单及开启/关闭开关。此结果不替代 Wayland、真实通知 daemon 或全部原型场景验收。
 
 
 ## 2026-12-10 监控规则错误与空列表
@@ -517,7 +519,7 @@
 - LIN-WATCH-01 / LIN-SNIP-01：代码片段命令、监控规则及测试样例共用 13px 常规 UI 无衬线 GtkTextView，启用原生撤销/重做，保留中文、首尾空格、连续换行和变量占位符。Tab 按本机空格 advance 的八倍重复停靠，超过 12 档继续生效；不替换实际字符。
 - 规则按本机 Pango 两行自然度量显示，样例外框独立保持 140px；内容增加和缩窄只在内部滚动。修正 Adwaita 滚动条最小高度撑高规则框，初始化时提供编辑器尺寸，避免弹窗在 map 前按空内容测高。命令/规则标签下距 5px，控件外保留本机 Chromium 测得的 3px 基线尾距；聚焦环使用当前皮肤 accent-ring。代码片段和测试器保留声明弹窗宽度。
 - 新增 linux-form-editor-gtk 三种字段场景，覆盖 16 档 Tab、中文/空白原生 undo/redo、长文缩窄恢复、六皮肤切换及选区/焦点保留。watch-dialog 的 rule-edits 扩展验证真实 140px/宽度分配、运行测试器、关闭后原规则对象/非法草稿/选区/焦点保留。构建通过；完整 watch-dialog 八场景与 editor/i18n 定向 3/3 通过；修正初始尺寸后又通过 rule-edits 定向及 editor/i18n 2/2。六皮肤/八终端主题 token 校验通过。
-- X11/Cairo 截图 /tmp/harbor-form-editors 已检查规则与测试器。参考 Chromium 的 Ubuntu 两行外框为 48px，GTK 本机自然行盒为 16px、两行外框 52px；字体后端差异仍待配对验收，不宣称像素完全对齐。组合输入实机、Ctrl+Enter 保存/测试、Wayland 与整套原型验收继续开放。
+- X11/Cairo 截图已检查规则与测试器。参考 Chromium 的 Ubuntu 两行外框为 48px，GTK 本机自然行盒为 16px、两行外框 52px；字体后端差异仍待配对验收，不宣称像素完全对齐。组合输入实机、Ctrl+Enter 保存/测试、Wayland 与整套原型验收继续开放。
 
 
 ## 2026-12-10 远端安装确认绑定会话与输入状态
@@ -581,7 +583,7 @@
 - LIN-SNIP-01：按原型与 macOS SnippetEditor 将标题/范围置于首行，1.6:1 权重、12px 列间距；随后是条件显示的主机/分组字段、三行命令及低频执行选项。字段标签 12px/600、下距 5px，组间 13px；范围切换重新测量弹窗高度，复用原输入对象。补齐四个原生字段的无障碍名称。
 - 新增共用 GTK 比例行控件，各列按实际宽度独立测高并顶对齐，保留原生 Tab 导航。GTK 整数子控件宽度按共享边界就近取整，再由剩余宽度分配另一列；不随每次布局累积误差。
 - snippet-editor GTK 现九场景：布局覆盖 520/430/521/520 宽度、三种范围、首行比例及两级间距、标签字体角色、长标题标签折行、原命令对象/草稿/选区/焦点保留及标题到范围的 Tab 导航。构建与 snippet-editor/form-editor/i18n 定向 3/3 通过；新增长标签/焦点断言后布局场景再次通过（snippet-layout-focus）。
-- X11/Cairo 截图 /tmp/harbor-snippet-layout 已检查全局及分组表单，未见裁切。完整皮肤/缩放/Wayland 和空正文占位/回退等原型要求仍未整体验收。
+- X11/Cairo 截图已检查全局及分组表单，未见裁切。完整皮肤/缩放/Wayland 和空正文占位/回退等原型要求仍未整体验收。
 
 
 ## 2026-12-10 代码片段空值保存回退
@@ -596,7 +598,7 @@
 - LIN-SNIP-01：空命令显示 sudo systemctl restart {{service}}，使用 13px 常规 UI 字体与当前皮肤 text-3。占位为不可点击、不可聚焦的显示层，不进入 GtkTextBuffer、撤销或保存数据；编辑器通过辅助说明提供示例。非空输入及 IME preedit 期间隐藏，取消组合或清空后恢复。
 - 保留原生 GtkTextView/滚动与编辑行为，仅分配占位层到实际正文宽度。首次截图发现 GTK 将 wrapping overlay 按最小宽度压成逐字折行，增加宽度分配及强断言后修正，不能用“未越界”代替正确宽度验收。
 - form-editor 新增第四场景，覆盖真实空缓冲、预编辑信号、中文/Tab/变量输入、原生 undo/redo、180px 窄窗换行与边界、字体角色，以及编辑器释放后保留缓冲的安全更新。snippet-editor 十场景补验空白隐藏、空值保存回退和实际表单占位宽度/单行。
-- 宽度修正前完整工作区 Meson **80/80 通过**（linux-snippet-checkpoint）；最终修正后 editor/snippet-editor/watch-dialog/i18n 定向 **4/4 通过**（form-placeholder-width），零跳过、零超时。最终版本未重复全套。截图 /tmp/harbor-snippet-placeholder/snippet-placeholder.png 已检查单行示例与未填标题；真实输入法候选窗、Wayland 和完整跨端原型验收仍开放。
+- 宽度修正前完整工作区 Meson **80/80 通过**（linux-snippet-checkpoint）；最终修正后 editor/snippet-editor/watch-dialog/i18n 定向 **4/4 通过**（form-placeholder-width），零跳过、零超时。最终版本未重复全套。截图已检查单行示例与未填标题；真实输入法候选窗、Wayland 和完整跨端原型验收仍开放。
 
 
 ## 2026-12-10 关闭嵌套分屏的容器生命周期
@@ -613,14 +615,14 @@
 - 每个终端使用核心 guarded typed batch，粘贴与 Enter 一起校验/编码/入队，保留各自 bracketed-paste 模式且不重复触发广播。先验证所有目标，再逐目标受保护提交；不宣称跨终端原子送达，后续目标在入队前突变时停止并提示部分未发送。
 - 变量与确认上下文由弹窗持有，关闭断开按钮回调、销毁自动释放待发送请求；公共弹窗关闭按钮也绑定对话框对象生命周期。变量字段提供无障碍名称；固定完成构建后的 520px 首选宽度，避免自然最小宽度使输入框和目标列表收窄，仍由 AdwDialog 适配宿主空间。
 - 新增真实 GTK + PTY 27 场景，PTY 使用独立 Python 字节记录器而不执行输入：正常粘贴/run、变量默认/记忆、忙碌/未知确认、关闭/结束/重绑/替换会话、Tab/焦点往返、输入状态往返、离线队列、缺失/删除/类型错误/重命名快照、startup 固定目标、广播增删与开关往返、敏感成员、两种 paste 模式、guard 临界时变化、部分发送及保留旧按钮。目标名称包含 < > &，以纯文本显示。
-- 构建及发送/编辑器/监控/终端输入/i18n 定向 **5/5 通过**（snippet-send-final）；宽度修正后完整发送 27 场景通过（snippet-send-width），补充标题布局断言后 paste 场景再次通过。X11/Cairo 截图 /tmp/harbor-snippet-send 的变量与广播确认已检查。本项不代表真实 SSH startup、Wayland/IME 或完整片段原型验收；guarded batch 沿用核心不采集历史的语义，History 端到端仍待独立核验。
+- 构建及发送/编辑器/监控/终端输入/i18n 定向 **5/5 通过**（snippet-send-final）；宽度修正后完整发送 27 场景通过（snippet-send-width），补充标题布局断言后 paste 场景再次通过。X11/Cairo 截图中的变量与广播确认已检查。本项不代表真实 SSH startup、Wayland/IME 或完整片段原型验收；guarded batch 沿用核心不采集历史的语义，History 端到端仍待独立核验。
 
 
 ## 2026-12-10 片段准备失败不降级发送
 
 - LIN-SNIP-01：使用 hb_snippet_vars_checked 区分无变量与提取失败；解析失败直接报错，不再把待填变量的原命令当作普通正文发送。变量渲染失败显示内联错误并保留输入、选区和请求，用户可重试，失败过程中不提交任何字节。
-- GTK 故障注入覆盖解析失败零发送、重新激活、渲染失败的输入/选区/弹窗保留以及重试成功；错误弹窗截图 /tmp/harbor-snippet-send/snippet-prepare-error.png 已检查。发送现 **28 场景**，与 workspace-lifecycle/i18n 定向 **3/3 通过**（snippet-prepare-final）。新建两套 GTK 测试使用临时 key 标记走显式解锁，避免访问桌面 Secret Service，分屏四场景保持通过。
-- 前一提交 28cd329 已从 Git 导出到独立 /tmp/harbor-snippet-commit-SutViz，Linux/core 全构建通过（server=false），发送 27 场景、分屏四场景、i18n **3/3 通过**（snippet-committed），证明发送改动不依赖工作区其余未提交内容。此独立目录未包含本次准备失败补丁；完整工作区回归继续执行。
+- GTK 故障注入覆盖解析失败零发送、重新激活、渲染失败的输入/选区/弹窗保留以及重试成功；错误弹窗截图已检查。发送现 **28 场景**，与 workspace-lifecycle/i18n 定向 **3/3 通过**（snippet-prepare-final）。新建两套 GTK 测试使用临时 key 标记走显式解锁，避免访问桌面 Secret Service，分屏四场景保持通过。
+- 前一提交 28cd329 已从 Git 导出到独立临时目录，Linux/core 全构建通过（server=false），发送 27 场景、分屏四场景、i18n **3/3 通过**（snippet-committed），证明发送改动不依赖工作区其余未提交内容。此独立目录未包含本次准备失败补丁；完整工作区回归继续执行。
 
 
 ## 2026-12-10 SSH 指纹图饱和格与完整回归检查点
@@ -664,20 +666,20 @@
 - FR-01 / LIN-SNIP-01：主机下拉改读 snippet.title，以稳定 ID 保存；片段变更实时刷新标题但保留当前未保存选择。被删除/缺失引用显示不可用项并保留原值，同名新片段不替换原关联；恢复原 ID 后恢复正常标题。关闭/销毁表单解除刷新订阅，重建模型先复制选中 ID 并释放旧模型引用。
 - 主机表单和 SSH 成功回调共用引用解析：规范 startup_snippet（包括空字符串）优先；旧 snippet 标题仅唯一匹配时恢复，重名/缺失保留待选择。UUID 及已有对象 ID 不降级为标题匹配，防止失效 ID 指向恰好同名的另一片段。显式选择“无”保存空字符串，旧字段不能将其重新启用。
 - 新增真实 GTK 主机表单十一场景，覆盖标签/重复标题/实时重命名、手工选择保留、删除/恢复、保存/重开、旧标题唯一/重名/缺失/旧 ID、规范空值/缺失 ID、明确清空和关闭后更新。真实 SSH startup 再增六个旧数据场景，现二十场景，验证实际记录的字节与零发送。
-- 引用变更后表单/真实 SSH/片段发送/i18n **4/4 通过**（startup-reference-final）；补充应用样式与截图后表单十一场景通过（host-startup-visual）。X11/Cairo 截图 /tmp/harbor-host-startup 的重命名标题与不可用引用已检查；发现既有主机弹窗宽度随内容收缩，另项处理。未声明全主机表单或 Wayland 原型验收通过。
+- 引用变更后表单/真实 SSH/片段发送/i18n **4/4 通过**（startup-reference-final）；补充应用样式与截图后表单十一场景通过（host-startup-visual）。X11/Cairo 截图中的重命名标题与不可用引用已检查；发现既有主机弹窗宽度随内容收缩，另项处理。未声明全主机表单或 Wayland 原型验收通过。
 
 
 ## 2026-12-10 主机表单宽度与长选项
 
 - 主机表单在字段构建完后设置 520px 首选宽度，关闭内容追随但保留自然高度和 AdwDialog 宿主适配，避免短片段标题将表单缩成 372px。所有字符串下拉使用末尾省略的原生标签，完整文字保留为标签原文/tooltip，不让长片段、主机或密钥名称撑大最小宽度。
 - 修复前尺寸断言复现 372≠520（host-width-before）；仅固定宽度时 600 字符标题还触发 GTK 最小宽度 8481 与首选宽度冲突，加入省略工厂后解决。表单十一场景、认证表单与 i18n **3/3 通过**（host-width-final）；补充实际标签原文、tooltip、Pango 省略方式与实时更新后 520px 断言，十一场景再次通过（host-width-label）。
-- 已检查 /tmp/harbor-host-startup-fixed 的 X11/Cairo 截图，常规标题和不可用引用均保留表单布局、滚动区与保存/取消动作。完整主机表单原型细节及 Wayland/HiDPI 仍独立验收。
+- 已检查修复后的 X11/Cairo 截图，常规标题和不可用引用均保留表单布局、滚动区与保存/取消动作。完整主机表单原型细节及 Wayland/HiDPI 仍独立验收。
 
 
 ## 2026-12-10 启动片段完整回归与独立提交检查点
 
 - 已提交产品代码 2b5cb7c 的工作区完整构建与 Meson **85/85 通过**（linux-startup-checkpoint），零失败、跳过或超时。此为当时完整工作区结果，包含其余尚未提交的 Linux/RD 等改动，不用它证明提交独立性。
-- Git archive 2b5cb7c 到 /tmp/harbor-startup-commit-KAU2DQ，Linux/core 独立全构建通过（server=false）。五项定向检查中表单十一场景、片段发送二十九场景、监控十场景和 i18n 通过；SSH startup 一次未读到就绪标记，未将该轮标为全通过。
+- Git archive 2b5cb7c 到临时目录，Linux/core 独立全构建通过（server=false）。五项定向检查中表单十一场景、片段发送二十九场景、监控十场景和 i18n 通过；SSH startup 一次未读到就绪标记，未将该轮标为全通过。
 - 独立目录复现并诊断：会话已连接且输入 UNKNOWN，但首次布局将 24 行缩为 17 行，标记进入 7 行滚动历史；测试只查可见区误报超时。测试改查完整 VT 历史，并让记录器主动输出 32 个空行以稳定覆盖标记离屏；失败输出连接状态/尺寸/转义后的夹具终端片段，不放宽超时或跳过断言。
 - 独立目录仅应用上述测试修正后，真实 SSH 二十场景连续三轮 **3/3 通过**（startup-history-marker）；主工作区最终 SSH/i18n **2/2 通过**（startup-history-marker-worktree）。未再次运行完整 suite，因为最后仅修改就绪判定测试；产品代码保持完整 85 项回归所测版本。FR-01/08 汇总行同步更新，剩余跨端/Wayland/History/导入导出等验收仍开放。
 
@@ -720,7 +722,7 @@
 ## 2026-12-10 Snippets / History 完整回归及提交独立性
 
 - 产品检查点 2b07879（History 操作、菜单路由、JSON 导入导出）完整工作区构建与 Meson **87/87 通过**，零失败/跳过/超时（snippets-checkpoint）。随后确认框修复 0423ea5 再次完整构建与 **87/87 通过**（snippets-final）。这些完整回归含工作区其余未提交 Linux/RD 等改动，不能等同于干净提交全套测试。
-- Git archive 2b07879 到 /tmp/harbor-snippets-commit-qNSQzz，Linux/core 独立全构建通过（server=false），History/文件/编辑器/账号范围/i18n **5/5 通过**（snippets-commit）。确认 2b07879..0423ea5 仅三个文件后，将该提交的 dialogs.c、History 测试和 tracker 更新到同一隔离副本；再次全构建与 History 十三场景/i18n **2/2 通过**（confirmation-commit），未依赖工作区未提交代码。
+- Git archive 2b07879 到临时目录，Linux/core 独立全构建通过（server=false），History/文件/编辑器/账号范围/i18n **5/5 通过**（snippets-commit）。确认 2b07879..0423ea5 仅三个文件后，将该提交的 dialogs.c、History 测试和 tracker 更新到同一隔离副本；再次全构建与 History 十三场景/i18n **2/2 通过**（confirmation-commit），未依赖工作区未提交代码。
 - FR-08 汇总行更新为当前已证实范围。剩余卡片有效激活/编辑删除撤销生命周期、作用范围标签与可见名称搜索、导入逐条警告、真实桌面 chooser、Wayland/IME/跨端原型验收继续开放；完整 suite 通过不代表整项 Linux 功能对齐完成。
 
 
@@ -762,7 +764,7 @@
 ## 2026-12-10 片段交互完整回归与独立提交检查点
 
 - 检查点 9fa2fb7 包含可见范围搜索（65d0331）、窗口提示单次执行（85c9c30）/优先呈现（21bbac4）、删除与版本约束撤销（2d98c38）、有效卡片激活（9fa2fb7）。完整工作区构建及 Meson **90/90 通过**，零失败、跳过、超时（snippet-interactions）；包含工作区其余 Linux/RD 等未提交改动，独立性另行验证。
-- Git archive 9fa2fb7 到 /tmp/harbor-snippet-interactions-4LR0QE，Linux/core 独立全构建通过（server=false）；提示、列表/删除、真实 X11 激活、编辑器、History、JSON 和 i18n **7/7 通过**（snippet-interactions-commit）。真实 XTest 使用独立 Xvfb，未引入桌面输入或执行夹具命令；输入发送入口的计数与已有真实 GTK/PTY 发送回归分开记录。
+- Git archive 9fa2fb7 到临时目录，Linux/core 独立全构建通过（server=false）；提示、列表/删除、真实 X11 激活、编辑器、History、JSON 和 i18n **7/7 通过**（snippet-interactions-commit）。真实 XTest 使用独立 Xvfb，未引入桌面输入或执行夹具命令；输入发送入口的计数与已有真实 GTK/PTY 发送回归分开记录。
 - FR-08 汇总更新，不将已完成的卡片/删除/范围搜索再次列为未开始；范围筛选发送全矩阵、导入逐条警告、真实 chooser/辅助技术客户端、Wayland/IME 和原型视觉仍待验收。其余 Linux 功能对齐阶段继续进行，未声明整体完成。
 
 
