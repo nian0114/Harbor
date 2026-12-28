@@ -19,7 +19,9 @@ static hb_err activity_map_set(hb_vault *v,const char *type,int64_t row,
 static const char *const HISTORY_FIELDS[]={"ts","host_id","cmd"};
 static const char *const LOG_FIELDS[]={"ts","user","host","host_id","proto","result","reason","duration_s","saved"};
 
-hb_err hb__vault_activity_prepare(hb_vault *v)
+/* The caller owns the transaction, including the preference and cursor when
+ * preparing activity as part of a scope change. */
+static hb_err activity_prepare_locked(hb_vault *v)
 {
     const char *types[]={"history","logs"};
     for (size_t t=0;t<2;t++) {
@@ -28,7 +30,6 @@ hb_err hb__vault_activity_prepare(hb_vault *v)
         hb_err e=meta_get(v,key,&on);bool enabled=e==HB_OK && on && !strcmp(on,"1");free(on);
         if (e!=HB_OK && e!=HB_ERR_NOT_FOUND) return e;
         if (!enabled) continue;
-        if ((e=txn_begin(v))!=HB_OK) return e;
         char *sql=sqlite3_mprintf("INSERT OR IGNORE INTO activity_dirty SELECT '%q',id FROM %s WHERE NOT EXISTS(SELECT 1 FROM activity_map WHERE type='%q' AND row_id=%s.id)",type,type,type,type);
         e=sql_exec(v,sql);sqlite3_free(sql);
         sqlite3_stmt *st=NULL;
@@ -75,10 +76,53 @@ hb_err hb__vault_activity_prepare(hb_vault *v)
         if (e==HB_OK) {
             sql=sqlite3_mprintf("DELETE FROM activity_dirty WHERE type='%q'",type);e=sql_exec(v,sql);sqlite3_free(sql);
         }
-        if (e==HB_OK) e=txn_commit(v);
-        if (e!=HB_OK) { txn_rollback(v);return e; }
+        if (e!=HB_OK) return e;
     }
     return HB_OK;
+}
+
+hb_err hb__vault_activity_prepare(hb_vault *v)
+{
+    if (!v) return HB_ERR_INVALID;
+    hb_err e = txn_begin(v);
+    if (e != HB_OK) return e;
+    uint64_t counter = v->counter;
+    e = activity_prepare_locked(v);
+    if (e == HB_OK) e = txn_commit(v);
+    if (e != HB_OK) {
+        txn_rollback(v);
+        v->counter = counter;
+    }
+    return e;
+}
+
+hb_err hb__vault_scope_set(hb_vault *v, const char *scope, bool on)
+{
+    hb_err e = txn_begin(v);
+    if (e != HB_OK) return e;
+    uint64_t counter = v->counter;
+    char key[64], *value = NULL;
+    bool was = !activity_type(scope);
+    snprintf(key, sizeof key, "sync.scope.%s", scope);
+    e = meta_get(v, key, &value);
+    if (e == HB_OK && value) was = strcmp(value, "0") != 0;
+    free(value);
+    if (e == HB_ERR_NOT_FOUND) e = HB_OK;
+
+    /* Capture opted-in edits before disabling; later local-only deletions must
+     * not be mistaken for cloud tombstones when capture is enabled again. */
+    if (e == HB_OK && was && !on) e = activity_prepare_locked(v);
+    if (e == HB_OK) e = meta_set(v, key, on ? "1" : "0");
+    if (e == HB_OK && on && !was) {
+        e = activity_prepare_locked(v);
+        if (e == HB_OK) e = meta_set(v, "sync.cursor", "0");
+    }
+    if (e == HB_OK) e = txn_commit(v);
+    if (e != HB_OK) {
+        txn_rollback(v);
+        v->counter = counter;
+    }
+    return e;
 }
 
 /* Called inside the same transaction as hb__vault_apply. Trigger suppression is
