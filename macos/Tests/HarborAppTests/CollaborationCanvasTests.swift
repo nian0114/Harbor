@@ -524,7 +524,7 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         let center=canvas.viewport.screen(.init(x:group.labelRect.midX,y:group.labelRect.midY))
         try mouse(canvas,.leftMouseDown,center);try mouse(canvas,.leftMouseUp,center)
         XCTAssertEqual(canvas.selectedWork,target.id);XCTAssertNil(canvas.selectedLink);XCTAssertEqual(editor.graph,graph)
-        let source=canvas.viewport.screen(center(canvas.returnSourceLabel(canvas.port(a,rework:true))))
+        let source=canvas.viewport.screen(self.center(canvas.returnSourceLabel(canvas.port(a,rework:true))))
         try mouse(canvas,.leftMouseDown,source);try mouse(canvas,.leftMouseUp,source)
         XCTAssertEqual(canvas.selectedLink,.rework(a.id,target.id));XCTAssertNil(canvas.selectedWork)
         canvas.deleteSelection();XCTAssertNil(editor.graph.work(a.id)?.reworkTarget);XCTAssertEqual(editor.graph.work(b.id)?.reworkTarget,target.id)
