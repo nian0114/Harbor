@@ -1,6 +1,16 @@
 param([string]$Executable = "$PSScriptRoot/../build-win/windows/harbor.exe")
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot/windows-close-helpers.ps1"
+# cmd.exe creates the redirected file before writing the marker.
+function Wait-ShellMarker([string]$Path,[string]$Expected,[string]$Failure) {
+    $deadline=(Get-Date).AddSeconds(10)
+    do {
+        $value=Get-Content -LiteralPath $Path -Raw -ErrorAction SilentlyContinue
+        if($value -and $value.Trim() -eq $Expected) {return}
+        Start-Sleep -Milliseconds 50
+    } while((Get-Date) -lt $deadline)
+    throw $Failure
+}
 function Read-ClipboardText {
     $limit=(Get-Date).AddSeconds(3)
     do {
@@ -156,11 +166,7 @@ try {
         $marker=Join-Path $directory ('tab-'+$tab+'.txt')
         Set-Clipboard -Value ('echo %HARBOR_TAB% > "'+$marker+'"'+[char]13)
         [void][HarborUiTest]::SendMessage($terminal,0x302,[IntPtr]::Zero,[IntPtr]::Zero)
-        $deadline=(Get-Date).AddSeconds(10)
-        while(!(Test-Path $marker) -and (Get-Date) -lt $deadline) {Start-Sleep -Milliseconds 50}
-        if(!(Test-Path $marker) -or (Get-Content $marker -Raw).Trim() -ne $expected) {
-            throw 'Tab shell state was not isolated'
-        }
+        Wait-ShellMarker $marker $expected 'Tab shell state was not isolated'
     }
     # Win32 exposes letter virtual keys as uppercase. Ordinary Ctrl+C must
     # still reach ConPTY as ETX, rather than an extended CSI-u key sequence.
@@ -171,11 +177,7 @@ try {
     $controlMarker=Join-Path $directory 'control-key.txt'
     Set-Clipboard -Value ('echo CONTROL_RESET > "'+$controlMarker+'"'+[char]13)
     [void][HarborUiTest]::SendMessage($second,0x302,[IntPtr]::Zero,[IntPtr]::Zero)
-    $deadline=(Get-Date).AddSeconds(10)
-    while(!(Test-Path $controlMarker) -and (Get-Date) -lt $deadline) {Start-Sleep -Milliseconds 50}
-    if(!(Test-Path $controlMarker) -or (Get-Content $controlMarker -Raw).Trim() -ne 'CONTROL_RESET') {
-        throw 'Ctrl+C did not cancel the original shell input'
-    }
+    Wait-ShellMarker $controlMarker 'CONTROL_RESET' 'Ctrl+C did not cancel the original shell input'
     'Ordinary Ctrl+C cancels ConPTY input: OK'
     [HarborUiTest]::Shortcut($main,$second,9,$false)
     if([HarborUiTest]::Terminal() -ne $first) {throw 'Ctrl+Tab did not switch tabs'}
@@ -206,11 +208,7 @@ try {
             $marker = Join-Path $directory ('paste-'+[char]0x4e2d+[char]0x6587+'.txt')
             Set-Clipboard -Value ('echo HARBOR_UI_OK > "'+$marker+'"'+[char]13+'echo HARBOR_UI_VISIBLE '+[char]0x4e2d+[char]0x6587+[char]13)
             [void][HarborUiTest]::SendMessage($terminal,0x302,[IntPtr]::Zero,[IntPtr]::Zero)
-            $deadline = (Get-Date).AddSeconds(10)
-            while (!(Test-Path $marker) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
-            if (!(Test-Path $marker) -or (Get-Content $marker -Raw).Trim() -ne 'HARBOR_UI_OK') {
-                throw 'Clipboard command did not execute with the Unicode path'
-            }
+            Wait-ShellMarker $marker 'HARBOR_UI_OK' 'Clipboard command did not execute with the Unicode path'
             'Unicode clipboard paste and actual shell execution: OK'
             $deadline=(Get-Date).AddSeconds(5)
             do {
@@ -229,6 +227,8 @@ try {
             # Search includes scrollback and preserves Unicode characters.
             [HarborUiTest]::Shortcut($main,$terminal,0x46,$true)
             $query=[HarborUiTest]::GetDlgItem($terminal,614)
+            $limit=(Get-Date).AddSeconds(3)
+            while(![HarborUiTest]::IsWindowVisible($query) -and (Get-Date) -lt $limit) {Start-Sleep -Milliseconds 50}
             if(![HarborUiTest]::IsWindowVisible($query)) {throw ('Keyboard Find did not open: terminal='+$terminal+' query='+$query+' active='+[HarborUiTest]::Terminal()+' exited='+$process.HasExited)}
             [void][HarborUiTest]::SetText($query,0xC,[IntPtr]::Zero,([char]0x4e2d).ToString()+[char]0x6587)
             $count=[HarborUiTest]::Text([HarborUiTest]::GetDlgItem($terminal,618))
