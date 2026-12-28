@@ -654,6 +654,18 @@ static void rp_clear(RdPrompt *d)
         gtk_editable_set_text(GTK_EDITABLE(d->pw_e), "");
 }
 
+static hb_obj *password_save_target(HbDesktopPage *p)
+{
+    hb_obj *h = NULL;
+    if (hb_vault_get(hb_store_vault(p->store), p->host_id, &h) == HB_OK && h &&
+        !hb_obj_tombstone(h) && !strcmp(hb_obj_type(h), "host")) {
+        const char *cred = hb_obj_get_str(h, "cred_id");
+        if (!cred || !*cred) return h;
+    }
+    hb_obj_free(h);
+    return NULL;
+}
+
 static void rp_deliver(RdPrompt *d, const char *user,
                        const char *pw, const char *dom)
 {
@@ -673,17 +685,17 @@ static void rp_deliver(RdPrompt *d, const char *user,
     if (pw && save) {
         /* 保存到 Vault：password secret + user/domain 字段 */
         hb_vault *v = hb_store_vault(p->store);
-        hb_obj *h = NULL;
-        hb_vault_set_secret(v, p->host_id, "password", pw);
-        if (hb_vault_get(v, p->host_id, &h) == HB_OK && h) {
-            if (user && *user)
-                hb_obj_set_str(h, "user", user);
-            if (dom)
-                hb_obj_set_str(h, "domain",
-                               *dom ? dom : NULL);
-            hb_vault_put(v, h);
-            hb_obj_free(h);
+        hb_obj *h = password_save_target(p);
+        if (!h || hb_vault_set_secret(v, p->host_id, "password", pw) != HB_OK) {
+            hb_toast(GTK_WIDGET(p), _("保存密码失败，请重试"));
+        } else {
+            if (user && *user) hb_obj_set_str(h, "user", user);
+            if (dom) hb_obj_set_str(h, "domain", *dom ? dom : NULL);
+            hb_obj_set_str(h, "auth", NULL);
+            if (hb_vault_put(v, h) != HB_OK)
+                hb_toast(GTK_WIDGET(p), _("保存主机失败，请重试"));
         }
+        hb_obj_free(h);
     }
 }
 
@@ -763,6 +775,9 @@ static void show_prompt(HbDesktopPage *p, int code, const char *text)
         gtk_box_append(GTK_BOX(body), d->dom_e);
     }
     d->save_ck = gtk_check_button_new_with_label(_("保存到保险库"));
+    hb_obj *target = password_save_target(p);
+    gtk_widget_set_visible(d->save_ck, target != NULL);
+    hb_obj_free(target);
     gtk_widget_add_css_class(d->save_ck, "check-row");
     gtk_widget_set_halign(d->save_ck, GTK_ALIGN_START);
     gtk_box_append(GTK_BOX(body), d->save_ck);

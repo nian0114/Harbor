@@ -54,6 +54,9 @@ typedef struct {
     GtkWidget *auth_dd, *pw_box, *key_box;
     GtkWidget *pw_e, *pw_clear;
     gboolean   had_secret, pw_cleared;
+    GtkWidget *cred_box, *cred_dd;
+    GPtrArray *cred_ids;
+    gboolean had_reference, was_ask;
     GtkWidget *key_dd;
     GPtrArray *key_ids;      /* 与 key_dd model 对齐（末位 NULL = 生成新密钥） */
     guint      key_prev;     /* 最后一个有效选择（取消生成时回退） */
@@ -660,6 +663,68 @@ static int proto_default_port(const char *proto)
     return 22;
 }
 
+static gboolean supports_credential(HostForm *f)
+{
+    if (strcmp(f->proto, "ssh")) return !strcmp(f->proto, "rdp") || !strcmp(f->proto, "vnc");
+    int auth = dd_idx(GTK_DROP_DOWN(f->auth_dd));
+    return auth == 1 || auth == 2;
+}
+
+static const char *selected_credential(HostForm *f)
+{
+    if (!supports_credential(f)) return NULL;
+    guint index = dd_idx(GTK_DROP_DOWN(f->cred_dd));
+    return index < f->cred_ids->len ? g_ptr_array_index(f->cred_ids, index) : NULL;
+}
+
+static void credential_visibility(HostForm *f)
+{
+    if (f->dead || !f->cred_dd || !f->dpw_e) return;
+    gboolean shared = selected_credential(f) != NULL;
+    gtk_widget_set_visible(f->cred_box, f->cred_ids->len > 1 && supports_credential(f));
+    gtk_widget_set_visible(f->pw_box, !shared && dd_idx(GTK_DROP_DOWN(f->auth_dd)) == 2);
+    gtk_widget_set_sensitive(f->dpw_e, !shared);
+    gtk_widget_set_sensitive(f->dpw_clear, !shared);
+}
+
+static void credential_changed(GtkDropDown *dd, GParamSpec *ps, HostForm *f)
+{
+    (void)dd; (void)ps;
+    credential_visibility(f);
+}
+
+static void credential_options(HostForm *f)
+{
+    const char *current = f->obj ? hb_obj_get_str(f->obj, "cred_id") : NULL;
+    f->had_reference = current && *current;
+    f->was_ask = f->obj && !g_strcmp0(hb_obj_get_str(f->obj, "auth"), "ask");
+    GtkStringList *items = gtk_string_list_new(NULL);
+    gtk_string_list_append(items, _("使用此主机单独保存的密码"));
+    f->cred_ids = g_ptr_array_new_with_free_func(g_free);
+    g_ptr_array_add(f->cred_ids, NULL);
+    size_t count = 0;
+    hb_obj **creds = hb_store_list(f->st, "cred", &count);
+    guint selected = 0;
+    for (size_t i = 0; i < count; i++) {
+        const char *id = hb_obj_id(creds[i]);
+        const char *name = hb_obj_get_str(creds[i], "name");
+        if (!g_strcmp0(id, current)) selected = f->cred_ids->len;
+        gtk_string_list_append(items, name && *name ? name : id);
+        g_ptr_array_add(f->cred_ids, g_strdup(id));
+    }
+    hb_obj_list_free(creds, count);
+    if (f->had_reference && !selected) {
+        selected = f->cred_ids->len;
+        gtk_string_list_append(items, _("密码凭据不可用，请重新选择"));
+        g_ptr_array_add(f->cred_ids, g_strdup(current));
+    }
+    GtkWidget *box = sec_box(f, _("密码凭据"), &f->cred_box);
+    f->cred_dd = string_dropdown_new(G_LIST_MODEL(items));
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(f->cred_dd), selected);
+    g_signal_connect(f->cred_dd, "notify::selected", G_CALLBACK(credential_changed), f);
+    gtk_box_append(GTK_BOX(box), f->cred_dd);
+}
+
 static void apply_proto_vis(HostForm *f)
 {
     gboolean ssh = !strcmp(f->proto, "ssh");
@@ -676,6 +741,7 @@ static void apply_proto_vis(HostForm *f)
     gtk_widget_set_visible(f->sec_keep, ssh);
     gtk_widget_set_visible(f->sec_session, ssh);
     gtk_widget_set_visible(f->sec_os, remote);
+    credential_visibility(f);
 }
 
 static void on_type_sel(GtkDropDown *dd, GParamSpec *ps, HostForm *f)
@@ -801,7 +867,7 @@ static void on_auth_sel(GtkDropDown *dd, GParamSpec *ps, HostForm *f)
     (void)ps;
     if (f->dead) return;
     i = gtk_drop_down_get_selected(dd);
-    gtk_widget_set_visible(f->pw_box, i == 2);
+    credential_visibility(f);
     gtk_widget_set_visible(f->key_box, i == 3 || i == 4);
 }
 
@@ -901,10 +967,32 @@ static void do_save(HostForm *f)
             }
     }
 
+    const char *cred = selected_credential(f);
+    if (cred) {
+        hb_obj *record = NULL;
+        gboolean valid = hb_vault_get(f->v, cred, &record) == HB_OK && record &&
+                         !hb_obj_tombstone(record) && !strcmp(hb_obj_type(record), "cred");
+        hb_obj_free(record);
+        if (!valid) {
+            form_err(f, _("密码凭据不可用，请重新选择"));
+            return;
+        }
+    }
+    if (f->host_id) {
+        hb_obj *current = NULL;
+        gboolean live = hb_vault_get(f->v, f->host_id, &current) == HB_OK && current &&
+                        !hb_obj_tombstone(current) && !strcmp(hb_obj_type(current), "host");
+        hb_obj_free(current);
+        if (!live) {
+            form_err(f, _("保存主机失败，请重试"));
+            return;
+        }
+    }
     if (!o) {
         o = hb_obj_new("host");
         f->obj = o;
     }
+    hb_obj_set_str(o, "cred_id", cred);
     hb_obj_set_str(o, "proto", f->proto);
     hb_obj_set_str(o, "name",
                    name && *name ? name : (addr && *addr ? addr : "local"));
@@ -981,7 +1069,11 @@ static void do_save(HostForm *f)
             ? g_ptr_array_index(f->via_ids, vi) : NULL;
         hb_obj_set_str(o, "tunnel", tun && vid ? "ssh" : NULL);
         hb_obj_set_str(o, "via", tun ? vid : NULL);
-        hb_obj_set_str(o, "auth", NULL);
+        /* A cascade sets ask. Editing unrelated fields must not reactivate
+         * a previous host password left in the encrypted secret slot. */
+        gboolean ask = !cred && !*gtk_editable_get_text(GTK_EDITABLE(f->dpw_e)) &&
+                       !g_strcmp0(hb_obj_get_str(o, "auth"), "ask");
+        hb_obj_set_str(o, "auth", ask ? "ask" : NULL);
         hb_obj_set_str(o, "key_id", NULL);
         hb_obj_set_strv(o, "jump", NULL, 0);
         hb_obj_set_str(o, "keepalive", NULL);
@@ -1013,6 +1105,12 @@ static void do_save(HostForm *f)
         g_strfreev(tags);
     }
 
+    /* Clear any shadow password before detaching a shared credential. */
+    if (!cred && (f->had_reference || (f->was_ask && f->had_secret)) &&
+        hb_vault_set_secret(f->v, hb_obj_id(o), "password", NULL) != HB_OK) {
+        form_err(f, _("清除已保存密码失败，请重试"));
+        return;
+    }
     hb_err save_result = hb_vault_put(f->v, o);
     if (save_result != HB_OK) {
         form_err(f, _("保存主机失败，请重试"));
@@ -1021,7 +1119,7 @@ static void do_save(HostForm *f)
 
     /* 密码 secret（ssh/password 与 rdp/vnc 桌面认证语义相同；
      * 编辑时空=保留、清除按钮=置 NULL） */
-    if (!strcmp(f->proto, "ssh")) {
+    if (!cred && !strcmp(f->proto, "ssh")) {
         guint ai = dd_idx(GTK_DROP_DOWN(f->auth_dd));
         if (ai == 2) {
             const char *pw =
@@ -1041,13 +1139,13 @@ static void do_save(HostForm *f)
             form_err(f, _("主机已保存，但旧密码未清除。请重试"));
             return;
         }
-    } else if (!strcmp(f->proto, "rdp") || !strcmp(f->proto, "vnc")) {
-        const char *pw =
-            gtk_editable_get_text(GTK_EDITABLE(f->dpw_e));
-        if (f->dpw_cleared)
-            hb_vault_set_secret(f->v, hb_obj_id(o), "password", NULL);
-        if (pw && *pw)
-            hb_vault_set_secret(f->v, hb_obj_id(o), "password", pw);
+    } else if (!cred && (!strcmp(f->proto, "rdp") || !strcmp(f->proto, "vnc"))) {
+        const char *pw = gtk_editable_get_text(GTK_EDITABLE(f->dpw_e));
+        if ((*pw || f->dpw_cleared) &&
+            hb_vault_set_secret(f->v, hb_obj_id(o), "password", *pw ? pw : NULL) != HB_OK) {
+            form_err(f, _("主机已保存，但密码未保存。请重试保存密码。"));
+            return;
+        }
     }
 
     hb_toast(GTK_WIDGET(f->dlg), _("主机已保存"));
@@ -1100,6 +1198,7 @@ static void form_free(HostForm *f)
     if (f->obj) hb_obj_free(f->obj);
     g_free(f->host_id);
     g_free(f->color);
+    g_clear_pointer(&f->cred_ids, g_ptr_array_unref);
     g_ptr_array_free(f->key_ids, TRUE);
     g_ptr_array_free(f->jump_cand, TRUE);
     g_ptr_array_free(f->jump_sel, TRUE);
@@ -1166,8 +1265,8 @@ void hb_host_form_open(GtkWidget *parent, HbStore *st, const char *host_id)
     f->snip_ids = g_ptr_array_new_with_free_func(g_free);
 
     if (host_id) {
-        if (hb_vault_get(f->v, host_id, &f->obj) != HB_OK || !f->obj) {
-            g_free(f);
+        if (hb_vault_get(f->v, host_id, &f->obj) != HB_OK || !f->obj || hb_obj_tombstone(f->obj)) {
+            form_free(f);
             return;
         }
         f->host_id = g_strdup(host_id);
@@ -1175,7 +1274,7 @@ void hb_host_form_open(GtkWidget *parent, HbStore *st, const char *host_id)
         if (!proto) proto = "ssh";
         f->is_local = !strcmp(proto, "local");
     }
-    strcpy(f->proto, proto);
+    g_strlcpy(f->proto, proto, sizeof f->proto);
     f->prev_proto = (int)find_idx(kProtos, 3, proto, 0);
 
     dlg = GTK_WIDGET(hb_modal_new(f->host_id ? _("编辑主机") : _("新建主机"),
@@ -1289,6 +1388,8 @@ void hb_host_form_open(GtkWidget *parent, HbStore *st, const char *host_id)
         gtk_box_append(GTK_BOX(f->key_box), cr);
     }
     gtk_box_append(GTK_BOX(b), f->key_box);
+
+    credential_options(f);
 
     /* 桌面认证（rdp/vnc）：密码可存 vault secret；域仅 RDP 显示。
      * 用户名复用「基本信息」里的 user 字段。 */

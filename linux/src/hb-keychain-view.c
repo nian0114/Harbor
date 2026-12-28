@@ -97,7 +97,8 @@ static GtkWidget *key_row_new(HbKeychainView *v, hb_obj *k, size_t refs)
     const char *nm = hb_obj_get_str(k, "name");
     const char *pub = hb_obj_get_str(k, "public");
     const char *fpv = hb_obj_get_str(k, "fingerprint");
-    gboolean conf = hb_obj_get_bool(k, "confirm", false);
+    gboolean cred = !strcmp(hb_obj_type(k), "cred");
+    gboolean conf = !cred && hb_obj_get_bool(k, "confirm", false);
     GtkGesture *click;
 
     gtk_widget_add_css_class(row, "hb-table-row");
@@ -118,13 +119,13 @@ static GtkWidget *key_row_new(HbKeychainView *v, hb_obj *k, size_t refs)
     gtk_box_append(GTK_BOX(c1), name);
     gtk_box_append(GTK_BOX(row), c1);
 
-    typ = gtk_label_new(key_type_label(k, tbuf, sizeof tbuf));
+    typ = gtk_label_new(cred ? _("密码凭据") : key_type_label(k, tbuf, sizeof tbuf));
     gtk_label_set_xalign(GTK_LABEL(typ), 0);
     gtk_widget_set_size_request(typ, COL_TYPE_W, -1);
     gtk_widget_set_margin_start(typ, 14);
     gtk_box_append(GTK_BOX(row), typ);
 
-    fp = gtk_label_new(fpv && *fpv ? fpv : _("加密 · 首次使用后显示"));
+    fp = gtk_label_new(cred ? "—" : fpv && *fpv ? fpv : _("加密 · 首次使用后显示"));
     gtk_widget_add_css_class(fp, "mono");
     gtk_label_set_ellipsize(GTK_LABEL(fp), PANGO_ELLIPSIZE_MIDDLE);
     gtk_label_set_xalign(GTK_LABEL(fp), 0);
@@ -145,7 +146,7 @@ static GtkWidget *key_row_new(HbKeychainView *v, hb_obj *k, size_t refs)
         gtk_box_append(GTK_BOX(pill), dot);
     }
     {
-        GtkWidget *pl = gtk_label_new(conf ? _("开") : _("关"));
+        GtkWidget *pl = gtk_label_new(cred ? "—" : conf ? _("开") : _("关"));
         gtk_widget_add_css_class(pl, "pill-txt");
         gtk_box_append(GTK_BOX(pill), pl);
     }
@@ -173,7 +174,8 @@ static GtkWidget *key_row_new(HbKeychainView *v, hb_obj *k, size_t refs)
     gtk_button_set_child(GTK_BUTTON(bc), hb_icon_new("copy", 13));
     gtk_widget_set_tooltip_text(bc, pub && *pub ? _("复制公钥")
                                               : _("公钥未知（加密导入）"));
-    gtk_widget_set_sensitive(bc, pub && *pub);
+    gtk_widget_set_visible(bc, !cred);
+    gtk_widget_set_sensitive(bc, !cred && pub && *pub);
     g_object_set_data_full(G_OBJECT(bc), "pub",
                            g_strdup(pub ? pub : ""), g_free);
     g_object_set_data(G_OBJECT(bc), "kv", v);
@@ -183,11 +185,10 @@ static GtkWidget *key_row_new(HbKeychainView *v, hb_obj *k, size_t refs)
     gtk_widget_add_css_class(bd, "hb-iconbtn");
     gtk_widget_add_css_class(bd, "del");
     gtk_button_set_child(GTK_BUTTON(bd), hb_icon_new("trash", 13));
-    gtk_widget_set_tooltip_text(bd, _("删除密钥"));
+    gtk_widget_set_tooltip_text(bd, cred ? _("删除密码凭据") : _("删除密钥"));
     g_object_set_data_full(G_OBJECT(bd), "kid",
                            g_strdup(hb_obj_id(k)), g_free);
-    g_object_set_data(G_OBJECT(bd), "kv", v);
-    g_signal_connect(bd, "clicked", G_CALLBACK(on_row_del), NULL);
+    g_signal_connect_object(bd, "clicked", G_CALLBACK(on_row_del), v, 0);
     gtk_box_append(GTK_BOX(act), bd);
     gtk_box_append(GTK_BOX(row), act);
 
@@ -197,8 +198,7 @@ static GtkWidget *key_row_new(HbKeychainView *v, hb_obj *k, size_t refs)
                                   GDK_BUTTON_PRIMARY);
     g_object_set_data_full(G_OBJECT(row), "kid",
                            g_strdup(hb_obj_id(k)), g_free);
-    g_object_set_data(G_OBJECT(row), "kv", v);
-    g_signal_connect(click, "released", G_CALLBACK(on_row_click), NULL);
+    g_signal_connect_object(click, "released", G_CALLBACK(on_row_click), v, 0);
     gtk_widget_add_controller(row, GTK_EVENT_CONTROLLER(click));
 
     return row;
@@ -218,9 +218,10 @@ static void on_row_click(GtkGestureClick *g, int n, double x, double y,
                          gpointer ud)
 {
     GtkWidget *row = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(g));
+    if (!row) return;
     const char *kid = g_object_get_data(G_OBJECT(row), "kid");
-    HbKeychainView *v = g_object_get_data(G_OBJECT(row), "kv");
-    (void)n; (void)x; (void)y; (void)ud;
+    HbKeychainView *v = ud;
+    (void)n; (void)x; (void)y;
     if (kid && v)
         open_detail(v, kid);
 }
@@ -241,6 +242,21 @@ static gboolean key_matches(hb_obj *k, const char *needle)
     ok = strstr(hit, needle) != NULL;
     g_free(hay); g_free(hit);
     return ok;
+}
+
+static GHashTable *credential_counts(HbStore *store)
+{
+    GHashTable *counts = g_hash_table_new_full(g_str_hash, g_str_equal, g_free, NULL);
+    size_t n = 0;
+    hb_obj **hosts = hb_store_list(store, "host", &n);
+    for (size_t i = 0; i < n; i++) {
+        const char *id = hb_obj_get_str(hosts[i], "cred_id");
+        if (!id || !*id) continue;
+        guint count = GPOINTER_TO_UINT(g_hash_table_lookup(counts, id));
+        g_hash_table_replace(counts, g_strdup(id), GUINT_TO_POINTER(count + 1));
+    }
+    hb_obj_list_free(hosts, n);
+    return counts;
 }
 
 static void reload(HbKeychainView *v)
@@ -267,9 +283,21 @@ static void reload(HbKeychainView *v)
                 hb_vault_key_ref_count(vault, hb_obj_id(v->keys[i]))));
         shown++;
     }
+    size_t ncred = 0;
+    hb_obj **creds = hb_store_list(v->store, "cred", &ncred);
+    if (ncred) {
+        g_autoptr(GHashTable) counts = credential_counts(v->store);
+        for (i = 0; i < ncred; i++) {
+            if (!key_matches(creds[i], needle)) continue;
+            guint refs = GPOINTER_TO_UINT(g_hash_table_lookup(counts, hb_obj_id(creds[i])));
+            gtk_box_append(GTK_BOX(v->rows), key_row_new(v, creds[i], refs));
+            shown++;
+        }
+    }
+    hb_obj_list_free(creds, ncred);
     g_free(needle);
 
-    if (v->nkeys == 0)
+    if (!v->nkeys && !ncred)
         gtk_stack_set_visible_child_name(GTK_STACK(v->body), "empty");
     else if (shown == 0)
         gtk_stack_set_visible_child_name(GTK_STACK(v->body), "nomatch");
@@ -290,7 +318,7 @@ static void on_store_changed(HbStore *st, const char *type, const char *id,
 {
     HbKeychainView *v = ud;
     (void)st; (void)id;
-    if (strcmp(type, "key") && strcmp(type, "host")) return;
+    if (strcmp(type, "key") && strcmp(type, "cred") && strcmp(type, "host")) return;
     if (!v->pending_reload)
         v->pending_reload = g_idle_add(reload_idle, v);
 }
@@ -308,13 +336,17 @@ typedef struct {
     char       *key_id;
     hb_key_ref *refs;
     size_t      nrefs;
+    gboolean credential;
 } KeyUndo;
 
 static void key_undo_cb(gpointer ud)
 {
     KeyUndo *u = ud;
-    hb_vault_undo_key_cascade(hb_store_vault(u->store),
-                              u->key_id, u->refs, u->nrefs);
+    hb_vault *vault = hb_store_vault(u->store);
+    if (u->credential)
+        hb_vault_undo_credential_cascade(vault, u->key_id, u->refs, u->nrefs);
+    else
+        hb_vault_undo_key_cascade(vault, u->key_id, u->refs, u->nrefs);
 }
 static void key_undo_free(gpointer ud)
 {
@@ -328,7 +360,7 @@ typedef struct {
     HbKeychainView *v;
     char *key_id;
     char *name;
-    size_t refs;
+    gboolean credential;
 } DelCtx;
 
 static void del_done(gboolean ok, gpointer ud)
@@ -339,24 +371,27 @@ static void del_done(gboolean ok, gpointer ud)
     char *msg;
 
     if (!ok) {
-        g_free(d->key_id); g_free(d->name); g_free(d);
+        g_object_unref(d->v); g_free(d->key_id); g_free(d->name); g_free(d);
         return;
     }
     vault = hb_store_vault(d->v->store);
     u = g_new0(KeyUndo, 1);
     u->store = d->v->store;
     u->key_id = g_strdup(d->key_id);
-    if (hb_vault_delete_key_cascade(vault, d->key_id,
-                                    &u->refs, &u->nrefs) != HB_OK) {
-        hb_toast(GTK_WIDGET(d->v), _("删除密钥失败"));
+    u->credential = d->credential;
+    hb_err result = d->credential
+        ? hb_vault_delete_credential_cascade(vault, d->key_id, &u->refs, &u->nrefs)
+        : hb_vault_delete_key_cascade(vault, d->key_id, &u->refs, &u->nrefs);
+    if (result != HB_OK) {
+        hb_toast(GTK_WIDGET(d->v), d->credential ? _("删除密码凭据失败") : _("删除密钥失败"));
         key_undo_free(u);
     } else {
-        msg = g_strdup_printf(_("已删除密钥 %s"), d->name);
+        msg = g_strdup_printf(d->credential ? _("已删除密码凭据 %s") : _("已删除密钥 %s"), d->name);
         hb_toast_undo_destroy(GTK_WIDGET(d->v), msg,
                               key_undo_cb, key_undo_free, u);
         g_free(msg);
     }
-    g_free(d->key_id); g_free(d->name); g_free(d);
+    g_object_unref(d->v); g_free(d->key_id); g_free(d->name); g_free(d);
 }
 
 static void delete_key(HbKeychainView *v, const char *key_id)
@@ -368,9 +403,17 @@ static void delete_key(HbKeychainView *v, const char *key_id)
     const char *nm = "key";
     size_t refs = 0;
 
-    if (hb_vault_get(vault, key_id, &k) == HB_OK && k) {
-        const char *s = hb_obj_get_str(k, "name");
-        if (s && *s) nm = s;
+    if (hb_vault_get(vault, key_id, &k) != HB_OK || !k || hb_obj_tombstone(k)) {
+        hb_obj_free(k);
+        return;
+    }
+    gboolean credential = !strcmp(hb_obj_type(k), "cred");
+    const char *s = hb_obj_get_str(k, "name");
+    if (s && *s) nm = s;
+    if (credential) {
+        g_autoptr(GHashTable) counts = credential_counts(v->store);
+        refs = GPOINTER_TO_UINT(g_hash_table_lookup(counts, key_id));
+    } else {
         refs = hb_vault_key_ref_count(vault, key_id);
     }
     {
@@ -380,6 +423,7 @@ static void delete_key(HbKeychainView *v, const char *key_id)
         g_free(esc);
         if (refs)
             g_string_append_printf(g,
+                credential ? _("有 %d 台主机引用此凭据，删除后将改为每次连接时输入密码。") :
                 _("有 %d 台主机引用此密钥，删除后这些主机将改为自动认证。"),
                 (int)refs);
         g_string_append(g, _("删除后 9 秒内可撤销。"));
@@ -390,8 +434,8 @@ static void delete_key(HbKeychainView *v, const char *key_id)
     d->v = g_object_ref(v);
     d->key_id = g_strdup(key_id);
     d->name = g_strdup(nm);
-    d->refs = refs;
-    hb_dialog_confirm(GTK_WIDGET(v), _("删除密钥"), mk, _("删除"), TRUE,
+    d->credential = credential;
+    hb_dialog_confirm(GTK_WIDGET(v), credential ? _("删除密码凭据") : _("删除密钥"), mk, _("删除"), TRUE,
                       del_done, d);
     g_free(mk);
     if (k) hb_obj_free(k);
@@ -400,8 +444,7 @@ static void delete_key(HbKeychainView *v, const char *key_id)
 static void on_row_del(GtkButton *b, gpointer ud)
 {
     const char *kid = g_object_get_data(G_OBJECT(b), "kid");
-    HbKeychainView *v = g_object_get_data(G_OBJECT(b), "kv");
-    (void)ud;
+    HbKeychainView *v = ud;
     if (kid && v)
         delete_key(v, kid);
 }
@@ -1487,6 +1530,99 @@ static GtkWidget *det_val(const char *text)
     return l;
 }
 
+typedef struct {
+    HbStore *store;
+    char *id;
+    GtkWidget *name, *password, *error;
+    gboolean done;
+} CredentialEditor;
+
+static void credential_free(gpointer data)
+{
+    CredentialEditor *editor = data;
+    g_free(editor->id);
+    g_free(editor);
+}
+
+static void credential_closed(AdwDialog *dialog, CredentialEditor *editor)
+{
+    (void)dialog;
+    editor->done = TRUE;
+    gtk_editable_set_text(GTK_EDITABLE(editor->password), "");
+}
+
+static void credential_save(AdwDialog *dialog, GtkButton *button)
+{
+    (void)button;
+    CredentialEditor *editor = g_object_get_data(G_OBJECT(dialog), "credential");
+    if (editor->done) return;
+    const char *name = gtk_editable_get_text(GTK_EDITABLE(editor->name));
+    const char *password = gtk_editable_get_text(GTK_EDITABLE(editor->password));
+    if (!*name || (!editor->id && !*password)) {
+        gtk_label_set_text(GTK_LABEL(editor->error), !*name ? _("名称不能为空") : _("密码不能为空"));
+        return;
+    }
+    editor->done = TRUE;
+    hb_vault *vault = hb_store_vault(editor->store);
+    hb_err result;
+    if (editor->id) {
+        result = hb_vault_update_credential(vault, editor->id, name, *password ? password : NULL);
+    } else {
+        hb_obj *cred = hb_obj_new("cred");
+        hb_obj_set_str(cred, "name", name);
+        result = hb_vault_create_credential(vault, cred, password);
+        hb_obj_free(cred);
+    }
+    if (result != HB_OK) {
+        editor->done = FALSE;
+        gtk_label_set_text(GTK_LABEL(editor->error), _("保存密码凭据失败，请重试"));
+        return;
+    }
+    gtk_editable_set_text(GTK_EDITABLE(editor->password), "");
+    hb_toast(GTK_WIDGET(dialog), _("密码凭据已保存"));
+    adw_dialog_close(dialog);
+}
+
+static void credential_open(HbKeychainView *view, hb_obj *cred)
+{
+    GtkWidget *body, *foot;
+    AdwDialog *dialog = hb_modal_new(cred ? _("编辑密码凭据") : _("新建密码凭据"), &body, &foot);
+    CredentialEditor *editor = g_new0(CredentialEditor, 1);
+    editor->store = view->store;
+    editor->id = cred ? g_strdup(hb_obj_id(cred)) : NULL;
+    editor->name = gtk_entry_new();
+    editor->password = gtk_password_entry_new();
+    editor->error = gtk_label_new("");
+    gtk_widget_add_css_class(editor->error, "hb-red");
+    if (cred) gtk_editable_set_text(GTK_EDITABLE(editor->name), hb_obj_get_str(cred, "name") ?: "");
+    gtk_box_append(GTK_BOX(body), gtk_label_new(_("名称")));
+    gtk_box_append(GTK_BOX(body), editor->name);
+    gtk_box_append(GTK_BOX(body), gtk_label_new(cred ? _("密码（留空保持不变）") : _("密码")));
+    gtk_box_append(GTK_BOX(body), editor->password);
+    gtk_box_append(GTK_BOX(body), editor->error);
+    GtkWidget *buttons = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_widget_set_halign(buttons, GTK_ALIGN_END);
+    GtkWidget *cancel = gtk_button_new_with_label(_("取消"));
+    GtkWidget *save = gtk_button_new_with_label(_("保存"));
+    gtk_widget_add_css_class(cancel, "hb-btn");
+    gtk_widget_add_css_class(save, "hb-btn");
+    gtk_widget_add_css_class(save, "primary");
+    gtk_box_append(GTK_BOX(buttons), cancel);
+    gtk_box_append(GTK_BOX(buttons), save);
+    gtk_box_append(GTK_BOX(foot), buttons);
+    g_object_set_data_full(G_OBJECT(dialog), "credential", editor, credential_free);
+    g_signal_connect(dialog, "closed", G_CALLBACK(credential_closed), editor);
+    g_signal_connect_object(cancel, "clicked", G_CALLBACK(adw_dialog_close), dialog, G_CONNECT_SWAPPED);
+    g_signal_connect_object(save, "clicked", G_CALLBACK(credential_save), dialog, G_CONNECT_SWAPPED);
+    adw_dialog_present(dialog, GTK_WIDGET(view));
+}
+
+static void act_credential(GSimpleAction *action, GVariant *parameter, gpointer data)
+{
+    (void)action; (void)parameter;
+    credential_open(data, NULL);
+}
+
 static void open_detail(HbKeychainView *v, const char *key_id)
 {
     hb_vault *vault = hb_store_vault(v->store);
@@ -1501,6 +1637,12 @@ static void open_detail(HbKeychainView *v, const char *key_id)
         { g_free(d); return; }
     if (hb_obj_tombstone(d->obj))
         { hb_obj_free(d->obj); g_free(d); return; }
+    if (!strcmp(hb_obj_type(d->obj), "cred")) {
+        credential_open(v, d->obj);
+        hb_obj_free(d->obj);
+        g_free(d);
+        return;
+    }
 
     d->v = g_object_ref(v);
     d->key_id = g_strdup(key_id);
@@ -1753,6 +1895,10 @@ static void add_view_actions(HbKeychainView *v)
     GSimpleAction *a;
     a=g_simple_action_new("agent",NULL);g_signal_connect(a,"activate",G_CALLBACK(act_agent),v);
     g_action_map_add_action(G_ACTION_MAP(g),G_ACTION(a));g_object_unref(a);
+    a = g_simple_action_new("credential", NULL);
+    g_signal_connect_object(a, "activate", G_CALLBACK(act_credential), v, 0);
+    g_action_map_add_action(G_ACTION_MAP(g), G_ACTION(a));
+    g_object_unref(a);
     a = g_simple_action_new("newkey", NULL);
     g_signal_connect(a, "activate", G_CALLBACK(act_newkey), v);
     g_action_map_add_action(G_ACTION_MAP(g), G_ACTION(a));
@@ -1953,6 +2099,7 @@ static GtkWidget *build_toolbar(HbKeychainView *v)
         gtk_menu_button_set_label(GTK_MENU_BUTTON(menub), "▾");
         gtk_widget_add_css_class(menub, "hb-btn");
         gtk_widget_add_css_class(menub, "primary");
+        g_menu_append(m, _("新建密码凭据"), "key.credential");
         g_menu_append(m, _("生成新密钥"), "key.newkey");
         g_menu_append(m, _("导入私钥…"), "key.importkey");
         g_menu_append(m, _("导出全部公钥…"), "key.exportpub");
