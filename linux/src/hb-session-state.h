@@ -9,6 +9,17 @@ typedef enum {
     HB_SESSION_ENDED, HB_SESSION_FAILED
 } HbSessionState;
 
+/* Surface prompts and transitions before ordinary pane activity. */
+static inline HbSessionState hb_workspace_combine_state(HbSessionState a, HbSessionState b)
+{
+    static const unsigned priority[] = {
+        [HB_SESSION_ENDED] = 0, [HB_SESSION_IDLE] = 1, [HB_SESSION_READY] = 2,
+        [HB_SESSION_BUSY] = 3, [HB_SESSION_CONNECTING] = 4, [HB_SESSION_FAILED] = 5,
+        [HB_SESSION_RECONNECTING] = 6, [HB_SESSION_SENSITIVE] = 7,
+    };
+    return priority[a] >= priority[b] ? a : b;
+}
+
 static inline HbSessionState hb_session_state(hb_session *session)
 {
     if (!session) return HB_SESSION_ENDED;

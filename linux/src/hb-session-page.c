@@ -37,6 +37,16 @@ GtkWidget *hb_session_page_status_widget(HbSessionPage *p)
     return GET(p)->status_widget(p);
 }
 
+GtkWidget *hb_session_page_share_button(HbSessionPage *p)
+{
+    return GET(p)->share_button ? GET(p)->share_button(p) : NULL;
+}
+
+GtkWidget *hb_session_page_watch_button(HbSessionPage *p)
+{
+    return GET(p)->watch_button ? GET(p)->watch_button(p) : NULL;
+}
+
 void hb_session_page_open_find(HbSessionPage *p)
 {
     GET(p)->open_find(p);
@@ -76,4 +86,12 @@ void hb_session_page_attach_tab(HbSessionPage *p, GtkWidget *win,
 void hb_session_page_meta_changed(HbSessionPage *p)
 {
     g_signal_emit_by_name(p, "meta-changed");
+}
+
+HbSessionState hb_session_page_state(HbSessionPage *p)
+{
+    if (GET(p)->state) return GET(p)->state(p);
+    if (hb_session_page_is_dead(p)) return HB_SESSION_ENDED;
+    HbTerminal *term = hb_session_page_terminal(p);
+    return term ? hb_session_state(hb_terminal_get_session(term)) : HB_SESSION_CONNECTING;
 }

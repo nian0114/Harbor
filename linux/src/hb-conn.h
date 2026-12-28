@@ -36,6 +36,10 @@ void        hb_conn_ctl_set_forward(HbConnCtl *c, const hb_pf_rule *rule);
  * 关闭并释放 session。 */
 void        hb_conn_ctl_cancel(HbConnCtl *c);
 
+/* Stop an attempt without freeing its terminal/history. Late events are
+ * ignored until start(); returned VT is borrowed until cancel/start/dispose. */
+hb_vt      *hb_conn_ctl_stop(HbConnCtl *c);
+
 /* 同 cancel 的前半段（关对话框 + 应答挂起事件），但把 session 的所有权
  * 交还调用方——供调用方在工作线程里 close/free，避免 UI 线程阻塞。
  * 必须在主线程调用；之后 ctl 不再拥有该 session。 */
@@ -43,6 +47,17 @@ hb_session *hb_conn_ctl_steal_session(HbConnCtl *c);
 
 /* 当前 session（借用；创建前为 NULL） */
 hb_session *hb_conn_ctl_session(HbConnCtl *c);
+
+/* Monotonic attempt token for delayed actions; changes on start/stop/cancel
+ * and session transfer, even if a replacement reuses the same address. */
+guint64     hb_conn_ctl_generation(HbConnCtl *c);
+
+/* Borrowed actual ordered jump/target identity; NULL before opts are built. */
+const char *hb_conn_ctl_input_identity(HbConnCtl *c);
+
+/* Borrowed label/address from the actual target options of this attempt.
+ * NULL until options exist; independent of remote OSC titles or later edits. */
+const char *hb_conn_ctl_target_label(HbConnCtl *c);
 
 /* 事件入口：owner 把每个 session 事件先喂给它；返回 TRUE = 已消费。
  * 未消费的（WATCH/COMMAND/SFTP…）由 owner 自行处理。 */

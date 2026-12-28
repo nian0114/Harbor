@@ -42,6 +42,7 @@ typedef struct {
     char    *name;
     char    *device;
     gboolean guest;
+    int      perm;
 } SvcPart;
 
 static void svc_part_free(gpointer p)
@@ -173,7 +174,9 @@ static void owner_track(ShareOwnerCtx *c, const hb_share_event *ev)
         sp->id = ev->id;
         sp->name = g_strdup(ev->name && *ev->name ? ev->name : "guest");
         sp->device = g_strdup(ev->device ? ev->device : "");
-        sp->guest = !(ev->device && *ev->device);
+        sp->guest = ev->type == HB_SH_EV_PAKE_OK;
+        sp->perm = !sp->guest && ev->code == HB_SHARE_COLLAB
+            ? HB_SHARE_COLLAB : HB_SHARE_VIEW;
         g_hash_table_replace(c->parts, GUINT_TO_POINTER(ev->id), sp);
         break;
     case HB_SH_EV_LEFT:
@@ -525,6 +528,7 @@ static void collect_part(gpointer key, gpointer val, gpointer ud)
     row->name = g_strdup(sp->name);
     row->device = g_strdup(sp->device);
     row->guest = sp->guest;
+    row->perm = sp->perm;
     *out = g_list_prepend(*out, row);
 }
 

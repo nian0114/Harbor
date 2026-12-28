@@ -677,7 +677,7 @@ static void rot_pw_cb(const char *secret, gboolean remember, gpointer ud)
 static void open_rotate(HbAccountView *v)
 {
     hb_dialog_password(GTK_WINDOW(gtk_widget_get_root(GTK_WIDGET(v))),
-                       _("输入主密码以轮换恢复码"), FALSE, FALSE,
+                       _("输入主密码以轮换恢复码"), FALSE, FALSE, FALSE,
                        rot_pw_cb, v);
 }
 

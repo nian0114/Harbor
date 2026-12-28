@@ -10,6 +10,7 @@
 #include "hb-store.h"
 #include "hb-account-view.h"
 #include "hb-share-view.h"
+#include "hb-sessions-view.h"
 
 #include <stdio.h>
 #include <glib/gi18n.h>
@@ -17,6 +18,7 @@
 /* 与 prototype SECTIONS 顺序/标签一致；icon 为 P 表键，"{ }" 走 mono glyph */
 static const struct { const char *id, *label, *icon, *fr; } SECTIONS[] = {
     { "hosts",       N_("主机"),            "grid",      NULL     },
+    { "sessions",    N_("会话"),            "terminal",  NULL     },
     { "keys",        N_("密钥链"),          "key",       "FR-04"  },
     { "fwd",         N_("端口转发"),        "fwd",       "FR-11"  },
     { "snippets",    N_("代码片段"),        "{ }",       "FR-17"  },
@@ -220,9 +222,12 @@ static void hb_vault_page_init(HbVaultPage *vp)
     gtk_stack_add_named(GTK_STACK(vp->stack), vp->hosts_view, "hosts");
     gtk_stack_add_named(GTK_STACK(vp->stack),
         hb_keychain_view_new(hb_store_default()), "keys");
-    for (i = 2; i < N_SECTIONS; i++) {
+    for (i = 1; i < N_SECTIONS; i++) {
+        if (!strcmp(SECTIONS[i].id, "keys")) continue;
         GtkWidget *page;
-        if (!strcmp(SECTIONS[i].id, "appearance"))
+        if (!strcmp(SECTIONS[i].id, "sessions"))
+            page = hb_sessions_view_new();
+        else if (!strcmp(SECTIONS[i].id, "appearance"))
             page = vp->settings_view = hb_settings_view_new();
         else if (!strcmp(SECTIONS[i].id, "snippets"))
             page = hb_snippets_view_new(hb_store_default());

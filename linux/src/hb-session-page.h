@@ -4,6 +4,7 @@
 #include <gtk/gtk.h>
 #include <harbor/session.h>
 #include "hb-terminal.h"
+#include "hb-session-state.h"
 
 G_BEGIN_DECLS
 
@@ -16,12 +17,15 @@ G_DECLARE_INTERFACE(HbSessionPage, hb_session_page, HB, SESSION_PAGE,
 
 struct _HbSessionPageInterface {
     GTypeInterface parent;
+    HbSessionState (*state)(HbSessionPage *p);
 
     HbTerminal *(*terminal)(HbSessionPage *p);
     const char *(*title)(HbSessionPage *p);
     const char *(*icon)(HbSessionPage *p);
     void        (*set_compact)(HbSessionPage *p, gboolean compact);
     GtkWidget  *(*status_widget)(HbSessionPage *p);
+    GtkWidget  *(*share_button)(HbSessionPage *p);
+    GtkWidget  *(*watch_button)(HbSessionPage *p);
     void        (*open_find)(HbSessionPage *p);
     void        (*open_watch)(HbSessionPage *p);
     gboolean    (*is_dead)(HbSessionPage *p);
@@ -32,6 +36,7 @@ struct _HbSessionPageInterface {
                               const char *tab_id);
 };
 
+HbSessionState hb_session_page_state(HbSessionPage *p);
 HbTerminal *hb_session_page_terminal(HbSessionPage *p);
 const char *hb_session_page_title(HbSessionPage *p);
 const char *hb_session_page_icon(HbSessionPage *p);
@@ -40,6 +45,9 @@ void        hb_session_page_set_compact(HbSessionPage *p, gboolean compact);
 /* 页的状态条 widget（页拥有所有权；compact 时不在页内，由 workspace
  * 托管进 footer —— 调用方 unparent/reparent，页不再假设其位置） */
 GtkWidget  *hb_session_page_status_widget(HbSessionPage *p);
+/* Borrowed, page-owned action; move between the active tab and pane header. */
+GtkWidget  *hb_session_page_share_button(HbSessionPage *p);
+GtkWidget  *hb_session_page_watch_button(HbSessionPage *p);
 void        hb_session_page_open_find(HbSessionPage *p);
 void        hb_session_page_open_watch(HbSessionPage *p);
 gboolean    hb_session_page_is_dead(HbSessionPage *p);

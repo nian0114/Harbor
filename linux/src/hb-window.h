@@ -2,6 +2,7 @@
 #define HB_WINDOW_H
 
 #include <adwaita.h>
+#include "hb-session-state.h"
 
 G_BEGIN_DECLS
 
@@ -24,6 +25,8 @@ guint hb_window_set_watch_dot(HbWindow *win, const char *id,
 void hb_window_clear_watch_dot(HbWindow *win, const char *id, guint token);
 /* 当前活动 tab 的 id / page（借用指针；无活动 tab → NULL） */
 const char *hb_window_active_tab_id(HbWindow *win);
+/* Changes on every visible page transition, including an away-and-back switch. */
+guint64 hb_window_activation_serial(HbWindow *win);
 /* tray 聚合：本窗口在线会话数 / 断开全部会话（tab 保留） */
 int  hb_window_online_count(HbWindow *win);
 void hb_window_disconnect_all(HbWindow *win);
@@ -93,6 +96,15 @@ void       hb_window_toggle_focus_mode(HbWindow *win);
 /* 从目标选择对话框创建：pages 是一列 HbSessionPage 页（borrowed，
  * ws 接管），并排一行。 */
 void       hb_window_open_workspace(HbWindow *win, GList *pages);
+
+typedef struct {
+    char *id, *title, *icon, *detail;
+    HbSessionState state;
+    gboolean shared;
+    GtkWidget *page; /* borrowed; inspect only on GTK thread before yielding */
+} HbSessionEntry;
+/* Full array/entries/strings ownership, release with g_ptr_array_unref. */
+GPtrArray *hb_window_session_entries(HbWindow *win);
 
 /* signals: "tab-closed"(gchar *id) */
 

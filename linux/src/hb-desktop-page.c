@@ -180,6 +180,8 @@ struct _HbDesktopPage {
     char    *via_id, *via_name, *via_user;
     gboolean via_same;        /* dest = 127.0.0.1（经主机同址/回环） */
     hb_rd_quality quality;
+    gboolean audio; /* session preference; reconnect preserves explicit mute */
+    GtkWidget *audio_btn;
 
     /* 连接流程 */
     GtkWidget *stack, *conn_view;
@@ -191,12 +193,15 @@ struct _HbDesktopPage {
     hb_rd    *rd;
     guint     rd_ev_src;
     gboolean  rd_live;        /* rd 对象存在 */
+    gboolean  failed, stopped;
     gboolean  connected;
     gboolean  ever_connected;
 
     /* 异步 teardown / 陈旧回调防护 */
     guint     gen;
     gboolean  disposed;      /* dispose 已跑；比 gen=0 更直接的临终标记 */
+    guint     closing_sessions;
+    gboolean  restart_pending, restart_reconnect;
 
     /* 重连 */
     guint     bo_src;
@@ -206,7 +211,8 @@ struct _HbDesktopPage {
 
     /* 桌面视图 */
     GtkWidget *banner_lbl, *sec_lbl, *pass_hint, *ro_pill;
-    GtkWidget *q_mb;
+    GtkWidget *depth_mb, *depth_status;
+    int color_depth, actual_depth, negotiated_request;
     GtkWidget *scrolled, *canvas;
     GtkWidget *disc_ov, *disc_lbl; /* 断线覆盖层 */
     GtkWidget *dim;
@@ -217,6 +223,8 @@ struct _HbDesktopPage {
 
     /* 剪贴板 */
     char        *last_remote_clip;
+    hb_rd_clipboard_policy clipboard;
+    GtkWidget   *clipboard_mb;
     GCancellable *clip_cancel;
     gboolean     clip_busy;
     gulong       clip_handler;
@@ -236,10 +244,33 @@ enum { SIG_EDIT_HOST, N_SIGS };
 static guint sigs[N_SIGS];
 
 static void start_attempt(HbDesktopPage *p, gboolean is_reconnect);
+static void begin_attempt(HbDesktopPage *p, gboolean is_reconnect);
 static void banner_refresh(HbDesktopPage *p);
 static void start_rd(HbDesktopPage *p, const char *host, int port);
 static void kill_session_async(HbDesktopPage *p, hb_rd *rd,
-                               hb_session *sess, gboolean restart);
+                               hb_session *sess);
+static void cancel_clipboard_read(HbDesktopPage *p);
+static void maybe_send_clipboard(HbDesktopPage *p);
+
+static const struct {
+    const char *id, *label, *short_label;
+} clipboard_choices[] = {
+    {"both", N_("双向转发 (A↔B)"), "A↔B"},
+    {"a2b", N_("本地 → 远端 (A→B)"), "A→B"},
+    {"b2a", N_("远端 → 本地 (B→A)"), "B→A"},
+    {"none", N_("不转发"), "—"},
+};
+
+static gboolean clipboard_sends(HbDesktopPage *p)
+{
+    return !p->view_only &&
+        (p->clipboard == HB_RD_CLIP_BOTH || p->clipboard == HB_RD_CLIP_SEND);
+}
+
+static gboolean clipboard_receives(HbDesktopPage *p)
+{
+    return p->clipboard == HB_RD_CLIP_BOTH || p->clipboard == HB_RD_CLIP_RECEIVE;
+}
 
 /* ------------------------- 工具 ------------------------- */
 
@@ -273,16 +304,27 @@ static gboolean loopback_addr(const char *a)
            !strcmp(a, "127.0.0.1") || !strcmp(a, "::1");
 }
 
-static const char *quality_str(hb_rd_quality q)
+static gboolean valid_depth(int depth)
 {
-    return q == HB_RD_Q_FAST ? "fast" :
-           q == HB_RD_Q_HIGH ? "high" : "balanced";
+    return depth == 8 || depth == 16 || depth == 24 || depth == 32;
 }
 
-static const char *quality_label(hb_rd_quality q)
+static void depth_refresh(HbDesktopPage *p)
 {
-    return q == HB_RD_Q_FAST ? _("流畅") :
-           q == HB_RD_Q_HIGH ? _("高清") : _("均衡");
+    char *text;
+    if (!p->actual_depth)
+        text = g_strdup_printf(_("请求 %d-bit"), p->color_depth);
+    else if (p->negotiated_request && p->actual_depth != p->negotiated_request)
+        text = g_strdup_printf(_("实际 %d-bit（请求 %d-bit）"),
+                               p->actual_depth, p->negotiated_request);
+    else
+        text = g_strdup_printf(_("实际 %d-bit"), p->actual_depth);
+    gtk_label_set_text(GTK_LABEL(p->depth_status), text);
+    gtk_widget_set_tooltip_text(p->depth_mb, text);
+    g_free(text);
+    text = g_strdup_printf("%d-bit", p->actual_depth ? p->actual_depth : p->color_depth);
+    gtk_menu_button_set_label(GTK_MENU_BUTTON(p->depth_mb), text);
+    g_free(text);
 }
 
 static hb_rd_quality quality_of(const char *s)
@@ -330,9 +372,7 @@ static void dlog_finish(HbDesktopPage *p, const char *result,
 typedef struct {
     hb_rd      *rd;
     hb_session *sess;
-    HbDesktopPage *p;
-    guint       gen;
-    gboolean    restart;
+    GWeakRef    page;
 } KillSet;
 
 static gboolean kill_done(gpointer ud);
@@ -350,34 +390,36 @@ static gpointer kill_thread(gpointer ud)
     }
     /* 旧会话真正收完再回主线程：restart 之前的 detach 才算干净，
      * 也避免 idle 先于线程跑、在已销毁页面上读 gen。 */
-    g_main_context_invoke(NULL, kill_done, k);
+    g_idle_add_full(G_PRIORITY_DEFAULT, kill_done, k, NULL);
     return NULL;
 }
 
 static gboolean kill_done(gpointer ud)
 {
     KillSet *k = ud;
-    HbDesktopPage *p = k->p;
-    gboolean restart = k->restart;
-    guint gen = k->gen;
+    HbDesktopPage *p = g_weak_ref_get(&k->page);
+    g_weak_ref_clear(&k->page);
     g_free(k);
-    /* p 由 KillSet 强引用保活到此处；页面若已销毁，disposed 先拦住。 */
-    if (!p->disposed && p->gen == gen && restart)
-        start_attempt(p, TRUE);
+    if (!p) return G_SOURCE_REMOVE;
+    g_assert(p->closing_sessions > 0);
+    p->closing_sessions--;
+    if (!p->disposed && !p->closing_sessions && p->restart_pending) {
+        p->restart_pending = FALSE;
+        begin_attempt(p, p->restart_reconnect);
+    }
     g_object_unref(p);
     return G_SOURCE_REMOVE;
 }
 
 /* 摘走 rd/tun 的 UI 侧引用，worker 线程内做阻塞收尾。 */
 static void kill_session_async(HbDesktopPage *p, hb_rd *rd,
-                               hb_session *sess, gboolean restart)
+                               hb_session *sess)
 {
     KillSet *k = g_new0(KillSet, 1);
     k->rd = rd;
     k->sess = sess;
-    k->p = g_object_ref(p);    /* kill_done 可能晚于页面 dispose/finalize */
-    k->gen = p->gen;
-    k->restart = restart;
+    g_weak_ref_init(&k->page, p);
+    p->closing_sessions++;
     if (rd && p->rd == rd) {
         if (p->rd_ev_src) {
             g_source_remove(p->rd_ev_src);
@@ -394,6 +436,8 @@ static void kill_session_async(HbDesktopPage *p, hb_rd *rd,
 /* 主线程：摘走当前 rd + tunnel session（含对话框/应答），转交线程。 */
 static void detach_session(HbDesktopPage *p)
 {
+    cancel_clipboard_read(p);
+    g_clear_pointer(&p->last_remote_clip, g_free);
     hb_session *sess = NULL;
     hb_rd *rd = p->rd;
     if (p->rd_ev_src) {
@@ -411,7 +455,7 @@ static void detach_session(HbDesktopPage *p)
         sess = hb_conn_ctl_steal_session(p->ctl);
     p->tun_sess = NULL;
     if (rd || sess)
-        kill_session_async(p, rd, sess, FALSE);
+        kill_session_async(p, rd, sess);
 }
 
 static void force_close_own_dialog(HbDesktopPage *p)
@@ -481,12 +525,8 @@ static void start_backoff(HbDesktopPage *p)
  * 直接在旧帧上盖「正在重连…」）。 */
 static void reconnect_now(HbDesktopPage *p)
 {
-    stop_backoff(p);
-    p->gen++;
-    force_close_own_dialog(p);
-    p->connecting_now = TRUE;
+    if (p->disposed) return;
     show_disc(p, _("正在重连…"));
-    detach_session(p);
     start_attempt(p, TRUE);
 }
 
@@ -510,6 +550,8 @@ static void on_disc_close_btn(GtkButton *b, gpointer ud)
 static void show_error(HbDesktopPage *p, const char *title,
                        const char *detail)
 {
+    p->failed = TRUE;
+    p->connecting_now = FALSE;
     stop_backoff(p);
     dlog_finish(p, "error", detail);
     hide_disc(p);
@@ -544,7 +586,9 @@ static gboolean load_host(HbDesktopPage *p, GError **err_out)
     const char *s;
     (void)err_out;
 
-    if (hb_vault_get(v, p->host_id, &h) != HB_OK || !h) {
+    if (hb_vault_get(v, p->host_id, &h) != HB_OK || !h ||
+        hb_obj_tombstone(h) || g_strcmp0(hb_obj_type(h), "host")) {
+        hb_obj_free(h);
         g_set_error(err_out, g_quark_from_static_string("rd"), 1,
                     _("主机对象不存在或已删除"));
         return FALSE;
@@ -554,8 +598,8 @@ static gboolean load_host(HbDesktopPage *p, GError **err_out)
     g_free(p->huser);
     g_free(p->hdomain);
     g_free(p->via_id);
-    g_free(p->via_name);
-    g_free(p->via_user);
+    g_clear_pointer(&p->via_name, g_free);
+    g_clear_pointer(&p->via_user, g_free);
     s = hb_obj_get_str(h, "name");
     p->hname = g_strdup(s && *s ? s : hb_obj_get_str(h, "address"));
     p->haddr = g_strdup(hb_obj_get_str(h, "address"));
@@ -571,7 +615,9 @@ static gboolean load_host(HbDesktopPage *p, GError **err_out)
     p->via_id = g_strdup(p->use_tunnel ? s : NULL);
 
     if (p->use_tunnel) {
-        if (hb_vault_get(v, p->via_id, &via) != HB_OK || !via) {
+        if (hb_vault_get(v, p->via_id, &via) != HB_OK || !via ||
+            hb_obj_tombstone(via) || g_strcmp0(hb_obj_type(via), "host")) {
+            hb_obj_free(via);
             hb_obj_free(h);
             g_set_error(err_out, g_quark_from_static_string("rd"), 2,
                         _("经由 SSH 主机不存在或已删除"));
@@ -956,6 +1002,13 @@ static void rd_ev_one(HbDesktopPage *p, hb_rd_event *ev)
     case HB_RD_EV_CONNECTED:
         rd_connected(p, ev);
         break;
+    case HB_RD_EV_COLOR_DEPTH:
+        if (valid_depth(ev->code) && (ev->x == 0 || valid_depth(ev->x))) {
+            p->actual_depth = ev->code;
+            p->negotiated_request = ev->x;
+            depth_refresh(p);
+        }
+        break;
     case HB_RD_EV_RESIZE:
         rd_canvas_set_size(RD_CANVAS(p->canvas), ev->w, ev->h);
         break;
@@ -978,13 +1031,21 @@ static void rd_ev_one(HbDesktopPage *p, hb_rd_event *ev)
         }
         break;
     case HB_RD_EV_CLIPBOARD:
-        if (ev->text) {
+        if (ev->text && !p->disposed && p->connected &&
+            clipboard_receives(p) && is_active(p)) {
             GdkDisplay *d = gtk_widget_get_display(GTK_WIDGET(p));
             GdkClipboard *cb = gdk_display_get_clipboard(d);
             g_free(p->last_remote_clip);
             p->last_remote_clip = g_strdup(ev->text);
             gdk_clipboard_set_text(cb, ev->text);
         }
+        break;
+    /* This page requests a desktop with text-only clipboard support. */
+    case HB_RD_EV_FILE_CLIPBOARD:
+    case HB_RD_EV_REMOTE_FILES:
+    case HB_RD_EV_FILE_RECEIVE:
+    case HB_RD_EV_RAIL:
+    case HB_RD_EV_HELPER_CATALOG:
         break;
     case HB_RD_EV_CERT:
         show_cert(p, ev->code, ev->text, ev->text2);
@@ -1046,6 +1107,10 @@ static void start_rd(HbDesktopPage *p, const char *host, int port)
     o.user = p->huser;
     o.domain = p->hdomain;
     o.quality = p->quality;
+    o.color_depth = p->color_depth;
+    o.audio = o.proto == HB_RD_RDP && p->audio && hb_platform_probe(HB_PLATFORM_AUDIO) == HB_OK;
+    o.clipboard = p->clipboard;
+    o.view_only = p->view_only;
     o.connect_timeout_s = 15;
     sec = hb_vault_get_host_password(hb_store_vault(p->store),p->host_id);
     if (sec && *sec)
@@ -1187,11 +1252,26 @@ static void ctl_connect_signals(HbDesktopPage *p, HbConnCtl *ctl)
 
 static void start_attempt(HbDesktopPage *p, gboolean is_reconnect)
 {
-    GError *err = NULL;
-    hb_pf_rule rule;
-
+    if (p->disposed) return;
+    stop_backoff(p);
     p->gen++;
     force_close_own_dialog(p);
+    detach_session(p);
+    dlog_finish(p, p->connected ? "ok" : "cancelled", NULL);
+    p->failed = p->stopped = FALSE;
+    p->connected = FALSE;
+    p->actual_depth = p->negotiated_request = 0;
+    depth_refresh(p);
+    p->connecting_now = TRUE;
+    p->restart_reconnect = is_reconnect;
+    p->restart_pending = p->closing_sessions > 0;
+    if (!p->restart_pending) begin_attempt(p, is_reconnect);
+}
+
+static void begin_attempt(HbDesktopPage *p, gboolean is_reconnect)
+{
+    GError *err = NULL;
+    hb_pf_rule rule;
     if (!is_reconnect)
         hb_connect_view_reset(HB_CONNECT_VIEW(p->conn_view));
     hb_connect_view_clear_error(HB_CONNECT_VIEW(p->conn_view));
@@ -1238,54 +1318,53 @@ static void start_attempt(HbDesktopPage *p, gboolean is_reconnect)
 
 /* ------------------------- 画质/菜单动作 ------------------------- */
 
-static void save_quality(HbDesktopPage *p)
+static hb_err save_desktop_default(HbDesktopPage *p, gboolean clipboard)
 {
-    hb_obj *h = NULL;
-    if (hb_vault_get(hb_store_vault(p->store), p->host_id,
-                     &h) == HB_OK && h) {
-        hb_obj_set_str(h, "rd_quality", quality_str(p->quality));
-        hb_vault_put(hb_store_vault(p->store), h);
-        hb_obj_free(h);
+    if (p->disposed || !p->store || !p->host_id ||
+        (clipboard ? (unsigned)p->clipboard > HB_RD_CLIP_NONE : !valid_depth(p->color_depth)))
+        return HB_ERR_INVALID;
+    hb_obj *host = NULL;
+    hb_vault *vault = hb_store_vault(p->store);
+    hb_err result = hb_vault_get(vault, p->host_id, &host);
+    if (result == HB_OK && (!host || hb_obj_tombstone(host)))
+        result = HB_ERR_NOT_FOUND;
+    if (result == HB_OK && g_strcmp0(hb_obj_type(host), "host"))
+        result = HB_ERR_INVALID;
+    if (result == HB_OK) {
+        if (clipboard)
+            hb_obj_set_str(host, "rd_clipboard", clipboard_choices[p->clipboard].id);
+        else
+            hb_obj_set_int(host, "rd_color_depth", p->color_depth);
+        result = hb_vault_put(vault, host);
     }
+    hb_obj_free(host);
+    return result;
 }
 
-static void rd_reconnect_toast_cb(gpointer ud)
+static hb_err save_depth(HbDesktopPage *p)
 {
-    HbDesktopPage *p = ud;
-    if (!p->disposed)
-        reconnect_now(p);
+    return save_desktop_default(p, FALSE);
 }
 
-/* 画质单选：MenuButton + 单选钮组（标签随当前档更新），
- * 比 DropDown 少一层 model/selection 包装且更易读。 */
-static void on_quality_check(GtkCheckButton *b, gpointer ud)
+static void on_save_depth(GtkButton *button, gpointer ud)
+{
+    (void)button;
+    HbDesktopPage *p = ud;
+    if (p->disposed) return;
+    hb_err result = save_depth(p);
+    hb_toast(GTK_WIDGET(p), result == HB_OK
+        ? _("已保存色深为主机默认") : _("保存主机失败，请重试"));
+}
+
+static void on_depth_check(GtkCheckButton *button, gpointer ud)
 {
     HbDesktopPage *p = ud;
-    hb_rd_quality q;
-    HbWindow *w;
-    if (!gtk_check_button_get_active(b))
-        return;
-    q = (hb_rd_quality)GPOINTER_TO_UINT(
-        g_object_get_data(G_OBJECT(b), "q"));
-    if (q == p->quality)
-        return;
-    p->quality = q;
-    gtk_menu_button_set_label(GTK_MENU_BUTTON(p->q_mb),
-                              quality_label(q));
-    save_quality(p);
-    if (p->rd_live) {
-        hb_rd_set_quality(p->rd, q);
-        if (!strcmp(p->proto, "rdp")) {
-            w = page_win(p);
-            if (w)
-                hb_window_toast_action2(
-                    w, _("RDP 画质将在重连后生效"),
-                    _("立即重连"), 9,
-                    (GCallback)rd_reconnect_toast_cb,
-                    (GDestroyNotify)g_object_unref,
-                    g_object_ref(p));   /* toast 可能比页面活得久 */
-        }
-    }
+    if (p->disposed || !gtk_check_button_get_active(button)) return;
+    int depth = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(button), "depth"));
+    if (!valid_depth(depth) || depth == p->color_depth) return;
+    p->color_depth = depth;
+    gtk_menu_button_popdown(GTK_MENU_BUTTON(p->depth_mb));
+    reconnect_now(p);
 }
 
 static void send_cad(HbDesktopPage *p)
@@ -1501,43 +1580,80 @@ static void in_focus_out(GtkEventControllerFocus *f, gpointer ud)
 
 /* ------------------------- 剪贴板 ------------------------- */
 
-static void clip_read_done(GObject *src, GAsyncResult *res, gpointer ud)
+typedef struct {
+    GWeakRef page;
+    GWeakRef window;
+    guint64 activation_serial;
+    GCancellable *cancel;
+    guint generation;
+} ClipboardRead;
+
+static void cancel_clipboard_read(HbDesktopPage *p)
 {
-    HbDesktopPage *p = ud;
-    g_autoptr(GError) err = NULL;
-    char *txt = gdk_clipboard_read_text_finish(
-        GDK_CLIPBOARD(src), res, &err);
-    /* p 持有调用期间强引用， disposed 与否内存都有效；
-     * dispose 已取消/拆会话时仅清标记不再下发。 */
+    if (p->clip_cancel) g_cancellable_cancel(p->clip_cancel);
+    g_clear_object(&p->clip_cancel);
     p->clip_busy = FALSE;
-    if (!txt || err || p->disposed || !p->rd_live) {
-        g_free(txt);
-        g_object_unref(p);
-        return;
+}
+
+static ClipboardRead *clipboard_read_new(HbDesktopPage *p)
+{
+    ClipboardRead *read = g_new0(ClipboardRead, 1);
+    g_weak_ref_init(&read->page, p);
+    HbWindow *win = page_win(p);
+    g_weak_ref_init(&read->window, win);
+    read->activation_serial = win ? hb_window_activation_serial(win) : 0;
+    read->generation = p->gen;
+    read->cancel = g_cancellable_new();
+    p->clip_cancel = g_object_ref(read->cancel);
+    p->clip_busy = TRUE;
+    return read;
+}
+
+static void clipboard_read_complete(ClipboardRead *read, const char *txt)
+{
+    HbDesktopPage *p = g_weak_ref_get(&read->page);
+    HbWindow *win = g_weak_ref_get(&read->window);
+    gboolean current = p && p->clip_cancel == read->cancel;
+    if (current) {
+        g_clear_object(&p->clip_cancel);
+        p->clip_busy = FALSE;
     }
-    if (g_strcmp0(txt, p->last_remote_clip)) {
+    if (current && txt && !g_cancellable_is_cancelled(read->cancel) &&
+        !p->disposed && p->gen == read->generation && p->rd_live &&
+        p->connected && clipboard_sends(p) && win && page_win(p) == win &&
+        hb_window_activation_serial(win) == read->activation_serial && is_active(p) &&
+        g_strcmp0(txt, p->last_remote_clip)) {
         g_free(p->last_remote_clip);
         p->last_remote_clip = g_strdup(txt);
         hb_rd_clipboard(p->rd, txt);
     }
+    g_clear_object(&p);
+    g_clear_object(&win);
+    g_weak_ref_clear(&read->page);
+    g_weak_ref_clear(&read->window);
+    g_object_unref(read->cancel);
+    g_free(read);
+}
+
+static void clip_read_done(GObject *src, GAsyncResult *res, gpointer ud)
+{
+    g_autoptr(GError) err = NULL;
+    char *txt = gdk_clipboard_read_text_finish(GDK_CLIPBOARD(src), res, &err);
+    clipboard_read_complete(ud, err ? NULL : txt);
     g_free(txt);
-    g_object_unref(p);
 }
 
 static void maybe_send_clipboard(HbDesktopPage *p)
 {
     GdkDisplay *d;
     GdkClipboard *cb;
-    if (!p->rd_live || !p->connected || p->clip_busy || !is_active(p))
+    if (p->disposed || !p->rd_live || !p->connected || p->clip_busy ||
+        !clipboard_sends(p) || !is_active(p))
         return;
     d = gtk_widget_get_display(GTK_WIDGET(p));
     cb = gdk_display_get_clipboard(d);
-    p->clip_busy = TRUE;
-    if (!p->clip_cancel)
-        p->clip_cancel = g_cancellable_new();
-    /* 持页强引用直到回调：取消竞态（读已完成但回调未派发）下也安全。 */
-    gdk_clipboard_read_text_async(cb, p->clip_cancel,
-                                  clip_read_done, g_object_ref(p));
+    ClipboardRead *read = clipboard_read_new(p);
+    gdk_clipboard_read_text_async(cb, read->cancel, clip_read_done, read);
 }
 
 static void on_clip_changed(GdkClipboard *cb, gpointer ud)
@@ -1545,6 +1661,64 @@ static void on_clip_changed(GdkClipboard *cb, gpointer ud)
     HbDesktopPage *p = ud;
     (void)cb;
     maybe_send_clipboard(p);
+}
+
+static void clipboard_refresh(HbDesktopPage *p)
+{
+    gtk_menu_button_set_label(GTK_MENU_BUTTON(p->clipboard_mb),
+        clipboard_choices[p->clipboard].short_label);
+    gtk_widget_set_tooltip_text(p->clipboard_mb, _(clipboard_choices[p->clipboard].label));
+}
+
+static void on_clipboard_check(GtkCheckButton *button, gpointer ud)
+{
+    HbDesktopPage *p = ud;
+    if (p->disposed || !gtk_check_button_get_active(button)) return;
+    unsigned policy = GPOINTER_TO_UINT(g_object_get_data(G_OBJECT(button), "clipboard"));
+    if (policy > HB_RD_CLIP_NONE || policy == p->clipboard) return;
+    cancel_clipboard_read(p);
+    p->clipboard = policy;
+    if (p->rd) hb_rd_set_clipboard_policy(p->rd, p->clipboard);
+    g_clear_pointer(&p->last_remote_clip, g_free);
+    clipboard_refresh(p);
+    gtk_menu_button_popdown(GTK_MENU_BUTTON(p->clipboard_mb));
+    maybe_send_clipboard(p);
+}
+
+static void on_save_clipboard(GtkButton *button, gpointer ud)
+{
+    (void)button;
+    HbDesktopPage *p = ud;
+    if (p->disposed) return;
+    hb_toast(GTK_WIDGET(p), save_desktop_default(p, TRUE) == HB_OK
+        ? _("已保存剪贴板方向为主机默认") : _("保存主机失败，请重试"));
+}
+
+static GtkWidget *build_clipboard_menu(HbDesktopPage *p)
+{
+    GtkWidget *pop = gtk_popover_new();
+    GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+    GtkCheckButton *first = NULL;
+    gtk_widget_set_margin_start(box, 8);
+    gtk_widget_set_margin_end(box, 8);
+    gtk_widget_set_margin_top(box, 6);
+    gtk_widget_set_margin_bottom(box, 6);
+    for (guint i = 0; i < G_N_ELEMENTS(clipboard_choices); i++) {
+        GtkWidget *choice = gtk_check_button_new_with_label(_(clipboard_choices[i].label));
+        gtk_widget_add_css_class(choice, "check-row");
+        g_object_set_data(G_OBJECT(choice), "clipboard", GUINT_TO_POINTER(i));
+        if (first) gtk_check_button_set_group(GTK_CHECK_BUTTON(choice), first);
+        else first = GTK_CHECK_BUTTON(choice);
+        gtk_check_button_set_active(GTK_CHECK_BUTTON(choice), i == p->clipboard);
+        g_signal_connect(choice, "toggled", G_CALLBACK(on_clipboard_check), p);
+        gtk_box_append(GTK_BOX(box), choice);
+    }
+    GtkWidget *save = gtk_button_new_with_label(_("保存剪贴板方向为主机默认"));
+    gtk_widget_add_css_class(save, "hb-pop-btn");
+    g_signal_connect(save, "clicked", G_CALLBACK(on_save_clipboard), p);
+    gtk_box_append(GTK_BOX(box), save);
+    gtk_popover_set_child(GTK_POPOVER(pop), box);
+    return pop;
 }
 
 /* tab 激活/画布聚焦时补一次（离开期间剪贴板可能变过） */
@@ -1597,8 +1771,15 @@ static void on_menu_win(GtkButton *b, gpointer ud)
 static void on_ro_toggle(GtkCheckButton *ck, gpointer ud)
 {
     HbDesktopPage *p = ud;
-    p->view_only = gtk_check_button_get_active(ck);
+    if (p->disposed) return;
+    gboolean readonly = gtk_check_button_get_active(ck);
+    if (readonly == p->view_only) return;
+    if (readonly) in_release_all(p, in_of(p));
+    cancel_clipboard_read(p);
+    p->view_only = readonly;
+    if (p->rd) hb_rd_set_view_only(p->rd, readonly);
     gtk_widget_set_visible(p->ro_pill, p->view_only);
+    if (!readonly) maybe_send_clipboard(p);
 }
 
 static void on_fit_toggle(GtkCheckButton *ck, gpointer ud)
@@ -1674,6 +1855,29 @@ static GtkWidget *build_menu(HbDesktopPage *p)
 
 /* ------------------------- 视图构建 ------------------------- */
 
+static void audio_refresh(HbDesktopPage *p)
+{
+    gboolean rdp = !strcmp(p->proto, "rdp") && hb_platform_probe(HB_PLATFORM_AUDIO) == HB_OK;
+    gtk_button_set_label(GTK_BUTTON(p->audio_btn),
+        !rdp ? _("不支持音频") : p->audio ? _("声音开") : _("静音"));
+    gtk_widget_set_sensitive(p->audio_btn, rdp);
+    gtk_widget_set_tooltip_text(p->audio_btn, rdp
+        ? (p->audio ? _("声音转发已开启，点击静音") : _("声音未转发，点击开启"))
+        : !strcmp(p->proto, "vnc") ? _("VNC 不支持音频转发") : _("不支持音频"));
+    if (rdp && p->audio) gtk_widget_add_css_class(p->audio_btn, "on");
+    else gtk_widget_remove_css_class(p->audio_btn, "on");
+}
+
+static void on_audio_toggle(GtkButton *button, gpointer ud)
+{
+    (void)button;
+    HbDesktopPage *p = ud;
+    if (p->disposed || strcmp(p->proto, "rdp") || hb_platform_probe(HB_PLATFORM_AUDIO) != HB_OK) return;
+    p->audio = !p->audio;
+    if (p->rd) hb_rd_set_audio(p->rd, p->audio);
+    audio_refresh(p);
+}
+
 static GtkWidget *build_banner(HbDesktopPage *p)
 {
     GtkWidget *bar, *b;
@@ -1703,44 +1907,54 @@ static GtkWidget *build_banner(HbDesktopPage *p)
     gtk_widget_add_css_class(p->sec_lbl, "hb-dim");
     gtk_box_append(GTK_BOX(bar), p->sec_lbl);
 
-    /* 画质（MenuButton + 单选钮组；GtkDropDown 见 on_quality_check 注释） */
+    /* Select the requested wire depth; negotiated results never change it. */
     {
-        GtkWidget *pop, *vb;
-        hb_rd_quality qs[3] = { HB_RD_Q_FAST, HB_RD_Q_BALANCED,
-                                HB_RD_Q_HIGH };
+        GtkWidget *pop = gtk_popover_new();
+        GtkWidget *vb = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
         GtkWidget *first = NULL;
-        int i;
-        p->q_mb = gtk_menu_button_new();
-        gtk_widget_add_css_class(p->q_mb, "tbtn");
-        gtk_menu_button_set_label(GTK_MENU_BUTTON(p->q_mb),
-                                  quality_label(p->quality));
-        gtk_widget_set_tooltip_text(p->q_mb, _("画质档位"));
-        pop = gtk_popover_new();
-        vb = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
+        const int depths[] = {32, 24, 16, 8};
+        p->depth_mb = gtk_menu_button_new();
+        gtk_widget_add_css_class(p->depth_mb, "tbtn");
         gtk_widget_set_margin_start(vb, 8);
         gtk_widget_set_margin_end(vb, 8);
         gtk_widget_set_margin_top(vb, 6);
         gtk_widget_set_margin_bottom(vb, 6);
-        for (i = 0; i < 3; i++) {
-            GtkWidget *c = gtk_check_button_new_with_label(
-                quality_label(qs[i]));
-            gtk_widget_add_css_class(c, "check-row");
-            g_object_set_data(G_OBJECT(c), "q", GUINT_TO_POINTER(qs[i]));
-            if (first)
-                gtk_check_button_set_group(GTK_CHECK_BUTTON(c),
-                                           GTK_CHECK_BUTTON(first));
-            else
-                first = c;
-            gtk_check_button_set_active(GTK_CHECK_BUTTON(c),
-                                        qs[i] == p->quality);
-            g_signal_connect(c, "toggled",
-                             G_CALLBACK(on_quality_check), p);
-            gtk_box_append(GTK_BOX(vb), c);
+        p->depth_status = gtk_label_new("");
+        gtk_widget_add_css_class(p->depth_status, "hb-dim");
+        gtk_box_append(GTK_BOX(vb), p->depth_status);
+        for (guint i = 0; i < G_N_ELEMENTS(depths); i++) {
+            char *label = g_strdup_printf("%d-bit", depths[i]);
+            GtkWidget *choice = gtk_check_button_new_with_label(label);
+            g_free(label);
+            gtk_widget_add_css_class(choice, "check-row");
+            g_object_set_data(G_OBJECT(choice), "depth", GINT_TO_POINTER(depths[i]));
+            if (first) gtk_check_button_set_group(GTK_CHECK_BUTTON(choice), GTK_CHECK_BUTTON(first));
+            else first = choice;
+            gtk_check_button_set_active(GTK_CHECK_BUTTON(choice), depths[i] == p->color_depth);
+            g_signal_connect(choice, "toggled", G_CALLBACK(on_depth_check), p);
+            gtk_box_append(GTK_BOX(vb), choice);
         }
+        GtkWidget *save = gtk_button_new_with_label(_("保存色深为主机默认"));
+        gtk_widget_add_css_class(save, "hb-pop-btn");
+        g_signal_connect(save, "clicked", G_CALLBACK(on_save_depth), p);
+        gtk_box_append(GTK_BOX(vb), save);
         gtk_popover_set_child(GTK_POPOVER(pop), vb);
-        gtk_menu_button_set_popover(GTK_MENU_BUTTON(p->q_mb), pop);
-        gtk_box_append(GTK_BOX(bar), p->q_mb);
+        gtk_menu_button_set_popover(GTK_MENU_BUTTON(p->depth_mb), pop);
+        gtk_box_append(GTK_BOX(bar), p->depth_mb);
+        depth_refresh(p);
     }
+
+    p->audio_btn = gtk_button_new();
+    gtk_widget_add_css_class(p->audio_btn, "tbtn");
+    audio_refresh(p);
+    g_signal_connect(p->audio_btn, "clicked", G_CALLBACK(on_audio_toggle), p);
+    gtk_box_append(GTK_BOX(bar), p->audio_btn);
+
+    p->clipboard_mb = gtk_menu_button_new();
+    gtk_widget_add_css_class(p->clipboard_mb, "tbtn");
+    gtk_menu_button_set_popover(GTK_MENU_BUTTON(p->clipboard_mb), build_clipboard_menu(p));
+    clipboard_refresh(p);
+    gtk_box_append(GTK_BOX(bar), p->clipboard_mb);
 
     /* ⋯ 菜单 */
     {
@@ -1896,6 +2110,7 @@ static void hb_desktop_page_dispose(GObject *o)
         return;
     }
     p->disposed = TRUE;
+    p->restart_pending = FALSE;
     p->gen = 0;                /* 所有 gen 比较的挂起回调失效 */
     stop_backoff(p);
     if (p->rsz_src) {
@@ -1978,6 +2193,12 @@ GtkWidget *hb_desktop_page_new(HbStore *st, hb_obj *host)
     proto = hb_obj_get_str(host, "proto");
     g_strlcpy(p->proto, proto ? proto : "vnc", sizeof p->proto);
     p->gen = 1;
+    p->audio = hb_obj_get_bool(host, "rd_audio", true);
+    const char *clipboard = hb_obj_get_str(host, "rd_clipboard");
+    for (guint i = 0; i < G_N_ELEMENTS(clipboard_choices); i++)
+        if (!g_strcmp0(clipboard, clipboard_choices[i].id)) p->clipboard = i;
+    int64_t depth = hb_obj_get_int(host, "rd_color_depth", 32);
+    p->color_depth = depth == 8 || depth == 16 || depth == 24 || depth == 32 ? (int)depth : 32;
 
     /* stack: connect 视图 / desktop 视图 */
     p->stack = gtk_stack_new();
@@ -2021,6 +2242,9 @@ gboolean hb_desktop_page_connected(HbDesktopPage *p)
 /* tray "全部断开"：摘走 rd+隧道到工作线程 close，UI 回连接页。 */
 void hb_desktop_page_disconnect(HbDesktopPage *p)
 {
+    if (p->disposed) return;
+    p->restart_pending = FALSE;
+    p->stopped = TRUE;
     stop_backoff(p);
     p->gen++;
     p->connected = FALSE;
@@ -2029,4 +2253,14 @@ void hb_desktop_page_disconnect(HbDesktopPage *p)
     detach_session(p);
     gtk_stack_set_visible_child_name(GTK_STACK(p->stack), "connect");
     tab_dot(p, NULL);
+}
+
+HbSessionState hb_desktop_page_state(HbDesktopPage *p)
+{
+    if (p->disposed || p->stopped) return HB_SESSION_ENDED;
+    if (p->failed) return HB_SESSION_FAILED;
+    if (p->connected) return HB_SESSION_READY;
+    if (p->bo_src || (p->connecting_now && p->ever_connected))
+        return HB_SESSION_RECONNECTING;
+    return HB_SESSION_CONNECTING;
 }

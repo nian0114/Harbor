@@ -14,7 +14,12 @@ GtkWidget *hb_terminal_new(void);
 
 /* session 归属调用方；换 session 前先 hb_terminal_set_session(t, NULL) 无妨 */
 void        hb_terminal_set_session(HbTerminal *t, hb_session *s);
+/* Route typed input to offline-input while a recovery queue awaits a decision. */
+void hb_terminal_set_offline_capture(HbTerminal *t, gboolean capture);
+gboolean hb_terminal_offline_capture(HbTerminal *t);
 hb_session *hb_terminal_get_session(HbTerminal *t);
+/* Changes on every input-owner rebind, including rebinding the same session. */
+guint64 hb_terminal_input_generation(HbTerminal *t);
 
 void hb_terminal_set_theme(HbTerminal *t, const HbTermTheme *theme);
 void hb_terminal_set_font(HbTerminal *t, const char *family,
@@ -98,6 +103,7 @@ void hb_terminal_set_input_mirror(HbTerminal *t, hb_terminal_mirror_cb cb,
  *   "osc133"        (gchar mark, gint code)
  *   "notify-event"        (gchar* title, gchar* body)
  *   "dead-input"          (gchar* utf8)   会话已死后用户输入的文本
+ *   "offline-input"       (const hb_input_event*) borrowed until handler returns
  *   "find-changed"        ()              命中数/当前项变化
  */
 

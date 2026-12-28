@@ -129,7 +129,7 @@ static gboolean show_prompt(gpointer data)
         g_free(name);g_free(fingerprint);g_free(text);
     } else {
         char *text=g_strdup_printf(_("请输入 SSH Agent 所选密钥“%s”的口令"),prompt->name);
-        prompt->dialog=hb_dialog_password(parent,text,TRUE,FALSE,prompt_secret,prompt_ref(prompt));g_free(text);
+        prompt->dialog=hb_dialog_password(parent,text,TRUE,FALSE,FALSE,prompt_secret,prompt_ref(prompt));g_free(text);
     }
     return G_SOURCE_REMOVE;
 }

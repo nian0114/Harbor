@@ -52,6 +52,7 @@ hb_ui_sources = files(
     'src/hb-shortcuts.c',
     'src/hb-palette.c',
     'src/hb-session-page.c',
+    'src/hb-sessions-view.c',
     'src/hb-workspace.c',
     'src/hb-snippet-send.c',
     'src/hb-snippets-view.c',

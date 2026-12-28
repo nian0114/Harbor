@@ -59,6 +59,7 @@ typedef struct {
     char    *name;
     char    *device;
     gboolean guest;
+    int      perm;
 } hb_share_part;
 void        hb_share_part_free(hb_share_part *p);
 GList      *hb_share_service_participants(HbShareService *s,

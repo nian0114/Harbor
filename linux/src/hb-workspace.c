@@ -7,6 +7,7 @@
  * Focus 模式 = 把焦点叶子摘出树挂进 root_host，整棵树根隐藏；还原时回插
  * 原槽位（paned 位置未动 → 尺寸复原）。
  * ================================================================== */
+#include "hb-switch.h"
 #include "hb-workspace.h"
 #include "hb-session-page.h"
 #include "hb-term-page.h"
@@ -16,6 +17,7 @@
 #include "hb-window.h"
 #include "hb-dialogs.h"
 #include "hb-snippet-send.h"
+#include "hb-share-owner.h"
 
 #include <harbor/vault.h>
 #include <string.h>
@@ -61,6 +63,7 @@ struct _HbWorkspace {
     GList    *leaves;         /* WsNode*（仅叶子） */
     int       n_panes;
     gboolean  broadcast;
+    guint64   input_generation, focus_generation;
     gboolean  focus_mode;
     WsNode   *fm_slot_parent; /* focus 模式下叶子原槽位 */
     gboolean  fm_slot_start;
@@ -105,12 +108,12 @@ static void mirror_forward(HbTerminal *src,
 {
     HbWorkspace *ws = ud;
     GList *l;
-    if (!ws->broadcast) return;
+    if (!ws->broadcast || hb_terminal_offline_capture(src)) return;
     for (l = ws->leaves; l; l = l->next) {
         WsNode *n = l->data;
         HbTerminal *tt = hb_session_page_terminal(page_of(n));
         hb_session *s;
-        if (!tt || tt == src) continue;
+        if (!tt || tt == src || hb_terminal_offline_capture(tt)) continue;
         s = hb_terminal_get_session(tt);
         if (!s || !hb_session_alive(s)) continue;
         switch (ev->kind) {
@@ -165,13 +168,6 @@ static void on_meta(HbSessionPage *p, gpointer ud)
     update_head(ud);
 }
 
-static void on_head_watch(GtkButton *b, gpointer ud)
-{
-    WsNode *n = ud;
-    (void)b;
-    hb_session_page_open_watch(page_of(n));
-}
-
 static void on_head_reconn(GtkButton *b, gpointer ud)
 {
     WsNode *n = ud;
@@ -192,7 +188,7 @@ static void on_head_close(GtkButton *b, gpointer ud)
 static GtkWidget *build_head(HbWorkspace *ws, WsNode *n)
 {
     GtkWidget *h = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 6);
-    GtkWidget *eye, *x;
+    GtkWidget *x;
     (void)ws;
 
     gtk_widget_add_css_class(h, "pane-head");
@@ -207,12 +203,15 @@ static GtkWidget *build_head(HbWorkspace *ws, WsNode *n)
     gtk_widget_set_hexpand(n->head_lbl, TRUE);
     gtk_box_append(GTK_BOX(h), n->head_lbl);
 
-    eye = gtk_button_new();
-    gtk_widget_add_css_class(eye, "pane-head-btn");
-    gtk_widget_set_tooltip_text(eye, _("监控设置"));
-    gtk_button_set_child(GTK_BUTTON(eye), hb_icon_new("eye", 11));
-    g_signal_connect(eye, "clicked", G_CALLBACK(on_head_watch), n);
-    gtk_box_append(GTK_BOX(h), eye);
+    GtkWidget *actions[] = {hb_session_page_watch_button(page_of(n)),
+                            hb_session_page_share_button(page_of(n))};
+    for (guint i = 0; i < G_N_ELEMENTS(actions); i++) {
+        GtkWidget *action = actions[i];
+        if (!action) continue;
+        GtkWidget *parent = gtk_widget_get_parent(action);
+        if (parent) gtk_box_remove(GTK_BOX(parent), action);
+        gtk_box_append(GTK_BOX(h), action);
+    }
 
     n->reconn_btn = gtk_button_new();
     gtk_widget_add_css_class(n->reconn_btn, "pane-head-btn");
@@ -315,6 +314,7 @@ static void insert_leaf(HbWorkspace *ws, WsNode *target, WsNode *leaf,
     set_init_pos(paned, frac);
     ws->leaves = g_list_append(ws->leaves, leaf);
     ws->n_panes++;
+    ws->input_generation++;
     update_title(ws);
 }
 
@@ -327,6 +327,10 @@ static void remove_leaf(HbWorkspace *ws, WsNode *n)
 
     ws->leaves = g_list_remove(ws->leaves, n);
     ws->n_panes--;
+    ws->input_generation++;
+
+    if (ws->focused == n)
+        ws->focused = NULL;
 
     /* footer 托管的状态条先还回（widget 有 page 的 ref，unparent 不销毁） */
     st = hb_session_page_status_widget(page_of(n));
@@ -347,14 +351,18 @@ static void remove_leaf(HbWorkspace *ws, WsNode *n)
         return;
     }
 
+    sib = (pn->a == n) ? pn->b : pn->a;
     /* 销毁叶子 widget（page 一同销毁） */
     detach_widget(ws, n);
     g_free(n);
 
     /* 兄弟顶替 paned 的位置 */
-    sib = (pn->a == n) ? pn->b : pn->a;
     g_object_ref(sib->w);
     detach_widget(ws, sib);         /* sib->parent 仍是 pn：从旧 paned 摘除 */
+    /* Remove the empty paned through its owning container before replacement.
+     * GtkPaned setters release their old child; unparenting it afterward would
+     * access a freed widget. This also updates the root GtkBox child list. */
+    detach_widget(ws, pn);
     sib->parent = pn->parent;
     if (pn->parent) {
         if (pn->parent->a == pn) {
@@ -369,11 +377,7 @@ static void remove_leaf(HbWorkspace *ws, WsNode *n)
         gtk_box_append(GTK_BOX(ws->root_host), sib->w);
     }
     g_object_unref(sib->w);
-    gtk_widget_unparent(pn->w);     /* 空 paned 销毁 */
     g_free(pn);
-
-    if (ws->focused == n)
-        ws->focused = NULL;
     update_title(ws);
 }
 
@@ -403,6 +407,7 @@ static void focus_pane(HbWorkspace *ws, WsNode *n, gboolean grab)
     if (ws->focused)
         gtk_widget_remove_css_class(ws->focused->w, "focused");
     ws->focused = n;
+    ws->focus_generation++;
     gtk_widget_add_css_class(n->w, "focused");
     rehost_status(ws, n);
     /* find bar 改绑焦点 pane 的终端 */
@@ -529,6 +534,7 @@ void hb_workspace_seed(HbWorkspace *ws, GtkWidget *page)
     ws->root = n;
     ws->leaves = g_list_append(ws->leaves, n);
     ws->n_panes = 1;
+    ws->input_generation++;
     gtk_box_append(GTK_BOX(ws->root_host), n->w);
     if (ws->tab_id)
         hb_session_page_attach_tab(page_of(n), GTK_WIDGET(ws->win),
@@ -572,6 +578,7 @@ void hb_workspace_add_pane(HbWorkspace *ws, GtkWidget *page,
         ws->root = leaf;
         ws->leaves = g_list_append(ws->leaves, leaf);
         ws->n_panes = 1;
+        ws->input_generation++;
         gtk_box_append(GTK_BOX(ws->root_host), leaf->w);
         update_title(ws);
     } else {
@@ -663,8 +670,19 @@ GtkWidget *hb_workspace_take_last_page(HbWorkspace *ws)
     ws->root = NULL;
     ws->focused = NULL;
     ws->n_panes = 0;
+    ws->input_generation++;
     g_free(n);
     return page;
+}
+
+gboolean hb_workspace_is_shared(HbWorkspace *ws)
+{
+    for (GList *l = ws->leaves; l; l = l->next) {
+        HbTerminal *term = hb_session_page_terminal(page_of(l->data));
+        if (term && hb_share_owner_active(hb_terminal_get_session(term)))
+            return TRUE;
+    }
+    return FALSE;
 }
 
 guint hb_workspace_pane_count(HbWorkspace *ws)
@@ -752,6 +770,16 @@ gboolean hb_workspace_is_broadcast(HbWorkspace *ws)
     return ws->broadcast;
 }
 
+guint64 hb_workspace_input_generation(HbWorkspace *ws)
+{
+    return ws->input_generation;
+}
+
+guint64 hb_workspace_focus_generation(HbWorkspace *ws)
+{
+    return ws->focus_generation;
+}
+
 void hb_workspace_open_find(HbWorkspace *ws)
 {
     hb_find_bar_open(HB_FIND_BAR(ws->find_bar));
@@ -763,6 +791,7 @@ static void on_bcast(GtkButton *b, gpointer ud)
 {
     HbWorkspace *ws = ud;
     ws->broadcast = !ws->broadcast;
+    ws->input_generation++;
     apply_broadcast(ws);
     if (ws->broadcast) {
         gtk_button_set_label(b, _("广播 开"));
@@ -952,7 +981,7 @@ static GtkWidget *build_assist(HbWorkspace *ws)
     {
         GtkWidget *ap = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
         GtkWidget *l = gtk_label_new(_("即将推出"));
-        GtkWidget *tgl = gtk_switch_new();
+        GtkWidget *tgl = hb_switch_new();
         gtk_widget_set_margin_top(ap, 8);
         gtk_widget_set_sensitive(tgl, FALSE);
         gtk_widget_set_halign(tgl, GTK_ALIGN_START);
@@ -1314,4 +1343,12 @@ void hb_workspace_disconnect_all(HbWorkspace *w)
         if (s)
             hb_session_close(s);
     }
+}
+
+GPtrArray *hb_workspace_pages(HbWorkspace *w)
+{
+    GPtrArray *pages = g_ptr_array_new();
+    for (GList *l = w->leaves; l; l = l->next)
+        g_ptr_array_add(pages, ((WsNode *)l->data)->page);
+    return pages;
 }

@@ -30,9 +30,14 @@ struct _HbConnCtl {
     char        *host_id;
     char        *hname;            /* 日志/对话框显示用 */
     char        *huser;
+    char        *target_label;    /* copied from actual target options */
+    char        *input_identity; /* actual ordered route used by this attempt */
 
     hb_session  *sess;
     gboolean     was_connected;    /* 曾经 CONNECTED（区分连接期/运行期错误） */
+    gboolean     stopped;          /* cancelled attempt: ignore queued events */
+    guint64      attempt;         /* invalidates callbacks across restart/cancel */
+    guint64      dialog_serial;   /* invalidates older dialogs in one attempt */
     gboolean     awaiting_reply;   /* 对话框挂起中 */
 
     AdwDialog   *open_dialog;      /* 当前挂起的模态（weak pointer） */
@@ -45,6 +50,7 @@ struct _HbConnCtl {
     char        *pend_secret;      /* malloc 文本；写完即清 */
     char        *pend_key_id;      /* passphrase → key/host id；密码 → host id */
     gboolean     pend_is_pass;
+    gboolean     prompt_remember_allowed;
 
     /* PROMPT 归属 + 首次使用补元数据 */
     char       **hop_ids;          /* hop 下标 → host 对象 id（jumps + target） */
@@ -110,6 +116,10 @@ typedef struct {
     hb_obj    **jhosts;        /* jump host 对象（hop 字段指入，保持存活） */
     char      **secrets;       /* 全部 strdup 的 secret（target+jumps） */
     size_t      nsec, capsec;
+    char      **certs;         /* certificate strings owned until opts deep-copy */
+    size_t      ncert, capcert;
+    char      **cert_files;
+    size_t      ncert_files, capcert_files;
     char      **known;         /* known_lines 深拷贝 */
     char      **hop_ids;       /* strdup：jumps + target 的 host 对象 id */
     char      **key_ids;       /* strdup：用到的 key 对象 id（可能含 NULL 跳） */
@@ -125,6 +135,10 @@ static void conn_ctx_free(ConnCtx *c)
     free(c->known);
     for (i = 0; i < c->nsec; i++) hb_secret_free(c->secrets[i]);
     free(c->secrets);
+    for (i = 0; i < c->ncert; i++) free(c->certs[i]);
+    free(c->certs);
+    for (i = 0; i < c->ncert_files; i++) free(c->cert_files[i]);
+    free(c->cert_files);
     for (i = 0; c->jhosts && c->jhosts[i]; i++) hb_obj_free(c->jhosts[i]);
     free(c->jhosts);
     free(c->jumps);
@@ -138,6 +152,38 @@ static void conn_ctx_free(ConnCtx *c)
     }
     free(c->missing_jump);
     free(c);
+}
+
+static const char *ctx_cert_add(ConnCtx *x, const char *line)
+{
+    if (!line || !*line) return NULL;
+    if (x->ncert == x->capcert) {
+        size_t cap = x->capcert ? x->capcert * 2 : 4;
+        char **items = realloc(x->certs, cap * sizeof(char *));
+        if (!items) return NULL;
+        x->certs = items;
+        x->capcert = cap;
+    }
+    char *copy = strdup(line);
+    if (!copy) return NULL;
+    x->certs[x->ncert++] = copy;
+    return copy;
+}
+
+static const char *ctx_cert_file_add(ConnCtx *x, const char *path)
+{
+    if (!path || !*path) return NULL;
+    if (x->ncert_files == x->capcert_files) {
+        size_t cap = x->capcert_files ? x->capcert_files * 2 : 4;
+        char **items = realloc(x->cert_files, cap * sizeof(char *));
+        if (!items) return NULL;
+        x->cert_files = items;
+        x->capcert_files = cap;
+    }
+    char *copy = strdup(path);
+    if (!copy) return NULL;
+    x->cert_files[x->ncert_files++] = copy;
+    return copy;
 }
 
 static void ctx_sec_add(ConnCtx *c, char *s)
@@ -191,25 +237,51 @@ static void host_to_hop(HbConnCtl *c, ConnCtx *x, hb_obj *h, hb_ssh_hop *hop)
         hop->auth = HB_SSH_AUTH_PASSWORD;
         hop->password = hb_vault_get_host_password(hb_store_vault(c->store),hb_obj_id(h));
         ctx_sec_add(x, (char *)hop->password);
-    } else if (!strcmp(auth, "key") && kid && *kid) {
+    } else if ((!strcmp(auth, "key") || !strcmp(auth, "cert")) && kid && *kid) {
         hop->auth = HB_SSH_AUTH_KEY;
+        hb_obj *key = NULL;
+        /* Tombstones retain encrypted secrets for undo, but must never be
+         * usable by stale host references (including jump hosts). */
+        if (hb_vault_get(hb_store_vault(c->store), kid, &key) != HB_OK ||
+            !key || hb_obj_tombstone(key) || strcmp(hb_obj_type(key), "key")) {
+            hb_obj_free(key);
+            return;
+        }
+        if (!strcmp(auth, "cert")) {
+            hop->certificate = ctx_cert_add(x, hb_obj_get_str(key, "certificate"));
+            if (!hop->certificate)
+                hop->certificate_file = ctx_cert_file_add(x, hb_obj_get_str(h, "certificate_file"));
+            /* The explicit cert auth mode must never silently degrade to a
+             * raw public-key attempt when the certificate has gone missing. */
+            if (!hop->certificate && !hop->certificate_file)
+                hop->certificate = "";
+        }
         hop->privkey = hb_vault_get_secret(hb_store_vault(c->store),
                                            kid, "private");
         hop->passphrase = hb_vault_get_secret(hb_store_vault(c->store),
                                               kid, "passphrase");
         ctx_sec_add(x, (char *)hop->privkey);
         ctx_sec_add(x, (char *)hop->passphrase);
-    } else if (!strcmp(auth, "key")) {
+        hb_obj_free(key);
+    } else if ((!strcmp(auth, "key") || !strcmp(auth, "cert")) &&
+               (!kid || !*kid)) {
         hop->auth = HB_SSH_AUTH_KEY;
         hop->identity_file = hb_obj_get_str(h, "identity_file");
-        /* 主机级 "passphrase" secret：identity_file 的"记住口令" */
         hop->passphrase = hb_vault_get_secret(hb_store_vault(c->store),
-                                            hb_obj_id(h), "passphrase");
+                                               hb_obj_id(h), "passphrase");
         ctx_sec_add(x, (char *)hop->passphrase);
+        if (!strcmp(auth, "cert"))
+            hop->certificate_file = ctx_cert_file_add(x, hb_obj_get_str(h, "certificate_file"));
+        if (!strcmp(auth, "cert") && !hop->certificate_file)
+            hop->certificate = "";
     } else if (!strcmp(auth, "agent")) {
         hop->auth = HB_SSH_AUTH_AGENT;
     } else if (!strcmp(auth, "none")) {
         hop->auth = HB_SSH_AUTH_NONE;
+    } else if (!strcmp(auth, "ask")) {
+        /* Ask is session-only: never read a stale saved password/passphrase. */
+        hop->auth = HB_SSH_AUTH_AUTO;
+        hop->identity_file = hb_obj_get_str(h, "identity_file");
     } else {
         hop->auth = HB_SSH_AUTH_AUTO;
         hop->identity_file = hb_obj_get_str(h, "identity_file");
@@ -230,7 +302,8 @@ static ConnCtx *build_ctx(HbConnCtl *c, hb_obj **target_host_out)
     size_t nj = 0, i;
 
     if (!c->host_id ||
-        hb_vault_get(hb_store_vault(c->store), c->host_id, &h) != HB_OK || !h)
+        hb_vault_get(hb_store_vault(c->store), c->host_id, &h) != HB_OK || !h ||
+        hb_obj_tombstone(h) || strcmp(hb_obj_type(h), "host"))
         goto out;
 
     host_to_hop(c, x, h, &x->o.target);
@@ -252,7 +325,9 @@ static ConnCtx *build_ctx(HbConnCtl *c, hb_obj **target_host_out)
         for (i = 0; i < nj; i++) {
             hb_obj *jh = NULL;
             if (hb_vault_get(hb_store_vault(c->store), jump_ids[i],
-                             &jh) != HB_OK || !jh) {
+                             &jh) != HB_OK || !jh || hb_obj_tombstone(jh) ||
+                strcmp(hb_obj_type(jh), "host")) {
+                hb_obj_free(jh);
                 x->missing_jump = strdup(jump_ids[i]);
                 break;
             }
@@ -331,7 +406,7 @@ static char *parse_extra(const char *extra, const char **line_out)
     return g_strdup(nl + 1);
 }
 
-static void save_known(HbConnCtl *c, const char *host_port,
+static gboolean save_known(HbConnCtl *c, const char *host_port,
                        const char *keytype_fp, const char *line,
                        gboolean update_only)
 {
@@ -341,16 +416,16 @@ static void save_known(HbConnCtl *c, const char *host_port,
     hb_obj **objs; size_t n, i;
     hb_obj *o = NULL;
 
-    if (!line) return;
+    if (!line) return FALSE;
     ldup = g_strdup(line);
     /* 截到行首 \n（extra 里 line 后还有 randomart） */
     end = strchr(ldup, '\n'); if (end) *end = 0;
     full_line = g_strdup(ldup);   /* 整行另存一份，下面拆分会破坏 ldup */
     sp1 = strchr(ldup, ' ');
-    if (!sp1) { g_free(full_line); g_free(ldup); return; }
+    if (!sp1) { g_free(full_line); g_free(ldup); return FALSE; }
     *sp1 = 0;
     sp2 = strchr(sp1 + 1, ' ');
-    if (!sp2) { g_free(full_line); g_free(ldup); return; }
+    if (!sp2) { g_free(full_line); g_free(ldup); return FALSE; }
     *sp2 = 0;
     host = ldup;
     keytype = sp1 + 1;
@@ -392,7 +467,7 @@ static void save_known(HbConnCtl *c, const char *host_port,
     hb_obj_set_str(o, "fingerprint", fp);
     hb_obj_set_int(o, "added", g_get_real_time() / 1000);
     hb_obj_set_str(o, "line", full_line);
-    hb_vault_put(hb_store_vault(c->store), o);
+    hb_err put_err = hb_vault_put(hb_store_vault(c->store), o);
     /* o 可能来自 objs[] —— 从数组里摘掉再整体释放 */
     if (objs) {
         for (i = 0; i < n; i++)
@@ -404,6 +479,7 @@ static void save_known(HbConnCtl *c, const char *host_port,
     g_free(full_line);
     g_free(fp);
     g_free(ldup);
+    return put_err == HB_OK;
 }
 
 /* ------------------------- open_dialog 跟踪 ------------------------- */
@@ -430,9 +506,8 @@ static void set_open_dialog(HbConnCtl *c, AdwDialog *d)
                                   (gpointer)&c->open_dialog);
 }
 
-/* 强关挂起的模态 —— 它的 done cb 会同步跑（accept=FALSE），把应答
- * 发给当前这个将死的 sess；不关的话对话框会活到新会话，之后的点击
- * 会应答错会话。 */
+/* Close obsolete UI after invalidating callbacks. Session cancellation below
+ * unblocks the worker independently of dialog close/animation timing. */
 static void force_close_dialog(HbConnCtl *c)
 {
     if (c->open_dialog) {
@@ -444,16 +519,36 @@ static void force_close_dialog(HbConnCtl *c)
 
 /* ------------------------- 凭据/元数据 ------------------------- */
 
-static void save_pending_secret(HbConnCtl *c)
+static hb_err save_pending_secret(HbConnCtl *c)
 {
-    if (!c->pend_secret || !c->pend_key_id) return;
-    hb_vault_set_secret(hb_store_vault(c->store), c->pend_key_id,
+    hb_err err = HB_OK;
+    hb_obj *owner = NULL;
+    hb_vault *v = hb_store_vault(c->store);
+    if (!c->pend_secret) goto done;
+    if (!c->pend_key_id) { err = HB_ERR_NOT_FOUND; goto done; }
+    err = hb_vault_get(v, c->pend_key_id, &owner);
+    if (err != HB_OK) goto done;
+    if (hb_obj_tombstone(owner)) { err = HB_ERR_NOT_FOUND; goto done; }
+    const char *type = hb_obj_type(owner);
+    if (strcmp(type, "host") && !(c->pend_is_pass && !strcmp(type, "key"))) {
+        err = HB_ERR_INVALID;
+        goto done;
+    }
+    if (!strcmp(type, "host") &&
+        !g_strcmp0(hb_obj_get_str(owner, "auth"), "ask")) {
+        err = HB_ERR_INVALID;
+        goto done;
+    }
+    err = hb_vault_set_secret(v, c->pend_key_id,
                         c->pend_is_pass ? "passphrase" : "password",
                         c->pend_secret);
+done:
+    hb_obj_free(owner);
     /* 抹掉明文副本 */
     wipe_free(c->pend_secret);
     c->pend_secret = NULL;
     g_clear_pointer(&c->pend_key_id, g_free);
+    return err;
 }
 
 /* 加密导入的 key（PEM/PKCS8）第一次成功连接后：public/fingerprint 还
@@ -471,6 +566,9 @@ static void fill_key_metadata(HbConnCtl *c)
         hb_key_info info;
         if (!kid || !*kid) continue;
         if (hb_vault_get(v, kid, &k) != HB_OK || !k) continue;
+        if (hb_obj_tombstone(k) || strcmp(hb_obj_type(k), "key")) {
+            hb_obj_free(k); continue;
+        }
         pub = hb_obj_get_str(k, "public");
         if (pub && *pub) { hb_obj_free(k); continue; }   /* 已有 → 跳过 */
         if (c->fill_key_id && !strcmp(c->fill_key_id, kid) &&
@@ -511,45 +609,109 @@ static void ctl_strv_free(char ***sv)
 
 /* ------------------------- 对话框 cb ------------------------- */
 
+typedef struct {
+    HbConnCtl *c;
+    hb_session *session; /* identity only; never dereference after invalidation */
+    guint64 attempt, serial;
+} ConnReply;
+
+static ConnReply *conn_reply_new(HbConnCtl *c)
+{
+    ConnReply *reply = g_new0(ConnReply, 1);
+    reply->c = g_object_ref(c);
+    reply->session = c->sess;
+    reply->attempt = c->attempt;
+    reply->serial = ++c->dialog_serial;
+    return reply;
+}
+
+static gboolean conn_reply_current(const ConnReply *reply)
+{
+    return reply->attempt == reply->c->attempt &&
+           reply->serial == reply->c->dialog_serial &&
+           reply->session == reply->c->sess;
+}
+
+static void conn_reply_free(ConnReply *reply)
+{
+    g_object_unref(reply->c);
+    g_free(reply);
+}
+
+/* Invalidate before closing UI; secrets belong only to their attempt. */
+static void invalidate_attempt(HbConnCtl *c)
+{
+    c->attempt++;
+    wipe_free(c->pend_secret); c->pend_secret = NULL;
+    wipe_free(c->fill_pass); c->fill_pass = NULL;
+    g_clear_pointer(&c->pend_key_id, g_free);
+    g_clear_pointer(&c->prompt_key_id, g_free);
+    g_clear_pointer(&c->fill_key_id, g_free);
+    g_clear_pointer(&c->pending_line, g_free);
+    g_clear_pointer(&c->pending_host, g_free);
+    g_clear_pointer(&c->pending_keyfp, g_free);
+}
+
 /* TOFU / hostkey-changed 应答。
  * 对话框弹出期间对 ctl g_object_ref —— owner 中途销毁时回调仍拿到
  * 有效对象（dispose 已应答并置 sess=NULL）。 */
-static void on_tofu_done(gboolean accept, gpointer ud)
+static void on_tofu_done(int trust_mode, gpointer ud)
 {
-    HbConnCtl *c = ud;
+    ConnReply *reply = ud;
+    HbConnCtl *c = reply->c;
+    if (!conn_reply_current(reply)) {
+        conn_reply_free(reply);
+        return;
+    }
+    gboolean accept = trust_mode != 0;
     set_open_dialog(c, NULL);
     c->awaiting_reply = FALSE;
-    if (accept && c->pending_line)
-        save_known(c, c->pending_host, c->pending_keyfp,
-                   c->pending_line, FALSE);
+    if (trust_mode == 2 && c->pending_line &&
+        !save_known(c, c->pending_host, c->pending_keyfp,
+                    c->pending_line, FALSE)) {
+        hb_toast(c->dialog_parent, _("保存主机指纹失败，已阻止连接"));
+        accept = FALSE;
+    }
     hb_session_hostkey_reply(c->sess, accept);
     g_clear_pointer(&c->pending_line, g_free);
     g_clear_pointer(&c->pending_host, g_free);
     g_clear_pointer(&c->pending_keyfp, g_free);
-    g_object_unref(c);
+    conn_reply_free(reply);
 }
 
 static void on_hk_changed_done(gboolean accept, gpointer ud)
 {
-    HbConnCtl *c = ud;
+    ConnReply *reply = ud;
+    HbConnCtl *c = reply->c;
+    if (!conn_reply_current(reply)) {
+        conn_reply_free(reply);
+        return;
+    }
     set_open_dialog(c, NULL);
     c->awaiting_reply = FALSE;
-    if (accept && c->pending_line)
-        save_known(c, c->pending_host, c->pending_keyfp,
-                   c->pending_line, TRUE);
+    /* A changed key is always blocked in the connection flow. Verify/update
+     * Known Hosts in its dedicated page, then start a new connection. */
+    if (accept)
+        hb_toast(c->dialog_parent, _("主机密钥已变更。请在已知主机中核实并更新后重新连接。"));
+    accept = FALSE;
     hb_session_hostkey_reply(c->sess, accept);
     g_clear_pointer(&c->pending_line, g_free);
     g_clear_pointer(&c->pending_host, g_free);
     g_clear_pointer(&c->pending_keyfp, g_free);
-    g_object_unref(c);
+    conn_reply_free(reply);
 }
 
 static void on_pw_done(const char *secret, gboolean remember, gpointer ud)
 {
-    HbConnCtl *c = ud;
+    ConnReply *reply = ud;
+    HbConnCtl *c = reply->c;
+    if (!conn_reply_current(reply)) {
+        conn_reply_free(reply);
+        return;
+    }
     set_open_dialog(c, NULL);
     c->awaiting_reply = FALSE;
-    if (secret && remember && c->pend_key_id) {
+    if (secret && remember && c->prompt_remember_allowed && c->pend_key_id) {
         /* 暂存到 CONNECTED 后写 vault */
         wipe_free(c->pend_secret);
         c->pend_secret = g_strdup(secret);
@@ -563,11 +725,11 @@ static void on_pw_done(const char *secret, gboolean remember, gpointer ud)
         c->fill_pass = g_strdup(secret);
     }
     hb_session_prompt_reply(c->sess, secret);
-    g_object_unref(c);
+    conn_reply_free(reply);
 }
 
 /* 使用前确认（FR-02 验收 2 的 Linux 形态）：收集目标 + 各跳板中
- * auth=key 且 key.confirm=true 的密钥；一个都不读 secret。 */
+ * auth=key/cert 且 key.confirm=true 的密钥；一个都不读 secret。 */
 static GPtrArray *collect_confirm_keys(HbConnCtl *c)
 {
     hb_vault *v = hb_store_vault(c->store);
@@ -577,8 +739,11 @@ static GPtrArray *collect_confirm_keys(HbConnCtl *c)
     GPtrArray *out = NULL;
 
     if (!c->host_id ||
-        hb_vault_get(v, c->host_id, &h) != HB_OK || !h)
+        hb_vault_get(v, c->host_id, &h) != HB_OK || !h ||
+        hb_obj_tombstone(h) || strcmp(hb_obj_type(h), "host")) {
+        hb_obj_free(h);
         return NULL;
+    }
 
     /* hops[0..nj-1]=jump hosts, [nj]=target —— 逐跳检查 */
     nj = hb_obj_get_strv(h, "jump", &jump);
@@ -593,8 +758,10 @@ static GPtrArray *collect_confirm_keys(HbConnCtl *c)
         }
         auth = hb_obj_get_str(hh, "auth");
         kid = hb_obj_get_str(hh, "key_id");
-        if (auth && !strcmp(auth, "key") && kid && *kid &&
+        if (auth && (!strcmp(auth, "key") || !strcmp(auth, "cert")) && kid && *kid &&
+            !hb_obj_tombstone(hh) && !strcmp(hb_obj_type(hh), "host") &&
             hb_vault_get(v, kid, &k) == HB_OK && k &&
+            !hb_obj_tombstone(k) && !strcmp(hb_obj_type(k), "key") &&
             hb_obj_get_bool(k, "confirm", false)) {
             const char *kn = hb_obj_get_str(k, "name");
             const char *hu = hb_obj_get_str(hh, "user");
@@ -616,7 +783,7 @@ static GPtrArray *collect_confirm_keys(HbConnCtl *c)
 }
 
 typedef struct {
-    HbConnCtl *c;
+    ConnReply *reply;
     int        rows, cols;
     GPtrArray *lines;   /* 待确认密钥描述行 */
 } KeyConfirmCtx;
@@ -624,15 +791,17 @@ typedef struct {
 static void on_key_confirm(gboolean ok, gpointer ud)
 {
     KeyConfirmCtx *cc = ud;
-    HbConnCtl *c = cc->c;
+    ConnReply *reply = cc->reply;
+    HbConnCtl *c = reply->c;
+    gboolean current = conn_reply_current(reply);
     int rows = cc->rows, cols = cc->cols;
 
-    set_open_dialog(c, NULL);
+    if (current) set_open_dialog(c, NULL);
     g_ptr_array_free(cc->lines, TRUE);
     g_free(cc);
-    if (!c->dialog_parent ||
+    if (!current || !c->dialog_parent ||
         !gtk_widget_get_root(c->dialog_parent)) {   /* owner 已销毁 */
-        g_object_unref(c);
+        conn_reply_free(reply);
         return;
     }
     if (ok) {
@@ -645,7 +814,7 @@ static void on_key_confirm(gboolean ok, gpointer ud)
         log_finish(c, "cancelled", "key confirm denied");
         c->log_id = 0;
     }
-    g_object_unref(c);
+    conn_reply_free(reply);
 }
 
 /* ------------------------- continue_connect ------------------------- */
@@ -745,6 +914,11 @@ static void continue_connect(HbConnCtl *c, int rows, int cols)
             .bundle_directory=c->persistent_operation==HB_PERSIST_ATTACH?hb_persistent_bundle_directory():NULL};
         x->o.persistent=&x->persistent;
     }
+    g_free(c->input_identity);
+    c->input_identity = hb_ssh_input_identity(&x->o);
+    g_free(c->target_label);
+    c->target_label = g_strdup(x->o.target.label && *x->o.target.label
+        ? x->o.target.label : x->o.target.host);
     /* new_ssh 深拷贝全部 opts —— target/jump host 对象与 secret 至此可释 */
     if (c->mode == HB_CONN_SFTP) {
         c->sess = hb_session_new_sftp(&x->o);
@@ -822,8 +996,11 @@ void hb_conn_ctl_start(HbConnCtl *c, const char *host_id,
 {
     hb_obj *h = NULL;
 
-    /* 先强关上一次尝试挂起的模态（密钥确认/TOFU/口令）：其 cb 会按
-     * "拒绝/取消"路径收尾旧尝试，保证任何时刻最多一个挂起对话框。 */
+    invalidate_attempt(c);
+    g_clear_pointer(&c->target_label, g_free);
+    c->stopped = FALSE;
+    /* Invalidate replies before closing UI; explicitly unblock the worker
+     * below independently of dialog animation timing. */
     force_close_dialog(c);
     /* 上一个 session（重连时的死会话）先收掉 —— 同原 reconnect_now
      * 的顺序：确认对话框弹出前旧会话已死。 */
@@ -887,11 +1064,10 @@ void hb_conn_ctl_start(HbConnCtl *c, const char *host_id,
                 g_free(e);
             }
             g_string_append(mk, _("允许使用这些密钥登录吗？"));
-            cc->c = c;
+            cc->reply = conn_reply_new(c);
             cc->rows = rows;
             cc->cols = cols;
             cc->lines = cf;
-            g_object_ref(c);   /* 对话框期间保活 */
             set_open_dialog(c,
                 hb_dialog_confirm(c->dialog_parent, _("使用密钥"),
                                   mk->str, _("允许使用"), FALSE,
@@ -904,8 +1080,28 @@ void hb_conn_ctl_start(HbConnCtl *c, const char *host_id,
     continue_connect(c, rows, cols);
 }
 
+hb_vt *hb_conn_ctl_stop(HbConnCtl *c)
+{
+    c->stopped = TRUE;
+    invalidate_attempt(c);
+    force_close_dialog(c);
+    if (c->sess) {
+        if (c->awaiting_reply) {
+            hb_session_prompt_reply(c->sess, NULL);
+            hb_session_hostkey_reply(c->sess, FALSE);
+        }
+        hb_share_service_stop_session(hb_share_service_default(), c->sess);
+        hb_session_close(c->sess);
+    }
+    c->awaiting_reply = FALSE;
+    log_finish(c, c->was_connected ? "ok" : "cancelled", NULL);
+    c->log_id = 0;
+    return c->sess ? hb_session_vt(c->sess) : c->reuse_vt;
+}
+
 void hb_conn_ctl_cancel(HbConnCtl *c)
 {
+    invalidate_attempt(c);
     force_close_dialog(c);
     if (!c->sess) return;
     if (c->awaiting_reply) {
@@ -928,6 +1124,7 @@ hb_session *hb_conn_ctl_session(HbConnCtl *c)
 hb_session *hb_conn_ctl_steal_session(HbConnCtl *c)
 {
     hb_session *s;
+    invalidate_attempt(c);
     force_close_dialog(c);
     s = c->sess;
     if (s && c->awaiting_reply) {
@@ -972,14 +1169,20 @@ static void on_hostkey_ev(HbConnCtl *c, const hb_sess_event *ev)
     g_free(c->pending_line);  c->pending_line  = g_strdup(line);
 #ifndef NDEBUG
     if (dev_accept_hk()) {
-        if (line) save_known(c, hp, ev->text2, line, ev->code == 1);
+        if (!line || !save_known(c, hp, ev->text2, line, ev->code == 1)) {
+            c->awaiting_reply = FALSE;
+            hb_session_hostkey_reply(c->sess, FALSE);
+            hb_toast(c->dialog_parent, _("保存主机指纹失败，已阻止连接"));
+            g_free(art); g_free(kt);
+            return;
+        }
         c->awaiting_reply = FALSE;
         hb_session_hostkey_reply(c->sess, TRUE);
         g_free(art); g_free(kt);
         return;
     }
 #endif
-    g_object_ref(c);   /* 对话框存活期间保活（done cb 里 unref） */
+    ConnReply *reply = conn_reply_new(c);
     if (ev->code == 1) {
         /* 需要旧指纹：从 vault 里查 */
         char *oldfp = g_strdup(_("(未知)"));
@@ -1027,7 +1230,7 @@ static void on_hostkey_ev(HbConnCtl *c, const hb_sess_event *ev)
                 kt ? kt : "", oldfp,
                 ev->text2 ? (strchr(ev->text2,' ') ?
                              strchr(ev->text2,' ')+1 : ev->text2) : "",
-                on_hk_changed_done, c));
+                on_hk_changed_done, reply));
         g_free(oldfp);
     } else {
         set_open_dialog(c,
@@ -1035,7 +1238,7 @@ static void on_hostkey_ev(HbConnCtl *c, const hb_sess_event *ev)
                 kt ? kt : "",
                 ev->text2 ? (strchr(ev->text2,' ') ?
                              strchr(ev->text2,' ')+1 : ev->text2) : "",
-                art ? art : "", on_tofu_done, c));
+                art ? art : "", on_tofu_done, reply));
     }
     g_free(art); g_free(kt);
 }
@@ -1044,6 +1247,7 @@ static void on_prompt_ev(HbConnCtl *c, const hb_sess_event *ev)
 {
     gboolean is_pass = (ev->code == 1);
     const char *hop_host = c->host_id;
+    c->prompt_remember_allowed = TRUE;
     c->awaiting_reply = TRUE;
     g_free(c->pend_key_id);
     c->pend_key_id = NULL;
@@ -1066,6 +1270,9 @@ static void on_prompt_ev(HbConnCtl *c, const hb_sess_event *ev)
         if (hop_host && hb_vault_get(
                 hb_store_vault(c->store), hop_host, &h) == HB_OK && h) {
             const char *kid = hb_obj_get_str(h, "key_id");
+            const char *auth = hb_obj_get_str(h, "auth");
+            if (auth && !strcmp(auth, "ask"))
+                c->prompt_remember_allowed = FALSE;
             if (is_pass && kid && *kid) {
                 c->pend_key_id = g_strdup(kid);
                 c->prompt_key_id = g_strdup(kid);
@@ -1082,11 +1289,12 @@ static void on_prompt_ev(HbConnCtl *c, const hb_sess_event *ev)
         return;
     }
 #endif
-    g_object_ref(c);   /* 同 HOSTKEY：done cb 里 unref */
+    ConnReply *reply = conn_reply_new(c);
     set_open_dialog(c,
         hb_dialog_password(ctl_win(c),
             ev->text ? ev->text : "Password:", is_pass,
-            TRUE /* show remember */, on_pw_done, c));
+            TRUE /* show policy */, c->prompt_remember_allowed,
+            on_pw_done, reply));
 }
 
 static void on_connected_ev(HbConnCtl *c)
@@ -1100,7 +1308,8 @@ static void on_connected_ev(HbConnCtl *c)
         hb_vault_log_finish(hb_store_vault(c->store), c->log_id,
                             "ok", NULL, -1);
 
-    save_pending_secret(c);
+    if (save_pending_secret(c) != HB_OK)
+        hb_toast(c->dialog_parent, _("连接成功，但凭据未保存，请在设置中重试"));
     fill_key_metadata(c);
     wipe_free(c->fill_pass);
     c->fill_pass = NULL;
@@ -1112,8 +1321,11 @@ static void on_connected_ev(HbConnCtl *c)
     if (c->host_id &&
         hb_vault_get(hb_store_vault(c->store), c->host_id,
                      &h) == HB_OK && h) {
-        hb_obj_set_int(h, "last_connected", g_get_real_time() / 1000);
-        hb_vault_put(hb_store_vault(c->store), h);
+        /* A late connection event is not an explicit undo of host deletion. */
+        if (!hb_obj_tombstone(h) && !g_strcmp0(hb_obj_type(h), "host")) {
+            hb_obj_set_int(h, "last_connected", g_get_real_time() / 1000);
+            hb_vault_put(hb_store_vault(c->store), h);
+        }
         hb_obj_free(h);
     }
 
@@ -1174,6 +1386,7 @@ static void on_error_ev(HbConnCtl *c, const hb_sess_event *ev)
 
 gboolean hb_conn_ctl_handle_event(HbConnCtl *c, const hb_sess_event *ev)
 {
+    if (c->stopped) return TRUE;
     switch (ev->type) {
     case HB_SESS_EV_PERSISTENT:
         if(ev->code==1){c->persistent_create=FALSE;c->persistent_takeover=FALSE;}
@@ -1265,6 +1478,8 @@ static void hb_conn_ctl_dispose(GObject *o)
 static void hb_conn_ctl_finalize(GObject *o)
 {
     HbConnCtl *c = HB_CONN_CTL(o);
+    g_free(c->input_identity);
+    g_free(c->target_label);
     g_free(c->host_id);
     g_free(c->hname);
     g_free(c->huser);
@@ -1342,3 +1557,18 @@ void hb_conn_ctl_persistent_manage(HbConnCtl *c,gboolean uninstall)
 guint64 hb_conn_ctl_persistent_cache_limit(HbConnCtl *c) { return c->persistent_cache_limit; }
 void hb_conn_ctl_persistent_cache(HbConnCtl *c,guint64 limit)
 {if(limit>=512ULL*1024*1024&&limit<=16ULL*1024*1024*1024)c->persistent_cache_limit=limit;}
+
+const char *hb_conn_ctl_input_identity(HbConnCtl *c)
+{
+    return c ? c->input_identity : NULL;
+}
+
+const char *hb_conn_ctl_target_label(HbConnCtl *c)
+{
+    return c ? c->target_label : NULL;
+}
+
+guint64 hb_conn_ctl_generation(HbConnCtl *c)
+{
+    return c ? c->attempt : 0;
+}

@@ -93,6 +93,7 @@ static const char *host_avatar(const hb_obj *h)
 /* Vault sections —— 与 hb-vault-page.c SECTIONS 保持一致 */
 static const struct { const char *id, *label, *icon; } PAL_SECTIONS[] = {
     { "hosts",       N_("主机"),            "grid"      },
+    { "sessions",    N_("会话"),            "terminal"  },
     { "keys",        N_("密钥链"),          "key"       },
     { "fwd",         N_("端口转发"),        "fwd"       },
     { "snippets",    N_("代码片段"),        "snippet"   },
