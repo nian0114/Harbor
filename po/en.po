@@ -11196,3 +11196,46 @@ msgstr "Seamless Mode (RAIL)"
 # --- ui-mac/b-markdown ---
 msgid "任务未完成"
 msgstr "Task incomplete"
+
+# --- ui-mac/c-drop-remote ---
+msgid "大小未知"
+msgstr "Unknown size"
+
+msgid "插入本地转义路径"
+msgstr "Insert escaped local path"
+
+msgid "松手插入命令行，按住 ⌥ 仅插入文件名"
+msgstr "Drop to insert at the cursor. Hold ⌥ for filenames only."
+
+msgid "通过 SFTP 上传，完成后可插入远端路径"
+msgstr "Upload via SFTP, then insert the remote path."
+
+msgid "按住 ⌥ 切换操作"
+msgstr "Hold ⌥ to switch actions."
+
+msgid "不上传文件，按住 ⌥ 插入本地完整路径"
+msgstr "No upload. Hold ⌥ to insert the full local path."
+
+msgid "SSH 双区落点"
+msgstr "SSH drop zones"
+
+msgid "发送到远端文件剪贴板"
+msgstr "Send to the remote clipboard"
+
+msgid "就绪后，在远端目标文件夹按 Ctrl+V 粘贴"
+msgstr "Once ready, press Ctrl+V in the destination folder on the remote desktop."
+
+msgid "VNC 文件传输需要关联 SSH"
+msgstr "VNC file transfers require a linked SSH host"
+
+msgid "通过关联 SSH 上传到远端目录"
+msgstr "Upload to the remote folder via linked SSH"
+
+msgid "松手后通过桌面主机的 SFTP 通道上传"
+msgstr "Drop to upload via SFTP on the desktop host."
+
+msgid "配置"
+msgstr "Configure"
+
+msgid "切换窗口"
+msgstr "Switch window"

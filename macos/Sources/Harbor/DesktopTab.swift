@@ -47,6 +47,8 @@ class RdCanvasView: ScopedToolTipView {
     var onModifiersChanged: ((NSEvent.ModifierFlags) -> Void)?
     var onEscape: (() -> Bool)?
     var onFilesHover: (() -> Bool)?
+    var vncDropZone: ((URL) -> FileDropZone)?
+    private var dropPreview: FileDropPreview?
     var onFilesDrop: (([URL])->Bool)?
     private var localEscape = false
     private var lastPos = NSPoint.zero
@@ -111,7 +113,7 @@ class RdCanvasView: ScopedToolTipView {
         needsDisplay = true
         onPresentationChange?()
     }
-    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); needsDisplay = true; onBackingScaleChange?() }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window == nil { endFileDrag() }; needsDisplay = true; onBackingScaleChange?() }
     override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); needsDisplay = true; onBackingScaleChange?() }
 
     /// 当前绘制矩形（几何同源 RdKit）。
@@ -167,7 +169,7 @@ class RdCanvasView: ScopedToolTipView {
         onPresentationChange?()
     }
     func detach() {
-        sess = nil
+        endFileDrag(); sess = nil
         pendingFrame = false; pendingDamage = .null
     }
     private func allocBuf(w: Int, h: Int) {
@@ -447,14 +449,40 @@ class RdCanvasView: ScopedToolTipView {
             addCursorRect(bounds, cursor: .arrow)
         }
     }
+    private func draggedFiles(_ sender:NSDraggingInfo) -> [URL]? {
+        guard sender.draggingSourceOperationMask.contains(.copy),
+              let urls = TerminalFileDrop.urls(from:sender.draggingPasteboard),onFilesHover?() == true else { return nil }
+        return urls
+    }
+    private func endFileDrag() { dropPreview?.dismiss(); dropPreview = nil }
     override func draggingEntered(_ sender:NSDraggingInfo) -> NSDragOperation {
-        guard sender.draggingSourceOperationMask.contains(.copy),TerminalFileDrop.urls(from:sender.draggingPasteboard) != nil,onFilesHover?() == true else { return [] }
+        guard let urls = draggedFiles(sender),let first = urls.first else { endFileDrag(); return [] }
+        let preview = dropPreview ?? FileDropPreview(identifier:"desktop-file-drop-overlay")
+        dropPreview = preview
+        // Keep the preview visible when an original-size desktop scrolls off screen.
+        let host = (enclosingScrollView as? RdViewportScrollView)?.superview ?? self
+        if let vncDropZone {
+            let zone = vncDropZone(first)
+            preview.show(in:host,urls:urls,detail:zone.warning ? "VNC" : "VNC · SFTP",zone:zone)
+        } else {
+            let limited = urls.count > 64
+            let zone = FileDropZone(icon:limited ? "info" : "win",title:L("发送到远端文件剪贴板"),
+                target:"MS-RDPECLIP → " + first.lastPathComponent,
+                hint:limited ? L("一次最多发送 64 项（包含文件夹及子项）") : L("就绪后，在远端目标文件夹按 Ctrl+V 粘贴"),warning:limited)
+            preview.show(in:host,urls:urls,detail:"RDP · L1",zone:zone)
+        }
         return .copy
     }
     override func draggingUpdated(_ sender:NSDraggingInfo) -> NSDragOperation { draggingEntered(sender) }
-    override func prepareForDragOperation(_ sender:NSDraggingInfo) -> Bool { draggingEntered(sender) == .copy }
+    override func draggingExited(_ sender:NSDraggingInfo?) { endFileDrag() }
+    override func draggingEnded(_ sender:NSDraggingInfo) { endFileDrag() }
+    override func concludeDragOperation(_ sender:NSDraggingInfo?) { endFileDrag() }
+    override func prepareForDragOperation(_ sender:NSDraggingInfo) -> Bool {
+        guard draggedFiles(sender) != nil else { endFileDrag(); return false }; return true
+    }
     override func performDragOperation(_ sender:NSDraggingInfo) -> Bool {
-        guard draggingEntered(sender) == .copy,let urls = TerminalFileDrop.urls(from:sender.draggingPasteboard) else { return false }
+        endFileDrag()
+        guard let urls = draggedFiles(sender) else { return false }
         return onFilesDrop?(urls) ?? false
     }
     deinit { if let b = buf { free(b) } }
@@ -639,6 +667,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     }
     private var remoteAppFailure: String?
     private var remoteAppPanel: NSView?
+    private weak var railSwitcher: RailSwitcherBar?
     private var remoteAppStatusField: NSTextField?
     private var remoteAppLaunchButton: TBtn?
     private(set) var remoteAppLauncher: RemoteAppLauncher?
@@ -701,8 +730,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     }
     func showDesktopFiles() { fileTransfers.showDrawer() }
     override func dismissOverlays() { super.dismissOverlays(); fileTransfers.hideDrawer(restoreFocus:false) }
-    private func showFileTransferUnavailable() {
-        let modal = HModal(title:L("VNC 文件传输"),width:460)
+    private func fileTransferWarning() -> String {
         let text:String
         if !useTunnel { text = L("VNC 协议不支持原生文件传输，为此主机绑定 SSH 通道即可开启拖拽传文件") }
         else if let viaId,let via = Vault.shared.get(viaId) {
@@ -711,7 +739,11 @@ final class DesktopTab: TermTab, ConnDelegate {
                 ? L("文件传输需要连接桌面主机自身的 SSH；请在该 SSH 主机内配置跳板链，避免文件被送到跳板机。")
                 : L("请先建立此桌面的 SSH 通道，再传输远端文件。")
         } else { text = L("请先建立此桌面的 SSH 通道，再传输远端文件。") }
-        modal.addBody(vWrappedLabel(text,font:.systemFont(ofSize:13),token:"text"))
+        return text
+    }
+    private func showFileTransferUnavailable() {
+        let modal = HModal(title:L("VNC 文件传输"),width:460)
+        modal.addBody(vWrappedLabel(fileTransferWarning(),font:.systemFont(ofSize:13),token:"text"))
         modal.addFootBtn(L("取消"),accept:false)
         modal.addFootBtn(L("编辑主机"),style:.primary,onClick:{ [weak self,weak modal] in
             modal?.dismiss(false,afterDismiss:{ [weak self] in
@@ -1765,8 +1797,13 @@ final class DesktopTab: TermTab, ConnDelegate {
         }
         canvas.onInput = { [weak self] i in self?.onCanvasInput(i) }
         canvas.onFilesHover = { [weak self] in
-            guard let self,self.connected,!self.viewOnly else { return false }
-            return self.proto == "vnc" || self.remoteSettings.clipboard.sends
+            guard let self,self.connected,!self.dead,!self.viewOnly else { return false }
+            return self.proto == "vnc" || (self.proto == "rdp" && self.rd != nil && self.remoteSettings.clipboard.sends)
+        }
+        if proto == "vnc" {
+            canvas.vncDropZone = { [weak self] first in
+                DesktopFileTransferController.preview(first,context:self?.fileTransferContext(),warning:self?.fileTransferWarning() ?? "")
+            }
         }
         canvas.onFilesDrop = { [weak self] urls in self?.dropDesktopFiles(urls) ?? false }
         canvas.onMove = { [weak self] _ in self?.maybeSendClipboard() }
@@ -2056,6 +2093,10 @@ extension DesktopTab {
         resolutionButton.dropdownOpen = activeRemoteMenuButton === resolutionButton
         clipboardButton.dropdownOpen = activeRemoteMenuButton === clipboardButton
         viewButton.dropdownOpen = activeRemoteMenuButton === viewButton
+        if let button = railSwitcher?.viewButton {
+            button.dropdownOpen = activeRemoteMenuButton === button
+            button.mode = activeRemoteMenuButton === button ? .menuOpen : .plain
+        }
         refreshResolutionTitle()
         resolutionButton.mode = activeRemoteMenuButton === resolutionButton ? .menuOpen : .plain
         clipboardButton.setContent(L("转发"),icon:"clipboard"); clipboardButton.mode = activeRemoteMenuButton === clipboardButton ? .menuOpen : .plain
@@ -2217,7 +2258,7 @@ extension DesktopTab {
         window.onReturn = { [weak self] in self?.restoreFromPopout() }
         window.onEnterFullscreen = { [weak self] in
             guard let self,self.popoutWindow != nil else { return }
-            ViewEntrance.show(self.desktopView,duration:0.24,scale:0.985,fromOpacity:1,key:"harbor-remote-fullscreen")
+            ViewEntrance.show(self.desktopView,duration:0.24,scale:0.985,fromOpacity:0,key:"harbor-remote-fullscreen")
             if let floating = self.floatingToolbar { ViewEntrance.show(floating,duration:0.28,offset:-12,delay:0.04,key:"harbor-remote-bar") }
         }
         refreshRemoteControls()
@@ -2278,7 +2319,12 @@ extension DesktopTab {
     @objc private func openResolutionMenu(_ sender:TBtn) { showRemoteMenu(.display,anchor:sender) }
     @objc private func openColorMenu(_ sender:TBtn) { showRemoteMenu(.color,anchor:sender) }
     @objc private func openClipboardMenu(_ sender:TBtn) { showRemoteMenu(.forwarding,anchor:sender) }
-    @objc private func openViewMenu(_ sender:TBtn) { showRemoteMenu(.view,anchor:sender) }
+    @objc private func openViewMenu(_ sender:TBtn) {
+        if let railSwitcher,railSwitcher.showingPanel,sender === railSwitcher.viewButton {
+            guard !dead,settingsModal == nil else { return }
+            VMenu.close(); railSwitcher.showPanelMenu(remoteMenuEntries(.view))
+        } else { showRemoteMenu(.view,anchor:sender) }
+    }
     private func showRemoteMenu(_ kind:RemoteMenuKind,anchor:TBtn) {
         guard !dead, settingsModal == nil, let window = anchor.window else { return }
         if activeRemoteMenuButton === anchor, VMenu.isOpen(in:window) { VMenu.close(); return }
@@ -2523,25 +2569,33 @@ extension DesktopTab {
         NSLayoutConstraint.activate([panel.leadingAnchor.constraint(equalTo:canvasWrap.leadingAnchor),panel.trailingAnchor.constraint(equalTo:canvasWrap.trailingAnchor),panel.topAnchor.constraint(equalTo:canvasWrap.topAnchor),panel.bottomAnchor.constraint(equalTo:canvasWrap.bottomAnchor)])
         let stack = NSStackView(); stack.orientation = .vertical; stack.alignment = .centerX; stack.spacing = 16
         stack.translatesAutoresizingMaskIntoConstraints = false; panel.addSubview(stack)
-        stack.addArrangedSubview(vWrappedLabel(String(format:L("RAIL · %@"),hname),font:.systemFont(ofSize:18,weight:.semibold),token:"text"))
+        let switcher = RailSwitcherBar(frame:.zero)
+        switcher.translatesAutoresizingMaskIntoConstraints = false; panel.addSubview(switcher); railSwitcher = switcher
+        switcher.viewButton.target = self; switcher.viewButton.action = #selector(openViewMenu(_:))
+        switcher.configureButton.target = self; switcher.configureButton.action = #selector(configureRemoteAppAction)
+        switcher.exitButton.target = self; switcher.exitButton.action = #selector(exitRemoteAppAction)
+        NSLayoutConstraint.activate([switcher.topAnchor.constraint(equalTo:panel.topAnchor,constant:12),
+            switcher.leadingAnchor.constraint(equalTo:panel.leadingAnchor),switcher.trailingAnchor.constraint(equalTo:panel.trailingAnchor),
+            switcher.heightAnchor.constraint(equalToConstant:38)])
         let status = vWrappedLabel("",font:.systemFont(ofSize:12),token:"text2"); status.alignment = .center
         status.setAccessibilityIdentifier("remote-app-status"); stack.addArrangedSubview(status); remoteAppStatusField = status
         let launch = TBtn(L("打开应用…"),icon:"plus",sm:true); launch.target = self; launch.action = #selector(openRemoteApp)
         launch.setAccessibilityIdentifier("remote-app-add"); stack.addArrangedSubview(launch); remoteAppLaunchButton = launch
         let apps = TBtn(L("应用窗口"),icon:"extWin",sm:true); apps.target = self; apps.action = #selector(showRemoteAppWindows(_:))
         apps.setAccessibilityIdentifier("remote-app-windows"); stack.addArrangedSubview(apps)
-        let configure = TBtn(L("配置应用…"),icon:"sliders",sm:true); configure.target = self; configure.action = #selector(configureRemoteAppAction)
-        stack.addArrangedSubview(configure)
         let policy = TBtn(L("RAIL 白名单引导…"),icon:"shield",sm:true); policy.target = self; policy.action = #selector(showRemoteAppPolicy)
         stack.addArrangedSubview(policy)
-        let exit = TBtn(L("退出融合"),icon:"x",sm:true); exit.target = self; exit.action = #selector(exitRemoteAppAction); stack.addArrangedSubview(exit)
         NSLayoutConstraint.activate([stack.centerXAnchor.constraint(equalTo:panel.centerXAnchor),stack.centerYAnchor.constraint(equalTo:panel.centerYAnchor),stack.leadingAnchor.constraint(greaterThanOrEqualTo:panel.leadingAnchor,constant:24),stack.trailingAnchor.constraint(lessThanOrEqualTo:panel.trailingAnchor,constant:-24),status.widthAnchor.constraint(lessThanOrEqualToConstant:480)])
         remoteAppPanel = panel; scroll.isHidden = true; frameSurface.isHidden = true
         refreshRemoteAppStatus()
     }
-    @objc private func configureRemoteAppAction() { configureRemoteApp() }
+    @objc private func configureRemoteAppAction() {
+        if railSwitcher?.showingPanel == true { view.window?.makeKeyAndOrderFront(nil) }
+        configureRemoteApp()
+    }
     @objc private func openRemoteApp() {
         guard !dead, remoteAppModal == nil, settingsModal == nil else { return }
+        if railSwitcher?.showingPanel == true { view.window?.makeKeyAndOrderFront(nil) }
         remoteAppLauncher?.present(in:view.window)
     }
     private func remoteAppOpenMenuEntry() -> VMenuEntry {
@@ -2554,7 +2608,9 @@ extension DesktopTab {
         VMenu.show(anchor:sender,entries:items.isEmpty ? [VMenuEntry(L("等待远端应用窗口…"),header:true)] : items,style:.remote)
     }
     func receiveRemoteAppStatus(_ event: hb_rd_event) {
-        guard remoteAppActive else { return }
+        // Surface frames are already consumed by RemoteAppWindows. Never rebuild
+        // session controls or enumerate the window list on a video frame.
+        guard remoteAppActive,event.code != Int32(HB_RD_RAIL_WINDOW_FRAME.rawValue) else { return }
         if event.id != 0, event.code == Int32(HB_RD_RAIL_APP_STARTED.rawValue) || event.code == Int32(HB_RD_RAIL_EXEC_FAILED.rawValue) {
             if let launcher = remoteAppLauncher, launcher.pendingID == event.id {
                 launcher.receive(event)
@@ -2591,6 +2647,7 @@ extension DesktopTab {
         refreshRemoteAppStatus()
     }
     private func refreshRemoteAppStatus() {
+        railSwitcher?.update(host:hname,windows:remoteAppWindows,viewOnly:viewOnly)
         let count = remoteAppWindows?.entries.count ?? 0
         remoteAppStatusField?.stringValue = [remoteAppStatus,remoteAppLauncher?.status,String(format:L("%d 个远端窗口"),count)].compactMap { $0 }.joined(separator:"\n")
         remoteAppLaunchButton?.isEnabled = remoteAppLauncher?.canLaunch == true
