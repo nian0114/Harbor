@@ -6,6 +6,7 @@
 
 #include <pthread.h>
 
+#ifndef ENABLE_NLS
 static const char *fake_tr(const char *msgid)
 {
     if (!strcmp(msgid, "中文"))
@@ -21,9 +22,11 @@ static void *tr_thread(void *ud)
           !strcmp(HB_TR("未收录"), "未收录");
     return NULL;
 }
+#endif
 
 int main(void)
 {
+#ifndef ENABLE_NLS
     pthread_t t;
     int ok = 0;
 
@@ -43,6 +46,10 @@ int main(void)
     /* 卸掉钩子 → 回到恒等 */
     hb_set_translator(NULL);
     CHECK_EQ_STR(HB_TR("中文"), "中文");
+#else
+    /* gettext output depends on the installed locale/catalog. */
+    CHECK(HB_TR("中文") != NULL);
+#endif
 
     fprintf(stderr, "test_common: %d checks, %d failures\n",
             hb_t_checks, hb_t_failures);
