@@ -21,12 +21,12 @@ final class RdFloatingToolbar: NSView {
         super.init(frame:.zero); wantsLayer = true
         setAccessibilityIdentifier("rd-floating-toolbar")
         layer?.cornerRadius = 12; layer?.borderWidth = 1
-        layer?.borderColor = NSColor.white.withAlphaComponent(0.12).cgColor
-        let shadow = NSShadow(); shadow.shadowColor = NSColor.black.withAlphaComponent(0.45)
+        layer?.borderColor = NSColor.white.withAlphaComponent(0.13).cgColor
+        let shadow = NSShadow(); shadow.shadowColor = NSColor.black.withAlphaComponent(0.48)
         shadow.shadowBlurRadius = 16; shadow.shadowOffset = NSSize(width:0,height:-12); self.shadow = shadow
         material.material = .hudWindow; material.blendingMode = .withinWindow; material.state = .active
         material.wantsLayer = true; material.layer?.cornerRadius = 12; material.layer?.masksToBounds = true
-        tint.wantsLayer = true; tint.layer?.cornerRadius = 12; tint.layer?.backgroundColor = Theme.RGBA(0x0d1426,0.86).color.cgColor
+        tint.wantsLayer = true; tint.layer?.cornerRadius = 12; tint.layer?.backgroundColor = Theme.RGBA(0x0d1426,0.88).color.cgColor
         scroll.drawsBackground = false; scroll.borderType = .noBorder
         scroll.hasHorizontalScroller = true; scroll.autohidesScrollers = true; scroll.scrollerStyle = .overlay
         content.translatesAutoresizingMaskIntoConstraints = true; scroll.documentView = content
