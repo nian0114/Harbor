@@ -1880,7 +1880,8 @@ static hb_input_snapshot input_state_locked(hb_session *s)
             char *text;
             hb_vt_cursor(s->vt, &row, &col, NULL, NULL, NULL);
             text = hb_vt_get_text(s->vt, row, 0, row, col, true);
-            secret = secret || text_secret_prompt(text);
+            /* A failed prompt snapshot cannot authorize recovery input. */
+            secret = secret || !text || text_secret_prompt(text);
             free(text);
             alternate = hb_vt_altscreen(s->vt);
         }
