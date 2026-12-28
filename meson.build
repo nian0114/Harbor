@@ -30,7 +30,9 @@ endif
 
 if get_option('core')
     subdir('core')
-    subdir('remote')
+    if host_machine.system() != 'windows'
+        subdir('remote')
+    endif
 endif
 
 if get_option('linux')
