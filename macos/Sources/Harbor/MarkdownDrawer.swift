@@ -128,33 +128,6 @@ final class MarkdownDrawer: NSView {
         return button
     }
 
-    private func text(_ value:String,size:CGFloat = 13,bold:Bool = false,mono:Bool = false,token:String = "text",inline:Bool = true) -> NSTextField {
-        let field = NSTextField(wrappingLabelWithString:"")
-        field.isSelectable = true; field.maximumNumberOfLines = 0
-        field.font = mono ? .monospacedSystemFont(ofSize:size,weight:.regular) : .systemFont(ofSize:size,weight:bold ? .semibold : .regular)
-        field.hbText = token
-        if inline,!mono,let parsed = try? AttributedString(markdown:value,options:.init(interpretedSyntax:.inlineOnlyPreservingWhitespace)) {
-            let attributed = NSMutableAttributedString(attributedString:NSAttributedString(parsed))
-            attributed.addAttributes([.font:field.font!,.foregroundColor:Theme.dyn(token)],range:NSRange(location:0,length:attributed.length))
-            var offset = 0
-            for run in parsed.runs {
-                let length = String(parsed[run.range].characters).utf16.count
-                let range = NSRange(location:offset,length:length); offset += length
-                guard let intent = run.inlinePresentationIntent else { continue }
-                var font = intent.contains(.code) ? NSFont.monospacedSystemFont(ofSize:size-1,weight:.regular) : NSFont.systemFont(ofSize:size,weight:intent.contains(.stronglyEmphasized) || bold ? .semibold : .regular)
-                if intent.contains(.emphasized) { font = NSFontManager.shared.convert(font,toHaveTrait:.italicFontMask) }
-                attributed.addAttribute(.font,value:font,range:range)
-            }
-            // URLs in untrusted text are inert unless explicitly web links.
-            attributed.enumerateAttribute(.link,in:NSRange(location:0,length:attributed.length)) { link,range,_ in
-                let url = (link as? URL) ?? (link as? String).flatMap(URL.init(string:))
-                if !["http","https"].contains(url?.scheme?.lowercased() ?? "") { attributed.removeAttribute(.link,range:range) }
-            }
-            field.attributedStringValue = attributed
-        } else { field.stringValue = value }
-        field.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
-        return field
-    }
     private func quote(_ value: String) -> NSView {
         let box = NSView()
         box.setAccessibilityIdentifier("markdown-quote")
@@ -165,7 +138,7 @@ final class MarkdownDrawer: NSView {
         let stripe = NSView()
         stripe.wantsLayer = true
         stripe.layer?.hbBg = "blue"
-        let label = text(value,size:12.5,token:"text2")
+        let label = MarkdownText(value,size:12.5,token:"text2")
         for view in [stripe,label] { view.translatesAutoresizingMaskIntoConstraints = false; box.addSubview(view) }
         NSLayoutConstraint.activate([
             stripe.widthAnchor.constraint(equalToConstant:3), stripe.leadingAnchor.constraint(equalTo:box.leadingAnchor),
@@ -191,7 +164,7 @@ final class MarkdownDrawer: NSView {
             box.image = hbIcon("check",size:12,tint:.white,strokeWidth:3)
         }
         let row = NSView()
-        let label = text(value)
+        let label = MarkdownText(value)
         for view in [box,label] { view.translatesAutoresizingMaskIntoConstraints = false; row.addSubview(view) }
         NSLayoutConstraint.activate([
             box.widthAnchor.constraint(equalToConstant:14), box.heightAnchor.constraint(equalToConstant:14),
@@ -203,90 +176,137 @@ final class MarkdownDrawer: NSView {
         return row
     }
 
-    private func append(_ view:NSView) {
-        body.addArrangedSubview(view); view.translatesAutoresizingMaskIntoConstraints = false
-        view.widthAnchor.constraint(equalTo:body.widthAnchor,constant:-40).isActive = true
+    private func table(_ rows:[[String]]) -> NSGridView {
+        let columns = min(12,rows.map(\.count).max() ?? 0)
+        let cells = rows.prefix(128).enumerated().map { index,row in
+            (0..<columns).map { column -> NSView in
+                let field = MarkdownText(column < row.count ? row[column] : "",size:12,
+                    weight:index == 0 ? .semibold : .regular,token:index == 0 ? "text2" : "text")
+                field.translatesAutoresizingMaskIntoConstraints = false
+                let cell = NSView()
+                cell.wantsLayer = true
+                cell.layer?.hbBg = index == 0 ? "surface-2" : "card"
+                cell.addSubview(field)
+                NSLayoutConstraint.activate([
+                    field.leadingAnchor.constraint(equalTo:cell.leadingAnchor,constant:10),
+                    field.trailingAnchor.constraint(equalTo:cell.trailingAnchor,constant:-10),
+                    field.topAnchor.constraint(equalTo:cell.topAnchor,constant:7),
+                    field.bottomAnchor.constraint(lessThanOrEqualTo:cell.bottomAnchor,constant:-7)])
+                return cell
+            }
+        }
+        let grid = NSGridView(views:cells)
+        grid.xPlacement = .fill; grid.yPlacement = .fill
+        // The gaps expose line-soft only between rows. The outer stroke is independent.
+        grid.columnSpacing = 0; grid.rowSpacing = 1
+        if let header = cells.first, let first = header.first {
+            for cell in header.dropFirst() { cell.widthAnchor.constraint(equalTo:first.widthAnchor).isActive = true }
+        }
+        grid.wantsLayer = true
+        grid.layer?.hbBg = "line-soft"
+        grid.layer?.borderWidth = 1; grid.layer?.hbBorder = "line"
+        grid.layer?.cornerRadius = 8; grid.layer?.masksToBounds = true
+        grid.setAccessibilityIdentifier("markdown-table")
+        return grid
     }
+
+    private func styleCodeBox(_ box:NSView) {
+        box.wantsLayer = true
+        box.layer?.hbBg = "surface-2"
+        box.layer?.cornerRadius = 9; box.layer?.masksToBounds = true
+        box.layer?.borderWidth = 1; box.layer?.hbBorder = "line"
+    }
+
+    private func codeBlock(language:String,source:String) -> NSView {
+        let copy = copyButton(L("复制代码"),source:source,id:"markdown-copy-code")
+        let title = MarkdownText(language,size:11,mono:true,token:"text3")
+        title.maximumNumberOfLines = 1; title.lineBreakMode = .byTruncatingTail
+        let header = NSStackView(views:[title,NSView(),copy])
+        header.spacing = 8; header.alignment = .centerY
+        header.edgeInsets = .init(top:5,left:10,bottom:5,right:10)
+        let code = MarkdownText(source,size:12,mono:true,lineHeight:1.55,wrap:false)
+        let highlighted = NSMutableAttributedString(attributedString:code.attributedStringValue)
+        if let regex = try? NSRegularExpression(pattern:#"\b(?:func|let|var|if|else|return|class|struct|def|import|from|const|function|for|while|true|false|null|nil)\b|\b[0-9]+\b|\"[^\"\n]*\"|'[^'\n]*'"#) {
+            for hit in regex.matches(in:source,range:NSRange(source.startIndex...,in:source)) {
+                highlighted.addAttribute(.foregroundColor,value:Theme.dyn("blue"),range:hit.range)
+            }
+        }
+        code.attributedStringValue = highlighted; code.setAccessibilityIdentifier("markdown-code")
+        // Only the preformatted body scrolls sideways. Measure at its natural
+        // width so long lines cannot grow the drawer or wrap at the viewport.
+        let extent = highlighted.boundingRect(with:NSSize(width:CGFloat.greatestFiniteMagnitude,
+            height:CGFloat.greatestFiniteMagnitude),options:[.usesLineFragmentOrigin,.usesFontLeading])
+        // boundingRect omits trailing leading and empty final lines.
+        let lines = source.utf8.reduce(1) { $1 == 10 ? $0 + 1 : $0 }
+        let pre = NSView(frame:NSRect(x:0,y:0,width:ceil(extent.width)+30,height:ceil(CGFloat(lines)*12*1.55)+22))
+        code.frame = pre.bounds.insetBy(dx:13,dy:11)
+        pre.addSubview(code)
+        let horizontal = NSScrollView()
+        horizontal.setAccessibilityIdentifier("markdown-code-scroll")
+        horizontal.drawsBackground = false
+        horizontal.hasHorizontalScroller = true
+        horizontal.scrollerStyle = .overlay
+        horizontal.autohidesScrollers = true
+        horizontal.documentView = pre
+        horizontal.heightAnchor.constraint(equalToConstant:pre.bounds.height).isActive = true
+        let divider = rule()
+        divider.setAccessibilityIdentifier("markdown-code-rule")
+        let stack = NSStackView(views:[header,divider,horizontal])
+        stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 0
+        for part in stack.arrangedSubviews { part.widthAnchor.constraint(equalTo:stack.widthAnchor).isActive = true }
+        styleCodeBox(stack)
+        return stack
+    }
+
     private func rebuild() {
-        scroll.contentView.scroll(to: .zero)
+        scroll.contentView.scroll(to:.zero)
         scroll.reflectScrolledClipView(scroll.contentView)
         for view in body.arrangedSubviews { body.removeArrangedSubview(view); view.removeFromSuperview() }
+        var previousMargin: CGFloat = 0
+        var previousList = false
+        func append(_ view:NSView,top:CGFloat = 8,bottom:CGFloat = 8,list:Bool = false) {
+            if let previous = body.arrangedSubviews.last {
+                body.setCustomSpacing(list && previousList ? 4 : max(previousMargin,top),after:previous)
+            }
+            previousMargin = bottom; previousList = list
+            view.translatesAutoresizingMaskIntoConstraints = false
+            body.addArrangedSubview(view)
+            view.widthAnchor.constraint(equalTo:body.widthAnchor,constant:-40).isActive = true
+        }
         if mode.showsRaw {
-            let value = text(document.source,size:12,mono:true,inline:false)
-            value.setAccessibilityIdentifier("markdown-raw"); append(value); return
+            let value = MarkdownText(document.source,size:12,mono:true,lineHeight:1.6,raw:true)
+            value.setAccessibilityIdentifier("markdown-raw")
+            styleCodeBox(value)
+            append(value)
+            return
+        }
+        func truncationNotice() -> NSView {
+            MarkdownText(L("内容较长，请切换 Raw 查看完整原文"),size:11,token:"text3")
         }
         for block in document.blocks.prefix(1000) {
             switch block {
             case let .heading(level,value):
-                append(text(value,size:level == 1 ? 20 : level == 2 ? 17 : 14,bold:true))
-                if level == 1 {
-                    let rule = NSBox()
-                    rule.boxType = .separator
-                    rule.setAccessibilityIdentifier("markdown-heading-rule")
-                    append(rule)
+                switch level {
+                case 1:
+                    let heavy = NSFont.Weight(rawValue:(NSFont.Weight.bold.rawValue+NSFont.Weight.heavy.rawValue)/2)
+                    append(MarkdownText(value,size:19,weight:heavy),top:0,bottom:8)
+                    let line = rule()
+                    line.setAccessibilityIdentifier("markdown-heading-rule")
+                    append(line,bottom:12)
+                case 2: append(MarkdownText(value,size:15,weight:.bold),top:18,bottom:8)
+                default: append(MarkdownText(value,size:13.5,weight:.bold,token:"text2"),top:14,bottom:6)
                 }
-            case let .paragraph(value): append(text(value))
-            case let .quote(value): append(quote(value))
-            case let .task(checked,value): append(task(value,checked:checked))
-            case let .list(value): append(text(value))
-            case .rule:
-                let line = NSBox(); line.boxType = .separator; append(line)
+            case let .paragraph(value): append(MarkdownText(value))
+            case let .quote(value): append(quote(value),top:10,bottom:10)
+            case let .task(checked,value): append(task(value,checked:checked),bottom:10,list:true)
+            case let .list(value): append(MarkdownText(value),bottom:10,list:true)
+            case .rule: append(rule())
             case let .table(rows):
-                // Keep rendering bounded; Raw always contains the full source.
-                let count = min(12,rows.map(\.count).max() ?? 0)
-                guard count > 0 else { continue }
-                let cells = rows.prefix(128).enumerated().map { index,row in
-                    (0..<count).map { column -> NSView in
-                        let field = text(column < row.count ? row[column] : "",size:12,bold:index == 0)
-                        field.translatesAutoresizingMaskIntoConstraints = false
-                        let cell = NSView()
-                        cell.wantsLayer = true
-                        cell.layer?.hbBg = index == 0 ? "subtle" : "content"
-                        cell.addSubview(field)
-                        let inset: CGFloat = count > 6 ? 3 : 9
-                        NSLayoutConstraint.activate([
-                            field.leadingAnchor.constraint(equalTo:cell.leadingAnchor,constant:inset),
-                            field.trailingAnchor.constraint(equalTo:cell.trailingAnchor,constant:-inset),
-                            field.topAnchor.constraint(equalTo:cell.topAnchor,constant:8),
-                            field.bottomAnchor.constraint(lessThanOrEqualTo:cell.bottomAnchor,constant:-8)
-                        ])
-                        return cell
-                    }
-                }
-                let grid = NSGridView(views:cells)
-                grid.xPlacement = .fill; grid.yPlacement = .fill
-                grid.columnSpacing = 0; grid.rowSpacing = 1
-                if let header = cells.first, let first = header.first {
-                    for cell in header.dropFirst() { cell.widthAnchor.constraint(equalTo:first.widthAnchor).isActive = true }
-                }
-                grid.wantsLayer = true; grid.layer?.hbBg = "line"; grid.layer?.cornerRadius = 5
-                grid.layer?.masksToBounds = true
-                grid.setAccessibilityIdentifier("markdown-table"); append(grid)
-                if rows.count > 128 || rows.contains(where:{ $0.count > 12 }) { append(text(L("内容较长，请切换 Raw 查看完整原文"),size:11,token:"text3")) }
-            case let .code(language,source):
-                let copy = copyButton(L("复制代码"),source:source,id:"markdown-copy-code")
-                let header = NSStackView(views:[text(language,size:11,token:"text3",inline:false),NSView(),copy]); header.spacing = 8
-                let code = text(source,size:12,mono:true,inline:false)
-                let highlighted = NSMutableAttributedString(attributedString:code.attributedStringValue)
-                if let regex = try? NSRegularExpression(pattern:#"\b(?:func|let|var|if|else|return|class|struct|def|import|from|const|function|for|while|true|false|null|nil)\b|\b[0-9]+\b|\"[^\"\n]*\"|'[^'\n]*'"#) {
-                    for hit in regex.matches(in:source,range:NSRange(source.startIndex...,in:source)) {
-                        highlighted.addAttribute(.foregroundColor,value:Theme.dyn("blue"),range:hit.range)
-                    }
-                }
-                code.attributedStringValue = highlighted; code.setAccessibilityIdentifier("markdown-code")
-                let divider = NSBox()
-                divider.boxType = .separator
-                divider.setAccessibilityIdentifier("markdown-code-rule")
-                let stack = NSStackView(views:[header,divider,code]); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 8
-                stack.edgeInsets = .init(top:10,left:12,bottom:12,right:12)
-                stack.wantsLayer = true; stack.layer?.hbBg = "subtle"; stack.layer?.cornerRadius = 8
-                stack.layer?.borderWidth = 1; stack.layer?.hbBorder = "line"
-                divider.widthAnchor.constraint(equalTo:stack.widthAnchor,constant:-24).isActive = true
-                header.widthAnchor.constraint(equalTo:stack.widthAnchor,constant:-24).isActive = true
-                code.widthAnchor.constraint(equalTo:stack.widthAnchor,constant:-24).isActive = true
-                append(stack)
+                append(table(rows),top:11,bottom:11)
+                if rows.count > 128 || rows.contains(where:{ $0.count > 12 }) { append(truncationNotice()) }
+            case let .code(language,source): append(codeBlock(language:language,source:source),top:11,bottom:11)
             }
         }
-        if document.blocks.count > 1000 { append(text(L("内容较长，请切换 Raw 查看完整原文"),size:11,token:"text3")) }
+        if document.blocks.count > 1000 { append(truncationNotice()) }
     }
 }
