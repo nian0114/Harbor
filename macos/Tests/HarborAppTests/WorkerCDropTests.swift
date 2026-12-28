@@ -56,3 +56,37 @@ final class WorkerCDropTests: XCTestCase {
         pane.draggingEnded(drag); XCTAssertFalse(pane.subviews.contains { $0 is FileDropPreview })
     }
 }
+
+extension WorkerCDropTests {
+    func testSSHDividerAndInsertPreviewUseReleasePolicy() throws {
+        let file = URL(fileURLWithPath:"/tmp/a ' b.txt")
+        let host = NSView(frame:NSRect(x:0,y:0,width:900,height:400))
+        let preview = FileDropPreview(identifier:"ssh-file-drop-overlay")
+        for mode in FileDropConfiguration.Mode.allCases {
+            let config = FileDropConfiguration(mode:mode)
+            for x in [0.61,0.62,0.63] {
+                for option in [true,false] {
+                    let plan = try XCTUnwrap(SSHDropPlan(config:config,urls:[file],relativeX:x,option:option,host:"host",directory:nil))
+                    XCTAssertEqual(plan.action,config.action(relativeX:x,option:option))
+                    if plan.action == .upload {
+                        XCTAssertNil(plan.insertion); XCTAssertEqual(plan.primary.target,"→ host:~/a ' b.txt")
+                    } else {
+                        XCTAssertEqual(plan.insertion,TerminalFileDrop.text(paths:[plan.action == .filename ? file.lastPathComponent : file.path]))
+                        XCTAssertEqual(plan.insertion,(plan.alternate ?? plan.primary).target)
+                    }
+                    preview.show(in:host,urls:[file],detail:"SSH",zone:plan.primary,alternate:plan.alternate,
+                                 alternateActive:plan.alternate != nil && plan.action != .upload)
+                    preview.layoutSubtreeIfNeeded()
+                    let grid = try XCTUnwrap(preview.subviews.first { $0.accessibilityIdentifier() == "ssh-file-drop-overlay" })
+                    XCTAssertEqual(grid.subviews.count,mode == .zones ? 2 : 1)
+                    if mode == .zones {
+                        let a = grid.subviews[0], b = grid.subviews[1]
+                        XCTAssertEqual(b.frame.minX-a.frame.maxX,12,accuracy:0.5)
+                        XCTAssertEqual((a.frame.maxX+b.frame.minX)/2,558,accuracy:0.5)
+                        XCTAssertEqual((x < 0.62 ? a : b).accessibilityIdentifier(),"file-drop-active")
+                    }
+                }
+            }
+        }
+    }
+}

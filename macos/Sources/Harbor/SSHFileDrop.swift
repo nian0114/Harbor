@@ -2,52 +2,35 @@ import AppKit
 import CHarbor
 import HarborKit
 
-private final class FileDropOverlay:NSView {
-    private let left = NSView(),right = NSView()
-    private let leftText = NSTextField(wrappingLabelWithString:"")
-    private let rightText = NSTextField(wrappingLabelWithString:"")
-    override func hitTest(_ point:NSPoint) -> NSView? { nil }
-    init() {
-        super.init(frame:.zero); wantsLayer = true
-        layer?.hbBgResolver = { Theme.c("content").color.withAlphaComponent(0.84).cgColor }
-        for (panel,label) in [(left,leftText),(right,rightText)] {
-            panel.wantsLayer = true; panel.layer?.cornerRadius = 12; panel.layer?.borderWidth = 2
-            label.font = .systemFont(ofSize:13,weight:.medium); label.hbText = "text"; label.alignment = .center
-            addSubview(panel); label.translatesAutoresizingMaskIntoConstraints = false; panel.addSubview(label)
-            NSLayoutConstraint.activate([label.leadingAnchor.constraint(equalTo:panel.leadingAnchor,constant:16),
-                label.trailingAnchor.constraint(equalTo:panel.trailingAnchor,constant:-16),label.centerYAnchor.constraint(equalTo:panel.centerYAnchor)])
-        }
-        setAccessibilityIdentifier("ssh-file-drop-overlay")
-    }
-    required init?(coder:NSCoder) { nil }
-    override func layout() {
-        super.layout(); let frame = bounds.insetBy(dx:14,dy:14)
-        if right.isHidden { left.frame = frame }
-        else {
-            let divider = bounds.minX + bounds.width * FileDropConfiguration.uploadFraction
-            left.frame = NSRect(x:frame.minX,y:frame.minY,width:max(0,divider-5-frame.minX),height:frame.height)
-            right.frame = NSRect(x:divider+5,y:frame.minY,width:max(0,frame.maxX-divider-5),height:frame.height)
-        }
-    }
-    func update(config:FileDropConfiguration,action:FileDropConfiguration.Action,directory:String,files:String) {
-        right.isHidden = config.mode != .zones
-        leftText.stringValue = (config.mode == .zones || action == .upload ? L("上传到远端目录")+"\n"+directory : L("仅插入文件名"))+"\n\n"+files
-        rightText.stringValue = action == .localPath ? L("插入本地完整路径") : L("仅插入文件名")
-        rightText.toolTip = action == .localPath ? nil : L("按住 ⌥ 插入本地完整路径")
-        let activeLeft = config.mode != .zones || action == .upload
-        for (panel,active) in [(left,activeLeft),(right,!activeLeft)] {
-            panel.layer?.hbBorder = active ? "blue" : "line"
-            panel.layer?.hbBgResolver = { Theme.c(active ? "blue" : "subtle").color.withAlphaComponent(active ? 0.14 : 0.8).cgColor }
-        }
-        needsLayout = true
+struct SSHDropPlan {
+    let action: FileDropConfiguration.Action
+    let primary: FileDropZone
+    let alternate: FileDropZone?
+    let insertion: String?
+
+    init?(config:FileDropConfiguration, urls:[URL], relativeX:Double, option:Bool, host:String, directory:String?) {
+        guard let first = urls.first else { return nil }
+        let dual = config.mode == .zones
+        action = config.action(relativeX:relativeX,option:option)
+        let path = SftpKit.pathJoin(directory ?? "~",first.lastPathComponent)
+        let upload = FileDropZone(icon:"folder",title:L("上传到远端目录"),target:"→ " + host + ":" + path,
+            hint:dual ? L("通过 SFTP 上传，完成后可插入远端路径") : L("按住 ⌥ 切换操作"))
+        // In dual mode Option updates the insertion preview even on the upload side.
+        let full = dual && option
+        let text = TerminalFileDrop.text(paths:urls.map { full ? $0.path : $0.lastPathComponent })
+        if action != .upload && text == nil { return nil }
+        insertion = action == .upload ? nil : text
+        let insert = FileDropZone(icon:"keyboard",title:full ? L("插入本地完整路径") : L("仅插入文件名"),
+            target:text ?? "",hint:dual ? L("不上传文件，按住 ⌥ 插入本地完整路径") : L("按住 ⌥ 切换操作"))
+        primary = dual || action == .upload ? upload : insert
+        alternate = dual ? insert : nil
     }
 }
 
 final class SSHFileDropController {
     private weak var leaf:SSHTab?
-    private var overlay:FileDropOverlay?
+    private var overlay:FileDropPreview?
     private var config = FileDropConfiguration()
-    private var files = ""
     private(set) var job:SessionUploadJob?
     private(set) var progressPill:NSView?
     private var progressLabel:NSTextField?
@@ -57,33 +40,26 @@ final class SSHFileDropController {
     private var inputGeneration:UInt64?
     private var handledCompletion = false
     init(leaf:SSHTab) { self.leaf = leaf }
+    private func plan(_ urls:[URL],point:NSPoint,option:Bool) -> SSHDropPlan? {
+        guard let leaf,let term = leaf.term,!term.isHiddenOrHasHiddenAncestor,leaf.session?.alive == true else { return nil }
+        if overlay == nil { config = .init(setting:Vault.shared.setting) }
+        return SSHDropPlan(config:config,urls:urls,relativeX:Double(point.x/max(term.bounds.width,1)),
+                           option:option,host:leaf.title,directory:leaf.session?.currentDirectory)
+    }
     func hover(_ urls:[URL],point:NSPoint,option:Bool) -> Bool {
-        guard let leaf,let term = leaf.term,!term.isHiddenOrHasHiddenAncestor,leaf.session?.alive == true else { exit(); return false }
-        if overlay == nil {
-            config = .init(setting:Vault.shared.setting)
-            files = urls.prefix(3).map { url in
-                let values = try? url.resourceValues(forKeys:[.fileSizeKey,.isDirectoryKey])
-                let size = values?.isDirectory == true ? L("文件夹") : ByteCountFormatter.string(fromByteCount:Int64(values?.fileSize ?? 0),countStyle:.file)
-                return url.lastPathComponent+" · "+size
-            }.joined(separator:"\n")
-            if urls.count > 3 { files += "\n"+String(format:L("共 %d 项"),urls.count) }
-            let overlay = FileDropOverlay(); overlay.translatesAutoresizingMaskIntoConstraints = false; term.addSubview(overlay)
-            NSLayoutConstraint.activate([overlay.leadingAnchor.constraint(equalTo:term.leadingAnchor),overlay.trailingAnchor.constraint(equalTo:term.trailingAnchor),overlay.topAnchor.constraint(equalTo:term.topAnchor),overlay.bottomAnchor.constraint(equalTo:term.bottomAnchor)])
-            self.overlay = overlay
-        }
-        let action = config.action(relativeX:Double(point.x/max(term.bounds.width,1)),option:option)
-        overlay?.update(config:config,action:action,directory:leaf.session?.currentDirectory ?? "~",files:files)
+        guard let plan = plan(urls,point:point,option:option),let term = leaf?.term else { exit(); return false }
+        let preview = overlay ?? FileDropPreview(identifier:"ssh-file-drop-overlay")
+        overlay = preview
+        preview.show(in:term,urls:urls,detail:plan.alternate == nil ? "SSH" : L("SSH 双区落点"),
+                     zone:plan.primary,alternate:plan.alternate,alternateActive:plan.alternate != nil && plan.action != .upload)
         return true
     }
-    func exit() { overlay?.removeFromSuperview(); overlay = nil }
+    func exit() { overlay?.dismiss(); overlay = nil }
     @discardableResult func drop(_ urls:[URL],point:NSPoint,option:Bool) -> Bool {
-        guard hover(urls,point:point,option:option),let leaf,let term = leaf.term else { return false }
-        let action = config.action(relativeX:Double(point.x/max(term.bounds.width,1)),option:option)
+        let decision = plan(urls,point:point,option:option)
         exit()
-        if action != .upload {
-            guard let text = TerminalFileDrop.text(paths:urls.map { action == .filename ? $0.lastPathComponent : $0.path }) else { return false }
-            term.pasteDroppedText(text); return true
-        }
+        guard let decision,let leaf,let term = leaf.term else { return false }
+        if let text = decision.insertion { term.pasteDroppedText(text); return true }
         guard job?.finished != false else { terminalInputFeedback(L("上传正在进行，请等待或取消当前任务"),in:leaf.view); return false }
         let endpoint = leaf.conn.verifiedEndpointIdentity
         guard !endpoint.isEmpty else { terminalInputFeedback(L("原连接已变化，未上传文件"),in:leaf.view); return false }

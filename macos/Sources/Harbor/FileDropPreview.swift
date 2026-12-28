@@ -12,7 +12,7 @@ final class FileDropPreview: NSView {
     private let material = NSVisualEffectView(), tint = NSView()
     private let header = NSView(), grid = NSView()
     private let file = NSImageView(), name = NSTextField(labelWithString:""), meta = NSTextField(labelWithString:"")
-    private let primary = DropZoneView()
+    private let primary = DropZoneView(), secondary = DropZoneView()
     private var sources: [URL] = []
     private var size = ""
     override var isFlipped: Bool { true }
@@ -38,10 +38,11 @@ final class FileDropPreview: NSView {
     }
     required init?(coder:NSCoder) { nil }
 
-    func show(in host:NSView, urls:[URL], detail:String, zone:FileDropZone) {
+    func show(in host:NSView, urls:[URL], detail:String, zone:FileDropZone, alternate:FileDropZone? = nil,
+              alternateActive:Bool = false) {
         guard let first = urls.first else { dismiss(); return }
         if sources != urls {
-            sources = urls
+            sources = urls; needsLayout = true
             let values = try? first.resourceValues(forKeys:[.fileSizeKey,.isDirectoryKey])
             size = values?.isDirectory == true ? L("文件夹") : values?.fileSize.map {
                 ByteCountFormatter.string(fromByteCount:Int64($0),countStyle:.file)
@@ -51,7 +52,13 @@ final class FileDropPreview: NSView {
         }
         let summary = size + " · " + detail
         if meta.stringValue != summary { meta.stringValue = summary; needsLayout = true }
-        primary.update(zone,active:true)
+        primary.update(zone,active:!alternateActive)
+        if let alternate {
+            if secondary.superview == nil { grid.addSubview(secondary); needsLayout = true }
+            secondary.update(alternate,active:alternateActive)
+        } else if secondary.superview != nil {
+            secondary.removeFromSuperview(); needsLayout = true
+        }
         if superview !== host {
             frame = host.bounds; host.addSubview(self)
             ViewEntrance.show(self,duration:0.16,offset:8,key:"harbor-file-drop")
@@ -71,8 +78,11 @@ final class FileDropPreview: NSView {
         let nameWidth = min(available-metaWidth,ceil(name.intrinsicContentSize.width))
         name.frame = NSRect(x:34,y:7,width:nameWidth,height:18)
         meta.frame = NSRect(x:name.frame.maxX+8,y:7,width:metaWidth,height:18)
-        grid.frame = NSRect(x:16,y:58,width:width,height:max(0,bounds.height-74))
-        primary.frame = grid.bounds
+        // Measure the divider in the same full-width coordinate space as action(relativeX:option:).
+        grid.frame = NSRect(x:0,y:58,width:bounds.width,height:max(0,bounds.height-74))
+        let divider = grid.bounds.width * FileDropConfiguration.uploadFraction
+        primary.frame = NSRect(x:16,y:0,width:secondary.superview == nil ? width : max(0,divider-22),height:grid.bounds.height)
+        secondary.frame = NSRect(x:divider+6,y:0,width:max(0,grid.bounds.width-divider-22),height:grid.bounds.height)
     }
 }
 
@@ -106,6 +116,7 @@ private final class DropZoneView: NSView {
     func update(_ value:FileDropZone, active:Bool) {
         guard zone != value || self.active != active else { return }
         zone = value; self.active = active
+        setAccessibilityIdentifier(active ? "file-drop-active" : "file-drop-inactive")
         title.stringValue = value.title; target.stringValue = value.target; hint.stringValue = value.hint
         let insert = value.icon == "keyboard" || value.icon == "terminal"
         let accent = Theme.RGBA(value.warning ? 0xf0a13a : insert ? 0x5ec49e : 0x38bdf8)
