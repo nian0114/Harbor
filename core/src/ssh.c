@@ -6,31 +6,35 @@
  * 连接在 session 线程上跑，全程可经 hb_session_close 取消。
  */
 
+#include "net.h"
 #include "harbor/ssh.h"
 #include "harbor/keys.h"
 
 #include "ssh_priv.h"
+#ifdef _WIN32
+/* resolve.h uses POSIX netdb.h. WinSock provides addrinfo in ws2tcpip.h. */
+enum hb_resolve_result { HB_RES_OK, HB_RES_ERROR, HB_RES_CANCEL, HB_RES_TIMEOUT };
+#else
 #include "resolve.h"
+#endif
 #include "fido_priv.h"
 #include "ssh_os.h"
-#include "sockutil.h"
 
+#ifndef _WIN32
 #include <arpa/inet.h>
+#include <netdb.h>
+#include <sys/socket.h>
+#endif
 #include <errno.h>
-#include <fcntl.h>
 #include <libssh2.h>
 #include <libssh2_sftp.h>
-#include <netdb.h>
-#include <poll.h>
 #include <pthread.h>
 #include <sodium.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
 #include <sys/types.h>
-#include <sys/stat.h>
 #include <unistd.h>
 #include <time.h>
 
@@ -171,7 +175,7 @@ enum hb_resolve_result hb__resolve(const char *host, int port, int64_t dl,
     *gai_error = 0;
     if (cancel(ctx))
         return HB_RES_CANCEL;
-    if (strlen(host) >= sizeof j->host)
+    if (hb_net_init() < 0 || strlen(host) >= sizeof j->host)
         return HB_RES_ERROR;
     j = calloc(1, sizeof *j);
     if (!j)
@@ -251,18 +255,15 @@ int hb__ssh_resolve(hb_ssh *h, const char *host, int port,
 
 /* 0 成功；W_* 负码，-4 拒绝 */
 static int tcp_connect(hb_ssh *h, struct addrinfo *res, int timeout_ms,
-                       int *fd_out)
+                       hb_socket *fd_out)
 {
     int64_t dl = hb_now_ms() + timeout_ms;
     bool any_refused = false, any_other = false;
 
     for (; res; res = res->ai_next) {
-        int fd = hb__socket(res->ai_family,
-                            res->ai_socktype | HB_SOCK_NONBLOCK |
-                                HB_SOCK_CLOEXEC,
-                            res->ai_protocol);
+        hb_socket fd = hb_net_open(res->ai_family, res->ai_socktype, res->ai_protocol);
         int rc;
-        if (fd < 0)
+        if (fd == HB_SOCKET_INVALID)
             continue;
 #ifndef NDEBUG
         {
@@ -272,23 +273,23 @@ static int tcp_connect(hb_ssh *h, struct addrinfo *res, int timeout_ms,
             const char *sb = getenv("HB_SNDBUF");
             int sv = sb ? atoi(sb) : 0;
             if (sv > 0)
-                setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &sv, sizeof sv);
+                hb_net_send_buffer(fd, sv);
         }
 #endif
-        rc = connect(fd, res->ai_addr, res->ai_addrlen);
-        if (rc != 0 && errno != EINPROGRESS) {
-            if (errno == ECONNREFUSED)
+        rc = hb_net_connect(fd, res->ai_addr, res->ai_addrlen);
+        if (rc < 0) {
+            if (hb_net_refused(hb_net_error()))
                 any_refused = true;
             else
                 any_other = true;
-            close(fd);
+            hb_net_close(fd);
             continue;
         }
         if (rc != 0) {
             /* EINPROGRESS：poll 可写，切片内查取消 */
             int st = W_SOCK;
             for (;;) {
-                struct pollfd p = { fd, POLLOUT, 0 };
+                hb_net_watch p = { fd, HB_NET_WRITE, 0 };
                 int64_t left = dl - hb_now_ms();
                 int pr;
                 if (hb__session_cancelled(h->s)) {
@@ -301,24 +302,18 @@ static int tcp_connect(hb_ssh *h, struct addrinfo *res, int timeout_ms,
                 }
                 if (left > WAIT_SLICE_MS)
                     left = WAIT_SLICE_MS;
-                pr = poll(&p, 1, (int)left);
+                pr = hb_net_wait(&p, 1, (int)left);
                 if (pr > 0) {
-                    int e = 0;
-                    socklen_t el = sizeof e;
-                    if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &e, &el) == 0) {
-                        if (e == 0)
-                            st = 0;
-                        else if (e == ECONNREFUSED) {
-                            any_refused = true;
-                            st = W_SOCK;
-                        } else {
-                            any_other = true;
-                            st = W_SOCK;
-                        }
+                    int e = hb_net_connect_error(fd);
+                    if (e == 0) st = 0;
+                    else {
+                        if (hb_net_refused(e)) any_refused = true;
+                        else any_other = true;
+                        st = W_SOCK;
                     }
                     break;
                 }
-                if (pr < 0 && errno != EINTR) {
+                if (pr < 0 && !hb_net_interrupted(hb_net_error())) {
                     any_other = true;
                     st = W_SOCK;
                     break;
@@ -328,7 +323,7 @@ static int tcp_connect(hb_ssh *h, struct addrinfo *res, int timeout_ms,
                 *fd_out = fd;
                 return 0;
             }
-            close(fd);
+            hb_net_close(fd);
             if (st == W_CANCEL || st == W_TMOUT)
                 return st;
             continue;
@@ -349,13 +344,13 @@ int hb__ssh_wait_dir(hb_ssh *h, hop *hp, int64_t deadline_ms)
     int dir = libssh2_session_block_directions(hp->sess);
     short ev = 0;
     if (dir & LIBSSH2_SESSION_BLOCK_INBOUND)
-        ev |= POLLIN;
+        ev |= HB_NET_READ;
     if (dir & LIBSSH2_SESSION_BLOCK_OUTBOUND)
-        ev |= POLLOUT;
+        ev |= HB_NET_WRITE;
     if (!ev)
-        ev = POLLIN;
+        ev = HB_NET_READ;
     for (;;) {
-        struct pollfd p = { hp->sock, ev, 0 };
+        hb_net_watch p = { hp->sock, ev, 0 };
         int64_t left;
         int r;
         if (hb__session_cancelled(h->s))
@@ -365,13 +360,13 @@ int hb__ssh_wait_dir(hb_ssh *h, hop *hp, int64_t deadline_ms)
             return W_TMOUT;
         if (left > WAIT_SLICE_MS)
             left = WAIT_SLICE_MS;
-        r = poll(&p, 1, (int)left);
+        r = hb_net_wait(&p, 1, (int)left);
         if (r > 0) {
-            if (p.revents & (POLLERR | POLLHUP | POLLNVAL))
+            if (p.ready & (HB_NET_ERROR | HB_NET_HANGUP))
                 return W_SOCK;
             return 0;
         }
-        if (r < 0 && errno != EINTR)
+        if (r < 0 && !hb_net_interrupted(hb_net_error()))
             return W_SOCK;
     }
 }
@@ -1273,7 +1268,7 @@ static void *pump_run(void *arg)
     pump_t *p = arg;
     int tmo = 100;
     for (;;) {
-        struct pollfd pf[2];
+        hb_net_watch pf[2];
         int r;
         if (p->stop)
             break;
@@ -1284,34 +1279,34 @@ static void *pump_run(void *arg)
             (void)libssh2_channel_read(p->ch, &j, 0);
             pump_note(p, PTX_RD);
         }
-        pf[0].fd = p->hop_fd;
-        pf[0].events = (short)(POLLIN |
-                               ((p->clen || pump_pend(p)) ? POLLOUT : 0));
-        pf[0].revents = 0;
-        pf[1].fd = p->pair;
-        pf[1].events = (short)((p->chan_eof ? 0 : POLLIN) |
-                               (p->plen ? POLLOUT : 0));
-        pf[1].revents = 0;
-        r = poll(pf, 2, tmo);
+        pf[0].socket = p->hop_fd;
+        pf[0].events = (short)(HB_NET_READ |
+                               ((p->clen || pump_pend(p)) ? HB_NET_WRITE : 0));
+        pf[0].ready = 0;
+        pf[1].socket = p->pair;
+        pf[1].events = (short)((p->chan_eof ? 0 : HB_NET_READ) |
+                               (p->plen ? HB_NET_WRITE : 0));
+        pf[1].ready = 0;
+        r = hb_net_wait(pf, 2, tmo);
         tmo = 100;
         if (p->stop)
             break;
         if (r < 0) {
-            if (errno == EINTR)
+            if (hb_net_interrupted(hb_net_error()))
                 continue;
             break;
         }
 
         /* pair → channel：先暂存，再尽量 channel_write */
-        if ((pf[1].revents & POLLIN) && p->clen < sizeof p->cbuf) {
-            ssize_t n = read(p->pair, p->cbuf + p->clen,
+        if ((pf[1].ready & HB_NET_READ) && p->clen < sizeof p->cbuf) {
+            intptr_t n = hb_net_recv(p->pair, p->cbuf + p->clen,
                              sizeof p->cbuf - p->clen);
             if (n > 0)
                 p->clen += (size_t)n;
             else if (n == 0)
                 p->pair_eof = true;
-            else if (errno != EAGAIN && errno != EWOULDBLOCK &&
-                     errno != EINTR)
+            else if (!hb_net_would_block(hb_net_error()) &&
+                     !hb_net_interrupted(hb_net_error()))
                 p->pair_eof = true;
         }
         if (p->clen && pump_try(p, PTX_W)) {
@@ -1342,16 +1337,16 @@ static void *pump_run(void *arg)
             else if (n < 0 && n != LIBSSH2_ERROR_EAGAIN)
                 p->chan_eof = true;
         }
-        if (p->plen && (pf[1].revents & POLLOUT)) {
-            ssize_t n = send(p->pair, p->pbuf, p->plen, HB_MSG_NOSIGNAL);
+        if (p->plen && (pf[1].ready & HB_NET_WRITE)) {
+            intptr_t n = hb_net_send(p->pair, p->pbuf, p->plen);
             if (n > 0) {
                 memmove(p->pbuf, p->pbuf + n, p->plen - (size_t)n);
                 p->plen -= (size_t)n;
                 /* pbuf 排空后 channel 队列里可能还有明文 →
                  * 下轮 poll 不等待，尽快 channel_read 续上 */
                 tmo = 0;
-            } else if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK &&
-                       errno != EINTR) {
+            } else if (n < 0 && !hb_net_would_block(hb_net_error()) &&
+                       !hb_net_interrupted(hb_net_error())) {
                 p->pair_eof = true;   /* 内层已死 → channel 也无意义 */
                 p->chan_eof = true;
                 p->plen = 0;          /* 下行缓存无人能收，丢弃 */
@@ -1362,7 +1357,7 @@ static void *pump_run(void *arg)
             p->clen = 0;                  /* channel 已死，上行缓存丢弃 */
             /* 下行缓存必须写完再 shutdown，否则截断尾包 */
             if (p->plen == 0 && !p->pair_eof) {
-                shutdown(p->pair, SHUT_WR);   /* 通知内层：下行已尽 */
+                hb_net_shutdown_write(p->pair);   /* 通知内层：下行已尽 */
                 p->pair_eof = true;
             }
         }
@@ -1376,7 +1371,7 @@ static void *pump_run(void *arg)
         }
         if (p->chan_eof && p->pair_eof && p->plen == 0 && p->clen == 0)
             break;
-        if (pf[0].revents & (POLLERR | POLLHUP | POLLNVAL))
+        if (pf[0].ready & (HB_NET_ERROR | HB_NET_HANGUP))
             p->chan_eof = true;
     }
     return NULL;
@@ -1385,13 +1380,11 @@ static void *pump_run(void *arg)
 static int pump_start(hb_ssh *h, hop *inner)
 {
     hop *outer = inner - 1;   /* hops[i-1] */
-    int pr[2];
+    hb_socket pr[2];
     pump_t *p = &inner->pump;
 
-    if (hb__socketpair(AF_UNIX,
-                       SOCK_STREAM | HB_SOCK_NONBLOCK | HB_SOCK_CLOEXEC,
-                       0, pr) != 0) {
-        hb__ssh_set_err(h, "socketpair: %s", strerror(errno));
+    if (hb_net_pair(pr) != 0) {
+        hb__ssh_set_err(h, "socketpair: native error %d", hb_net_error());
         return W_SOCK;
     }
     p->sess = outer->sess;
@@ -1400,9 +1393,9 @@ static int pump_start(hb_ssh *h, hop *inner)
     p->pair = pr[0];
     inner->sock = pr[1];
     if (pthread_create(&p->th, NULL, pump_run, p) != 0) {
-        close(pr[0]);
-        close(pr[1]);
-        inner->sock = -1;
+        hb_net_close(pr[0]);
+        hb_net_close(pr[1]);
+        inner->sock = HB_SOCKET_INVALID;
         hb__ssh_set_err(h, "pthread_create failed");
         return W_SOCK;
     }
@@ -1669,7 +1662,7 @@ hop *hb__ssh_target(hb_ssh *h)
     return &h->hops[h->nhops - 1];
 }
 
-static int ssh_fd_op(void *ctx)
+static hb_socket ssh_fd_op(void *ctx)
 {
     hb_ssh *h = ctx;
     return hb__ssh_target(h)->sock;
@@ -1681,9 +1674,11 @@ ssize_t hb__ssh_stream_read(void *ctx, char *buf, size_t len)
     hop *hp = hb__ssh_target(h);
     ssize_t n;
 
-    /* 能进这里说明 fd 可读了 —— 有包从对端过来（包括 libssh2 内部吃掉的
-     * keepalive 回复），是半开 TCP 检测的"存活"信号。 */
-    h->ka_last_in = hb_now_ms();
+    /* Buffered plaintext/EOF is also serviced without socket readiness. Only
+     * actual inbound readiness (including keepalive replies) proves liveness. */
+    hb_net_watch incoming = { hp->sock, HB_NET_READ, 0 };
+    if (hb_net_wait(&incoming, 1, 0) > 0 && (incoming.ready & HB_NET_READ))
+        h->ka_last_in = hb_now_ms();
     if (!hp->chan) {
         errno = EIO;
         return -1;
@@ -1825,8 +1820,8 @@ static void ssh_close_op(void *ctx)
 {
     hb_ssh *h = ctx;
     hop *hp = hb__ssh_target(h);
-    if (hp->sock >= 0)
-        shutdown(hp->sock, SHUT_RDWR);
+    if (hp->sock != HB_SOCKET_INVALID)
+        hb_net_shutdown(hp->sock);
 }
 
 static const char *ssh_exit_text_op(void *ctx)
@@ -1884,7 +1879,8 @@ static bool shell_buffered(void *ctx)
     hb_ssh *h = ctx;
     LIBSSH2_CHANNEL *ch = hb__ssh_target(h)->chan;
     return ch && shell_try(h, STX_RD) &&
-           (h->shell_initial_read || libssh2_poll_channel_read(ch, 0) ||
+           (h->shell_initial_read || libssh2_channel_eof(ch) ||
+            libssh2_poll_channel_read(ch, 0) ||
             libssh2_poll_channel_read(ch, 1));
 }
 
@@ -1922,7 +1918,7 @@ int hb__ssh_stream_tick(void *ctx)
             shell_note(h, STX_KA);
     }
     /* 仍有挂起或待补发 → 短超时兜底：非 W 属主只有本函数代偿；
-     * POLLIN 久不来也要保证 50ms 内再排一次，否则 write 一直被门住。 */
+     * HB_NET_READ 久不来也要保证 50ms 内再排一次，否则 write 一直被门住。 */
     if ((shell_pend(h) || h->rsz_rows > 0) && (r < 0 || r > 50))
         r = 50;
     return r;
@@ -1935,11 +1931,11 @@ static void pump_stop(pump_t *p)
     if (!p->started)
         return;
     p->stop = true;
-    shutdown(p->pair, SHUT_RDWR);
+    hb_net_shutdown(p->pair);
     pthread_join(p->th, NULL);
     p->started = false;
-    close(p->pair);
-    p->pair = -1;
+    hb_net_close(p->pair);
+    p->pair = HB_SOCKET_INVALID;
 }
 
 static void hop_teardown(hb_ssh *h, size_t i)
@@ -1959,9 +1955,9 @@ static void hop_teardown(hb_ssh *h, size_t i)
         libssh2_session_free(hp->sess);
         hp->sess = NULL;
     }
-    if (hp->sock >= 0) {
-        close(hp->sock);
-        hp->sock = -1;
+    if (hp->sock != HB_SOCKET_INVALID) {
+        hb_net_close(hp->sock);
+        hp->sock = HB_SOCKET_INVALID;
     }
 }
 
@@ -1989,7 +1985,9 @@ static void ssh_destroy_op(void *ctx)
     free(h->known);
     free(h->term);
     free(h->command);
+#ifndef _WIN32
     hb__persist_free(h->persistent);
+#endif
     if (h->env) {
         for (i = 0; h->env[i]; i++)
             free(h->env[i]);
@@ -2156,7 +2154,9 @@ static int emit_endpoint(hb_ssh *h)
     }
     unsigned char digest[crypto_hash_sha256_BYTES];char hex[crypto_hash_sha256_BYTES*2+1];
     crypto_hash_sha256_final(&hash,digest);sodium_bin2hex(hex,sizeof hex,digest,sizeof digest);
+#ifndef _WIN32
     if(hb__persist_verify_endpoint(h,hex))return -1;
+#endif
     hb__session_emit(h->s,HB_SESS_EV_ENDPOINT,0,0,hex,NULL);return 0;
 }
 
@@ -2188,7 +2188,9 @@ static int ssh_connect_op(void *ctx, hb_session *s)
     if (h->mode == HB_SSH_MODE_FORWARD)
         return hb__pf_connect(h->pf_eng, h, hb__ssh_target(h),
                               hb_now_ms() + HANDSHAKE_MS) ? -1 : 0;
+#ifndef _WIN32
     if (h->persistent && hb__persist_prepare(h)) return -1;
+#endif
     return target_shell(h, hb__ssh_target(h),
                         hb_now_ms() + HANDSHAKE_MS) ? -1 : 0;
 }
@@ -2239,7 +2241,7 @@ static hb_session *new_ssh_impl(const hb_ssh_opts *opts, int rows, int cols,
         free(h);
         return NULL;
     }
-    for (i = 0; i < h->nhops; i++) h->hops[i].sock = -1;
+    for (i = 0; i < h->nhops; i++) h->hops[i].sock = HB_SOCKET_INVALID;
     h->pf_eng = pf_eng;
     if (opts->mode == HB_SSH_MODE_FORWARD && !h->pf_eng)
         goto fail;
@@ -2251,7 +2253,12 @@ static hb_session *new_ssh_impl(const hb_ssh_opts *opts, int rows, int cols,
     h->term = xstrdup(opts->term ? opts->term : "xterm-256color");
     h->command = xstrdup(opts->command);
     if(opts->persistent&&opts->mode==HB_SSH_MODE_SHELL){
+#ifdef _WIN32
+        /* The persistent adapter uses POSIX poll. Never fall back to a shell. */
+        goto fail;
+#else
         h->persistent=hb__persist_new(opts->persistent);if(!h->persistent)goto fail;
+#endif
     }
     h->detect_os = opts->detect_os && opts->mode == HB_SSH_MODE_SHELL;
     h->command_hints = opts->command_hints && opts->mode == HB_SSH_MODE_SHELL;
@@ -2306,13 +2313,19 @@ static hb_session *new_ssh_impl(const hb_ssh_opts *opts, int rows, int cols,
     memset(&tr, 0, sizeof tr);
     tr.ctx = h;
     if (!h->persistent && h->mode == HB_SSH_MODE_SHELL) tr.buffered = shell_buffered;
-    tr.deferred_connected = h->persistent != NULL;
-    tr.metadata_completions = h->persistent != NULL;
-    if(h->persistent)tr.stop_persistent=hb__persist_stop;
     tr.fd = ssh_fd_op;
     tr.read = hb__ssh_stream_read;
-    tr.write = h->persistent?hb__persist_write:hb__ssh_stream_write;
-    tr.resize = h->persistent?hb__persist_resize:ssh_resize_op;
+    tr.write = hb__ssh_stream_write;
+    tr.resize = ssh_resize_op;
+#ifndef _WIN32
+    if (h->persistent) {
+        tr.deferred_connected = tr.metadata_completions = true;
+        tr.stop_persistent = hb__persist_stop;
+        tr.write = hb__persist_write;
+        tr.resize = hb__persist_resize;
+        tr.run = hb__persist_run;
+    }
+#endif
     tr.poll_exit = ssh_poll_exit_op;
     tr.close = ssh_close_op;
     tr.destroy = ssh_destroy_op;
@@ -2321,9 +2334,7 @@ static hb_session *new_ssh_impl(const hb_ssh_opts *opts, int rows, int cols,
     tr.tick = hb__ssh_stream_tick;
     tr.exit_text = ssh_exit_text_op;
     tr.connect = ssh_connect_op;
-    if (h->persistent)
-        tr.run = hb__persist_run;
-    else if (h->mode == HB_SSH_MODE_SFTP)
+    if (h->mode == HB_SSH_MODE_SFTP)
         tr.run = hb__sftp_run;
     else if (h->mode == HB_SSH_MODE_FORWARD)
         tr.run = hb__pf_run;
