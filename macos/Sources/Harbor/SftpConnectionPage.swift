@@ -5,8 +5,8 @@ import HarborKit
 /// reachable with long diagnostics and in short windows.
 final class SftpConnectionPage: NSScrollView {
     let content = FlippedView()
-    let header = NSView(frame: NSRect(x: 0, y: 40, width: 430, height: 38))
-    let actions = NSView(frame: NSRect(x: 0, y: 96, width: 430, height: 32))
+    let header = NSView()
+    let actions = NSView()
     let logCard = NSView()
     private(set) var lines: [String] = []
     private static let lineHeight: CGFloat = 22.8
@@ -71,13 +71,14 @@ final class SftpConnectionPage: NSScrollView {
     }
     override func layout() {
         super.layout()
-        let width = max(1, contentSize.width), column = min(430, max(1, width - 28)), x = (width - column) / 2
-        header.frame = NSRect(x: x, y: 40, width: column, height: 38)
-        var bottom: CGFloat = 78
+        // Only the action row is capped. The log wraps at the pane edges.
+        let width = max(1, contentSize.width), column = min(430, width), x = (width - column) / 2
+        header.frame = NSRect(x: 0, y: 0, width: width, height: 42)
+        var bottom = header.frame.maxY
         if !logCard.isHidden {
             // Include the 1pt border outside the 14 × 16 content padding.
             let insetX: CGFloat = 17, insetY: CGFloat = 15
-            let textX = insetX + 13 + 7, textWidth = max(1, column - textX - insetX)
+            let textX = insetX + 13 + 7, textWidth = max(1, width - textX - insetX)
             var y = insetY
             for (icon, label) in rows {
                 let measured = label.attributedStringValue.boundingRect(
@@ -93,11 +94,11 @@ final class SftpConnectionPage: NSScrollView {
                 icon.frame.origin.y = height - icon.frame.maxY
                 label.frame.origin.y = height - label.frame.maxY
             }
-            logCard.frame = NSRect(x: x, y: 108, width: column, height: height)
+            logCard.frame = NSRect(x: 0, y: bottom + 26, width: width, height: height)
             bottom = logCard.frame.maxY
         }
         let actionHeight = actions.subviews.compactMap { ($0 as? HBtn)?.paddedContentSize.height }.max() ?? 32
-        actions.frame = NSRect(x: x, y: bottom + (logCard.isHidden ? 18 : 30), width: column, height: actionHeight)
+        actions.frame = NSRect(x: x, y: bottom + 18, width: column, height: actionHeight)
         content.setFrameSize(NSSize(width: width, height: max(contentSize.height, actions.frame.maxY + 18)))
     }
 }
