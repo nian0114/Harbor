@@ -35,7 +35,7 @@ final class DropTransferPill: NSView {
         }
         for view in [row,progress] { view.translatesAutoresizingMaskIntoConstraints = false; addSubview(view) }
         translatesAutoresizingMaskIntoConstraints = false; host.addSubview(self)
-        let preferred = widthAnchor.constraint(equalToConstant:350); preferred.priority = .defaultHigh
+        let preferred = widthAnchor.constraint(equalToConstant:350); preferred.priority = NSLayoutConstraint.Priority(490)
         NSLayoutConstraint.activate([
             trailingAnchor.constraint(equalTo:host.trailingAnchor,constant:-14),
             bottomAnchor.constraint(equalTo:host.bottomAnchor,constant:-14),

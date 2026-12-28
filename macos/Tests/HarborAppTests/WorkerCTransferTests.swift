@@ -7,13 +7,15 @@ import XCTest
 final class WorkerCTransferTests: XCTestCase {
     func testPillTracksContentWidthAndKeepsActionsReachable() {
         _ = NSApplication.shared
-        let host = NSView(frame:NSRect(x:0,y:0,width:900,height:400))
+        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:900,height:400),styleMask:.borderless,backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false; defer { window.close() }
+        let host = window.contentView!
         let insert = HBtn(L("插入远端路径"),style:.primary,sm:true)
         let pill = DropTransferPill(in:host,extraAction:insert)
         pill.label.stringValue = String(repeating:"long remote directory / ",count:10)
         XCTAssertEqual(pill.layer?.cornerRadius,11)
         for width:CGFloat in [900,300,560] {
-            host.setFrameSize(NSSize(width:width,height:400)); host.layoutSubtreeIfNeeded()
+            window.setContentSize(NSSize(width:width,height:400)); host.layoutSubtreeIfNeeded()
             XCTAssertEqual(pill.frame.width,min(350,width-28),accuracy:0.5)
             XCTAssertEqual(pill.frame.maxX,width-14,accuracy:0.5)
             XCTAssertEqual(pill.frame.minY,14,accuracy:0.5)
@@ -24,7 +26,9 @@ final class WorkerCTransferTests: XCTestCase {
     }
     func testClipboardReceiptAndThemeProgressInNarrowPane() throws {
         _ = NSApplication.shared
-        let host = NSView(frame:NSRect(x:0,y:0,width:300,height:400))
+        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:300,height:400),styleMask:.borderless,backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false; defer { window.close() }
+        let host = window.contentView!
         var opts = hb_rd_opts(); opts.proto = HB_RD_RDP; opts.port = 1; opts.noninteractive = true
         let session = "127.0.0.1".withCString { opts.host = $0; return RdSession(opts:&opts) }
         session.stopSource()
