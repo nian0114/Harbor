@@ -16,9 +16,14 @@ extern "C" {
  * 调用方用 hb_strfreev 释放。names/defaults 均可传 NULL。 */
 size_t hb_snippet_vars(const char *body, char ***names, char ***defaults);
 
+/* Checked extraction distinguishes a literal command from allocation failure. */
+hb_err hb_snippet_vars_checked(const char *body, char ***names, char ***defaults,
+                                size_t *count);
+
 /* 渲染：把每个 names[i] 的 {{name}} / {{name=default}} 换成 values[i]；
  * values[i]==NULL 时回落到该变量的默认值（仍无则原样保留）。
  * 未在 names 中列出的变量原样保留。返回 malloc 的新串。 */
+/* Allocation/size failure returns NULL, never a partial command. */
 char  *hb_snippet_render(const char *body,
                          const char *const *names,
                          const char *const *values,

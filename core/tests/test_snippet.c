@@ -116,6 +116,19 @@ static void test_render(void)
         free(r);
     }
 
+    /* Empty defaults must consume only the placeholder, not its closing
+     * braces or following command text. Explicit empty input also wins. */
+    r = hb_snippet_render("echo [{{optional=}}]; tail", NULL, NULL, 0);
+    CHECK_EQ_STR(r, "echo []; tail");
+    free(r);
+    {
+        const char *ns[] = {"optional"};
+        const char *vs[] = {""};
+        r = hb_snippet_render("{{optional=default}}/done", ns, vs, 1);
+        CHECK_EQ_STR(r, "/done");
+        free(r);
+    }
+
     /* 无变量 body 原样返回 */
     r = hb_snippet_render("nothing", NULL, NULL, 0);
     CHECK_EQ_STR(r, "nothing");

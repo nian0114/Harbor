@@ -81,6 +81,11 @@ test_snippet = executable('test_snippet', 'test_snippet.c',
 )
 test('snippet', test_snippet, suite: 'core')
 
+test_snippet_alloc = executable('test_snippet_alloc', 'test_snippet_alloc.c',
+    dependencies: harbor_core_dep,
+)
+test('snippet-alloc', test_snippet_alloc, suite: 'core')
+
 test_sftp = executable('test_sftp', 'test_sftp.c', 'sshd_fixture.c',
     include_directories: include_directories('../src'),
     dependencies: harbor_core_dep,
