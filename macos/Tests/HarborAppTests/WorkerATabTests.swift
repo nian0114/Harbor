@@ -64,4 +64,52 @@ final class WorkerATabTests: XCTestCase {
         stack.consumeLatest(); XCTAssertTrue(top.validate?() == false)
         XCTAssertTrue(entries()[0].title.contains("First"))
     }
+
+    func testTabMenuRetainsRenameAndDestructiveClose() {
+        let strip = TabStrip(frame:.zero), tab = TermTab(title:"Connecting",view:NSView())
+        strip.tabs = [tab]
+        let menu = strip.contextEntries(for:tab)
+        XCTAssertEqual(menu.map(\.title),[L("重命名 Tab 名"),"",L("关闭")])
+        XCTAssertEqual(menu.compactMap(\.icon),["edit","x"])
+        XCTAssertTrue(menu.last?.red == true)
+    }
+
+    func testSingleSessionCommandsAndActionHitExclusion() throws {
+        let session = Session(shell:"/bin/cat",rows:24,cols:80,scrollback:100)
+        let leaf = TermTab(title:"Fixture",view:NSView()); leaf.session = session
+        let tab = WsTab(leaf:leaf)
+        defer { tab.kill(); session.close() }
+        let window = TestWindow(contentRect:NSRect(x:0,y:0,width:900,height:52),styleMask:.borderless,backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let strip = TabStrip(frame:window.contentView!.bounds)
+        window.contentView!.addSubview(strip); strip.tabs = [tab]; strip.layoutSubtreeIfNeeded()
+        let commands = strip.contextEntries(for:tab).filter { !$0.sep }
+        XCTAssertEqual(commands.map(\.title),[L("复制窗口"),L("复制窗口到新窗口"),L("开始录制…"),L("重命名 Tab 名"),
+            L("横排分屏"),L("竖排分屏"),L("会话监控配置"),L("关闭")])
+        XCTAssertEqual(commands.compactMap(\.icon),["copy","extWin","terminal","edit","cols","rows","eye","x"])
+        let cell = try XCTUnwrap(descendants(strip).compactMap { $0 as? TabCell }.first)
+        cell.updatePointerHover(true,animated:false); strip.layoutSubtreeIfNeeded()
+        let button = try XCTUnwrap(descendants(cell).first { $0.accessibilityIdentifier() == "tab-share-"+tab.id.uuidString })
+        let point = button.convert(NSPoint(x:button.bounds.midX,y:button.bounds.midY),to:nil)
+        XCTAssertTrue(WindowOverlay.hit(in:window,at:point) === button)
+        for type:NSEvent.EventType in [.leftMouseDown,.leftMouseUp] {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with:type,location:point,modifierFlags:[],timestamp:0,
+                windowNumber:window.windowNumber,context:nil,eventNumber:1,clickCount:2,pressure:1))
+            if type == .leftMouseDown { cell.mouseDown(with:event) } else { cell.mouseUp(with:event) }
+        }
+        XCTAssertNil(strip.renamingID)
+    }
+
+    func testOnlyRdpHasGridAction() throws {
+        let strip = TabStrip(frame:.zero)
+        for scheme in ["rdp","vnc"] {
+            let target = try XCTUnwrap(DesktopQuickTarget(scheme+"://example.invalid"))
+            let desktop = DesktopTab(hostId:"",title:scheme,quick:target)
+            defer { desktop.kill() }
+            strip.tabs = [desktop]
+            let menu = strip.contextEntries(for:desktop)
+            XCTAssertEqual(menu.compactMap(\.icon),scheme == "rdp" ? ["extWin","grid","edit","x"] : ["extWin","edit","x"])
+        }
+    }
 }

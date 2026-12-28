@@ -426,9 +426,9 @@ final class TabStrip: NSView {
         }
         let single = (tab as? WsTab).flatMap { !$0.ws.isWorkspace && $0.ws.focusedLeaf?.session != nil ? $0 : nil }
         if single != nil {
-            result += [entry(L("复制标签页"),"copy") { [weak self,weak tab] in
+            result += [entry(L("复制窗口"),"copy") { [weak self,weak tab] in
                 guard let tab else { return }; (self?.window as? MainWindow)?.duplicateTab(tab,inNewWindow:false)
-            }, entry(L("复制到新窗口"),"extWin") { [weak self,weak tab] in
+            }, entry(L("复制窗口到新窗口"),"extWin") { [weak self,weak tab] in
                 guard let tab else { return }; (self?.window as? MainWindow)?.duplicateTab(tab,inNewWindow:true)
             }, .separator]
         }
@@ -438,30 +438,30 @@ final class TabStrip: NSView {
             },.separator]
         }
         if let ssh=single?.ws.focusedLeaf as? SSHTab,ssh.conn.persistentEnabled {
-            result += [entry(L("持久会话…"),"term") { [weak ssh] in ssh?.openPersistentSession() },.separator]
+            result += [entry(L("持久会话…"),"terminal") { [weak ssh] in ssh?.openPersistentSession() },.separator]
         }
         if let desktop = tab as? DesktopTab {
-            result += [entry(desktop.independentWindow ? L("收回原 Tab") : L("移至独立窗口"),"extWin") { [weak desktop] in
+            result += [entry(desktop.independentWindow ? L("收回原 Tab") : L("移至独立窗口"),desktop.independentWindow ? "shrink" : "extWin") { [weak desktop] in
                 guard let desktop else { return }
                 if desktop.independentWindow { desktop.returnToEmbeddedWindow() }
                 else { desktop.moveToIndependentWindow() }
-            },.separator]
+            }]
             if desktop.supportsRemoteApp {
-                result.append(entry(desktop.remoteAppActive ? L("退出融合") : L("融合窗口模式…"),"extWin") { [weak desktop] in
+                result.append(entry(desktop.remoteAppActive ? L("退出融合模式") : L("融合窗口模式 (RAIL)"),"grid") { [weak desktop] in
                     guard let desktop else { return }
                     if desktop.remoteAppActive { desktop.exitRemoteApp() } else { desktop.configureRemoteApp() }
                 })
-                result.append(.separator)
             }
+            result.append(.separator)
         }
-        result.append(entry(L("重命名"),"edit") { [weak self,weak tab] in if let tab { self?.beginRename(tab) } })
+        result.append(entry(L("重命名 Tab 名"),"edit") { [weak self,weak tab] in if let tab { self?.beginRename(tab) } })
         result.append(.separator)
         if let ws = single {
-            result += [entry(L("向右分屏"),"cols",shortcut:"⌘D") { [weak self,weak ws] in guard let ws else { return }; self?.select(ws.id); _ = ws.ws.splitFocused(horizontal:true) },
-                entry(L("向下分屏"),"rows",shortcut:"⌘⇧D") { [weak self,weak ws] in guard let ws else { return }; self?.select(ws.id); _ = ws.ws.splitFocused(horizontal:false) },
-                entry(L("会话监控"),"eye",badge:ws.ws.focusedLeaf?.watchOn == true ? L("已开启") : nil) { [weak self,weak ws] in guard let ws else { return }; self?.select(ws.id); ws.ws.focusedLeaf?.openWatch() }, .separator]
+            result += [entry(L("横排分屏"),"cols",shortcut:shortcutLabel("split-right")) { [weak self,weak ws] in guard let ws else { return }; self?.select(ws.id); _ = ws.ws.splitFocused(horizontal:true) },
+                entry(L("竖排分屏"),"rows",shortcut:shortcutLabel("split-down")) { [weak self,weak ws] in guard let ws else { return }; self?.select(ws.id); _ = ws.ws.splitFocused(horizontal:false) },
+                entry(L("会话监控配置"),"eye",badge:ws.ws.focusedLeaf?.watchOn == true ? L("已开") : nil) { [weak self,weak ws] in guard let ws else { return }; self?.select(ws.id); ws.ws.focusedLeaf?.openWatch() }, .separator]
         }
-        result.append(entry(L("关闭标签页"),"x",red:true) { [weak self,weak tab] in
+        result.append(entry(L("关闭"),"x",red:true) { [weak self,weak tab] in
             guard let self,let tab,let index = self.tabs.firstIndex(where: { $0 === tab }) else { return }; self.onClose?(index)
         })
         return result

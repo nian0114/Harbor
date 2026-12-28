@@ -11165,3 +11165,30 @@ msgstr "Reopen “%@”"
 
 msgid "重新打开上次关闭的标签页"
 msgstr "Reopen Last Closed Tab"
+
+msgid "复制窗口"
+msgstr "Duplicate Window"
+
+msgid "复制窗口到新窗口"
+msgstr "Duplicate in New Window"
+
+msgid "重命名 Tab 名"
+msgstr "Rename Tab"
+
+msgid "横排分屏"
+msgstr "Split Side by Side"
+
+msgid "竖排分屏"
+msgstr "Split Top and Bottom"
+
+msgid "会话监控配置"
+msgstr "Configure Session Monitoring"
+
+msgid "已开"
+msgstr "On"
+
+msgid "退出融合模式"
+msgstr "Exit Seamless Mode"
+
+msgid "融合窗口模式 (RAIL)"
+msgstr "Seamless Mode (RAIL)"
