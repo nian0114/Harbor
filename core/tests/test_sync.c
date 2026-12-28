@@ -1766,6 +1766,25 @@ static void t_scope_atomic(void)
     }
 }
 
+static void t_logout_error(void)
+{
+    hb_sync *sync;
+    hb_vault *vault = open_vault(DEK_A, &sync);
+    CHECK_EQ_INT(hb_sync_set_account(sync, "account", "email", "server", "device"), HB_OK);
+    sqlite3 *db = NULL;
+    CHECK_EQ_INT(sqlite3_open(vp, &db), SQLITE_OK);
+    CHECK_EQ_INT(sqlite3_exec(db,
+        "CREATE TRIGGER deny_logout BEFORE DELETE ON meta WHEN old.key='sync.email' "
+        "BEGIN SELECT RAISE(ABORT,'denied'); END", NULL, NULL, NULL), SQLITE_OK);
+    CHECK_EQ_INT(hb_sync_logout_local(sync), HB_ERR_DB);
+    CHECK_EQ_INT(sqlite3_exec(db, "DROP TRIGGER deny_logout", NULL, NULL, NULL), SQLITE_OK);
+    CHECK_EQ_INT(hb_sync_logout_local(sync), HB_OK);
+    CHECK_EQ_INT(scope_scalar(db, "SELECT count(*) FROM meta WHERE key='sync.email'"), 0);
+    sqlite3_close(db);
+    close_vault(vault, sync);
+    unlink(vp);
+}
+
 static void t_pull_job(void)
 {
     hb_sync *a, *b;
@@ -1816,6 +1835,7 @@ int main(void)
     hb_core_init();
     t_activity();
     t_scope_atomic();
+    t_logout_error();
     t_pull_job();
     t_bip39();
     t_kdf_wrap();

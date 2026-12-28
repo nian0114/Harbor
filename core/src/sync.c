@@ -2166,11 +2166,14 @@ hb_err hb_sync_wipe(hb_sync *s)
 hb_err hb_sync_logout_local(hb_sync *s)
 {
     hb_err e;
-    hb__vault_meta_del(s->v, "sync.account_id");
-    hb__vault_meta_del(s->v, "sync.email");
-    hb__vault_meta_del(s->v, "sync.server");
-    hb__vault_meta_del(s->v, "sync.device_id");
-    hb__vault_meta_del(s->v, "sync.cursor");
+    const char *keys[] = {"sync.account_id", "sync.email", "sync.server",
+                          "sync.device_id", "sync.cursor"};
+    hb_err first_error = HB_OK;
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+        e = hb__vault_meta_del(s->v, keys[i]);
+        if (e != HB_OK && first_error == HB_OK) first_error = e;
+    }
+    if (first_error != HB_OK) return first_error;
     if ((e = hb__vault_conflicts_clear(s->v)) != HB_OK)
         return e;
     return hb__vault_mark_all_dirty(s->v);
