@@ -17,6 +17,28 @@ final class MarkdownPreviewTests:AppControllerTestCase {
     }
     override func tearDownWithError() throws { window.close(); leaf = nil; window = nil; try super.tearDownWithError() }
     private func descendants(_ v:NSView) -> [NSView] { [v]+v.subviews.flatMap(descendants) }
+    func testDrawerDoesNotResizeTheWindowWhenItsWidthIsCapped() throws {
+        window.setFrame(NSRect(x:40,y:50,width:1400,height:900),display:true)
+        let initial = window.frame.size
+        leaf.markdown.offer("# Preview\n\nBody\n")
+        leaf.markdown.open()
+        defer { leaf.markdown.close() }
+        let drawer = try XCTUnwrap(leaf.markdown.drawer)
+        func check(_ size:NSSize) {
+            window.content.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            XCTAssertEqual(window.frame.size,size)
+            XCTAssertEqual(drawer.frame.width,min(500,window.content.bounds.width*0.54),accuracy:1)
+        }
+        check(initial)
+        drawer.selectRaw(true)
+        check(initial)
+        drawer.togglePin()
+        for size in [NSSize(width:900,height:900),NSSize(width:1400,height:600)] {
+            window.setFrame(NSRect(origin:window.frame.origin,size:size),display:true)
+            check(size)
+        }
+    }
     func testDrawerAndRawRenderAcrossThemesAndWindowSizes() throws {
         try checkDrawer(prefix:"")
     }

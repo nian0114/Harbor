@@ -25,6 +25,8 @@ final class TerminalFocusReportingTests: XCTestCase {
         setup.withCString { hb_vt_feed(vt,$0,setup.utf8.count) }
         defer { terminal.extVt = nil; window.close(); hb_vt_free(vt) }
         XCTAssertTrue(window.makeFirstResponder(terminal))
+        // The host can already be active when AppKit accepts first responder.
+        terminal.updateTerminalFocus(applicationActive:false)
         output.bytes.removeAll()
         try body(terminal,window,vt,output)
     }

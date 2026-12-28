@@ -38,8 +38,14 @@ final class WorkspaceTabActionsTests: XCTestCase {
         let pane = try XCTUnwrap(descendants(tab.view).compactMap { $0 as? WorkspacePaneView }.first)
         let group = try XCTUnwrap(pane.actionGroup)
         let watch = try XCTUnwrap(descendants(group).first { $0.accessibilityIdentifier() == "pane-watch" } as? NSButton)
+        func waitForHide() {
+            let deadline = Date(timeIntervalSinceNow:1)
+            while !group.isHidden && Date() < deadline {
+                RunLoop.main.run(until:Date(timeIntervalSinceNow:0.01))
+            }
+        }
         window.makeFirstResponder(nil); pane.mouseExited(with:event(window))
-        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.18))
+        waitForHide()
         XCTAssertFalse(watch.isEnabled); XCTAssertTrue(group.isHidden)
         pane.mouseEntered(with:event(window)); XCTAssertTrue(watch.isEnabled)
         pane.mouseExited(with:event(window)); XCTAssertFalse(watch.isEnabled)
@@ -50,7 +56,7 @@ final class WorkspaceTabActionsTests: XCTestCase {
         RunLoop.main.run(until:Date(timeIntervalSinceNow:0.18))
         XCTAssertFalse(group.isHidden); XCTAssertTrue(watch.isEnabled)
         pane.mouseExited(with:event(window))
-        RunLoop.main.run(until:Date(timeIntervalSinceNow:0.18))
+        waitForHide()
         XCTAssertTrue(group.isHidden); XCTAssertFalse(watch.isEnabled)
         XCTAssertTrue(window.makeFirstResponder(group.superview))
         NotificationCenter.default.post(name:NSWindow.didUpdateNotification,object:window)

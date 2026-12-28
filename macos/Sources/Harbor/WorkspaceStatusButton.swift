@@ -15,8 +15,9 @@ final class WorkspaceStatusButton:FocusVisibleButton {
     private let label=WorkspaceChromeLabel(labelWithString:"")
     private var theme=TermTheme.for("harbor"),hovering=false
     var isOn=false { didSet { if isOn != oldValue { refresh() } } }
+    private let motionClock: () -> TimeInterval
     private lazy var colorMotion:ControlColorMotion = {
-        let motion=ControlColorMotion(in:self,duration:transitionDuration,reducedMotion:.preserve)
+        let motion=ControlColorMotion(in:self,duration:transitionDuration,reducedMotion:.preserve,clock:motionClock)
         motion.onUpdate = { [weak self] in self?.paint() };return motion
     }()
     var transitionDuration:TimeInterval { kind == .broadcast ? 0.15 : 0.14 }
@@ -32,7 +33,9 @@ final class WorkspaceStatusButton:FocusVisibleButton {
     }
     override var isEnabled:Bool { didSet { if !isEnabled { clearFeedback() } } }
 
-    init(_ text:String,icon:String,kind:Kind,target:AnyObject?,action:Selector) {
+    init(_ text:String,icon:String,kind:Kind,target:AnyObject?,action:Selector,
+         motionClock:@escaping () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }) {
+        self.motionClock = motionClock
         self.kind=kind;glyph=icon
         super.init(frame:.zero)
         self.target=target;self.action=action
