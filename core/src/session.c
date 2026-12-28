@@ -836,6 +836,7 @@ static void sess_vt_out(const char *bytes, size_t len, void *ud)
     char w = 'w';
     if (s->replaying) return;
     pthread_mutex_lock(&s->mu);
+    s->input_revision++;
     if (s->wq_len + len > s->wq_cap) {
         size_t ncap = (s->wq_len + len) * 2 + 256;
         uint8_t *nb = realloc(s->wq, ncap);
@@ -1549,6 +1550,7 @@ bool hb_session_queue_notice(hb_session *s, uint64_t generation, const char *dat
         memcpy(s->wq, data, len);
         s->wq_len = len;
         s->input_generation++;
+        s->input_revision++;
         if (s->watch)
             hb_watch_input(s->watch, hb_now_ms());
     }
@@ -1569,6 +1571,7 @@ void hb_session_write(hb_session *s, const char *data, size_t len)
     if (s->hist_on)
         hist_bytes(s, data, len);
     pthread_mutex_lock(&s->mu);
+    s->input_revision++;
     if (s->wq_len + len > s->wq_cap) {
         size_t ncap = (s->wq_len + len) * 2 + 256;
         uint8_t *nb = realloc(s->wq, ncap);
@@ -1819,7 +1822,8 @@ bool hb_session_raw_editor(hb_session *s, int64_t pid)
 }
 #endif
 
-hb_input_snapshot hb_session_input_state(hb_session *s)
+/* Caller holds VT (if present), then mu; also used for guarded enqueue. */
+static hb_input_snapshot input_state_locked(hb_session *s)
 {
     hb_input_snapshot snapshot = { .state = HB_INPUT_ENDED };
     bool connected, ended, osc_seen, prompt, shell, local, run;
@@ -1827,10 +1831,6 @@ hb_input_snapshot hb_session_input_state(hb_session *s)
     pid_t foreground = -1, shell_group = -1;
     hb_input_state state;
     if (!s) return snapshot;
-    /* Match VT callback lock order and keep OSC context stable while sampling.
-     * All VT queries use its recursive lock; never acquire VT after mu. */
-    if (s->vt) hb_vt_lock(s->vt);
-    pthread_mutex_lock(&s->mu);
     ended = s->exited || s->want_close;
     connected = s->input_connected;
     osc_seen = s->input_osc_seen;
@@ -1881,9 +1881,90 @@ hb_input_snapshot hb_session_input_state(hb_session *s)
     }
     snapshot.state = state;
     snapshot.revision = s->input_revision;
+    return snapshot;
+}
+
+hb_input_snapshot hb_session_input_state(hb_session *s)
+{
+    if (!s) return (hb_input_snapshot){ .state = HB_INPUT_ENDED };
+    /* Match VT callbacks: never acquire VT after mu. */
+    if (s->vt) hb_vt_lock(s->vt);
+    pthread_mutex_lock(&s->mu);
+    hb_input_snapshot snapshot = input_state_locked(s);
     pthread_mutex_unlock(&s->mu);
     if (s->vt) hb_vt_unlock(s->vt);
     return snapshot;
+}
+
+bool hb_session_write_guarded(hb_session *s, hb_input_snapshot expected,
+                               const char *bytes, size_t len)
+{
+    hb_input_event event = { .kind = HB_INPUT_EVENT_RAW, .bytes = bytes, .len = len };
+    return hb_session_write_events_guarded(s, expected, &event, 1);
+}
+
+static bool write_events_guarded(hb_session *s, hb_input_snapshot expected,
+                                  const hb_input_event *events, size_t count,
+                                  bool user_paste)
+{
+    if (!s || !s->vt || !events || !count) return false;
+    bool accepted = false;
+    char *bytes = NULL;
+    size_t len = 0;
+    if (s->vt) hb_vt_lock(s->vt);
+    pthread_mutex_lock(&s->mu);
+    hb_input_snapshot current = input_state_locked(s);
+    if (current.state != expected.state || current.revision != expected.revision ||
+        (current.state != HB_INPUT_IDLE && current.state != HB_INPUT_BUSY &&
+         current.state != HB_INPUT_UNKNOWN)) goto out;
+    if (!hb_vt_encode_input(s->vt, events, count, &bytes, &len) ||
+        len > SIZE_MAX - s->wq_len) goto out;
+    size_t needed = s->wq_len + len;
+    if (needed > s->wq_cap) {
+        uint8_t *grown = realloc(s->wq, needed);
+        if (!grown) goto out;
+        s->wq = grown;
+        s->wq_cap = needed;
+    }
+    memcpy(s->wq + s->wq_len, bytes, len);
+    s->wq_len = needed;
+    /* Invalidate pending notices as well as other approvals. */
+    s->input_generation++;
+    s->input_revision++;
+    if (s->watch) hb_watch_input(s->watch, hb_now_ms());
+    accepted = true;
+out:
+    pthread_mutex_unlock(&s->mu);
+    /* User-initiated snippets keep the ordinary paste/Return history rules.
+     * Only accepted input may update the UI-owned heuristic line. Hold VT until
+     * this is done so an echo cannot move its anchor between validation and
+     * tracking; hist_finish_line may enqueue an event and must not hold mu.
+     * Recovery/installer callers continue bypassing heuristic capture. */
+    if (accepted && user_paste && s->hist_on) {
+        hist_bytes(s, events[0].bytes, events[0].len);
+        if (count == 2) hist_finish_line(s);
+    }
+    if (s->vt) hb_vt_unlock(s->vt);
+    hb_secret_free(bytes);
+    if (accepted) hb__session_wake(s);
+    return accepted;
+}
+
+bool hb_session_write_events_guarded(hb_session *s, hb_input_snapshot expected,
+                                      const hb_input_event *events, size_t count)
+{
+    return write_events_guarded(s, expected, events, count, false);
+}
+
+bool hb_session_paste_guarded(hb_session *s, hb_input_snapshot expected,
+                               const char *utf8, bool run)
+{
+    if (!utf8) return false;
+    hb_input_event events[] = {
+        {.kind=HB_INPUT_EVENT_PASTE, .bytes=utf8, .len=strlen(utf8)},
+        {.kind=HB_INPUT_EVENT_KEY, .key=HB_KEY_ENTER}
+    };
+    return write_events_guarded(s, expected, events, run ? 2 : 1, true);
 }
 
 void hb_session_close(hb_session *s)

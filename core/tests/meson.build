@@ -244,3 +244,11 @@ test('ssh-randomart', test_ssh_randomart, suite: 'core')
 test_net = executable('test_net', 'test_net.c',
     include_directories: core_priv_inc, dependencies: harbor_core_dep)
 test('net', test_net, suite: 'core')
+
+test_offline_input = executable('test_offline_input', 'test_offline_input.c',
+    include_directories: core_priv_inc, dependencies: harbor_core_dep)
+test('offline-input', test_offline_input, suite: 'core')
+
+test_session_net = executable('test_session_net', 'test_session_net.c',
+    include_directories: core_priv_inc, dependencies: harbor_core_dep)
+test('session-net', test_session_net, suite: 'core')
