@@ -104,12 +104,15 @@ final class WorkspaceStatusButtonTests:XCTestCase {
     }
     func testColorReversalAndReducedMotionKeepTransitionsButHideDetachStillClearTimers() throws {
         let old=ViewEntrance.devReduceMotion;ViewEntrance.devReduceMotion=false;defer { ViewEntrance.devReduceMotion=old }
-        let button=WorkspaceStatusButton(L("键盘广播：关"),icon:"broadcast",kind:.broadcast,target:nil,action:#selector(NSObject.description))
+        var now:TimeInterval = 0
+        let button=WorkspaceStatusButton(L("键盘广播：关"),icon:"broadcast",kind:.broadcast,target:nil,
+                                         action:#selector(NSObject.description),motionClock:{ now })
         let canvas=NSView(frame:NSRect(x:0,y:0,width:150,height:50)),window=MotionWindow(contentRect:canvas.bounds,styleMask:.borderless,backing:.buffered,defer:false)
         window.isReleasedWhenClosed=false;window.contentView=canvas;defer { window.simulatedVisible=false;window.close() }
         canvas.addSubview(button);button.frame=NSRect(x:10,y:10,width:107,height:22)
         window.simulatedVisible=true
         button.mouseEntered(with:event());XCTAssertTrue(button.isColorAnimating)
+        now += 0.04
         RunLoop.main.run(until:Date(timeIntervalSinceNow:0.04))
         let rendered=try XCTUnwrap(button.layer?.backgroundColor)
         XCTAssertNotEqual(rendered,TermTheme.for("harbor").line.color.cgColor)
@@ -126,6 +129,7 @@ final class WorkspaceStatusButtonTests:XCTestCase {
         canvas.addSubview(button);button.isOn=true;XCTAssertTrue(button.isColorAnimating)
         ViewEntrance.devReduceMotion=true;button.isOn=false
         XCTAssertTrue(button.isColorAnimating)
+        now += 0.18
         RunLoop.main.run(until:Date(timeIntervalSinceNow:0.18));XCTAssertFalse(button.isColorAnimating)
         XCTAssertEqual(button.layer?.backgroundColor,TermTheme.for("harbor").line.color.cgColor)
         XCTAssertFalse(window.desktopVisible)
