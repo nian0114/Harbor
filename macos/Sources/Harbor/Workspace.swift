@@ -521,7 +521,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     private var headH: [UUID: NSLayoutConstraint] = [:]
     private var headBtns: [UUID: (img: NSImageView, lbl: NSTextField,
                                   reconn: WorkspacePaneAction, watch: WorkspacePaneAction,
-                                  share: WorkspacePaneAction,
+                                  share: WorkspacePaneAction, minimize: WorkspacePaneAction,
                                   badge: NSTextField, close: WorkspacePaneAction)] = [:]
     /// 内节点 → 渲染出的 splitView（focus 还原 / frac 回收用）
     private var splitOf: [ObjectIdentifier: (sv: NSSplitView,
@@ -540,6 +540,9 @@ final class Workspace: NSObject, NSSplitViewDelegate {
 
     let view = ViewportContentView()
     private let bodyHost = NSView()
+    private var bodyTrailing:NSLayoutConstraint!
+    private var boardWidth:NSLayoutConstraint?
+    private lazy var boardButton=WorkspaceStatusButton(L("协作板"),icon:"nodes",kind:.mini,target:self,action:#selector(toggleBoard))
     private var treeView: NSView?
     private let bar = NSView()
     private let barSep = NSView()
@@ -548,6 +551,11 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     private let rightStack = NSStackView()
     private var bcastBtn: WorkspaceStatusButton!
     private var collaborationBtn:WorkspaceStatusButton!
+    private lazy var restoreBtn=WorkspaceStatusButton(L("恢复成员"),icon:"plus",kind:.mini,target:self,action:#selector(restoreMembers))
+    private var minimized=Set<UUID>()
+    private var emptyStage:CollaborationEmptyStage?
+    private var revealInactive=false
+    private var collaboration:CollaborationWorkspace? { (tab as? WsTab)?.collaboration }
     private var agentCandidates:[UUID:CollaborationGraph.Tool]=[:]
     private var processTimer:Timer?
     private var processObservers:[NSObjectProtocol]=[]
@@ -601,7 +609,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         isWorkspace = seed is WorkspacePickerTab || additionalSeeds.count > 0 || restoreWorkspaceMode
         super.init()
         buildChrome()
-        view.onViewportChange = { [weak self] in self?.applyAssistViewport() }
+        view.onViewportChange = { [weak self] in self?.applyAssistViewport(); self?.layoutBoard() }
         view.onVisibilityChange = { [weak self] in
             guard let self else { return }
             if self.metadataVisibility?() ?? (self.view.window != nil && !self.view.isHiddenOrHasHiddenAncestor) {
@@ -688,9 +696,10 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         [bodyHost,statusView,statusSep,leftStack,stSb].forEach { $0.translatesAutoresizingMaskIntoConstraints = false }
         view.addSubview(bodyHost); view.addSubview(statusView)
         statusView.addSubview(statusSep); statusView.addSubview(leftStack); statusView.addSubview(stSb)
+        bodyTrailing=bodyHost.trailingAnchor.constraint(equalTo:view.trailingAnchor)
         statusHeight = statusView.heightAnchor.constraint(equalToConstant: Self.statusBarHeight)
         NSLayoutConstraint.activate([
-            bodyHost.leadingAnchor.constraint(equalTo:view.leadingAnchor), bodyHost.trailingAnchor.constraint(equalTo:view.trailingAnchor),
+            bodyHost.leadingAnchor.constraint(equalTo:view.leadingAnchor), bodyTrailing,
             bodyHost.topAnchor.constraint(equalTo:view.topAnchor), bodyHost.bottomAnchor.constraint(equalTo:statusView.topAnchor),
             statusView.leadingAnchor.constraint(equalTo:view.leadingAnchor),statusView.trailingAnchor.constraint(equalTo:view.trailingAnchor),
             statusView.bottomAnchor.constraint(equalTo:view.bottomAnchor),statusHeight,
@@ -733,11 +742,86 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         }
         if sampleAgentCandidates() { updateStatus() }
     }
-    func collaborationChanged() { updateStatus() }
+    func collaborationChanged() {
+        restoreBtn.setAccessibilityIdentifier("workspace-restore-members")
+        leftStack.addArrangedSubview(restoreBtn)
+        if let drawer=collaboration?.drawer {
+            boardButton.setAccessibilityIdentifier("workspace-board")
+            leftStack.addArrangedSubview(boardButton)
+            drawer.translatesAutoresizingMaskIntoConstraints=false; drawer.isHidden=true
+            view.addSubview(drawer,positioned:.above,relativeTo:bodyHost)
+            let width=drawer.widthAnchor.constraint(equalToConstant:0)
+            boardWidth=width
+            NSLayoutConstraint.activate([width,drawer.trailingAnchor.constraint(equalTo:view.trailingAnchor),
+                drawer.topAnchor.constraint(equalTo:bodyHost.topAnchor),drawer.bottomAnchor.constraint(equalTo:bodyHost.bottomAnchor)])
+            drawer.onLayoutChange={ [weak self] in self?.layoutBoard() }
+            drawer.onClose={ [weak self] in self?.toggleBoard() }
+        }
+        // A single terminal keeps its Tab identity, with a header while collaborating.
+        rebuild(); layoutNow()
+    }
+    private func layoutBoard() {
+        guard let drawer=collaboration?.drawer,let boardWidth else { return }
+        let width=drawer.pinned ? min(332,view.bounds.width*0.34) : min(380,view.bounds.width*0.42)
+        let inset=drawer.pinned && !drawer.isHidden ? -width : 0
+        if boardWidth.constant != width { boardWidth.constant=width }
+        if bodyTrailing.constant != inset { bodyTrailing.constant=inset }
+    }
+    @objc private func toggleBoard() {
+        guard let drawer=collaboration?.drawer else { return }
+        drawer.isHidden.toggle(); boardButton.isOn = !drawer.isHidden
+        layoutBoard(); layoutNow()
+        if drawer.isHidden { restoreTerminalFocus() }
+        else { drawer.refresh(); drawer.focusComposer() }
+    }
+    @objc private func minimizeMember(_ sender:NSButton) {
+        guard collaboration != nil,let id=leafOfBtn(sender),let leaf=pages[id],
+              !(leaf is WorkspacePickerTab),!leaf.wsDead,minimized.insert(id).inserted else { return }
+        stopBroadcast(changed:true)
+        revealInactive=false
+        rebuild(); layoutNow()
+        if let target=visibleMember {
+            focus(focusedLeaf == nil ? target : model.focused,grab:true)
+        } else { view.window?.makeFirstResponder(emptyStage?.primary) }
+    }
+    private var visibleMember:WsModel.Node? {
+        model.leaves.first { node in
+            guard let id=node.leafId,let leaf=pages[id] else { return false }
+            return !minimized.contains(id) && !(leaf is WorkspacePickerTab) && !leaf.wsDead
+        }
+    }
+    @objc private func restoreMembers() {
+        let target=model.leaves.first { node in node.leafId.map(minimized.contains) == true }
+        minimized.removeAll(); revealInactive=true
+        rebuild(); layoutNow(); focus(target ?? model.focused,grab:true)
+    }
+    func updateCollaborationStage() {
+        guard let collaboration else { return }
+        restoreBtn.isHidden=minimized.isEmpty
+        let active=visibleMember != nil
+        if active { revealInactive=false }
+        guard !active && !revealInactive else {
+            emptyStage?.removeFromSuperview(); emptyStage=nil; treeView?.isHidden=false
+            return
+        }
+        treeView?.isHidden=true
+        let stage=emptyStage ?? CollaborationEmptyStage()
+        if emptyStage == nil {
+            emptyStage=stage; bodyHost.addSubview(stage); pinBox(stage,in:bodyHost,inset:8)
+            stage.secondary.onTap={ [weak self] in self?.restoreMembers() }
+        }
+        let count=minimized.filter { pages[$0]?.running == true }.count
+        stage.configure(background:count,hasOtherPanes:paneCount>minimized.count || minimized.count>count,
+                        external:collaboration.externalMember != nil)
+        stage.applyTheme(chromeTheme)
+        stage.primary.onTap={ [weak self,weak collaboration] in
+            if count>0 { self?.restoreMembers() } else { collaboration?.openOrAddMember() }
+        }
+    }
     private func updateStatus() {
-        let workspace = isWorkspace
-        bcastBtn?.isHidden = !workspace; presetStack.isHidden = !workspace
-        workspaceStatusSeparator.isHidden = !workspace
+        let workspace = isWorkspace || collaboration != nil
+        bcastBtn?.isHidden = !workspace; presetStack.isHidden = !workspace || collaboration != nil
+        workspaceStatusSeparator.isHidden = !workspace || collaboration != nil
         _=sampleAgentCandidates()
         let enabled=(tab as? WsTab)?.collaboration != nil
         collaborationBtn.isHidden = !enabled && agentCandidates.isEmpty
@@ -784,6 +868,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             ? String(format:L("%d 分屏 · ⌘D / ⌘⇧D 分屏 · ⌘⇧B 广播"),paneCount)
             : String(format:L("回滚 %@ 行"),f.string(from:NSNumber(value:sb)) ?? "\(sb)")
         refreshBroadcastTitle()
+        updateCollaborationStage()
     }
 
     /// 终端主题 → chrome 全量取色（prototype .term-view 的 --t-* 变量）。
@@ -802,15 +887,17 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         presetStack.arrangedSubviews.compactMap { $0 as? WorkspaceStatusButton }.forEach { $0.applyTheme(t) }
         bcastBtn.applyTheme(t)
         collaborationBtn.applyTheme(t)
+        if collaboration != nil { restoreBtn.applyTheme(t); boardButton.applyTheme(t) }
         for b in [watchBtn, shareBtn, searchBtn, reconnBtn,
                   assistBtn, focusBtn] { b?.applyTheme(t) }
         for (id, h) in heads {
             h.layer?.backgroundColor = (transparent ? t.bg.color.withAlphaComponent(allTerms.first?.backgroundOpacity ?? 1) : NSColor.clear).cgColor
             (pages[id] as? WorkspacePickerTab)?.applyTheme(t)
+            (h as? WorkspacePaneHeader)?.applyActionBackground(t.bg.color)
             broadcastBadges[id]?.applyTheme(t)
             guard let hb = headBtns[id] else { continue }
             hb.watch.applyTheme(t); hb.share.applyTheme(t)
-            hb.reconn.applyTheme(t); hb.close.applyTheme(t)
+            hb.reconn.applyTheme(t); hb.close.applyTheme(t); hb.minimize.applyTheme(t)
         }
         assistPanel?.applyTheme(t)
         applyBorders()
@@ -859,6 +946,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         if let hb = headBtns[id], let leaf = pages[id] {
             if hb.lbl.stringValue != leaf.wsHeadTitle { hb.lbl.stringValue = leaf.wsHeadTitle }
             hb.reconn.isHidden = !leaf.wsDead
+            hb.minimize.isHidden = collaboration == nil || leaf is WorkspacePickerTab || leaf.wsDead
             (boxes[id] as? WorkspacePaneView)?.titleGlyph = leaf.wsHeadIconName
             hb.watch.mode = leaf.watchOn ? .on : .plain
             let bg = leaf.watchBadge
@@ -877,7 +965,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     func leafById(_ id: UUID) -> WsModel.Node? { model.leaf(id) }
     var paneCount: Int { model.leafCount }
     var focusedLeaf: TermTab? {
-        model.focused.leafId.flatMap { pages[$0] } }
+        model.focused.leafId.flatMap { minimized.contains($0) ? nil : pages[$0] } }
     var leavesList: [TermTab] { model.leaves.compactMap {
         $0.leafId.flatMap { pages[$0] } } }
     var allTerms: [TerminalView] { leavesList.compactMap { $0.term } }
@@ -888,6 +976,10 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     }
 
     private func focus(_ n:WsModel.Node, grab:Bool, changed:Bool) {
+        if let id=n.leafId,minimized.contains(id) {
+            guard grab else { return }
+            minimized.remove(id); rebuild(); layoutNow()
+        }
         if changed {
             focusRevision &+= 1
             for case let pane as WorkspacePaneView in boxes.values { pane.cancelFocusPulse() }
@@ -955,6 +1047,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     }
 
     private func removePaneViews(_ id:UUID) {
+        minimized.remove(id)
         pages[id]?.view.removeFromSuperview()
         boxes.removeValue(forKey:id)?.removeFromSuperview(); margins.removeValue(forKey:id)?.removeFromSuperview()
         heads[id] = nil; headH[id] = nil; headBtns[id] = nil; broadcastBadges[id] = nil
@@ -1063,7 +1156,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     }
 
     func closeFocused() {
-        if let id = model.focused.leafId { _ = closeLeaf(id) }
+        if let id = focusedLeaf?.wsLeafId { _ = closeLeaf(id) }
     }
 
     func killAll() { leavesList.forEach { $0.kill() } }
@@ -1092,7 +1185,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     func setBroadcast(_ on: Bool, participants:Set<UUID>? = nil) {
         if !on { stopBroadcast(); restoreTerminalFocus(); return }
         guard !broadcast, broadcastRequest == nil else { return }
-        let candidates = leavesList
+        let candidates = leavesList.filter { !minimized.contains($0.wsLeafId) }
         let contexts = candidates.compactMap { leaf in
             leaf.session?.inputContext(pane: leaf.wsLeafId)
         }
@@ -1380,7 +1473,9 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         // watch 命中角标（对齐 hb_window_set_watch_dot）
         let badge = NSTextField(labelWithString: "")
         badge.font = .systemFont(ofSize: 11, weight: .bold)
-        let actions = WorkspacePaneActions(views: [shr, eye, reconn, x])
+        let minimize=headBtn("minus",#selector(minimizeMember(_:)),"pane-minimize",L("最小化成员，保留后台终端"))
+        minimize.isHidden = collaboration == nil || leaf is WorkspacePickerTab || leaf.wsDead
+        let actions = WorkspacePaneActions(views: [shr, eye, reconn, minimize, x])
         let bc = WorkspaceBroadcastPill(target:self,action:#selector(onPaneBroadcast(_:)))
         bc.identifier = NSUserInterfaceItemIdentifier("pane-broadcast-\(id.uuidString.prefix(8))")
         bc.setAccessibilityIdentifier("pane-broadcast")
@@ -1415,7 +1510,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             guard let self, let window = self.view.window as? MainWindow else { return }
             window.dragPane(from:self,id:id,event:event,ended:ended)
         }
-        headBtns[id] = (ic, lbl, reconn, eye, shr, badge, x)
+        headBtns[id] = (ic, lbl, reconn, eye, shr, minimize, badge, x)
         return h
     }
 
@@ -1526,14 +1621,14 @@ final class Workspace: NSObject, NSSplitViewDelegate {
 
     /// 方向移动焦点（⌘⌥方向，对齐 hb_workspace_move_focus 几何最近）。
     func moveFocus(dir: Int) {   // 0左 1右 2上 3下
-        guard !focusMode, let cur = model.focused.leafId,
+        guard !focusMode, let cur = focusedLeaf?.wsLeafId,
               let cbox = boxes[cur] else { return }
         let p0 = cbox.convert(
             NSPoint(x: cbox.bounds.midX, y: cbox.bounds.midY), to: view)
         var best: WsModel.Node?
         var bestD = CGFloat.greatestFiniteMagnitude
         for n in model.leaves where n.leafId != cur {
-            guard let id = n.leafId, let b = boxes[id] else { continue }
+            guard let id = n.leafId, !minimized.contains(id), let b = boxes[id] else { continue }
             let p = b.convert(
                 NSPoint(x: b.bounds.midX, y: b.bounds.midY), to: view)
             let dx = p.x - p0.x, dy = p.y - p0.y
@@ -1562,11 +1657,14 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     private func render(_ n: WsModel.Node) -> NSView? {
         if n.isLeaf {
             guard let id = n.leafId else { return nil }
+            if minimized.contains(id) { return nil }
             _ = boxFor(n)                     // 确保 box+margin 已建
             return margins[id]
         }
-        guard let a = n.a, let b = n.b,
-              let va = render(a), let vb = render(b) else { return nil }
+        guard let a = n.a, let b = n.b else { return nil }
+        // Collapse only the presentation tree. Keep model, sessions and ratios intact.
+        guard let va=render(a) else { return render(b) }
+        guard let vb=render(b) else { return va }
         let sv = WsSplitView()
         sv.isVertical = n.horizontal   // true → 左右排布（split right）
         sv.dividerStyle = .thin
@@ -1586,7 +1684,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         let tv = render(model.root)
         tv?.translatesAutoresizingMaskIntoConstraints = false
         if let tv {
-            let inset: CGFloat = isWorkspace ? 6 : 0
+            let inset: CGFloat = isWorkspace || collaboration != nil ? 6 : 0
             bodyHost.addSubview(tv)
             NSLayoutConstraint.activate([
                 tv.leadingAnchor.constraint(equalTo: bodyHost.leadingAnchor,constant:inset),
@@ -1597,9 +1695,11 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             ])
         }
         treeView = tv
-        let single = !isWorkspace
+        let single = !isWorkspace && collaboration == nil
         for (id, h) in heads {
             headBtns[id]?.close.isHidden = paneCount < 2
+            headBtns[id]?.minimize.isHidden = collaboration == nil || pages[id] is WorkspacePickerTab || pages[id]?.wsDead != false
+            h.needsLayout=true
             h.isHidden = single
             headH[id]?.constant = single ? 0 : (h as? WorkspacePaneHeader)?.preferredHeight ?? WorkspacePaneHeader.height
             // Layout edits retain the panes' presentation. Only an explicitly
@@ -1665,7 +1765,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     }
 
     private func applyBorders() {
-        let single = !isWorkspace
+        let single = !isWorkspace && collaboration == nil
         for (id, b) in boxes {
             let included = broadcastScope?.contexts.contains(where: { $0.pane == id }) == true
             let membership: WorkspacePaneAppearance.Membership = included ? .target

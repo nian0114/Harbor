@@ -4,6 +4,8 @@ import HarborKit
 
 private final class CollaborationSurface:NSView {
     var onCancel:(()->Void)?
+    var onLayout:(()->Void)?
+    override func layout() { onLayout?(); super.layout() }
     override func cancelOperation(_ sender:Any?) { onCancel?() }
 }
 private final class CollaborationInspectorStack:NSStackView {
@@ -32,6 +34,7 @@ final class CollaborationWorkspace:NSObject {
     weak var owner:WsTab?
     let view:NSView
     let board:CollaborationBoard
+    lazy var drawer=CollaborationBoardDrawer(board:board)
     let canvas:CollaborationCanvas
     private var editors:[Graph.Scenario:CollaborationEditor]
     private let scenes=NSSegmentedControl(labels:Graph.Scenario.allCases.map(\.localizedTitle),trackingMode:.selectOne,target:nil,action:nil)
@@ -79,9 +82,23 @@ final class CollaborationWorkspace:NSObject {
         refresh()
     }
     deinit { runtimeTimer?.invalidate(); if let metadataObserver { NotificationCenter.default.removeObserver(metadataObserver) }; board.close() }
-    func close() { closed=true; pendingDelivery.removeAll(); runtimeTimer?.invalidate(); runtimeTimer=nil;  board.close(); view.removeFromSuperview() }
+    func close() { closed=true; pendingDelivery.removeAll(); runtimeTimer?.invalidate(); runtimeTimer=nil;  board.close(); drawer.removeFromSuperview(); view.removeFromSuperview() }
     func showDesign() { view.isHidden=false; view.layoutSubtreeIfNeeded(); canvas.fit(); canvas.updateReturnMotion(); view.window?.makeFirstResponder(canvas) }
-    func showTerminal() { view.isHidden=true; canvas.updateReturnMotion(); if let owner { SessionRestoration.activateReopened(owner) }; view.window?.makeFirstResponder(owner?.ws.focusedLeaf?.term) }
+    func showTerminal() {
+        view.isHidden=true; canvas.updateReturnMotion()
+        if let owner { SessionRestoration.activateReopened(owner); owner.ws.updateCollaborationStage() }
+        view.window?.makeFirstResponder(owner?.ws.focusedLeaf?.term)
+    }
+    var externalMember:Graph.Member? {
+        editor.graph.members.first { member in
+            guard let binding=member.binding,binding.tabID != owner?.id else { return false }
+            return boundLeaf(binding)?.running == true
+        }
+    }
+    func openOrAddMember() {
+        if let member=externalMember,let binding=member.binding { focusMemberTerminal(member.id,binding) }
+        else { showDesign(); addMember() }
+    }
     func adoptAgentCandidates(_ candidates:[UUID:Graph.Tool]) {
         guard let owner else { return }
         let sources=owner.ws.leavesList.compactMap { leaf -> (Graph.Binding,String,Graph.Tool,String?)? in
@@ -109,22 +126,43 @@ final class CollaborationWorkspace:NSObject {
     }
     private func build() {
         view.wantsLayer=true; view.layer?.hbBg="content"; view.setAccessibilityIdentifier("collaboration-design")
-        let title=NSTextField(labelWithString:L("Agent 协作")); title.font = .systemFont(ofSize:15,weight:.semibold); title.hbText="text"
-        title.lineBreakMode = .byTruncatingTail; title.maximumNumberOfLines = 1
-        title.toolTip = L("Agent 协作")
-        title.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
+        let title=NSTextField(labelWithString:L("安排这件事"))
+        title.font = .systemFont(ofSize:14.5,weight:.bold); title.hbText="text"
+        let subtitle=NSTextField(labelWithString:L("先想清楚怎么做，再安排谁来做"))
+        subtitle.font = .systemFont(ofSize:11); subtitle.hbText="text3"
+        let heading=NSStackView(views:[title,subtitle])
+        heading.orientation = .vertical; heading.alignment = .leading; heading.spacing=2
+        for label in [title,subtitle] {
+            label.lineBreakMode = .byTruncatingTail; label.maximumNumberOfLines=1
+            label.toolTip=label.stringValue
+            label.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
+            label.widthAnchor.constraint(equalTo:heading.widthAnchor).isActive=true
+        }
+        heading.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
+        heading.setAccessibilityIdentifier("collaboration-heading")
         scenes.target=self; scenes.action=#selector(sceneChanged); scenes.controlSize = .small; scenes.setAccessibilityIdentifier("collaboration-scenes")
         terminalButton.setAccessibilityIdentifier("collaboration-terminal"); terminalButton.onTap={ [weak self] in self?.showTerminal() }
         terminalButton.constrainToContent()
-        let top=NSStackView(views:[title,NSView(),scenes,terminalButton]); top.spacing=6
+        let top=NSStackView(views:[heading,NSView(),scenes,terminalButton]); top.spacing=6
         goal.target=self; goal.action=#selector(goalChanged); goal.setAccessibilityIdentifier("collaboration-goal")
         goalDelegate=CollaborationEditDelegate { [weak self] value in self?.change { $0.goal=value } }; goal.delegate=goalDelegate
         let goalBox=formField(goal,placeholder:L("输入协作目标与约束"))
-        let content=NSStackView(views:[canvas,inspector]); content.orientation = .horizontal; content.spacing=0; content.alignment = .top; content.distribution = .fill
+        let content=NSView()
+        for child in [canvas,inspector] {
+            child.translatesAutoresizingMaskIntoConstraints=false; content.addSubview(child)
+            child.topAnchor.constraint(equalTo:content.topAnchor).isActive=true
+            child.bottomAnchor.constraint(equalTo:content.bottomAnchor).isActive=true
+        }
+        let drawerWidth=inspector.widthAnchor.constraint(equalToConstant:376)
+        let trailing=canvas.trailingAnchor.constraint(equalTo:content.trailingAnchor)
+        NSLayoutConstraint.activate([drawerWidth,trailing,canvas.leadingAnchor.constraint(equalTo:content.leadingAnchor),
+            inspector.trailingAnchor.constraint(equalTo:content.trailingAnchor)])
         canvas.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
         canvas.setContentHuggingPriority(.defaultLow,for:.horizontal)
         inspector.orientation = .vertical; inspector.alignment = .leading; inspector.spacing=0; inspector.wantsLayer=true; inspector.layer?.hbBg="sidebar"
-        inspector.widthAnchor.constraint(equalToConstant:320).isActive=true
+        inspector.setAccessibilityIdentifier("collaboration-inspector")
+        inspector.layer?.masksToBounds=false
+        inspectorTitle.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
         inspectorTitle.hbText="text"; inspectorTitle.font = .systemFont(ofSize:14,weight:.semibold); inspectorTitle.lineBreakMode = .byTruncatingTail
         let close=button("×",id:"collaboration-inspector-close") { [weak self] in self?.canvas.select(nil) }
         close.widthAnchor.constraint(equalToConstant:24).isActive=true
@@ -138,25 +176,41 @@ final class CollaborationWorkspace:NSObject {
         inspector.addArrangedSubview(head); inspector.addArrangedSubview(scroll)
         [head,scroll].forEach { $0.translatesAutoresizingMaskIntoConstraints=false; $0.widthAnchor.constraint(equalTo:inspector.widthAnchor).isActive=true }
         head.heightAnchor.constraint(equalToConstant:44).isActive=true
-        inspector.heightAnchor.constraint(equalTo:content.heightAnchor).isActive=true
-        canvas.heightAnchor.constraint(equalTo:content.heightAnchor).isActive=true
         let tools=NSStackView(views:[button("−",id:"collaboration-zoom-out") { [weak self] in self?.canvas.zoom(1/1.15) },button(L("适应画布"),id:"collaboration-fit") { [weak self] in self?.canvas.fit() },button("+",id:"collaboration-zoom-in") { [weak self] in self?.canvas.zoom(1.15) }]); tools.spacing=5
         let editing=NSStackView(views:[button(L("加一步"),id:"collaboration-add") { [weak self] in self?.addWork() },button(L("加下一步"),id:"collaboration-next") { [weak self] in self?.addWork(after:true) },button(L("加并行步"),id:"collaboration-parallel") { [weak self] in self?.addWork(parallel:true) },button("↶",id:"collaboration-undo") { [weak self] in self?.history(redo:false) },button("↷",id:"collaboration-redo") { [weak self] in self?.history(redo:true) },button(L("整理布局"),id:"collaboration-arrange") { [weak self] in self?.change { try $0.arrange() }; self?.canvas.fit() }]); editing.spacing=5
+        var toolCenters=[NSLayoutConstraint]()
         for (bar,topEdge) in [(tools,true),(editing,false)] {
             let surface=NSVisualEffectView(); surface.material = .sidebar; surface.blendingMode = .withinWindow; surface.state = .active; surface.wantsLayer=true; surface.layer?.cornerRadius=18
             surface.translatesAutoresizingMaskIntoConstraints=false; bar.translatesAutoresizingMaskIntoConstraints=false; surface.addSubview(bar); canvas.addSubview(surface)
-            NSLayoutConstraint.activate([bar.leadingAnchor.constraint(equalTo:surface.leadingAnchor,constant:8),bar.trailingAnchor.constraint(equalTo:surface.trailingAnchor,constant:-8),bar.topAnchor.constraint(equalTo:surface.topAnchor,constant:5),bar.bottomAnchor.constraint(equalTo:surface.bottomAnchor,constant:-5),surface.centerXAnchor.constraint(equalTo:canvas.centerXAnchor),topEdge ? surface.topAnchor.constraint(equalTo:canvas.topAnchor,constant:12) : surface.bottomAnchor.constraint(equalTo:canvas.bottomAnchor,constant:-12)])
+            let center=surface.centerXAnchor.constraint(equalTo:canvas.centerXAnchor)
+            toolCenters.append(center)
+            NSLayoutConstraint.activate([bar.leadingAnchor.constraint(equalTo:surface.leadingAnchor,constant:8),bar.trailingAnchor.constraint(equalTo:surface.trailingAnchor,constant:-8),bar.topAnchor.constraint(equalTo:surface.topAnchor,constant:5),bar.bottomAnchor.constraint(equalTo:surface.bottomAnchor,constant:-5),center,topEdge ? surface.topAnchor.constraint(equalTo:canvas.topAnchor,constant:12) : surface.bottomAnchor.constraint(equalTo:canvas.bottomAnchor,constant:-12)])
         }
-        members.orientation = .horizontal; members.spacing=8; members.edgeInsets = .init(top:4,left:4,bottom:4,right:4); members.translatesAutoresizingMaskIntoConstraints=false
+        (view as? CollaborationSurface)?.onLayout = { [weak self] in
+            guard let self else { return }
+            let overlay=DesktopViewport.width(of:self.view)<=1080
+            let width:CGFloat=overlay ? min(360,self.view.bounds.width) : 376
+            let inset=self.inspector.isHidden || overlay ? 0 : -width
+            if drawerWidth.constant != width { drawerWidth.constant=width }
+            if trailing.constant != inset { trailing.constant=inset }
+            // Leave the full canvas under the overlay, with tools in its exposed area.
+            let offset=overlay && !self.inspector.isHidden ? -width/2 : 0
+            for center in toolCenters where center.constant != offset { center.constant=offset }
+            guard let layer=self.inspector.layer else { return }
+            layer.shadowColor=Theme.RGBA(overlay ? 0x0a1620 : 0x0c1e28).color.cgColor
+            layer.shadowOffset=CGSize(width:overlay ? -12 : -6,height:0)
+            layer.shadowRadius=overlay ? 16 : 12; layer.shadowOpacity=overlay ? 0.24 : 0.06
+        }
+        members.orientation = .horizontal; members.spacing=6; members.edgeInsets = .init(top:2,left:2,bottom:4,right:24); members.translatesAutoresizingMaskIntoConstraints=false
         poolScroll.drawsBackground=false; poolScroll.hasHorizontalScroller=true; poolScroll.scrollerStyle = .overlay; poolScroll.horizontalScroller=CollaborationScroller(); poolScroll.documentView=members
         members.heightAnchor.constraint(equalTo:poolScroll.contentView.heightAnchor).isActive=true
         members.widthAnchor.constraint(greaterThanOrEqualTo:poolScroll.contentView.widthAnchor).isActive=true
         let add=button(L("新建成员"),id:"collaboration-new-member") { [weak self] in self?.addMember() }
         let library=button(L("成员库"),id:"collaboration-members") { [weak self] in self?.showLibrary() }
         libraryButton=library
-        let bottom=NSStackView(views:[add,library,poolScroll]); bottom.spacing=8; bottom.edgeInsets = .init(top:4,left:12,bottom:4,right:12)
+        let bottom=NSStackView(views:[add,library,poolScroll]); bottom.spacing=14; bottom.edgeInsets = .init(top:8,left:18,bottom:8,right:18)
         // A permanent horizontal scroller takes height away from the member chips.
-        let preferredHeight=bottom.heightAnchor.constraint(equalToConstant:46)
+        let preferredHeight=bottom.heightAnchor.constraint(equalToConstant:56)
         preferredHeight.priority = .defaultHigh
         for child in [top,goalBox,content,bottom] { child.translatesAutoresizingMaskIntoConstraints=false; view.addSubview(child) }
         NSLayoutConstraint.activate([
@@ -164,7 +218,7 @@ final class CollaborationWorkspace:NSObject {
             goalBox.leadingAnchor.constraint(equalTo:top.leadingAnchor),goalBox.trailingAnchor.constraint(equalTo:top.trailingAnchor),goalBox.topAnchor.constraint(equalTo:top.bottomAnchor,constant:6),
             content.topAnchor.constraint(equalTo:goalBox.bottomAnchor,constant:8),content.leadingAnchor.constraint(equalTo:view.leadingAnchor),content.trailingAnchor.constraint(equalTo:view.trailingAnchor),content.bottomAnchor.constraint(equalTo:bottom.topAnchor),
             bottom.leadingAnchor.constraint(equalTo:view.leadingAnchor),bottom.trailingAnchor.constraint(equalTo:view.trailingAnchor),bottom.bottomAnchor.constraint(equalTo:view.bottomAnchor),
-            bottom.heightAnchor.constraint(greaterThanOrEqualToConstant:46),preferredHeight])
+            bottom.heightAnchor.constraint(greaterThanOrEqualToConstant:56),preferredHeight])
     }
     private func feedback() { terminalInputFeedback(L("无法应用编排修改，请检查字段或依赖"),in:view) }
     func change(_ body:@escaping (inout Graph)throws->Void) {
@@ -260,6 +314,12 @@ final class CollaborationWorkspace:NSObject {
         if let id=selectedWork,let work=editor.graph.work(id) { inspectorTitle.stringValue=work.kind.localizedTitle+" · "+work.name; workFields(work) }
         else if let id=selectedMember,let member=editor.graph.members.first(where:{ $0.id == id }) { inspectorTitle.stringValue=member.name; memberFields(member) }
         else { inspector.isHidden=true }
+        for case let chip as CollaborationMemberChip in members.arrangedSubviews {
+            let selected = !inspector.isHidden && chip.memberID == selectedMember
+            chip.style = selected ? .primary : .gray
+            chip.setAccessibilitySelected(selected)
+        }
+        view.needsLayout=true
         if view.window != nil {
             view.layoutSubtreeIfNeeded(); inspectorScroll.contentView.scroll(to:origin); inspectorScroll.reflectScrolledClipView(inspectorScroll.contentView)
         }
@@ -804,6 +864,7 @@ final class CollaborationWorkspace:NSObject {
     }
     func synchronizeLocalRuntime() {
         guard !closed else { return }
+        if view.isHidden && !drawer.isHiddenOrHasHiddenAncestor { drawer.refresh() }
         for advance in Array(pendingDelivery.values) { advance() }
         var next:[UUID:AgentScreenState]=[:]
         let availability=board.snapshot.availability
@@ -820,7 +881,9 @@ final class CollaborationWorkspace:NSObject {
             defer { free(text) }
             next[member.id]=AgentScreenState.detect(String(cString:text))
         }
-        if screenStates != next { screenStates=next; updateCommunicationStatus() }
+        if screenStates != next {
+            screenStates=next; updateCommunicationStatus(); owner?.ws.updateCollaborationStage()
+        }
     }
     private func updateMemberChips() {
         let states=screenStates

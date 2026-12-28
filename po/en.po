@@ -11239,3 +11239,80 @@ msgstr "Configure"
 
 msgid "切换窗口"
 msgstr "Switch window"
+
+# --- ui-mac/e-collab-ws ---
+
+msgid "安排这件事"
+msgstr "Plan the work"
+
+msgid "先想清楚怎么做，再安排谁来做"
+msgstr "Decide how to approach it, then assign the work"
+
+msgid "添加 Agent"
+msgstr "Add Agent"
+
+msgid "最小化成员，保留后台终端"
+msgstr "Minimize member and keep the terminal running"
+
+msgid "已最小化 · %d 位成员仍在后台运行"
+msgstr "Minimized · %d members running in the background"
+
+msgid "恢复后可继续使用原来的终端和分屏布局。"
+msgstr "Restore to resume with the same terminals and split layout."
+
+msgid "成员正在其他标签页运行"
+msgstr "Members are running in other tabs"
+
+msgid "切换到成员的原终端查看进度。"
+msgstr "Switch to a member’s original terminal to check progress."
+
+msgid "查看成员终端"
+msgstr "View member terminal"
+
+msgid "当前编队暂无活跃 Agent"
+msgstr "No active agents on this team"
+
+msgid "添加成员后，可绑定已有终端或启动新终端。"
+msgstr "Add a member to link an existing terminal or start a new one."
+
+msgid "查看原分屏"
+msgstr "Show original panes"
+
+msgid "协作板"
+msgstr "Board"
+
+msgid "停靠协作板"
+msgstr "Dock board"
+
+msgid "改为浮动协作板"
+msgstr "Float board"
+
+msgid "收起协作板"
+msgstr "Close board"
+
+msgid "发布到协作板"
+msgstr "Post to board"
+
+msgid "@ 提及"
+msgstr "@ Mention"
+
+msgid "撰写协作板消息"
+msgstr "Write a board message"
+
+msgid "仅记录，不发送到终端"
+msgstr "Board only, no terminal input"
+
+msgid "共享协作板 · %d 人"
+msgstr "Shared board · %d members"
+
+msgid "工作"
+msgstr "Work"
+
+msgid "我的留言"
+msgstr "My note"
+
+msgid "暂无动态，输入 @ 可提及成员。"
+msgstr "No activity yet. Type @ to mention a member."
+
+msgid "留言未保存，请检查长度和本地存储空间"
+msgstr "Note not saved. Check its length and available disk space."

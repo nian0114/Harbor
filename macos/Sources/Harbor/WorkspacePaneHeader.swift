@@ -16,6 +16,12 @@ final class WorkspacePaneHeader: NSView, NSViewToolTipOwner {
     var permitsPointerTracking: ((NSEvent) -> Bool)?
     private let titleHost = NSView(), spacer = NSView()
     private weak var glyph:NSImageView?, text:WorkspaceChromeLabel?, pill:WorkspaceBroadcastPill?, badge:NSTextField?, actions:NSStackView?
+    private let actionBackdrop = CAGradientLayer()
+    func applyActionBackground(_ color:NSColor) {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        actionBackdrop.colors = [color.withAlphaComponent(0).cgColor,color.cgColor]
+        CATransaction.commit()
+    }
     private var gesture = WorkspacePaneDragGesture()
     private var pointerPressed = false
     var dragToolTipTag:NSView.ToolTipTag? { dragHintOwner.tag }
@@ -70,6 +76,12 @@ final class WorkspacePaneHeader: NSView, NSViewToolTipOwner {
         // The stack owns fixed-size button constraints. Its own geometry is
         // assigned here; do not generate competing autoresizing constraints.
         actions.translatesAutoresizingMaskIntoConstraints = false
+        // Keep the fade on the animated group, outside the button hit rectangles.
+        actions.wantsLayer = true; actions.layer?.masksToBounds = false
+        actionBackdrop.name = "pane-action-backdrop"
+        actionBackdrop.startPoint = CGPoint(x:0,y:0.5); actionBackdrop.endPoint = CGPoint(x:1,y:0.5)
+        actionBackdrop.locations = [0,0.28]; actionBackdrop.zPosition = -1
+        actions.layer?.insertSublayer(actionBackdrop,at:0)
         spacer.setAccessibilityElement(false)
         needsLayout = true
     }
@@ -100,6 +112,10 @@ final class WorkspacePaneHeader: NSView, NSViewToolTipOwner {
         spacer.frame = CGRect(x:x+8,y:row.midY,width:max(0,actionX-x-16),height:0)
         let actionHeight=visible.map { $0.intrinsicContentSize.height }.max() ?? 0
         actions.frame = CGRect(x:actionX,y:row.midY-actionHeight/2,width:actionWidth,height:actionHeight)
+        let leading = min(18,actionX-x)
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        actionBackdrop.frame = visible.isEmpty ? .zero : CGRect(x:-leading,y:-2,width:leading+actionWidth+4,height:actionHeight+4)
+        CATransaction.commit()
     }
     override func resetCursorRects() { super.resetCursorRects(); addCursorRect(bounds,cursor:.openHand) }
     private func releasePressCursor() {
