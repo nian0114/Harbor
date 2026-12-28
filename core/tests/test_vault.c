@@ -10,6 +10,7 @@
 
 #include "harbor/harbor_core.h"
 #include "harbor/sync.h"
+#include "harbor/backup.h"
 #include "vault_priv.h"
 #include "cJSON.h"
 #include <sqlite3.h>
@@ -1044,6 +1045,74 @@ static void test_checked_string_list(void)
     hb_vault_close(v);
 }
 
+static void test_local_secrets(void)
+{
+    hb_vault *v = open_v(DEK_A);
+    char *out = NULL, *cipher = NULL;
+    CHECK(hb_vault_local_secret_get(v, "account", &out) == HB_ERR_NOT_FOUND);
+    CHECK(out == NULL);
+    CHECK(hb_vault_local_secret_set(v, "../bad", "value") == HB_ERR_INVALID);
+    CHECK(hb_vault_local_secret_set(v, "account", "private-token-marker") == HB_OK);
+    CHECK(hb__vault_meta_get(v, "sync.local-secret.account", &cipher) == HB_OK);
+    CHECK(cipher && !strstr(cipher, "private-token-marker"));
+    CHECK(hb_vault_local_secret_get(v, "account", &out) == HB_OK);
+    CHECK(out && !strcmp(out, "private-token-marker"));
+    hb_secret_free(out); out = NULL;
+    CHECK_EQ_INT(hb_vault_verify_key(dbpath, DEK_A), HB_OK);
+    CHECK_EQ_INT(hb_vault_verify_key(dbpath, DEK_B), HB_ERR_CRYPTO);
+    char large[65538];
+    memset(large, 'x', sizeof large);
+    large[65537] = 0;
+    CHECK_EQ_INT(hb_vault_local_secret_set(v, "limit", large), HB_ERR_INVALID);
+    large[65536] = 0;
+    CHECK_EQ_INT(hb_vault_local_secret_set(v, "limit", large), HB_OK);
+    CHECK_EQ_INT(hb_vault_local_secret_get(v, "limit", &out), HB_OK);
+    CHECK_EQ_STR(out, large); hb_secret_free(out); out = NULL;
+    /* A portable backup must not carry device credentials. */
+    uint8_t *backup = NULL;
+    size_t backup_len = 0;
+    CHECK(hb_backup_export(v, "fixture-password", &backup, &backup_len) == HB_OK);
+    char destination[320];
+    snprintf(destination, sizeof destination, "%s/restored.db", tmpdir);
+    hb_vault *restored = NULL;
+    CHECK(hb_vault_open(destination, DEK_B, &restored) == HB_OK);
+    hb_backup_stat stat = {0};
+    CHECK(hb_backup_import(restored, backup, backup_len, "fixture-password", &stat) == HB_OK);
+    CHECK(hb_vault_local_secret_get(restored, "account", &out) == HB_ERR_NOT_FOUND);
+    CHECK(out == NULL);
+    hb_vault_close(restored);
+    free(backup);
+    /* Associated data prevents copying ciphertext to another local slot. */
+    CHECK(hb__vault_meta_set(v, "sync.local-secret.other", cipher) == HB_OK);
+    CHECK(hb_vault_local_secret_get(v, "other", &out) == HB_ERR_CRYPTO);
+    CHECK_EQ_INT(hb_vault_verify_key(dbpath, DEK_A), HB_ERR_CRYPTO);
+    CHECK_EQ_INT(hb_vault_local_secret_set(v, "other", NULL), HB_OK);
+    CHECK(out == NULL);
+    hb_vault_close(v);
+    v = open_v(DEK_A);
+    CHECK(hb_vault_local_secret_get(v, "account", &out) == HB_OK);
+    CHECK(out && !strcmp(out, "private-token-marker"));
+    hb_secret_free(out); out = NULL;
+    sqlite3 *db = NULL;
+    CHECK(sqlite3_open(dbpath, &db) == SQLITE_OK);
+    CHECK(sqlite3_exec(db, "CREATE TRIGGER deny_local BEFORE INSERT ON meta BEGIN SELECT RAISE(ABORT,'denied'); END", NULL, NULL, NULL) == SQLITE_OK);
+    CHECK(hb_vault_local_secret_set(v, "account", "replacement") == HB_ERR_DB);
+    CHECK(hb_vault_local_secret_get(v, "account", &out) == HB_OK);
+    CHECK(out && !strcmp(out, "private-token-marker"));
+    hb_secret_free(out); out = NULL;
+    CHECK(sqlite3_exec(db, "DROP TRIGGER deny_local", NULL, NULL, NULL) == SQLITE_OK);
+    sqlite3_close(db);
+    CHECK(hb_vault_local_secret_set(v, "account", NULL) == HB_OK);
+    CHECK(hb_vault_local_secret_get(v, "account", &out) == HB_ERR_NOT_FOUND);
+    CHECK(hb_vault_local_secret_set(v, "account", "") == HB_OK);
+    CHECK(hb_vault_local_secret_get(v, "account", &out) == HB_OK);
+    CHECK(out && !*out); hb_secret_free(out); out = NULL;
+    CHECK(hb_vault_wipe(v) == HB_OK);
+    CHECK(hb_vault_local_secret_get(v, "account", &out) == HB_ERR_NOT_FOUND);
+    free(cipher);
+    hb_vault_close(v);
+}
+
 static void test_update_snippet(void)
 {
     hb_vault *v = open_v(DEK_A);
@@ -1182,6 +1251,8 @@ int main(void)
     test_checked_string_list(); rm_tmp();
     mk_tmp();
     test_update_snippet(); rm_tmp();
+    mk_tmp();
+    test_local_secrets(); rm_tmp();
     mk_tmp();
     test_full_wipe_atomic();    rm_tmp();
     mk_tmp();

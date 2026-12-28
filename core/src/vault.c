@@ -352,6 +352,87 @@ static void sec_put_u32(uint8_t **w, uint32_t v)
     *w += 4;
 }
 
+#define LOCAL_SECRET_PREFIX "sync.local-secret."
+#define LOCAL_SECRET_MAX 65536u
+
+static bool local_secret_key(const char *name, char key[96])
+{
+    if (!name || !*name || strlen(name) > 64) return false;
+    for (const char *p = name; *p; p++)
+        if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') ||
+              (*p >= '0' && *p <= '9') || *p == '.' || *p == '_' || *p == '-'))
+            return false;
+    snprintf(key, 96, LOCAL_SECRET_PREFIX "%s", name);
+    return true;
+}
+
+hb_err hb_vault_local_secret_set(hb_vault *v, const char *name, const char *value)
+{
+    char key[96];
+    if (!v || !local_secret_key(name, key)) return HB_ERR_INVALID;
+    if (!value) return hb__vault_meta_del(v, key);
+    size_t len = strlen(value);
+    if (len > LOCAL_SECRET_MAX) return HB_ERR_INVALID;
+    uint8_t *blob = NULL;
+    size_t blob_len = 0;
+    hb_err e = secret_encrypt(v, key, "local-secret-v1",
+                              (const uint8_t *)value, len + 1, &blob, &blob_len);
+    if (e != HB_OK) return e;
+    size_t cap = sodium_base64_ENCODED_LEN(blob_len, sodium_base64_VARIANT_ORIGINAL);
+    char *encoded = malloc(cap);
+    if (!encoded) { free(blob); return HB_ERR_NOMEM; }
+    sodium_bin2base64(encoded, cap, blob, blob_len, sodium_base64_VARIANT_ORIGINAL);
+    e = meta_set(v, key, encoded);
+    free(encoded);
+    free(blob);
+    return e;
+}
+
+/* Both lookup and read-only DEK verification authenticate the slot name. */
+static hb_err local_secret_decode(hb_vault *v, const char *key, const char *encoded,
+                                  size_t n, char **out)
+{
+    const size_t max_blob = SECRET_NONCE_LEN + LOCAL_SECRET_MAX + 1 + SECRET_TAG_LEN;
+    if (!key || !encoded || !n || n >= sodium_base64_ENCODED_LEN(max_blob, sodium_base64_VARIANT_ORIGINAL))
+        return HB_ERR_CRYPTO;
+    size_t blob_len = 0, pt_len = 0;
+    uint8_t *blob = malloc(n), *pt = NULL;
+    if (!blob) return HB_ERR_NOMEM;
+    hb_err e = HB_ERR_CRYPTO;
+    if (sodium_base642bin(blob, n, encoded, n, NULL, &blob_len, NULL,
+                          sodium_base64_VARIANT_ORIGINAL) == 0 && blob_len <= max_blob)
+        e = hb__vault_secret_decrypt(v, key, "local-secret-v1", blob, blob_len, &pt, &pt_len);
+    free(blob);
+    if (e != HB_OK) return e;
+    if (!pt_len || pt[pt_len - 1] || memchr(pt, 0, pt_len - 1)) {
+        sodium_free(pt);
+        return HB_ERR_CRYPTO;
+    }
+    if (out) *out = (char *)pt;
+    else sodium_free(pt);
+    return HB_OK;
+}
+
+hb_err hb_vault_local_secret_get(hb_vault *v, const char *name, char **out)
+{
+    char key[96];
+    if (!out) return HB_ERR_INVALID;
+    *out = NULL;
+    if (!v || !local_secret_key(name, key)) return HB_ERR_INVALID;
+    sqlite3_stmt *st = NULL;
+    if (sqlite3_prepare_v2(v->db, "SELECT value FROM meta WHERE key=?1", -1, &st, NULL) != SQLITE_OK)
+        return HB_ERR_DB;
+    sqlite3_bind_text(st, 1, key, -1, SQLITE_STATIC);
+    int step = sqlite3_step(st);
+    hb_err e = step == SQLITE_DONE ? HB_ERR_NOT_FOUND : HB_ERR_DB;
+    if (step == SQLITE_ROW) {
+        const char *value = (const char *)sqlite3_column_text(st, 0);
+        e = local_secret_decode(v, key, value, (size_t)sqlite3_column_bytes(st, 0), out);
+    }
+    sqlite3_finalize(st);
+    return e;
+}
+
 /* ------------------------------- open/close ------------------------------- */
 
 hb_err hb_vault_verify_key(const char *path, const uint8_t dek[32])
@@ -390,6 +471,18 @@ hb_err hb_vault_verify_key(const char *path, const uint8_t dek[32])
         e = hb__vault_secret_decrypt(&v, id, type, sqlite3_column_blob(st, 2),
                 (size_t)sqlite3_column_bytes(st, 2), &plain, &plain_len);
         sodium_free(plain);
+        if (e != HB_OK) goto done;
+    }
+    e = HB_ERR_DB;
+    if (step != SQLITE_DONE) goto done;
+    sqlite3_finalize(st); st = NULL;
+    if (sqlite3_prepare_v2(v.db,
+            "SELECT key,value FROM meta WHERE key GLOB '" LOCAL_SECRET_PREFIX "*'",
+            -1, &st, NULL) != SQLITE_OK) goto done;
+    while ((step = sqlite3_step(st)) == SQLITE_ROW) {
+        const char *key = (const char *)sqlite3_column_text(st, 0);
+        const char *value = (const char *)sqlite3_column_text(st, 1);
+        e = local_secret_decode(&v, key, value, (size_t)sqlite3_column_bytes(st, 1), NULL);
         if (e != HB_OK) goto done;
     }
     e = step == SQLITE_DONE ? HB_OK : HB_ERR_DB;

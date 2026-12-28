@@ -92,6 +92,13 @@ hb_err hb_vault_delete(hb_vault *v, const char *id);
 hb_err hb_vault_undelete(hb_vault *v, const char *id);
 hb_err hb_vault_purge_tombstones(hb_vault *v, int64_t older_than_ms);
 
+/* Device-local encrypted secrets. Never exported or synced as objects.
+ * Names: 1..64 ASCII letters/digits/._-. Values: <=64 KiB, NULL deletes.
+ * get distinguishes absent data from corrupt ciphertext; output is NULL on
+ * failure and must be released with hb_secret_free(). Full wipe clears these. */
+hb_err hb_vault_local_secret_set(hb_vault *v, const char *name, const char *value);
+hb_err hb_vault_local_secret_get(hb_vault *v, const char *name, char **out);
+
 /* 敏感字段：value==NULL 清除该字段；不存在对象返回 HB_ERR_NOT_FOUND。 */
 hb_err hb_vault_set_secret(hb_vault *v, const char *id, const char *field, const char *value);
 /* 返回值用 hb_secret_free() 释放；无此字段/解密失败返回 NULL。 */
