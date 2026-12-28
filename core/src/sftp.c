@@ -2175,6 +2175,18 @@ ren_ok:
         r->st = X_Z_UNLINK;
         return ST_WORK;
     case X_Z_UNLINK:
+        /* Close the exclusive Windows handle before deleting a cancelled
+         * download. Paused transfers still sync their private checkpoint. */
+        if (x->lf) {
+            fclose(x->lf);
+            x->lf = NULL;
+        }
+        if (x->lfd >= 0) {
+            if(r->resume_token&&r->preserve_partial&&hb_sf_sync(x->lfd)){
+                r->dst=HB_SFTP_ERR_LOCAL;free(r->dmsg);r->dmsg=strdup(strerror(errno));
+            }
+            close(x->lfd);x->lfd=-1;
+        }
         if (x->part) {
             if(r->resume_token&&(r->preserve_partial||!x->part_owned)){
                 r->preserve_partial=true;free(r->partial_path);r->partial_path=strdup(x->part);
@@ -2188,16 +2200,6 @@ ren_ok:
             }
             free(x->part);
             x->part = NULL;
-        }
-        if (x->lf) {
-            fclose(x->lf);
-            x->lf = NULL;
-        }
-        if (x->lfd >= 0) {
-            if(r->resume_token&&r->preserve_partial&&hb_sf_sync(x->lfd)){
-                r->dst=HB_SFTP_ERR_LOCAL;free(r->dmsg);r->dmsg=strdup(strerror(errno));
-            }
-            close(x->lfd);x->lfd=-1;
         }
         r->st = X_Z_SFTP;
         return ST_WORK;
