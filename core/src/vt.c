@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sodium.h>
 
 #include <vterm.h>
 
@@ -2439,6 +2440,81 @@ void hb_vt_paste(hb_vt *v, const char *utf8)
     if (v->bracketed_paste)
         vterm_keyboard_end_paste(v->vt);
     unlock(v);
+}
+
+typedef struct {
+    char *bytes;
+    size_t len, cap;
+    bool failed;
+} input_encoding;
+
+static void encode_output(const char *bytes, size_t len, void *ud)
+{
+    input_encoding *out = ud;
+    if (out->failed) return;
+    if (len > out->cap - out->len) { out->failed = true; return; }
+    memcpy(out->bytes + out->len, bytes, len);
+    out->len += len;
+}
+
+bool hb_vt_encode_input(hb_vt *v, const hb_input_event *events, size_t count,
+                        char **out, size_t *len)
+{
+    if (out) *out = NULL;
+    if (len) *len = 0;
+    if (!v || !events || !count || count > HB_INPUT_ENCODE_LIMIT || !out || !len)
+        return false;
+    size_t capacity = 0;
+    for (size_t i = 0; i < count; i++) {
+        const hb_input_event *e = &events[i];
+        size_t cost;
+        switch (e->kind) {
+        case HB_INPUT_EVENT_RAW:
+        case HB_INPUT_EVENT_PASTE:
+            if (!e->bytes || !e->len || e->len > HB_INPUT_ENCODE_LIMIT) return false;
+            cost = e->len + (e->kind == HB_INPUT_EVENT_PASTE ? 12 : 0);
+            break;
+        case HB_INPUT_EVENT_KEY:
+            if (map_key(e->key) == VTERM_KEY_NONE) return false;
+            cost = 64;
+            break;
+        case HB_INPUT_EVENT_UNICHAR:
+            if (e->unichar > 0x10ffff ||
+                (e->unichar >= 0xd800 && e->unichar <= 0xdfff)) return false;
+            cost = 8;
+            break;
+        default: return false;
+        }
+        if ((e->kind == HB_INPUT_EVENT_KEY || e->kind == HB_INPUT_EVENT_UNICHAR) &&
+            (e->mods & ~(HB_MOD_SHIFT | HB_MOD_ALT | HB_MOD_CTRL))) return false;
+        if (cost > HB_INPUT_ENCODE_LIMIT - capacity) return false;
+        capacity += cost;
+    }
+    input_encoding encoded = { .bytes = sodium_malloc(capacity + 1), .cap = capacity };
+    if (!encoded.bytes) return false;
+    lock(v);
+    hb_vt_output_fn saved_fn = v->out_fn;
+    void *saved_ud = v->out_ud;
+    v->out_fn = encode_output; v->out_ud = &encoded;
+    for (size_t i = 0; i < count && !encoded.failed; i++) {
+        const hb_input_event *e = &events[i];
+        switch (e->kind) {
+        case HB_INPUT_EVENT_KEY: hb_vt_key(v, e->key, e->mods); break;
+        case HB_INPUT_EVENT_UNICHAR: hb_vt_unichar(v, e->unichar, e->mods); break;
+        case HB_INPUT_EVENT_PASTE:
+            if (v->bracketed_paste) vterm_keyboard_start_paste(v->vt);
+            encode_output(e->bytes, e->len, &encoded);
+            if (v->bracketed_paste) vterm_keyboard_end_paste(v->vt);
+            break;
+        case HB_INPUT_EVENT_RAW: encode_output(e->bytes, e->len, &encoded); break;
+        }
+    }
+    v->out_fn = saved_fn; v->out_ud = saved_ud;
+    unlock(v);
+    if (encoded.failed || !encoded.len) { sodium_free(encoded.bytes); return false; }
+    encoded.bytes[encoded.len] = 0;
+    *out = encoded.bytes; *len = encoded.len;
+    return true;
 }
 
 void hb_vt_mouse(hb_vt *v, int row, int col, int button, bool pressed, int mods)

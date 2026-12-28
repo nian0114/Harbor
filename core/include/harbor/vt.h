@@ -144,6 +144,27 @@ typedef enum {
 
 enum { HB_MOD_SHIFT = 1, HB_MOD_ALT = 2, HB_MOD_CTRL = 4 };
 
+/* Borrowed synchronous input events. Typed events are encoded with the VT's
+ * current keyboard/paste modes, never with a disconnected shell's old modes. */
+typedef enum {
+    HB_INPUT_EVENT_RAW, HB_INPUT_EVENT_KEY,
+    HB_INPUT_EVENT_UNICHAR, HB_INPUT_EVENT_PASTE
+} hb_input_event_kind;
+typedef struct {
+    hb_input_event_kind kind;
+    hb_key key;
+    uint32_t unichar;
+    int mods;
+    const char *bytes;
+    size_t len;
+} hb_input_event;
+#define HB_INPUT_ENCODE_LIMIT (256 * 1024)
+/* Encode without invoking the VT's output callback or recording history.
+ * Bounded, all-or-nothing; result is locked memory released by hb_secret_free.
+ * Call hb_core_init() first. Invalid events/overflow return false, no output. */
+bool hb_vt_encode_input(hb_vt *v, const hb_input_event *events, size_t count,
+                        char **out, size_t *len);
+
 void hb_vt_key(hb_vt *v, hb_key key, int mods);
 void hb_vt_unichar(hb_vt *v, uint32_t c, int mods);
 void hb_vt_paste(hb_vt *v, const char *utf8);
