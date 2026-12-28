@@ -24,6 +24,15 @@ if get_option('b_sanitize') != 'none' and get_option('buildtype') == 'release'
 endif
 
 
+if get_option('windows')
+    if host_machine.system() != 'windows'
+        error('-Dwindows=true requires a Windows target')
+    endif
+    if not get_option('core') or get_option('linux') or get_option('server')
+        error('Build the Windows client with -Dcore=true -Dlinux=false -Dserver=false')
+    endif
+endif
+
 if get_option('linux') and not get_option('core')
     error('The Linux client requires -Dcore=true')
 endif
@@ -38,6 +47,10 @@ endif
 if get_option('linux')
     subdir('linux')
     subdir('po')
+endif
+
+if get_option('windows')
+    subdir('windows')
 endif
 
 # FR-15 i18n coverage gate: any CJK string literal in core/src or
