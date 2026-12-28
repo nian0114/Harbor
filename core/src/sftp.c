@@ -18,6 +18,13 @@
  * 留残件，但绝不留下半截最终文件（先写临时名，收尾才 rename 进位）。
  */
 
+/* The POSIX engine fixtures include this unit with renamed entry points.
+ * Result ownership now belongs to session_result.c in the linked library. */
+#ifndef _WIN32
+#include <dirent.h>
+#include <poll.h>
+#endif
+#undef hb_sftp_result_free
 #include "harbor/sftp.h"
 
 #include "session_priv.h"
