@@ -191,12 +191,15 @@ def lineno(src, pos):
     return src.count('\n', 0, pos) + 1
 
 def main():
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
     root = pathlib.Path(sys.argv[1] if len(sys.argv) > 1 else '.')
     bad = []
     for sub in ('linux/src', 'core/src'):
         for p in sorted((root / sub).glob('*.c')):
-            rel = str(p.relative_to(root))
-            src = p.read_text()
+            rel = p.relative_to(root).as_posix()
+            src = p.read_text(encoding="utf-8")
             for ch in chains(src, list(scan(src))):
                 s0, e0 = ch[0][0], ch[-1][1]
                 text = src[s0:e0]
@@ -208,8 +211,8 @@ def main():
                     continue
                 bad.append((rel, lineno(src, s0), text))
     for p in sorted((root / 'macos').rglob('*.swift')):
-        rel = str(p.relative_to(root))
-        src = p.read_text()
+        rel = p.relative_to(root).as_posix()
+        src = p.read_text(encoding="utf-8")
         for ch in chains(src, list(scan(src))):
             s0, e0 = ch[0][0], ch[-1][1]
             text = src[s0:e0]
@@ -266,7 +269,7 @@ def enpo_msgstrs(path):
                     all_strs.append((cur_key, v))
         cur_key = cur_val = None
         cur_all = []
-    for line in path.read_text().splitlines():
+    for line in path.read_text(encoding="utf-8").splitlines():
         if line.startswith('msgid_plural'):
             field = 'plural'
         elif line.startswith('msgid '):
@@ -299,8 +302,8 @@ def enpo_msgstrs(path):
 def check_macos_catalog(root):
     bad = []
     for p in sorted((root / 'macos' / 'Sources').rglob('*.swift')):
-        rel = str(p.relative_to(root))
-        src = p.read_text()
+        rel = p.relative_to(root).as_posix()
+        src = p.read_text(encoding="utf-8")
         for m in L_CALL.finditer(src):
             if src[max(0, m.start() - 5):m.start()] == 'func ':
                 continue  # the func L( declaration itself
@@ -314,8 +317,8 @@ def check_macos_catalog(root):
                             'L() argument is not a string literal'))
     msgids = set()
     for p in sorted((root / 'macos' / 'Sources').rglob('*.swift')):
-        rel = str(p.relative_to(root))
-        src = p.read_text()
+        rel = p.relative_to(root).as_posix()
+        src = p.read_text(encoding="utf-8")
         for m in L_LIT.finditer(src):
             parts = LIT_PART.findall(m.group(1))
             if any('\\(' in part for part in parts):
@@ -340,8 +343,8 @@ def check_macos_catalog(root):
     c_seen = set()
     for sub in ('linux/src', 'core/src'):
         for p in sorted((root / sub).glob('*.c')):
-            rel = str(p.relative_to(root))
-            src = p.read_text()
+            rel = p.relative_to(root).as_posix()
+            src = p.read_text(encoding="utf-8")
             for ch in chains(src, list(scan(src))):
                 s0 = ch[0][0]
                 if enclosing_macro(src, s0) not in C_CATALOG_MACROS:
