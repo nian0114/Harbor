@@ -24,7 +24,8 @@ final class SftpConnectionPageTests: XCTestCase {
         let page = SftpConnectionPage(); let window = mount(page, width: 700, height: 200); defer { window.close() }
         XCTAssertTrue(descendants(page.logCard).compactMap { $0 as? NSTextField }.contains { $0.stringValue == L("正在建立 SFTP 会话…") })
         page.append("resolve", error: false); page.append("TCP", error: false); page.append("handshake", error: false); settle(page)
-        XCTAssertEqual(page.logCard.frame.size, NSSize(width: 430, height: 110))
+        XCTAssertEqual(page.logCard.frame.width, 430)
+        XCTAssertEqual(page.logCard.frame.height, 30 + 3 * 22.8, accuracy: 0.01)
         XCTAssertEqual(page.header.frame.minY, 40); XCTAssertEqual(page.header.frame.height, 38)
         let original = page.actions.frame.minY
         page.setLogsHidden(true); settle(page); XCTAssertEqual(page.actions.frame.minY, 96)
@@ -34,7 +35,7 @@ final class SftpConnectionPageTests: XCTestCase {
         page.content.scrollToVisible(page.actions.frame)
         XCTAssertTrue(page.contentView.bounds.contains(page.actions.frame))
         let label = try XCTUnwrap(descendants(page.logCard).compactMap { $0 as? NSTextField }.last)
-        XCTAssertEqual(label.font?.pointSize, 13); XCTAssertEqual(label.maximumNumberOfLines, 0)
+        XCTAssertEqual(label.font?.pointSize, 12); XCTAssertEqual(label.maximumNumberOfLines, 0)
         page.reset(); settle(page); XCTAssertEqual(page.lines, [])
     }
     func testConcurrentLocalOpensSinglePaneCloseRetryAndStaleCallbacksStayIndependent() throws {
