@@ -11158,3 +11158,13 @@ msgstr "Submitted, but assignment update failed. Check the terminal."
 #, c-format
 msgid "关闭“%s”将结束该标签页中的会话。"
 msgstr "Closing “%s” will end the sessions in this tab."
+
+# --- ui-mac/c-drop-remote ---
+msgid "大小未知"
+msgstr "Unknown size"
+
+msgid "插入本地转义路径"
+msgstr "Insert escaped local path"
+
+msgid "松手插入命令行，按住 ⌥ 仅插入文件名"
+msgstr "Drop to insert at the cursor. Hold ⌥ for filenames only."

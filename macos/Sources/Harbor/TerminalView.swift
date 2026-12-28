@@ -136,6 +136,7 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
     var onFindClose: (() -> Void)?
     var onCommandSubmit: ((String) -> Void)?
     var onMarkdownPath: ((String) -> Void)?
+    private var localDropPreview: FileDropPreview?
     var onFilesHover: (([URL],NSPoint,Bool) -> Bool)?
     var onFilesDrop: (([URL],NSPoint,Bool) -> Bool)?
     var onFilesExit: (() -> Void)?
@@ -503,7 +504,8 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
     }
     private func stopRedraw() { displayClock?.stop(); displayClock = nil }
     override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow();toolTip = nil;stopRedraw(); cancelAccessibilityUpdate(); layoutMetalSurface()
+        super.viewDidMoveToWindow(); if window == nil { endFileDrag() }
+        toolTip = nil;stopRedraw(); cancelAccessibilityUpdate(); layoutMetalSurface()
         displayObservers.forEach { NotificationCenter.default.removeObserver($0) }; displayObservers.removeAll()
         if let window {
             for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
@@ -526,7 +528,7 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
         }
         updateTerminalFocus()
     }
-    override func viewDidHide() { super.viewDidHide();toolTip = nil;stopRedraw(); cancelAccessibilityUpdate();linkPress=nil;linkGesture=false;reportTerminalFocus(false) }
+    override func viewDidHide() { super.viewDidHide();endFileDrag();toolTip = nil;stopRedraw(); cancelAccessibilityUpdate();linkPress=nil;linkGesture=false;reportTerminalFocus(false) }
     override func viewDidUnhide() { super.viewDidUnhide(); updateTerminalFocus();poke(); needsDisplay = true }
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties(); layoutMetalSurface(); stopRedraw(); poke(); needsDisplay = true
@@ -1650,39 +1652,44 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
         sendPasteText(str)
     }
 
-    private func fileDropText(_ sender: NSDraggingInfo) -> String? {
-        guard !isPreview, offlineInput == nil, extVt == nil,
-              let session, session.isLocal, session.alive,
-              sender.draggingSourceOperationMask.contains(.copy) else { return nil }
-        return TerminalFileDrop.text(from: sender.draggingPasteboard,
-                                     filenamesOnly: NSEvent.modifierFlags.contains(.option))
-    }
-    private func remoteDrop(_ sender:NSDraggingInfo,perform:Bool) -> Bool? {
-        guard let callback = perform ? onFilesDrop : onFilesHover else { return nil }
-        guard !isPreview,offlineInput == nil,extVt == nil,session?.alive == true,
-              sender.draggingSourceOperationMask.contains(.copy),let urls = TerminalFileDrop.urls(from:sender.draggingPasteboard) else { onFilesExit?(); return false }
-        return callback(urls,convert(sender.draggingLocation,from:nil),NSEvent.modifierFlags.contains(.option))
-    }
-    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation {
-        if let remote = remoteDrop(sender,perform:false) { return remote ? .copy : [] }
-        return fileDropText(sender) == nil ? [] : .copy
-    }
-    override func draggingExited(_ sender:NSDraggingInfo?) { onFilesExit?() }
-    override func concludeDragOperation(_ sender:NSDraggingInfo?) { onFilesExit?() }
-    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
-        draggingEntered(sender)
-    }
-    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        remoteDrop(sender,perform:false) ?? (fileDropText(sender) != nil)
-    }
-    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
-        if let remote = remoteDrop(sender,perform:true) { return remote }
-        guard let text = fileDropText(sender) else { return false }
+    func handleFileDrag(_ sender:NSDraggingInfo, perform:Bool, option:Bool = NSEvent.modifierFlags.contains(.option)) -> Bool {
+        guard !isPreview, offlineInput == nil, extVt == nil, let session, session.alive,
+              sender.draggingSourceOperationMask.contains(.copy),
+              let urls = TerminalFileDrop.urls(from:sender.draggingPasteboard) else { return false }
+        if let callback = perform ? onFilesDrop : onFilesHover {
+            return callback(urls,convert(sender.draggingLocation,from:nil),option)
+        }
+        guard session.isLocal, let text = TerminalFileDrop.text(paths:urls.map { option ? $0.lastPathComponent : $0.path }) else { return false }
+        if !perform {
+            let preview = localDropPreview ?? FileDropPreview(identifier:"local-file-drop-overlay")
+            localDropPreview = preview
+            preview.show(in:self,urls:urls,detail:L("本地终端"),zone:FileDropZone(icon:"terminal",
+                title:option ? L("仅插入文件名") : L("插入本地转义路径"),target:text,
+                hint:L("松手插入命令行，按住 ⌥ 仅插入文件名")))
+            return true
+        }
         onFocusRequest?()
         window?.makeFirstResponder(self)
         mirrorInput(.paste(text))
         sendPasteText(text)
         return true
+    }
+    private func endFileDrag() {
+        localDropPreview?.dismiss(); localDropPreview = nil; onFilesExit?()
+    }
+    override func wantsPeriodicDraggingUpdates() -> Bool { true }
+    override func draggingEntered(_ sender:NSDraggingInfo) -> NSDragOperation {
+        guard handleFileDrag(sender,perform:false) else { endFileDrag(); return [] }
+        return .copy
+    }
+    override func draggingUpdated(_ sender:NSDraggingInfo) -> NSDragOperation { draggingEntered(sender) }
+    override func draggingExited(_ sender:NSDraggingInfo?) { endFileDrag() }
+    override func draggingEnded(_ sender:NSDraggingInfo) { endFileDrag() }
+    override func concludeDragOperation(_ sender:NSDraggingInfo?) { endFileDrag() }
+    override func prepareForDragOperation(_ sender:NSDraggingInfo) -> Bool { draggingEntered(sender) == .copy }
+    override func performDragOperation(_ sender:NSDraggingInfo) -> Bool {
+        defer { endFileDrag() }
+        return handleFileDrag(sender,perform:true)
     }
     func pasteDroppedText(_ text:String,focus:Bool = true,mirror:Bool = true) {
         guard acceptsInput,offlineInput == nil,extVt == nil else { return }
