@@ -21,9 +21,10 @@ SEEDS=(
     libvterm-dev libvncserver-dev
     freerdp3-dev libwinpr3-dev
     libjson-glib-dev libsoup-3.0-dev libsecret-1-dev
+    libfido2-dev libpulse-dev
     libglib2.0-dev libglib2.0-dev-bin
     gettext
-    xvfb xauth xfonts-base
+    xvfb xauth xfonts-base libxtst6
     zsh fish
 )
 
@@ -31,7 +32,8 @@ APT_LINE="sudo apt install build-essential pkg-config meson ninja-build \
 libgtk-4-dev libadwaita-1-dev libvte-2.91-dev libssh2-1-dev libssl-dev \
 libsodium-dev libsqlite3-dev libvterm-dev libvncserver-dev freerdp3-dev \
 libwinpr3-dev libjson-glib-dev libsoup-3.0-dev libsecret-1-dev libglib2.0-dev \
-xvfb xauth"
+libfido2-dev libpulse-dev \
+xvfb xauth libxtst6"
 
 echo "==> 若本机可用 root，等价做法是:"
 echo "    $APT_LINE"
