@@ -109,14 +109,24 @@ final class CollaborationWorkspace:NSObject {
     }
     private func build() {
         view.wantsLayer=true; view.layer?.hbBg="content"; view.setAccessibilityIdentifier("collaboration-design")
-        let title=NSTextField(labelWithString:L("Agent 协作")); title.font = .systemFont(ofSize:15,weight:.semibold); title.hbText="text"
-        title.lineBreakMode = .byTruncatingTail; title.maximumNumberOfLines = 1
-        title.toolTip = L("Agent 协作")
-        title.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
+        let title=NSTextField(labelWithString:L("安排这件事"))
+        title.font = .systemFont(ofSize:14.5,weight:.bold); title.hbText="text"
+        let subtitle=NSTextField(labelWithString:L("先想清楚怎么做，再安排谁来做"))
+        subtitle.font = .systemFont(ofSize:11); subtitle.hbText="text3"
+        let heading=NSStackView(views:[title,subtitle])
+        heading.orientation = .vertical; heading.alignment = .leading; heading.spacing=2
+        for label in [title,subtitle] {
+            label.lineBreakMode = .byTruncatingTail; label.maximumNumberOfLines=1
+            label.toolTip=label.stringValue
+            label.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
+            label.widthAnchor.constraint(equalTo:heading.widthAnchor).isActive=true
+        }
+        heading.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
+        heading.setAccessibilityIdentifier("collaboration-heading")
         scenes.target=self; scenes.action=#selector(sceneChanged); scenes.controlSize = .small; scenes.setAccessibilityIdentifier("collaboration-scenes")
         terminalButton.setAccessibilityIdentifier("collaboration-terminal"); terminalButton.onTap={ [weak self] in self?.showTerminal() }
         terminalButton.constrainToContent()
-        let top=NSStackView(views:[title,NSView(),scenes,terminalButton]); top.spacing=6
+        let top=NSStackView(views:[heading,NSView(),scenes,terminalButton]); top.spacing=6
         goal.target=self; goal.action=#selector(goalChanged); goal.setAccessibilityIdentifier("collaboration-goal")
         goalDelegate=CollaborationEditDelegate { [weak self] value in self?.change { $0.goal=value } }; goal.delegate=goalDelegate
         let goalBox=formField(goal,placeholder:L("输入协作目标与约束"))
