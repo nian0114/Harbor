@@ -8,21 +8,29 @@ This directory contains two separate Windows components.
   `version.rc`. They have separate builds and are excluded from the desktop
   client target.
 
-The desktop UI uses Win32
-windows and controls, with Direct2D/DirectWrite available for custom surfaces
-and terminal rendering. The encrypted vault key is protected with Windows
-DPAPI and data is stored in `%LOCALAPPDATA%\Harbor` by default. Set
+The desktop UI uses Win32 windows and controls, with Direct2D/DirectWrite
+available for custom surfaces and terminal rendering. Windows DPAPI protects
+the encrypted vault key. Data is stored in `%LOCALAPPDATA%\Harbor` by default. Set
 `HARBOR_DATA_DIR` to use an isolated data directory.
 
 ## Build target
 
-The Windows target is intended to be built in an MSYS2 UCRT64 environment on Windows.
+Run these commands in an MSYS2 UCRT64 shell on an interactive Windows
+desktop. The recovery layout test checks native window visibility and can
+fail in a service or SSH session. Enable Python UTF-8 mode for the shared
+source checks on systems with a legacy default code page.
 
-```powershell
+```bash
+export PYTHONUTF8=1
 meson setup build-win -Dlinux=false -Dwindows=true -Dserver=false
 ninja -C build-win
 meson test -C build-win --print-errorlogs
 ```
+
+The desktop PowerShell checks also need the UCRT64 bin directory on PATH.
+Use a dedicated test server and disposable identities for SSH and SFTP.
+The optional broadcast peer referenced in the historical checks below is
+an external fixture in this checkout.
 
 ## Current implementation status
 
