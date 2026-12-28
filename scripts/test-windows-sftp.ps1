@@ -6,8 +6,8 @@ param(
     [Parameter(Mandatory=$true)][string]$RemoteDirectory,
     [ValidateRange(64,4096)][int]$LargeFileMiB=1024,
     [switch]$HelpersOnly,
-    [string]$Executable="$PSScriptRoot/../build-win/windows/harbor.exe",
-    [string]$SeedExecutable="$PSScriptRoot/../build-win/windows/test-ssh.exe"
+    [string]$Executable='',
+    [string]$SeedExecutable=''
 )
 # Dedicated disposable SFTP server required. Creates only a unique child below
 # RemoteDirectory; accepts this fixture's fingerprint in a disposable vault.
@@ -256,6 +256,9 @@ function Match-Hash([string]$A,[string]$B) {
     if((Get-FileHash -Algorithm SHA256 $A).Hash -ne (Get-FileHash -Algorithm SHA256 $B).Hash) {throw 'Transferred bytes differ'}
 }
 if($HelpersOnly) {return}
+# Windows PowerShell 5.1 can bind advanced parameters before PSScriptRoot is set.
+if(!$Executable) {$Executable=Join-Path $PSScriptRoot '../build-win/windows/harbor.exe'}
+if(!$SeedExecutable) {$SeedExecutable=Join-Path $PSScriptRoot '../build-win/windows/test-ssh.exe'}
 $root=Join-Path $env:TEMP ('harbor-sftp-ui-'+[guid]::NewGuid())
 $oldData=$env:HARBOR_DATA_DIR
 $process=$null
