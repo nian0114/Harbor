@@ -14,7 +14,11 @@
     "golden_ssim_threshold": 0.985,
     "golden_max_changed_pixel_ratio": 0.015,
     "region_color_delta_e_warn": 12.0,
-    "non_blank_min_stddev": 4.0
+    "non_blank_min_stddev": 4.0,
+    "platform": {
+      "linux_font_stack": ["Noto Sans", "Noto Sans CJK SC", "DejaVu Sans Mono", "JetBrains Mono"],
+      "waiver_file": "scripts/ui-verify/waivers.json"
+    }
   },
   "core_scenes": [
     {
