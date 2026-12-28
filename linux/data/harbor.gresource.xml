@@ -3,5 +3,11 @@
   <gresource prefix="/dev/harbor/Harbor">
     <file>style.css</file>
     <file>theme-dark.css</file>
+    <file>theme-harbor-light.css</file>
+    <file>theme-nordic-mist.css</file>
+    <file>theme-warm-sand.css</file>
+    <file>theme-midnight-slate.css</file>
+    <file>theme-graphite-pro.css</file>
+    <file>theme-forest-night.css</file>
   </gresource>
 </gresources>
