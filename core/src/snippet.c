@@ -2,6 +2,7 @@
 
 #include "harbor/snippet.h"
 
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -40,26 +41,31 @@ static size_t var_scan(const char *p, const char **name_e, int *has_def)
 }
 
 /* 把 [s, e) 追加进 buf */
-static void push(char **buf, size_t *len, size_t *cap,
+static bool push(char **buf, size_t *len, size_t *cap,
                  const char *s, size_t n)
 {
-    if (*len + n + 1 > *cap) {
+    if (*len == SIZE_MAX || n > SIZE_MAX - *len - 1)
+        return false;
+    size_t required = *len + n + 1;
+    if (required > *cap) {
         size_t nc = *cap ? *cap : 256;
-        char *nb;
-        while (*len + n + 1 > nc)
+        while (required > nc) {
+            if (nc > SIZE_MAX / 2) { nc = required; break; }
             nc *= 2;
-        nb = realloc(*buf, nc);
+        }
+        char *nb = realloc(*buf, nc);
         if (!nb)
-            return;
+            return false;
         *buf = nb;
         *cap = nc;
     }
     memcpy(*buf + *len, s, n);
     *len += n;
     (*buf)[*len] = 0;
+    return true;
 }
 
-size_t hb_snippet_vars(const char *body, char ***names, char ***defaults)
+hb_err hb_snippet_vars_checked(const char *body, char ***names, char ***defaults, size_t *count)
 {
     char **ns = NULL, **ds = NULL;
     size_t n = 0;
@@ -67,8 +73,9 @@ size_t hb_snippet_vars(const char *body, char ***names, char ***defaults)
 
     if (names)     *names = NULL;
     if (defaults)  *defaults = NULL;
-    if (!body)
-        return 0;
+    if (!count) return HB_ERR_INVALID;
+    *count = 0;
+    if (!body) return HB_ERR_INVALID;
     for (p = body; (p = strstr(p, "{{")); p += 2) {
         const char *ne = NULL, *de = NULL;
         int hd = 0, dup = 0;
@@ -97,19 +104,29 @@ size_t hb_snippet_vars(const char *body, char ***names, char ***defaults)
         }
         ns[n] = strndup(p + 2, (size_t)(ne - (p + 2)));
         ds[n] = hd ? strndup(ne + 1, (size_t)(de - (ne + 1))) : NULL;
-        if (!ns[n] || (hd && !ds[n]))
+        if (!ns[n] || (hd && !ds[n])) {
+            free(ns[n]); free(ds[n]);
             goto oom;
+        }
         n++;
     }
     if (names)    *names = ns;
     else          hb_strfreev(ns, n);
     if (defaults) *defaults = ds;
     else          hb_strfreev(ds, n);
-    return n;
+    *count = n;
+    return HB_OK;
 oom:
     hb_strfreev(ns, n);
     hb_strfreev(ds, n);
-    return 0;
+    return HB_ERR_NOMEM;
+}
+
+size_t hb_snippet_vars(const char *body, char ***names, char ***defaults)
+{
+    size_t count = 0;
+    hb_snippet_vars_checked(body, names, defaults, &count);
+    return count;
 }
 
 /* 若 name 在 names[] 里返回其下标，否则 -1 */
@@ -152,21 +169,22 @@ char *hb_snippet_render(const char *body,
             }
             ix = name_idx(names, n, p + 2, (size_t)(ne - (p + 2)));
             if (ix >= 0 && values && values[ix])
-                val = values[ix];
+                val = values[ix], vlen = strlen(val);
             else if (hd)
                 val = ne + 1, vlen = (size_t)((p + tl - 2) - (ne + 1));
             else if (ix < 0)
                 val = NULL;            /* 未知变量：原样保留 */
-            push(&out, &len, &cap, seg, (size_t)(p - seg));
-            if (val)
-                push(&out, &len, &cap, val,
-                     vlen ? vlen : strlen(val));
-            else
-                push(&out, &len, &cap, p, tl);
+            if (!push(&out, &len, &cap, seg, (size_t)(p - seg)) ||
+                !push(&out, &len, &cap, val ? val : p, val ? vlen : tl))
+                goto fail;
             p += tl;
             seg = scan = p;
         }
     }
-    push(&out, &len, &cap, seg, strlen(seg));
+    if (!push(&out, &len, &cap, seg, strlen(seg)))
+        goto fail;
     return out;
+fail:
+    free(out);
+    return NULL;
 }

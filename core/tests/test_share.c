@@ -496,6 +496,7 @@ typedef struct {
     uint8_t tap[1 << 20];
     size_t  tap_len;
     int     drop_delta;        /* >0：丢弃接下来 N 个 DELTA 帧（发给 member） */
+    int     req_count, snapshot_count;
     int     drop_to_id;        /* 只对特定 conn 丢 */
 } relay;
 
@@ -631,6 +632,7 @@ static void relay_pump(hb_share_owner *own, relay *r)
         } else {
             relay_route_from_owner(r, f.data, f.len);
         }
+        if (!f.is_text && f.data[0] == HB_FR_SNAPSHOT) r->snapshot_count++;
         hb_share_frame_clear(&f);
     }
     /* 参与者出站：from/to 改写后一律给 owner */
@@ -640,6 +642,7 @@ static void relay_pump(hb_share_owner *own, relay *r)
             continue;
         while (hb_share_peer_next_frame(c->eng, &f)) {
             if (!f.is_text) {
+                if (f.data[0] == HB_FR_SNAP_REQ) r->req_count++;
                 /* Relay 改写 from=conn id, to=1 */
                 f.data[1] = 0; f.data[2] = 0;
                 f.data[3] = 0; f.data[4] = 1;
@@ -794,6 +797,76 @@ static int owner_pake_fails(hb_share_owner *o)
     return n;
 }
 
+/* No participant may send a binary frame before a valid relay hello. */
+static void peer_control(hb_share_peer *p, const char *json)
+{
+    hb_share_peer_incoming(p, (const uint8_t *)json, strlen(json), true);
+}
+
+static void peer_no_frame(hb_share_peer *p)
+{
+    hb_share_frame f;
+    bool got = hb_share_peer_next_frame(p, &f);
+    CHECK(!got);
+    if (got) hb_share_frame_clear(&f);
+}
+
+static void t_peer_hello(void)
+{
+    uint8_t vk[32] = {7};
+    hb_share_owner *o = hb_share_owner_new("hello-test", vk, HB_SHARE_COLLAB);
+    char *link = hb_share_owner_link(o, "http://127.0.0.1:8787");
+    char *meta = hb_share_owner_meta(o, "fixture", "local", "owner");
+    const char *invalid[] = {
+        "{\"t\":\"hello\"}", "{\"t\":\"hello\",\"id\":0}",
+        "{\"t\":\"hello\",\"id\":1}", "{\"t\":\"hello\",\"id\":-2}",
+        "{\"t\":\"hello\",\"id\":2.5}", "{\"t\":\"hello\",\"id\":4294967296}",
+        "{\"t\":\"hello\",\"id\":\"2\"}", "{\"t\":\"hello\",\"id\":true}"
+    };
+    for (int guest = 0; guest <= 1; guest++) {
+        for (int ended = 0; ended <= 1; ended++) {
+            hb_err e;
+            hb_share_peer *p = guest ? hb_share_peer_new_guest(link, hb_share_owner_code(o), &e) :
+                hb_share_peer_new_member("hello-test", vk, meta, "device", "member", &e);
+            CHECK(p != NULL && e == HB_OK);
+            if (!p) continue;
+            CHECK_EQ_INT(hb_share_peer_self_id(p), 0);
+            peer_no_frame(p);
+            for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; i++) {
+                peer_control(p, invalid[i]);
+                CHECK_EQ_INT(hb_share_peer_self_id(p), 0);
+                peer_no_frame(p);
+            }
+            if (ended) peer_control(p, "{\"t\":\"ended\",\"reason\":\"stopped\"}");
+            peer_control(p, "{\"t\":\"hello\",\"id\":42}");
+            if (ended) {
+                CHECK_EQ_INT(hb_share_peer_self_id(p), 0);
+                peer_no_frame(p);
+            } else {
+                hb_share_frame f;
+                bool got = hb_share_peer_next_frame(p, &f);
+                CHECK(got);
+                CHECK_EQ_INT(hb_share_peer_self_id(p), 42);
+                if (got) {
+                    CHECK(!f.is_text);
+                    CHECK_EQ_INT(f.data[0], guest ? HB_FR_PAKE1 : HB_FR_JOIN);
+                    const uint8_t header[] = {0,0,0,1, 0,0,0,42, 0,0,0,0,0,0,0,1};
+                    CHECK(f.len >= HB_FR_HDRLEN && !memcmp(f.data + 1, header, sizeof header));
+                    if (guest) CHECK_EQ_INT(f.len, HB_FR_HDRLEN + 48);
+                    hb_share_frame_clear(&f);
+                }
+                peer_no_frame(p);
+                peer_control(p, "{\"t\":\"hello\",\"id\":42}");
+                peer_control(p, "{\"t\":\"hello\",\"id\":43}");
+                CHECK_EQ_INT(hb_share_peer_self_id(p), 42);
+                peer_no_frame(p);
+            }
+            hb_share_peer_free(p);
+        }
+    }
+    free(meta); free(link); hb_share_owner_free(o);
+}
+
 static void t_pake_failures(void)
 {
     uint8_t vk[32];
@@ -896,6 +969,11 @@ static int has_str(void *ud)
 {
     struct has_ctx *c = ud;
     return screen_has(c->v, c->s);
+}
+
+static int delta_dropped(void *ud)
+{
+    return ((relay *)ud)->drop_delta == 0;
 }
 
 static int peer_synced(void *ud)
@@ -1143,24 +1221,35 @@ static void t_e2e(void)
     }
 
     /* 强制丢一个 DELTA → member 断档 → SNAP_REQ → 重同步 */
+    int req_before = r.req_count, snap_before = r.snapshot_count;
     r.drop_delta = 1;
     r.drop_to_id = mid;
-    const char *gap_command = "printf 'GAPMARKER'; sleep 0.1; printf 'TAILMARKER\n'\n";
-    hb_share_peer_input(m, gap_command, strlen(gap_command));
+    hb_share_peer_input(m, "echo GAPMARKER\n", strlen("echo GAPMARKER\n"));
     {
         hb_vt *ov = hb_session_vt(sess);
         struct { hb_share_peer *p; hb_vt *ov; } cm = { m, ov };
         hc.v = ov;
-        hc.s = "TAILMARKER";
+        hc.s = "GAPMARKER";
+        CHECK(wait_for(o, &r, sess, has_str, &hc, 8000));
+        CHECK(wait_for(o, &r, sess, delta_dropped, &r, 8000));
+        /* PTY may combine echo and output in one read. A later dseq must
+         * expose the drop before recovery can be requested (protocol 5).
+         * After this command, recovery must work without further output. */
+        CHECK_EQ_INT(hb_share_peer_input(m, "echo AFTERGAP\n",
+                                        strlen("echo AFTERGAP\n")), HB_OK);
+        hc.s = "AFTERGAP";
         CHECK(wait_for(o, &r, sess, has_str, &hc, 8000));
         /* member 屏幕最终因 SNAP_REQ → SNAPSHOT 重同步；
          * 新快照也搬运 scrollback → 用完整 vt_equal 核对 */
         /* Recovery must not depend on later terminal output or the 10s
          * broadcast. A request within the 2s rate window stays scheduled. */
         int synced = wait_for(o, &r, sess, peer_synced, &cm, 3500);
+        if (!synced) fprintf(stderr, "recovery: requests=%d snapshots=%d remaining_drop=%d\n", r.req_count-req_before, r.snapshot_count-snap_before, r.drop_delta);
         if (!synced)
             vt_equal(hb_share_peer_vt(m), ov, 1);
         CHECK(synced);
+        CHECK(r.req_count > req_before);
+        CHECK(r.snapshot_count > snap_before);
     }
 
     /* 降级 → member 输入此后被拒 */
@@ -1273,6 +1362,7 @@ int main(void)
     t_vt_snapshot();
     t_snapshot_wrapped_scrollback_boundary();
     t_owner_relay();
+    t_peer_hello();
     t_pake_failures();
     t_e2e();
     t_run_on_thread();

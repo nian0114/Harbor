@@ -1,4 +1,5 @@
 #include "harbor/platform.h"
+#include "fsutil.h"
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -17,7 +18,7 @@ hb_err hb_platform_register_v1(const hb_platform_v1 *s)
     const char *paths[] = {s->home_dir,s->config_dir,s->cache_dir,s->data_dir,
                            s->temp_dir,s->shell,s->ssh_auth_sock};
     for (size_t i=0; i<sizeof paths/sizeof *paths; i++)
-        if (paths[i] && paths[i][0]!='/') return HB_ERR_INVALID;
+        if (paths[i] && !hb__path_absolute(paths[i])) return HB_ERR_INVALID;
     host = *s;
     active = true;
     return HB_OK;

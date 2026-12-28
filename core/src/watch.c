@@ -877,6 +877,13 @@ void hb_watch_eof(hb_watch *w, int code, int64_t now_ms)
 
 /* ---------------------------------------------------------------- poll */
 
+static bool contains_bytes(const char *text, size_t length, const char *needle, size_t n)
+{
+    for (size_t i = 0; i + n <= length; ++i)
+        if (!memcmp(text + i, needle, n)) return true;
+    return false;
+}
+
 /* 部分行是否像在等待输入（提示符/确认提示）。 */
 static bool prompt_like(const char *s, size_t n)
 {
@@ -884,7 +891,7 @@ static bool prompt_like(const char *s, size_t n)
     static const char utf[] = "\xe2\x9d\xaf ";       /* ❯ + space */
     size_t i;
     if (!s || !n) return false;
-    if (n >= 5 && (memmem(s, n, "[y/N]", 5) || memmem(s, n, "[Y/n]", 5)))
+    if (n >= 5 && (contains_bytes(s, n, "[y/N]", 5) || contains_bytes(s, n, "[Y/n]", 5)))
         return true;
     for (i = 0; i < sizeof sfx / sizeof sfx[0]; i++)
         if (n >= 2 && !memcmp(s + n - 2, sfx[i], 2)) return true;

@@ -10,7 +10,9 @@
 #include "cJSON.h"
 
 #include <ctype.h>
+#ifndef _WIN32
 #include <pwd.h>
+#endif
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -51,18 +53,15 @@ static void r_id(hb_import_result *r, const char *id)
     if (r->created_ids[r->ncreated]) r->ncreated++;
 }
 
-void hb_import_result_free(hb_import_result *r)
-{
-    if (!r) return;
-    hb_strfreev(r->warnings, r->nwarn);
-    hb_strfreev(r->created_ids, r->ncreated);
-    memset(r, 0, sizeof *r);
-}
-
 static const char *local_user(void)
 {
+#ifdef _WIN32
+    const char *name = getenv("USERNAME");
+    if (name && *name) return name;
+#else
     struct passwd *pw = getpwuid(getuid());
     if (pw && pw->pw_name) return pw->pw_name;
+#endif
     {
         const char *u = getenv("USER");
         if (u && *u) return u;
@@ -136,7 +135,7 @@ typedef struct { const char *alias; const char *id; } aid;
  * 新建的字面量跳板主机会就地挂进 phs/pnh 匹配池。 */
 static const char *resolve_jump_elem(hb_vault *v, hb_obj ***phs, size_t *pnh,
                                      size_t *pcap, aid *map, size_t nmap,
-                                     const char *elem, hb_import_result *r)
+                                     const char *elem, hb_import_result *r, hb_err *error)
 {
     size_t i;
     hb_obj **hs = *phs, *o;
@@ -168,20 +167,26 @@ static const char *resolve_jump_elem(hb_vault *v, hb_obj ***phs, size_t *pnh,
             return hb_obj_id(hs[i]);
         }
     }
+    /* Reserve before writing: failed growth must not publish a larger capacity
+     * or leave a committed jump outside the matching pool. */
+    if (nh >= *pcap) {
+        if (*pcap > SIZE_MAX / 2 / sizeof(*hs)) {
+            *error = HB_ERR_NOMEM; free(pu); free(ph); return NULL;
+        }
+        size_t capacity = *pcap ? *pcap * 2 : 64;
+        hb_obj **items = realloc(hs, capacity * sizeof(*items));
+        if (!items) { *error = HB_ERR_NOMEM; free(pu); free(ph); return NULL; }
+        *phs = hs = items; *pcap = capacity;
+    }
     o = mk_host_obj(elem, ph, pp, pu);
-    if (o && hb_vault_put(v, o) == HB_OK) {
-        if (nh >= *pcap) {
-            hb_obj **nhs = realloc(hs, (*pcap *= 2) * sizeof *nhs);
-            if (nhs) { hs = nhs; *phs = nhs; }
-        }
-        if (nh < *pcap) {
-            hs[nh] = o;
-            *pnh = nh + 1;
-            r->jumps_created++;
-            r_id(r, hb_obj_id(o));      /* UI 撤销也要删它 */
-            free(pu); free(ph);
-            return hb_obj_id(o);
-        }
+    *error = o ? hb_vault_put(v, o) : HB_ERR_NOMEM;
+    if (*error == HB_OK) {
+        hs[nh] = o;
+        *pnh = nh + 1;
+        r->jumps_created++;
+        r_id(r, hb_obj_id(o));
+        free(pu); free(ph);
+        return hb_obj_id(o);
     }
     hb_obj_free(o);
     free(pu); free(ph);
@@ -199,9 +204,14 @@ hb_err hb_hosts_import_sshcfg(hb_vault *v, const hb_sshcfg *c,
 
     if (!v || !c || !r) return HB_ERR_INVALID;
     memset(r, 0, sizeof *r);
-    if (hb_vault_list(v, "host", &all, &nh) != HB_OK)
-        all = NULL, nh = 0;
+    e = hb_vault_list(v, "host", &all, &nh);
+    if (e != HB_OK) return e;
     /* 容量预留：已有 + 可能新建的别名 + 跳板字面量 */
+    if (nh > SIZE_MAX - 64 || c->n > SIZE_MAX - nh - 64 ||
+        c->n > SIZE_MAX / sizeof *created_idx) {
+        e = HB_ERR_NOMEM;
+        goto out;
+    }
     ncap = nh + c->n + 64;
     hs = calloc(ncap, sizeof(hb_obj *));
     map = calloc(c->n ? c->n : 1, sizeof *map);
@@ -210,7 +220,7 @@ hb_err hb_hosts_import_sshcfg(hb_vault *v, const hb_sshcfg *c,
         e = HB_ERR_NOMEM;
         goto out;
     }
-    memcpy(hs, all, nh * sizeof *hs);
+    if (nh) memcpy(hs, all, nh * sizeof *hs);
     free(all); all = NULL;
 
     /* pass 1：别名 → host id（新建或复用） */
@@ -237,7 +247,7 @@ hb_err hb_hosts_import_sshcfg(hb_vault *v, const hb_sshcfg *c,
             if (e != HB_OK) { hb_obj_free(o); goto out; }
             r->created++;
             r_id(r, hb_obj_id(o));
-            if (nh < ncap) hs[nh++] = o; else hb_obj_free(o);
+            hs[nh++] = o;
             map[i].alias = h->alias;
             map[i].id = hb_obj_id(hs[nh - 1]);
             created_idx[i] = nh - 1;
@@ -253,11 +263,12 @@ hb_err hb_hosts_import_sshcfg(hb_vault *v, const hb_sshcfg *c,
         if (created_idx[i] == SIZE_MAX || !h->proxy_jump) continue;
         o = hs[created_idx[i]];
         jids = calloc(1, sizeof *jids);
+        if (!jids) { e = HB_ERR_NOMEM; goto out; }
         for (k = 0; h->proxy_jump[k]; k++) {
             const char *id;
-            if (!jids) break;
             id = resolve_jump_elem(v, &hs, &nh, &ncap, map, c->n,
-                                   h->proxy_jump[k], r);
+                                   h->proxy_jump[k], r, &e);
+            if (e != HB_OK) { free(jids); goto out; }
             /* resolve 可能 realloc hs —— o 指针仍有效（hb_obj 本体不动） */
             if (!id) continue;
             if (!strcmp(id, hb_obj_id(o))) {
@@ -267,7 +278,7 @@ hb_err hb_hosts_import_sshcfg(hb_vault *v, const hb_sshcfg *c,
             }
             {
                 const char **njids = realloc(jids, (nj + 2) * sizeof *jids);
-                if (!njids) break;
+                if (!njids) { free(jids); e = HB_ERR_NOMEM; goto out; }
                 jids = njids;
                 jids[nj++] = id;
             }
@@ -275,15 +286,15 @@ hb_err hb_hosts_import_sshcfg(hb_vault *v, const hb_sshcfg *c,
         if (jids) {
             if (nj > 0) {
                 hb_obj_set_strv(o, "jump", jids, nj);
-                hb_vault_put(v, o);
+                e = hb_vault_put(v, o);
             }
             free(jids);
+            if (e != HB_OK) goto out;
         }
     }
 
 out:
-    for (i = 0; i < nh; i++) hb_obj_free(hs[i]);
-    free(hs);
+    hb_obj_list_free(hs, all ? 0 : nh);
     free(map);
     free(created_idx);
     hb_obj_list_free(all, all ? nh : 0);
@@ -426,7 +437,7 @@ hb_err hb_hosts_import_json(hb_vault *v, const char *json, hb_import_result *r)
     hs = calloc(cap, sizeof *hs);
     if (!hs) { e = HB_ERR_NOMEM; goto fail; }
     nh = nall;
-    memcpy(hs, all, nall * sizeof *hs);
+    if (nall) memcpy(hs, all, nall * sizeof *hs);
     free(all); all = NULL;
 
     /* groups：按 name 去重建组 */
@@ -514,35 +525,33 @@ hb_err hb_hosts_import_json(hb_vault *v, const char *json, hb_import_result *r)
         if (old_id) idmap_push(&map, &nmap, old_id, hb_obj_id(o));
         /* 挂进匹配池供 5 元组与 jump/via 匹配 */
         if (nh >= cap) {
-            hb_obj **nhs = realloc(hs, (cap *= 2) * sizeof *hs);
-            if (nhs) { hs = nhs; }
-            else { hb_obj_free(o); idx++; continue; }
+            if (cap > SIZE_MAX / 2 / sizeof *hs) {
+                hb_obj_free(o); e = HB_ERR_NOMEM; goto fail;
+            }
+            size_t next_cap = cap * 2;
+            hb_obj **nhs = realloc(hs, next_cap * sizeof *hs);
+            if (!nhs) { hb_obj_free(o); e = HB_ERR_NOMEM; goto fail; }
+            hs = nhs; cap = next_cap;
         }
         hs[nh++] = o;
         idx++;
     }
 
     /* hosts 第二遍：对新建主机重映射 jump[]/via/key_id/startup_snippet */
-    for (idx = 0; idx < nh; idx++) {
+    for (idx = nall; idx < nh; idx++) {
         hb_obj *o = hs[idx];
         const char **jv = NULL;
         size_t nj = 0, k;
         const char *via, *kid, *snip;
         int dirty = 0;
-        /* 只对新建（在 map 的 new_id 一侧）处理？—— 直接看该 host 是否
-         * 新建的：其 id 出现在 map.new_id 里 */
-        {
-            size_t mi;
-            int is_new = 0;
-            for (mi = 0; mi < nmap; mi++)
-                if (map[mi].new_id &&
-                    !strcmp(map[mi].new_id, hb_obj_id(o))) { is_new = 1; break; }
-            if (!is_new) continue;
-        }
+        /* The original nall records are immutable during import. The ID map
+         * also contains duplicate matches, and some new records have no ID,
+         * so it cannot identify which records were actually created. */
         nj = hb_obj_get_strv(o, "jump", &jv);
         if (nj > 0) {
             const char **njv = calloc(nj + 1, sizeof *njv);
             size_t njv_n = 0;
+            if (!njv) { free(jv); e = HB_ERR_NOMEM; goto fail; }
             for (k = 0; k < nj; k++) {
                 const char *mapped = idmap_get(map, nmap, jv[k]);
                 if (mapped) {
@@ -588,8 +597,10 @@ hb_err hb_hosts_import_json(hb_vault *v, const char *json, hb_import_result *r)
             hb_obj_set_str(o, "startup_snippet", NULL);
             dirty = 1;
         }
-        if (dirty)
-            hb_vault_put(v, o);
+        if (dirty) {
+            e = hb_vault_put(v, o);
+            if (e != HB_OK) goto fail;
+        }
     }
 
 fail:

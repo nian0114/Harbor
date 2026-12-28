@@ -123,6 +123,7 @@ static char *fs_get(fserver *fs, const char *path)
             cJSON_AddStringToObject(o, "type", fs->o[i].type);
             cJSON_AddNumberToObject(o, "seq", (double)fs->o[i].seq);
             cJSON_AddStringToObject(o, "blob", b64);
+free(b64);
             cJSON_AddNumberToObject(o, "updated_at", (double)fs->o[i].updated_at);
             cJSON_AddItemToArray(arr, o);
             since = fs->o[i].seq;
@@ -1687,6 +1688,103 @@ static void t_activity(void)
     fs_free(&server);close_vault(va,a);close_vault(vb,b);
 }
 
+static int64_t scope_scalar(sqlite3 *db, const char *sql)
+{
+    sqlite3_stmt *stmt = NULL;
+    CHECK_EQ_INT(sqlite3_prepare_v2(db, sql, -1, &stmt, NULL), SQLITE_OK);
+    CHECK_EQ_INT(sqlite3_step(stmt), SQLITE_ROW);
+    int64_t result = sqlite3_column_int64(stmt, 0);
+    sqlite3_finalize(stmt);
+    return result;
+}
+
+/* A failed privacy choice must leave both its preference and pending records
+ * unchanged, including after reopening the Vault. Retry must not lose records. */
+static void t_scope_atomic(void)
+{
+    CHECK(!hb_sync_scope_get(NULL, "history"));
+    CHECK_EQ_INT(hb_sync_scope_set(NULL, "logs", true), HB_ERR_INVALID);
+    const char *scopes[] = { "history", "logs" };
+    for (size_t type = 0; type < 2; type++) {
+        for (int disabling = 0; disabling < 2; disabling++) {
+            for (int fault = 0; fault < (disabling ? 2 : 3); fault++) {
+                hb_sync *sync;
+                hb_vault *vault = open_vault(DEK_A, &sync);
+                char path[256]; snprintf(path, sizeof path, "%s", vp);
+                const char *scope = scopes[type];
+                if (disabling) CHECK_EQ_INT(hb_sync_scope_set(sync, scope, true), HB_OK);
+                for (int i = 0; i < 2; i++) {
+                    if (!type) CHECK_EQ_INT(hb_vault_history_add(vault, NULL, i ? "echo two" : "echo one"), HB_OK);
+                    else {
+                        hb_log log = { .ts = hb_now_ms(), .user = "alice", .host = "host",
+                            .proto = "ssh", .result = "success", .duration_s = i };
+                        CHECK_EQ_INT(hb_vault_log_add(vault, &log, NULL), HB_OK);
+                    }
+                }
+                CHECK_EQ_INT(hb__vault_meta_set(vault, "sync.cursor", "42"), HB_OK);
+                sqlite3 *db = NULL;
+                CHECK_EQ_INT(sqlite3_open(path, &db), SQLITE_OK);
+                int64_t counter = scope_scalar(db, "SELECT value FROM meta WHERE key='device_counter'");
+                int64_t dirty = scope_scalar(db, "SELECT count(*) FROM activity_dirty");
+                char trigger[512];
+                if (fault == 0)
+                    snprintf(trigger, sizeof trigger, "CREATE TRIGGER scope_fault BEFORE INSERT ON meta WHEN new.key='sync.scope.%s' BEGIN SELECT RAISE(ABORT,'scope failure'); END", scope);
+                else if (fault == 1)
+                    snprintf(trigger, sizeof trigger, "CREATE TRIGGER scope_fault BEFORE INSERT ON objects WHEN new.type='%s' AND EXISTS(SELECT 1 FROM objects) BEGIN SELECT RAISE(ABORT,'backfill failure'); END", scope);
+                else
+                    snprintf(trigger, sizeof trigger, "CREATE TRIGGER scope_fault BEFORE INSERT ON meta WHEN new.key='sync.cursor' BEGIN SELECT RAISE(ABORT,'cursor failure'); END");
+                CHECK_EQ_INT(sqlite3_exec(db, trigger, NULL, NULL, NULL), SQLITE_OK);
+                CHECK_EQ_INT(hb_sync_scope_set(sync, scope, !disabling), HB_ERR_DB);
+                CHECK_EQ_INT(hb_sync_scope_get(sync, scope), disabling);
+                CHECK_EQ_INT(scope_scalar(db, "SELECT value FROM meta WHERE key='sync.cursor'"), 42);
+                CHECK_EQ_INT(scope_scalar(db, "SELECT value FROM meta WHERE key='device_counter'"), counter);
+                CHECK_EQ_INT(scope_scalar(db, "SELECT count(*) FROM objects"), 0);
+                CHECK_EQ_INT(scope_scalar(db, "SELECT count(*) FROM activity_map"), 0);
+                CHECK_EQ_INT(scope_scalar(db, "SELECT count(*) FROM activity_dirty"), dirty);
+                hb_vault *reopened = NULL;
+                CHECK_EQ_INT(hb_vault_open(path, DEK_A, &reopened), HB_OK);
+                hb_sync *other = hb_sync_new(reopened);
+                CHECK_EQ_INT(hb_sync_scope_get(other, scope), disabling);
+                close_vault(reopened, other);
+                CHECK_EQ_INT(sqlite3_exec(db, "DROP TRIGGER scope_fault", NULL, NULL, NULL), SQLITE_OK);
+                CHECK_EQ_INT(hb_sync_scope_set(sync, scope, !disabling), HB_OK);
+                CHECK_EQ_INT(hb_sync_scope_get(sync, scope), !disabling);
+                CHECK_EQ_INT(scope_scalar(db, "SELECT value FROM meta WHERE key='device_counter'"), counter + 2);
+                CHECK_EQ_INT(scope_scalar(db, "SELECT value FROM meta WHERE key='sync.cursor'"), disabling ? 42 : 0);
+                CHECK_EQ_INT(scope_scalar(db, "SELECT count(*) FROM objects"), 2);
+                CHECK_EQ_INT(scope_scalar(db, "SELECT count(*) FROM activity_map"), 2);
+                CHECK_EQ_INT(scope_scalar(db, "SELECT count(*) FROM activity_dirty"), 0);
+                hb_sync_push *push = NULL;
+                CHECK_EQ_INT(hb_sync_build_push(sync, &push), HB_OK);
+                CHECK((push != NULL) == !disabling);
+                hb_sync_push_free(push);
+                sqlite3_close(db);
+                close_vault(vault, sync);
+                unlink(path);
+            }
+        }
+    }
+}
+
+static void t_logout_error(void)
+{
+    hb_sync *sync;
+    hb_vault *vault = open_vault(DEK_A, &sync);
+    CHECK_EQ_INT(hb_sync_set_account(sync, "account", "email", "server", "device"), HB_OK);
+    sqlite3 *db = NULL;
+    CHECK_EQ_INT(sqlite3_open(vp, &db), SQLITE_OK);
+    CHECK_EQ_INT(sqlite3_exec(db,
+        "CREATE TRIGGER deny_logout BEFORE DELETE ON meta WHEN old.key='sync.email' "
+        "BEGIN SELECT RAISE(ABORT,'denied'); END", NULL, NULL, NULL), SQLITE_OK);
+    CHECK_EQ_INT(hb_sync_logout_local(sync), HB_ERR_DB);
+    CHECK_EQ_INT(sqlite3_exec(db, "DROP TRIGGER deny_logout", NULL, NULL, NULL), SQLITE_OK);
+    CHECK_EQ_INT(hb_sync_logout_local(sync), HB_OK);
+    CHECK_EQ_INT(scope_scalar(db, "SELECT count(*) FROM meta WHERE key='sync.email'"), 0);
+    sqlite3_close(db);
+    close_vault(vault, sync);
+    unlink(vp);
+}
+
 static void t_pull_job(void)
 {
     hb_sync *a, *b;
@@ -1736,6 +1834,8 @@ int main(void)
 {
     hb_core_init();
     t_activity();
+    t_scope_atomic();
+    t_logout_error();
     t_pull_job();
     t_bip39();
     t_kdf_wrap();

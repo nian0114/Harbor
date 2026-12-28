@@ -28,6 +28,9 @@ hb_err hb__vault_meta_set(hb_vault *v, const char *key, const char *value);
 hb_err hb__vault_meta_del(hb_vault *v, const char *key);
 
 hb_err hb__vault_activity_prepare(hb_vault *v);
+/* Validated scope only (hb_sync_scope_set). Atomically saves its preference,
+ * prepares pending activity, and resets the cursor when re-enabled. */
+hb_err hb__vault_scope_set(hb_vault *v, const char *scope, bool on);
 
 /* 全行快照（含 tombstone），供 sync 扫描。 */
 typedef struct {

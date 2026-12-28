@@ -10,6 +10,7 @@
 
 #include "harbor/harbor_core.h"
 #include "harbor/sync.h"
+#include "harbor/backup.h"
 #include "vault_priv.h"
 #include "cJSON.h"
 #include <sqlite3.h>
@@ -977,7 +978,187 @@ static void test_update_key_metadata(void)
     CHECK(hb_obj_tombstone(stored)); hb_obj_free(stored);
     CHECK_EQ_INT(hb_vault_create_credential(v, wrong_type, "password"), HB_OK);
     CHECK_EQ_INT(hb_vault_update_key_metadata(v, hb_obj_id(wrong_type), "bad", -1), HB_ERR_INVALID);
+    CHECK_EQ_INT(hb_vault_update_key_details(v, hb_obj_id(key), "deleted", "note", 1), HB_ERR_NOT_FOUND);
+    hb_obj *details = hb_obj_new("key");
+    hb_obj_set_str(details, "name", "original");
+    hb_obj_set_str(details, "comment", "original-note");
+    hb_obj_set_str(details, "certificate", "newer-certificate");
+    CHECK_EQ_INT(hb_vault_create_key(v, details, "details-private", "details-passphrase"), HB_OK);
+    CHECK_EQ_INT(sqlite3_exec(db,
+        "CREATE TRIGGER deny_details BEFORE UPDATE OF data ON objects BEGIN SELECT RAISE(ABORT,'denied'); END",
+        NULL, NULL, NULL), SQLITE_OK);
+    CHECK_EQ_INT(hb_vault_update_key_details(v, hb_obj_id(details), "rejected", "rejected-note", 1), HB_ERR_DB);
+    CHECK_EQ_INT(hb_vault_get(v, hb_obj_id(details), &stored), HB_OK);
+    CHECK_EQ_STR(hb_obj_get_str(stored, "name"), "original");
+    CHECK_EQ_STR(hb_obj_get_str(stored, "comment"), "original-note");
+    hb_obj_free(stored); stored = NULL;
+    CHECK_EQ_INT(sqlite3_exec(db, "DROP TRIGGER deny_details", NULL, NULL, NULL), SQLITE_OK);
+    CHECK_EQ_INT(hb_vault_update_key_details(v, hb_obj_id(details), "edited", "edited-note", 1), HB_OK);
+    CHECK_EQ_INT(hb_vault_get(v, hb_obj_id(details), &stored), HB_OK);
+    CHECK_EQ_STR(hb_obj_get_str(stored, "name"), "edited");
+    CHECK_EQ_STR(hb_obj_get_str(stored, "comment"), "edited-note");
+    CHECK_EQ_STR(hb_obj_get_str(stored, "certificate"), "newer-certificate");
+    CHECK(hb_obj_get_bool(stored, "confirm", false));
+    hb_obj_free(stored); stored = NULL;
+    secret = hb_vault_get_secret(v, hb_obj_id(details), "private");
+    CHECK_EQ_STR(secret, "details-private"); hb_secret_free(secret);
+    secret = hb_vault_get_secret(v, hb_obj_id(details), "passphrase");
+    CHECK_EQ_STR(secret, "details-passphrase"); hb_secret_free(secret);
+    CHECK_EQ_INT(hb_vault_update_key_metadata(v, hb_obj_id(details), "legacy", -1), HB_OK);
+    CHECK_EQ_INT(hb_vault_get(v, hb_obj_id(details), &stored), HB_OK);
+    CHECK_EQ_STR(hb_obj_get_str(stored, "comment"), "edited-note");
+    hb_obj_free(stored); stored = NULL;
+    CHECK_EQ_INT(hb_vault_update_key_details(v, hb_obj_id(details), "legacy", "", -1), HB_OK);
+    CHECK_EQ_INT(hb_vault_get(v, hb_obj_id(details), &stored), HB_OK);
+    CHECK_EQ_STR(hb_obj_get_str(stored, "comment"), "");
+    hb_obj_free(stored); hb_obj_free(details);
     hb_obj_free(key); hb_obj_free(wrong_type); free(counter);
+    sqlite3_close(db); hb_vault_close(v);
+}
+
+static void test_checked_string_list(void)
+{
+    hb_vault *v = open_v(DEK_A);
+    size_t imported = 0;
+    CHECK_EQ_INT(hb_vault_import_json(v,
+        "host", "[{\"name\":\"bad-route\",\"jump\":[\"outer\",42,\"inner\"]}]", &imported), HB_OK);
+    hb_obj **hosts = NULL; size_t nhosts = 0;
+    CHECK_EQ_INT(hb_vault_list(v, "host", &hosts, &nhosts), HB_OK);
+    CHECK_EQ_INT(nhosts, 1);
+    if (nhosts == 1) {
+        const char **values = NULL; size_t count = 99;
+        CHECK_EQ_INT(hb_obj_get_strv_checked(hosts[0], "jump", 32, &values, &count), HB_ERR_INVALID);
+        CHECK(values == NULL && count == 0);
+        hb_obj_set_str(hosts[0], "jump", NULL);
+        CHECK_EQ_INT(hb_obj_get_strv_checked(hosts[0], "jump", 0, &values, &count), HB_OK);
+        CHECK(values == NULL && count == 0);
+        const char *valid[] = {"outer", "inner"};
+        hb_obj_set_strv(hosts[0], "jump", valid, 2);
+        CHECK_EQ_INT(hb_obj_get_strv_checked(hosts[0], "jump", 1, &values, &count), HB_ERR_INVALID);
+        CHECK(values == NULL && count == 0);
+        CHECK_EQ_INT(hb_obj_get_strv_checked(hosts[0], "jump", 2, &values, &count), HB_OK);
+        CHECK_EQ_INT(count, 2);
+        if (count == 2) { CHECK_EQ_STR(values[0], "outer"); CHECK_EQ_STR(values[1], "inner"); }
+        free(values);
+    }
+    hb_obj_list_free(hosts, nhosts);
+    hb_vault_close(v);
+}
+
+static void test_local_secrets(void)
+{
+    hb_vault *v = open_v(DEK_A);
+    char *out = NULL, *cipher = NULL;
+    CHECK(hb_vault_local_secret_get(v, "account", &out) == HB_ERR_NOT_FOUND);
+    CHECK(out == NULL);
+    CHECK(hb_vault_local_secret_set(v, "../bad", "value") == HB_ERR_INVALID);
+    CHECK(hb_vault_local_secret_set(v, "account", "private-token-marker") == HB_OK);
+    CHECK(hb__vault_meta_get(v, "sync.local-secret.account", &cipher) == HB_OK);
+    CHECK(cipher && !strstr(cipher, "private-token-marker"));
+    CHECK(hb_vault_local_secret_get(v, "account", &out) == HB_OK);
+    CHECK(out && !strcmp(out, "private-token-marker"));
+    hb_secret_free(out); out = NULL;
+    CHECK_EQ_INT(hb_vault_verify_key(dbpath, DEK_A), HB_OK);
+    CHECK_EQ_INT(hb_vault_verify_key(dbpath, DEK_B), HB_ERR_CRYPTO);
+    char large[65538];
+    memset(large, 'x', sizeof large);
+    large[65537] = 0;
+    CHECK_EQ_INT(hb_vault_local_secret_set(v, "limit", large), HB_ERR_INVALID);
+    large[65536] = 0;
+    CHECK_EQ_INT(hb_vault_local_secret_set(v, "limit", large), HB_OK);
+    CHECK_EQ_INT(hb_vault_local_secret_get(v, "limit", &out), HB_OK);
+    CHECK_EQ_STR(out, large); hb_secret_free(out); out = NULL;
+    /* A portable backup must not carry device credentials. */
+    uint8_t *backup = NULL;
+    size_t backup_len = 0;
+    CHECK(hb_backup_export(v, "fixture-password", &backup, &backup_len) == HB_OK);
+    char destination[320];
+    snprintf(destination, sizeof destination, "%s/restored.db", tmpdir);
+    hb_vault *restored = NULL;
+    CHECK(hb_vault_open(destination, DEK_B, &restored) == HB_OK);
+    hb_backup_stat stat = {0};
+    CHECK(hb_backup_import(restored, backup, backup_len, "fixture-password", &stat) == HB_OK);
+    CHECK(hb_vault_local_secret_get(restored, "account", &out) == HB_ERR_NOT_FOUND);
+    CHECK(out == NULL);
+    hb_vault_close(restored);
+    free(backup);
+    /* Associated data prevents copying ciphertext to another local slot. */
+    CHECK(hb__vault_meta_set(v, "sync.local-secret.other", cipher) == HB_OK);
+    CHECK(hb_vault_local_secret_get(v, "other", &out) == HB_ERR_CRYPTO);
+    CHECK_EQ_INT(hb_vault_verify_key(dbpath, DEK_A), HB_ERR_CRYPTO);
+    CHECK_EQ_INT(hb_vault_local_secret_set(v, "other", NULL), HB_OK);
+    CHECK(out == NULL);
+    hb_vault_close(v);
+    v = open_v(DEK_A);
+    CHECK(hb_vault_local_secret_get(v, "account", &out) == HB_OK);
+    CHECK(out && !strcmp(out, "private-token-marker"));
+    hb_secret_free(out); out = NULL;
+    sqlite3 *db = NULL;
+    CHECK(sqlite3_open(dbpath, &db) == SQLITE_OK);
+    CHECK(sqlite3_exec(db, "CREATE TRIGGER deny_local BEFORE INSERT ON meta BEGIN SELECT RAISE(ABORT,'denied'); END", NULL, NULL, NULL) == SQLITE_OK);
+    CHECK(hb_vault_local_secret_set(v, "account", "replacement") == HB_ERR_DB);
+    CHECK(hb_vault_local_secret_get(v, "account", &out) == HB_OK);
+    CHECK(out && !strcmp(out, "private-token-marker"));
+    hb_secret_free(out); out = NULL;
+    CHECK(sqlite3_exec(db, "DROP TRIGGER deny_local", NULL, NULL, NULL) == SQLITE_OK);
+    sqlite3_close(db);
+    CHECK(hb_vault_local_secret_set(v, "account", NULL) == HB_OK);
+    CHECK(hb_vault_local_secret_get(v, "account", &out) == HB_ERR_NOT_FOUND);
+    CHECK(hb_vault_local_secret_set(v, "account", "") == HB_OK);
+    CHECK(hb_vault_local_secret_get(v, "account", &out) == HB_OK);
+    CHECK(out && !*out); hb_secret_free(out); out = NULL;
+    CHECK(hb_vault_wipe(v) == HB_OK);
+    CHECK(hb_vault_local_secret_get(v, "account", &out) == HB_ERR_NOT_FOUND);
+    free(cipher);
+    hb_vault_close(v);
+}
+
+static void test_update_snippet(void)
+{
+    hb_vault *v = open_v(DEK_A);
+    hb_obj *snippet = hb_obj_new("snippet"), *stored = NULL, *host = hb_obj_new("host");
+    hb_obj_set_str(snippet, "title", "before");
+    hb_obj_set_str(snippet, "body", "original");
+    hb_obj_set_str(snippet, "future_metadata", "preserve");
+    CHECK_EQ_INT(hb_vault_put(v, snippet), HB_OK);
+    CHECK_EQ_INT(hb_vault_put(v, host), HB_OK);
+    struct cb_ctx observer = {0, {0}};
+    hb_vault_set_change_cb(v, on_change, &observer);
+    sqlite3 *db = NULL;
+    CHECK_EQ_INT(sqlite3_open(dbpath, &db), SQLITE_OK);
+    char *counter = NULL, *after = NULL;
+    CHECK_EQ_INT(hb__vault_meta_get(v, "device_counter", &counter), HB_OK);
+    CHECK_EQ_INT(sqlite3_exec(db,
+        "CREATE TRIGGER deny_snippet BEFORE UPDATE OF data ON objects BEGIN SELECT RAISE(ABORT,'denied'); END",
+        NULL, NULL, NULL), SQLITE_OK);
+    CHECK_EQ_INT(hb_vault_update_snippet(v, hb_obj_id(snippet), "new", "command", "global", true), HB_ERR_DB);
+    CHECK_EQ_INT(observer.calls, 0);
+    CHECK_EQ_INT(hb_vault_get(v, hb_obj_id(snippet), &stored), HB_OK);
+    CHECK_EQ_STR(hb_obj_get_str(stored, "body"), "original"); hb_obj_free(stored); stored = NULL;
+    CHECK_EQ_INT(hb__vault_meta_get(v, "device_counter", &after), HB_OK);
+    CHECK_EQ_STR(counter, after); free(counter); free(after);
+    CHECK_EQ_INT(sqlite3_exec(db, "DROP TRIGGER deny_snippet", NULL, NULL, NULL), SQLITE_OK);
+    CHECK_EQ_INT(hb_vault_update_snippet(v, hb_obj_id(snippet), "new", "command", "group:ops", true), HB_OK);
+    CHECK_EQ_INT(observer.calls, 1);
+    CHECK_EQ_INT(hb_vault_get(v, hb_obj_id(snippet), &stored), HB_OK);
+    CHECK_EQ_STR(hb_obj_get_str(stored, "title"), "new");
+    CHECK_EQ_STR(hb_obj_get_str(stored, "body"), "command");
+    CHECK_EQ_STR(hb_obj_get_str(stored, "scope"), "group:ops");
+    CHECK_EQ_STR(hb_obj_get_str(stored, "future_metadata"), "preserve");
+    CHECK(hb_obj_get_bool(stored, "run", false)); hb_obj_free(stored); stored = NULL;
+    CHECK_EQ_INT(hb_vault_update_snippet(v, hb_obj_id(snippet), "new", "command", "group:ops", true), HB_OK);
+    CHECK_EQ_INT(observer.calls, 1);
+    CHECK_EQ_INT(hb_vault_update_snippet(v, hb_obj_id(host), "bad", "bad", "global", false), HB_ERR_INVALID);
+    CHECK_EQ_INT(hb_vault_update_snippet(v, "missing", "bad", "bad", "global", false), HB_ERR_NOT_FOUND);
+    CHECK_EQ_INT(observer.calls, 1);
+    CHECK_EQ_INT(hb_vault_delete(v, hb_obj_id(snippet)), HB_OK);
+    observer.calls = 0;
+    CHECK_EQ_INT(hb_vault_update_snippet(v, hb_obj_id(snippet), "bad", "bad", "global", false), HB_ERR_NOT_FOUND);
+    CHECK_EQ_INT(observer.calls, 0);
+    CHECK_EQ_INT(hb_vault_get(v, hb_obj_id(snippet), &stored), HB_OK);
+    CHECK(hb_obj_tombstone(stored));
+    CHECK_EQ_STR(hb_obj_get_str(stored, "body"), "command");
+    hb_obj_free(stored); hb_obj_free(snippet); hb_obj_free(host);
     sqlite3_close(db); hb_vault_close(v);
 }
 
@@ -1066,6 +1247,12 @@ int main(void)
     test_change_cb();           rm_tmp();
     mk_tmp();
     test_strv_and_copy();       rm_tmp();
+    mk_tmp();
+    test_checked_string_list(); rm_tmp();
+    mk_tmp();
+    test_update_snippet(); rm_tmp();
+    mk_tmp();
+    test_local_secrets(); rm_tmp();
     mk_tmp();
     test_full_wipe_atomic();    rm_tmp();
     mk_tmp();

@@ -140,7 +140,7 @@ hb_share_peer *hb_share_peer_new_member(const char *share_id,
                                         const char *device, const char *name,
                                         hb_err *err);
 
-/* guest：§3 链接字符串 + 6 位配对码。 */
+/* guest：§3 链接字符串 + 6 位配对码；与 member 一样，收到 Relay hello 后才排队首帧。 */
 hb_share_peer *hb_share_peer_new_guest(const char *link, const char *code,
                                        hb_err *err);
 

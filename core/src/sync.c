@@ -1097,9 +1097,9 @@ hb_err hb_sync_recovery_rotate_body(hb_sync *s, const char *password,
 bool hb_sync_scope_get(hb_sync *s, const char *scope)
 {
     char key[64], *val = NULL;
-    bool on = strcmp(scope,"history") && strcmp(scope,"logs");
-    if (!scope_valid(scope))
+    if (!s || !s->v || !scope || !scope_valid(scope))
         return false;
+    bool on = strcmp(scope,"history") && strcmp(scope,"logs");
     snprintf(key, sizeof key, "sync.scope.%s", scope);
     if (hb__vault_meta_get(s->v, key, &val) == HB_OK && val)
         on = strcmp(val, "0") != 0;
@@ -1109,26 +1109,9 @@ bool hb_sync_scope_get(hb_sync *s, const char *scope)
 
 hb_err hb_sync_scope_set(hb_sync *s, const char *scope, bool on)
 {
-    char key[64];
-    hb_err e;
-    bool was;
-    if (!scope_valid(scope))
+    if (!s || !s->v || !scope || !scope_valid(scope))
         return HB_ERR_INVALID;
-    was = hb_sync_scope_get(s, scope);
-    /* Seal pending opted-in edits before disabling capture. Otherwise a dirty
-     * row deleted while disabled could become a cloud tombstone on re-enable. */
-    if(was && !on) { e=hb__vault_activity_prepare(s->v);if(e!=HB_OK)return e; }
-    snprintf(key, sizeof key, "sync.scope.%s", scope);
-    e = hb__vault_meta_set(s->v, key, on ? "1" : "0");
-    if (e != HB_OK)
-        return e;
-    /* 重新开启：游标重置全量重拉（§4.5）。 */
-    if (on && !was) {
-        e=hb__vault_activity_prepare(s->v);
-        if(e!=HB_OK)return e;
-        return meta_set_i64(s->v, "sync.cursor", 0);
-    }
-    return HB_OK;
+    return hb__vault_scope_set(s->v, scope, on);
 }
 
 hb_err hb_sync_set_account(hb_sync *s, const char *account_id,
@@ -2183,11 +2166,14 @@ hb_err hb_sync_wipe(hb_sync *s)
 hb_err hb_sync_logout_local(hb_sync *s)
 {
     hb_err e;
-    hb__vault_meta_del(s->v, "sync.account_id");
-    hb__vault_meta_del(s->v, "sync.email");
-    hb__vault_meta_del(s->v, "sync.server");
-    hb__vault_meta_del(s->v, "sync.device_id");
-    hb__vault_meta_del(s->v, "sync.cursor");
+    const char *keys[] = {"sync.account_id", "sync.email", "sync.server",
+                          "sync.device_id", "sync.cursor"};
+    hb_err first_error = HB_OK;
+    for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++) {
+        e = hb__vault_meta_del(s->v, keys[i]);
+        if (e != HB_OK && first_error == HB_OK) first_error = e;
+    }
+    if (first_error != HB_OK) return first_error;
     if ((e = hb__vault_conflicts_clear(s->v)) != HB_OK)
         return e;
     return hb__vault_mark_all_dirty(s->v);
