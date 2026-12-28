@@ -52,6 +52,33 @@ final class WorkerEShellTests: XCTestCase {
             XCTAssertEqual(design.canvas.frame.width,1240,accuracy:1)
         }
     }
+    func testLongHeadingAndScrollingRosterKeepTheirControls() throws {
+        try fixture([WorkspacePickerTab()]) { tab,design in
+            design.change { graph in
+                for index in 1...12 { graph.members.append(.init(name:"Roster-"+String(index))) }
+            }
+            let heading:NSStackView=try find(tab.view,"collaboration-heading")
+            let title=try XCTUnwrap(heading.arrangedSubviews.first as? NSTextField)
+            let long=String(repeating:"Plan the work ",count:30)
+            title.stringValue=long
+            let scenes:NSSegmentedControl=try find(tab.view,"collaboration-scenes")
+            let pool=try XCTUnwrap(tab.view.findPage(CollaborationMemberPool.self))
+            let roster=try XCTUnwrap(pool.superview as? NSStackView)
+            XCTAssertEqual(roster.spacing,14); XCTAssertEqual(roster.edgeInsets.left,18); XCTAssertEqual(roster.edgeInsets.top,8)
+            let chip:CollaborationMemberChip=try find(pool,"collaboration-member-"+design.editor.graph.members.last!.id.uuidString)
+            tab.view.frame.size.width=900
+            for style in [NSScroller.Style.overlay,.legacy] {
+                pool.scrollerStyle=style; tab.ws.layoutNow()
+                XCTAssertEqual(title.stringValue,long)
+                XCTAssertLessThan(title.frame.width,title.intrinsicContentSize.width)
+                XCTAssertGreaterThan(title.frame.width,20); XCTAssertLessThanOrEqual(heading.frame.maxX,scenes.frame.minX)
+                XCTAssertGreaterThan(pool.documentView!.bounds.width,pool.contentSize.width)
+                XCTAssertGreaterThanOrEqual(pool.contentSize.height,34)
+                chip.scrollToVisible(chip.bounds)
+                XCTAssertFalse(chip.visibleRect.isEmpty)
+            }
+        }
+    }
     func testMinimizeRetainsSessionsAndRestoresTheSameSplitTree() throws {
         let leaves=[TermTab.local(rows:24,cols:80),TermTab.local(rows:24,cols:80)]
         try fixture(leaves) { tab,design in
