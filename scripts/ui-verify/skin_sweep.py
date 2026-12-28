@@ -65,6 +65,7 @@ def run_macos_sweep(binary: Path, out: Path, themes: list[str], *, native_window
 
     with tempfile.TemporaryDirectory(prefix="harbor-ui-verify-sweep-") as tmp:
         data = Path(tmp)
+        (data / "language").write_text("zh_CN\n", encoding="utf-8")
         env = app_env(data)
         verify_mac_bundle_signature(bundle, env)
 
@@ -98,7 +99,6 @@ def run_macos_sweep(binary: Path, out: Path, themes: list[str], *, native_window
 
         with (data / "app.log").open("w+b") as logs:
             arguments = [
-                "-harbor.language", "zh_CN",
                 "-NSNavLastRootDirectory", str(data),
                 "-NSNavLastCurrentDirectory", str(data),
             ]
