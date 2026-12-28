@@ -69,7 +69,7 @@ static gboolean shot_window(GtkWidget *win, const char *path)
     GskRenderNode *node;
     GdkTexture *tex;
     graphene_rect_t bounds;
-    int w = gtk_widget_get_width(win), h = gtk_widget_get_height(win);
+    int w = gdk_surface_get_width(surf), h = gdk_surface_get_height(surf);
     gboolean ok;
 
     graphene_rect_init(&bounds, 0, 0, (float)w, (float)h);
