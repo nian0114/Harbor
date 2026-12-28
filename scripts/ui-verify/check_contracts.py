@@ -161,10 +161,21 @@ def check_icons(js, css, data, config=None):
                 aliases=matched, extra=sorted(actual.keys()-icons.keys()-set(matched.values())), errors=errors)
 
 
+def in_case(lines, number, label):
+    # Restrict literal exceptions to a simple case body. Stop at a sibling
+    # case or the end of a block, even if that block was nested.
+    for index in range(number - 2, -1, -1):
+        line = lines[index].strip()
+        if line.startswith(('case ', 'default:', '}')):
+            return line == label
+    return False
+
+
 def scan(config, adapter, sources):
     items = []
     catalogs = config['token_sources'] + config.get('palette_sources', [])
     for file, body in sources.items():
+        lines = body.splitlines()
         for line, context, category, value in adapter.candidates(body):
             kind = 'catalog' if file in catalogs and category == 'color' else 'review'
             if category == 'emoji':
@@ -172,7 +183,8 @@ def scan(config, adapter, sources):
             reason = ''
             for rule in config['literal_rules']:
                 if (file == rule['file'] and category == rule['category']
-                        and value in rule['values'] and rule['context'] in context):
+                        and value in rule['values'] and rule['context'] in context
+                        and ('case_label' not in rule or in_case(lines, line, rule['case_label']))):
                     kind, reason = rule['kind'], rule['reason']
                     break
             items.append(dict(file=file, line=line, category=category, value=value, kind=kind, reason=reason))

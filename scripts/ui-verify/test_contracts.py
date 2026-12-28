@@ -109,6 +109,13 @@ class Contracts(unittest.TestCase):
         self.assertEqual('allow', c.scan(self.config, swift, {target: 'canvasWrap.layer = Theme.RGBA(0x0a0e18)'})['items'][0]['kind'])
         self.assertEqual('review', c.scan(self.config, swift, {target: 'other.layer = Theme.RGBA(0x0a0e18)'})['items'][0]['kind'])
 
+    def test_lazy_colors_are_for_pending_sessions_only(self):
+        target = 'macos/Sources/Harbor/SessionRecovery.swift'
+        color = '    let ink = Theme.RGBA(0xcfe4ff).color'
+        body = '\n'.join(['switch kind {', 'case .pending:', color, 'case .crash:', color, '}', color])
+        items = c.scan(self.config, swift, {target: body})['items']
+        self.assertEqual([x['kind'] for x in items], ['allow', 'violation', 'violation'])
+
     def test_suite_v2_portable_coverage(self):
         suite = c.HERE / 'suite-v2.json'
         data = json.loads(suite.read_text(encoding='utf-8'))

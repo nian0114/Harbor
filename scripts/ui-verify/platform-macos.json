@@ -116,6 +116,15 @@
     },
     {
       "file": "macos/Sources/Harbor/SessionRecovery.swift",
+      "values": ["131c2b", "1f2e45", "cfe4ff"],
+      "context": "Theme.RGBA",
+      "case_label": "case .pending:",
+      "kind": "allow",
+      "reason": "Only the pending session bar uses .lazy-restore-bar colors, prototype/styles.css:L670-L674.",
+      "category": "color"
+    },
+    {
+      "file": "macos/Sources/Harbor/SessionRecovery.swift",
       "values": [
         "131c2b",
         "1f2e45",
