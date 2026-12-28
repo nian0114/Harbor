@@ -319,7 +319,7 @@ final class AgentCollaborationEntryTests:AppControllerTestCase {
         } else { session=Session(shell:file.path,rows:24,cols:80,scrollback:100) }
         leaf.session=session; leaf.term?.session=session
         let deadline=Date(timeIntervalSinceNow:3)
-        while (duplicate ? session.foregroundProcesses.count < 3 : session.foregroundAgentProcess?.suggestedTool != .codex),Date()<deadline { RunLoop.main.run(until:Date(timeIntervalSinceNow:0.02)) }
+        while (duplicate ? session.foregroundProcesses.filter({ $0.suggestedTool == .codex }).count < 2 : session.foregroundAgentProcess?.suggestedTool != .codex),Date()<deadline { RunLoop.main.run(until:Date(timeIntervalSinceNow:0.02)) }
         if !duplicate { XCTAssertEqual(session.foregroundAgentProcess?.suggestedTool,.codex,"Observed executable: \(session.foregroundProcess?.name ?? "unavailable"), alive=\(session.alive), exited=\(session.exited)") }
         return session
     }
