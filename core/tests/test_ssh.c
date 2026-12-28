@@ -134,7 +134,7 @@ static void field_dup(const char *line, int field, char *out, size_t cap)
 
 static void fixture_setup(void)
 {
-    char path[4600];
+    char path[16384];
     char *out;
 
     if (access("/usr/sbin/sshd", X_OK) != 0 ||
