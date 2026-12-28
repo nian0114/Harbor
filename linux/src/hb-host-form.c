@@ -1,7 +1,10 @@
+#include <harbor/platform.h>
 #include "hb-host-form.h"
+#include "hb-switch.h"
 #include "hb-keychain-view.h"
 #include "hb-dialogs.h"
 #include "hb-window.h"
+#include "hb-snippet-send.h"
 
 #include <adwaita.h>
 #include <harbor/harbor_core.h>
@@ -23,9 +26,9 @@ static const struct { const char *name, *css; } kColors[] = {
 
 static const char *kProtos[]  = { "ssh", "rdp", "vnc" };
 static const char *kProtoLbl[] = { "SSH", "RDP", "VNC" };
-static const char *kAuths[]   = { "auto", "password", "key", "agent", "none" };
-static const char *kAuthLbl[] = { N_("自动（agent → 密钥 → 密码）"),
-                                  N_("密码"), N_("密钥"), "Agent", N_("无") };
+static const char *kAuths[]   = { "ask", "auto", "password", "key", "cert", "agent", "none" };
+static const char *kAuthLbl[] = { N_("每次连接时输入（不保存）"), N_("自动（agent → 密钥 → 密码）"),
+                                  N_("密码"), N_("密钥"), N_("证书（与 SSH 密钥配对）"), "Agent", N_("无") };
 static const char *kOses[]    = { "auto", "ubuntu", "debian", "generic", "windows" };
 static const char *kOsLbl[]   = { N_("自动检测"), "Ubuntu", "Debian", N_("通用"), "Windows" };
 
@@ -56,7 +59,7 @@ typedef struct {
     guint      key_prev;     /* 最后一个有效选择（取消生成时回退） */
     gboolean   key_building;
     GtkWidget *parent_w;     /* 打开方 widget（嵌套 dialog 的 present 父级） */
-    GtkWidget *ident_e;
+    GtkWidget *ident_e, *cert_e;
 
     GtkWidget *jump_rows;
     GtkWidget *jump_dd;
@@ -77,6 +80,7 @@ typedef struct {
 
     GtkWidget *snip_dd;
     GPtrArray *snip_ids;     /* [0]="无" */
+    gulong     snippet_changed;
 
     GtkWidget *keep_sb;
     GtkWidget *color_row;
@@ -88,6 +92,41 @@ typedef struct {
 } HostForm;
 
 /* ------------------------------- 小工具 ------------------------------- */
+
+/* Keep user-supplied option text from dictating the form's minimum width.
+ * The full value remains available to accessibility and in the tooltip. */
+static void string_item_setup(GtkSignalListItemFactory *factory,
+                              GtkListItem *item, gpointer data)
+{
+    (void)factory; (void)data;
+    GtkWidget *label = gtk_label_new("");
+    gtk_label_set_xalign(GTK_LABEL(label), 0);
+    gtk_label_set_ellipsize(GTK_LABEL(label), PANGO_ELLIPSIZE_END);
+    gtk_label_set_max_width_chars(GTK_LABEL(label), 40);
+    gtk_widget_set_hexpand(label, TRUE);
+    gtk_list_item_set_child(item, label);
+}
+
+static void string_item_bind(GtkSignalListItemFactory *factory,
+                             GtkListItem *item, gpointer data)
+{
+    (void)factory; (void)data;
+    const char *text = gtk_string_object_get_string(GTK_STRING_OBJECT(gtk_list_item_get_item(item)));
+    GtkWidget *label = gtk_list_item_get_child(item);
+    gtk_label_set_text(GTK_LABEL(label), text);
+    gtk_widget_set_tooltip_text(label, text);
+}
+
+static GtkWidget *string_dropdown_new(GListModel *model)
+{
+    GtkWidget *dropdown = gtk_drop_down_new(model, NULL);
+    GtkListItemFactory *factory = gtk_signal_list_item_factory_new();
+    g_signal_connect(factory, "setup", G_CALLBACK(string_item_setup), NULL);
+    g_signal_connect(factory, "bind", G_CALLBACK(string_item_bind), NULL);
+    gtk_drop_down_set_factory(GTK_DROP_DOWN(dropdown), factory);
+    g_object_unref(factory);
+    return dropdown;
+}
 
 static GtkWidget *lbl(const char *t)
 {
@@ -478,6 +517,8 @@ static void snip_rebuild(HostForm *f, const char *select_id)
     hb_obj **ss = NULL;
     size_t n = 0, i;
     guint sel = 0;
+    /* Refresh may receive an ID owned by the old model. */
+    g_autofree char *selected = g_strdup(select_id);
 
     g_ptr_array_set_size(f->snip_ids, 0);
     sl = gtk_string_list_new(NULL);
@@ -485,15 +526,33 @@ static void snip_rebuild(HostForm *f, const char *select_id)
     g_ptr_array_add(f->snip_ids, NULL);
     ss = hb_store_list(f->st, "snippet", &n);
     for (i = 0; i < n; i++) {
-        const char *nm = hb_obj_get_str(ss[i], "name");
+        const char *nm = hb_obj_get_str(ss[i], "title");
         gtk_string_list_append(sl, nm && *nm ? nm : "snippet");
         g_ptr_array_add(f->snip_ids, g_strdup(hb_obj_id(ss[i])));
-        if (select_id && !strcmp(hb_obj_id(ss[i]), select_id))
+        if (selected && !strcmp(hb_obj_id(ss[i]), selected))
             sel = f->snip_ids->len - 1;
+    }
+    if (selected && *selected && !sel) {
+        g_autofree char *label = g_strdup_printf(_("不可用的代码片段：%s"), selected);
+        gtk_string_list_append(sl, label);
+        g_ptr_array_add(f->snip_ids, g_strdup(selected));
+        sel = f->snip_ids->len - 1;
     }
     gtk_drop_down_set_model(GTK_DROP_DOWN(f->snip_dd), G_LIST_MODEL(sl));
     gtk_drop_down_set_selected(GTK_DROP_DOWN(f->snip_dd), sel);
+    g_object_unref(sl);
     if (ss) hb_obj_list_free(ss, n);
+}
+
+static void on_snippets_changed(HbStore *store, const char *type,
+                                const char *id, gpointer data)
+{
+    HostForm *f = data;
+    (void)store; (void)id;
+    if (f->dead || g_strcmp0(type, "snippet")) return;
+    guint selected = gtk_drop_down_get_selected(GTK_DROP_DOWN(f->snip_dd));
+    snip_rebuild(f, selected < f->snip_ids->len
+        ? g_ptr_array_index(f->snip_ids, selected) : NULL);
 }
 
 /* ------------------------------ 浏览文件 ------------------------------ */
@@ -742,8 +801,8 @@ static void on_auth_sel(GtkDropDown *dd, GParamSpec *ps, HostForm *f)
     (void)ps;
     if (f->dead) return;
     i = gtk_drop_down_get_selected(dd);
-    gtk_widget_set_visible(f->pw_box, i == 1);
-    gtk_widget_set_visible(f->key_box, i == 2);
+    gtk_widget_set_visible(f->pw_box, i == 2);
+    gtk_widget_set_visible(f->key_box, i == 3 || i == 4);
 }
 
 /* ------------------------------ 校验/保存 ------------------------------ */
@@ -770,6 +829,51 @@ static char **tags_parse(const char *text, size_t *n_out)
     return out;
 }
 
+static char *host_path_expand(const char *path)
+{
+    const char *home;
+    if (!path || !*path) return NULL;
+    if (path[0] != '~') return g_strdup(path);
+    if (path[1] && path[1] != G_DIR_SEPARATOR) return g_strdup(path);
+    home = hb_platform_path("home");
+    if (!home || !*home) return g_strdup(path);
+    return g_build_filename(home, path[1] ? path + 2 : NULL, NULL);
+}
+
+/* Validate against current Vault state, including edits opened before deletion. */
+static const char *host_auth_error(HostForm *f)
+{
+    guint auth_index = dd_idx(GTK_DROP_DOWN(f->auth_dd));
+    if (strcmp(f->proto, "ssh") || (auth_index != 3 && auth_index != 4))
+        return NULL;
+    guint ki = dd_idx(GTK_DROP_DOWN(f->key_dd));
+    const char *kid = ki < f->key_ids->len ? g_ptr_array_index(f->key_ids, ki) : NULL;
+    const char *identity = gtk_editable_get_text(GTK_EDITABLE(f->ident_e));
+    const char *certificate = gtk_editable_get_text(GTK_EDITABLE(f->cert_e));
+    if (!kid && (!identity || !*identity))
+        return _("请选择 SSH 密钥，或填写私钥文件路径");
+    gboolean attached = FALSE;
+    if (kid) {
+        hb_obj *key = NULL;
+        if (hb_vault_get(f->v, kid, &key) != HB_OK || !key ||
+            hb_obj_tombstone(key) || strcmp(hb_obj_type(key), "key")) {
+            hb_obj_free(key);
+            return _("密钥已被删除，无法保存更改");
+        }
+        if (auth_index == 4) {
+            hb_key_certificate info = {0};
+            attached = hb_key_certificate_inspect(hb_obj_get_str(key, "certificate"),
+                hb_obj_get_str(key, "public"),
+                (uint64_t)(g_get_real_time() / G_USEC_PER_SEC), &info) == HB_OK;
+            hb_key_certificate_clear(&info);
+        }
+        hb_obj_free(key);
+    }
+    if (auth_index == 4 && !attached && (!certificate || !*certificate))
+        return _("证书认证需要匹配的用户证书文件");
+    return NULL;
+}
+
 static void do_save(HostForm *f)
 {
     hb_obj *o = f->obj;
@@ -781,6 +885,11 @@ static void do_save(HostForm *f)
     if (strcmp(f->proto, "local") && (!addr || !*addr)) {
         form_err(f, _("地址不能为空"));
         gtk_widget_grab_focus(f->addr_e);
+        return;
+    }
+    const char *auth_error = host_auth_error(f);
+    if (auth_error) {
+        form_err(f, auth_error);
         return;
     }
     if (f->host_id && !strcmp(f->proto, "ssh")) {
@@ -820,10 +929,10 @@ static void do_save(HostForm *f)
     if (!strcmp(f->proto, "ssh")) {
         hb_obj_set_str(o,"session_mode",dd_idx(GTK_DROP_DOWN(f->session_dd))==1?"persistent":"standard");
         guint ai = dd_idx(GTK_DROP_DOWN(f->auth_dd));
-        const char *auth = ai < G_N_ELEMENTS(kAuths) ? kAuths[ai] : "auto";
+        const char *auth = ai < G_N_ELEMENTS(kAuths) ? kAuths[ai] : "ask";
         hb_obj_set_str(o, "auth", auth);
         /* key */
-        if (!strcmp(auth, "key")) {
+        if (!strcmp(auth, "key") || !strcmp(auth, "cert")) {
             guint ki = dd_idx(GTK_DROP_DOWN(f->key_dd));
             const char *kid = ki < f->key_ids->len
                 ? g_ptr_array_index(f->key_ids, ki) : NULL;
@@ -834,7 +943,15 @@ static void do_save(HostForm *f)
         {
             const char *idf =
                 gtk_editable_get_text(GTK_EDITABLE(f->ident_e));
-            hb_obj_set_str(o, "identity_file", idf && *idf ? idf : NULL);
+            char *expanded = host_path_expand(idf);
+            hb_obj_set_str(o, "identity_file", expanded);
+            g_free(expanded);
+        }
+        {
+            const char *cert = gtk_editable_get_text(GTK_EDITABLE(f->cert_e));
+            char *expanded = host_path_expand(cert);
+            hb_obj_set_str(o, "certificate_file", expanded);
+            g_free(expanded);
         }
         /* jump */
         {
@@ -853,7 +970,7 @@ static void do_save(HostForm *f)
             guint si = dd_idx(GTK_DROP_DOWN(f->snip_dd));
             const char *sid = si < f->snip_ids->len
                 ? g_ptr_array_index(f->snip_ids, si) : NULL;
-            hb_obj_set_str(o, "startup_snippet", sid);
+            hb_obj_set_str(o, "startup_snippet", sid ? sid : "");
         }
         hb_obj_set_str(o, "tunnel", NULL);
         hb_obj_set_str(o, "via", NULL);
@@ -896,21 +1013,33 @@ static void do_save(HostForm *f)
         g_strfreev(tags);
     }
 
-    hb_vault_put(f->v, o);
+    hb_err save_result = hb_vault_put(f->v, o);
+    if (save_result != HB_OK) {
+        form_err(f, _("保存主机失败，请重试"));
+        return;
+    }
 
     /* 密码 secret（ssh/password 与 rdp/vnc 桌面认证语义相同；
      * 编辑时空=保留、清除按钮=置 NULL） */
     if (!strcmp(f->proto, "ssh")) {
         guint ai = dd_idx(GTK_DROP_DOWN(f->auth_dd));
-        if (ai == 1) {
+        if (ai == 2) {
             const char *pw =
                 gtk_editable_get_text(GTK_EDITABLE(f->pw_e));
-            if (f->pw_cleared)
-                hb_vault_set_secret(f->v, hb_obj_id(o), "password", NULL);
-            if (pw && *pw)
-                hb_vault_set_secret(f->v, hb_obj_id(o), "password", pw);
-        } else if (f->pw_cleared) {
-            hb_vault_set_secret(f->v, hb_obj_id(o), "password", NULL);
+            if (pw && *pw) {
+                if (hb_vault_set_secret(f->v, hb_obj_id(o), "password", pw) != HB_OK) {
+                    form_err(f, _("主机已保存，但密码未保存。请重试保存密码。"));
+                    return;
+                }
+            } else if (f->pw_cleared && hb_vault_set_secret(f->v, hb_obj_id(o), "password", NULL) != HB_OK) {
+                form_err(f, _("清除已保存密码失败，请重试"));
+                return;
+            }
+        } else if ((f->pw_cleared ||
+                    !g_strcmp0(hb_obj_get_str(o, "auth"), "ask")) &&
+                   hb_vault_set_secret(f->v, hb_obj_id(o), "password", NULL) != HB_OK) {
+            form_err(f, _("主机已保存，但旧密码未清除。请重试"));
+            return;
         }
     } else if (!strcmp(f->proto, "rdp") || !strcmp(f->proto, "vnc")) {
         const char *pw =
@@ -965,6 +1094,8 @@ static void on_pw_clear(GtkButton *b, HostForm *f)
 
 static void form_free(HostForm *f)
 {
+    if (f->snippet_changed)
+        g_signal_handler_disconnect(f->st, f->snippet_changed);
     if (f->jump_idle) g_source_remove(f->jump_idle);
     if (f->obj) hb_obj_free(f->obj);
     g_free(f->host_id);
@@ -982,6 +1113,10 @@ static void on_closed(AdwDialog *dlg, HostForm *f)
 {
     (void)dlg;
     f->dead = TRUE;
+    if (f->snippet_changed) {
+        g_signal_handler_disconnect(f->st, f->snippet_changed);
+        f->snippet_changed = 0;
+    }
     if (f->jump_idle) {
         g_source_remove(f->jump_idle);
         f->jump_idle = 0;
@@ -997,7 +1132,7 @@ static GtkDropDown *dd_new(const char *const *items, guint n, guint sel)
     GtkDropDown *dd;
     for (i = 0; i < n; i++)
         gtk_string_list_append(sl, _(items[i]));
-    dd = GTK_DROP_DOWN(gtk_drop_down_new(G_LIST_MODEL(sl), NULL));
+    dd = GTK_DROP_DOWN(string_dropdown_new(G_LIST_MODEL(sl)));
     gtk_drop_down_set_selected(dd, sel);
     return dd;
 }
@@ -1057,7 +1192,7 @@ void hb_host_form_open(GtkWidget *parent, HbStore *st, const char *host_id)
             gtk_string_list_append(sl, kProtoLbl[i]);
         if (f->is_local)
             gtk_string_list_append(sl, _("本地"));
-        f->type_dd = GTK_WIDGET(gtk_drop_down_new(G_LIST_MODEL(sl), NULL));
+        f->type_dd = GTK_WIDGET(string_dropdown_new(G_LIST_MODEL(sl)));
         gtk_drop_down_set_selected(GTK_DROP_DOWN(f->type_dd),
             f->is_local ? 3 : (guint)f->prev_proto);
         gtk_widget_set_sensitive(f->type_dd, !f->is_local);
@@ -1103,7 +1238,7 @@ void hb_host_form_open(GtkWidget *parent, HbStore *st, const char *host_id)
 
     /* SSH 认证 */
     b = sec_box(f, _("认证"), &f->sec_auth);
-    f->auth_dd = GTK_WIDGET(dd_new(kAuthLbl, 5, 0));
+    f->auth_dd = GTK_WIDGET(dd_new(kAuthLbl, G_N_ELEMENTS(kAuthLbl), 0));
     g_signal_connect(f->auth_dd, "notify::selected",
                      G_CALLBACK(on_auth_sel), f);
     gtk_box_append(GTK_BOX(b), f->auth_dd);
@@ -1125,7 +1260,7 @@ void hb_host_form_open(GtkWidget *parent, HbStore *st, const char *host_id)
     }
     gtk_box_append(GTK_BOX(b), f->pw_box);
     f->key_box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 6);
-    f->key_dd = GTK_WIDGET(gtk_drop_down_new(NULL, NULL));
+    f->key_dd = GTK_WIDGET(string_dropdown_new(NULL));
     g_signal_connect(f->key_dd, "notify::selected",
                      G_CALLBACK(on_keydd_sel), f);
     gtk_box_append(GTK_BOX(f->key_box), f->key_dd);
@@ -1143,6 +1278,15 @@ void hb_host_form_open(GtkWidget *parent, HbStore *st, const char *host_id)
         g_signal_connect(bt, "clicked", G_CALLBACK(on_browse), f);
         gtk_box_append(GTK_BOX(kr), bt);
         gtk_box_append(GTK_BOX(f->key_box), kr);
+    }
+    {
+        GtkWidget *cr = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+        gtk_box_append(GTK_BOX(cr), lbl(_("用户证书文件")));
+        f->cert_e = gtk_entry_new();
+        gtk_entry_set_placeholder_text(GTK_ENTRY(f->cert_e), "~/.ssh/id_ed25519-cert.pub");
+        gtk_widget_set_hexpand(f->cert_e, TRUE);
+        gtk_box_append(GTK_BOX(cr), f->cert_e);
+        gtk_box_append(GTK_BOX(f->key_box), cr);
     }
     gtk_box_append(GTK_BOX(b), f->key_box);
 
@@ -1176,7 +1320,7 @@ void hb_host_form_open(GtkWidget *parent, HbStore *st, const char *host_id)
     b = sec_box(f, _("跳板机（外 → 内）"), &f->sec_jump);
     f->jump_rows = gtk_box_new(GTK_ORIENTATION_VERTICAL, 4);
     gtk_box_append(GTK_BOX(b), f->jump_rows);
-    f->jump_dd = GTK_WIDGET(gtk_drop_down_new(NULL, NULL));
+    f->jump_dd = GTK_WIDGET(string_dropdown_new(NULL));
     g_signal_connect(f->jump_dd, "notify::selected",
                      G_CALLBACK(on_jump_add_sel), f);
     gtk_box_append(GTK_BOX(b), f->jump_dd);
@@ -1189,13 +1333,13 @@ void hb_host_form_open(GtkWidget *parent, HbStore *st, const char *host_id)
         gtk_widget_set_hexpand(t, TRUE);
         gtk_label_set_xalign(GTK_LABEL(t), 0);
         gtk_box_append(GTK_BOX(row), t);
-        f->tunnel_sw = gtk_switch_new();
+        f->tunnel_sw = hb_switch_new();
         g_signal_connect(f->tunnel_sw, "notify::active",
                          G_CALLBACK(on_tunnel_fwd_sel), f);
         gtk_box_append(GTK_BOX(row), f->tunnel_sw);
     }
     gtk_box_append(GTK_BOX(b), row);
-    f->via_dd = GTK_WIDGET(gtk_drop_down_new(NULL, NULL));
+    f->via_dd = GTK_WIDGET(string_dropdown_new(NULL));
     g_signal_connect(f->via_dd, "notify::selected",
                      G_CALLBACK(on_tunnel_fwd_sel), f);
     gtk_box_append(GTK_BOX(b), f->via_dd);
@@ -1219,14 +1363,16 @@ void hb_host_form_open(GtkWidget *parent, HbStore *st, const char *host_id)
 
     /* 分组 */
     b = sec_box(f, _("分组"), NULL);
-    f->group_dd = GTK_WIDGET(gtk_drop_down_new(NULL, NULL));
+    f->group_dd = GTK_WIDGET(string_dropdown_new(NULL));
     g_signal_connect(f->group_dd, "notify::selected",
                      G_CALLBACK(on_group_sel), f);
     gtk_box_append(GTK_BOX(b), f->group_dd);
 
     /* 启动片段 + 保活 */
     b = sec_box(f, _("启动片段"), NULL);
-    f->snip_dd = GTK_WIDGET(gtk_drop_down_new(NULL, NULL));
+    f->snip_dd = GTK_WIDGET(string_dropdown_new(NULL));
+    gtk_accessible_update_property(GTK_ACCESSIBLE(f->snip_dd),
+        GTK_ACCESSIBLE_PROPERTY_LABEL, _("启动片段"), -1);
     gtk_box_append(GTK_BOX(b), f->snip_dd);
     b = sec_box(f, _("保活间隔（秒，0 = 关闭）"), &f->sec_keep);
     f->keep_sb = gtk_spin_button_new_with_range(0, 3600, 5);
@@ -1293,7 +1439,7 @@ void hb_host_form_open(GtkWidget *parent, HbStore *st, const char *host_id)
         gtk_editable_set_text(GTK_EDITABLE(f->user_e), s ? s : "");
         s = hb_obj_get_str(f->obj, "auth");
         gtk_drop_down_set_selected(GTK_DROP_DOWN(f->auth_dd),
-                                 find_idx(kAuths, 5, s, 0));
+                                 find_idx(kAuths, G_N_ELEMENTS(kAuths), s, 1));
         {
             char *sec = hb_vault_get_secret(f->v, host_id, "password");
             f->had_secret = sec != NULL;
@@ -1308,6 +1454,8 @@ void hb_host_form_open(GtkWidget *parent, HbStore *st, const char *host_id)
         key_rebuild(f, s);
         s = hb_obj_get_str(f->obj, "identity_file");
         gtk_editable_set_text(GTK_EDITABLE(f->ident_e), s ? s : "");
+        s = hb_obj_get_str(f->obj, "certificate_file");
+        gtk_editable_set_text(GTK_EDITABLE(f->cert_e), s ? s : "");
         nj = hb_obj_get_strv(f->obj, "jump", &jump);
         for (i = 0; i < nj; i++)
             g_ptr_array_add(f->jump_sel, g_strdup(jump[i]));
@@ -1317,7 +1465,8 @@ void hb_host_form_open(GtkWidget *parent, HbStore *st, const char *host_id)
             hb_obj_get_str(f->obj, "tunnel") != NULL);
         via_rebuild(f, hb_obj_get_str(f->obj, "via"));
         group_rebuild(f, hb_obj_get_str(f->obj, "group"));
-        snip_rebuild(f, hb_obj_get_str(f->obj, "startup_snippet"));
+        g_autofree char *startup = hb_snippet_startup_reference(f->obj, f->v);
+        snip_rebuild(f, startup);
         if (hb_obj_has(f->obj, "keepalive"))
             gtk_spin_button_set_value(GTK_SPIN_BUTTON(f->keep_sb),
                 (double)hb_obj_get_int(f->obj, "keepalive", 30));
@@ -1349,6 +1498,13 @@ void hb_host_form_open(GtkWidget *parent, HbStore *st, const char *host_id)
     g_object_set_data_full(G_OBJECT(dlg), "hb-form", f,
                            (GDestroyNotify)form_free);
     g_signal_connect(dlg, "closed", G_CALLBACK(on_closed), f);
+    f->snippet_changed = g_signal_connect(st, "changed",
+        G_CALLBACK(on_snippets_changed), f);
+    /* Set the preferred width after the fields exist; follow-content sizing
+     * would otherwise shrink the form to the current dropdown labels. */
+    adw_dialog_set_follows_content_size(ADW_DIALOG(dlg), FALSE);
+    adw_dialog_set_content_width(ADW_DIALOG(dlg), 520);
+    adw_dialog_set_content_height(ADW_DIALOG(dlg), -1);
     adw_dialog_present(ADW_DIALOG(dlg),
                        GTK_IS_WIDGET(root) ? GTK_WIDGET(root) : NULL);
 }

@@ -72,6 +72,9 @@ hb_ui_args = [
     '-DHB_LOCALEDIR="' + hb_localedir + '"',
     '-DHB_PERSISTENT_DIR="' + get_option('prefix') / get_option('datadir') / 'harbor/PersistentHost' + '"',
 ]
+if have_fido2
+    hb_ui_args += '-DHAVE_FIDO2'
+endif
 hb_ui_deps = [gtk4_dep, adw_dep, secret_dep, soup_dep, jsonglib_dep, m_dep, harbor_core_dep]
 hb_ui = static_library('harbor-ui', hb_ui_sources, hb_res,
     include_directories: 'src',

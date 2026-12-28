@@ -285,6 +285,11 @@ static void host_to_hop(HbConnCtl *c, ConnCtx *x, hb_obj *h, hb_ssh_hop *hop)
     } else {
         hop->auth = HB_SSH_AUTH_AUTO;
         hop->identity_file = hb_obj_get_str(h, "identity_file");
+        const char *cred = hb_obj_get_str(h, "cred_id");
+        if (cred && *cred) {
+            hop->password = hb_vault_get_host_password(hb_store_vault(c->store), hb_obj_id(h));
+            ctx_sec_add(x, (char *)hop->password);
+        }
         hop->passphrase = hb_vault_get_secret(hb_store_vault(c->store),
                                             hb_obj_id(h), "passphrase");
         ctx_sec_add(x, (char *)hop->passphrase);
@@ -534,8 +539,9 @@ static hb_err save_pending_secret(HbConnCtl *c)
         err = HB_ERR_INVALID;
         goto done;
     }
+    const char *cred = hb_obj_get_str(owner, "cred_id");
     if (!strcmp(type, "host") &&
-        !g_strcmp0(hb_obj_get_str(owner, "auth"), "ask")) {
+        (!g_strcmp0(hb_obj_get_str(owner, "auth"), "ask") || (!c->pend_is_pass && cred && *cred))) {
         err = HB_ERR_INVALID;
         goto done;
     }
@@ -1271,7 +1277,8 @@ static void on_prompt_ev(HbConnCtl *c, const hb_sess_event *ev)
                 hb_store_vault(c->store), hop_host, &h) == HB_OK && h) {
             const char *kid = hb_obj_get_str(h, "key_id");
             const char *auth = hb_obj_get_str(h, "auth");
-            if (auth && !strcmp(auth, "ask"))
+            const char *cred = hb_obj_get_str(h, "cred_id");
+            if ((auth && !strcmp(auth, "ask")) || (!is_pass && cred && *cred))
                 c->prompt_remember_allowed = FALSE;
             if (is_pass && kid && *kid) {
                 c->pend_key_id = g_strdup(kid);

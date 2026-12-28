@@ -1,6 +1,7 @@
 #include <harbor/platform.h>
 #include "hb-keychain-view.h"
 #include "hb-ssh-agent.h"
+#include "hb-switch.h"
 #include "hb-icons.h"
 #include "hb-dialogs.h"
 #include "hb-window.h"
@@ -8,6 +9,7 @@
 #include <harbor/keys.h>
 #include <harbor/ssh.h>
 #include <harbor/vault.h>
+#include <harbor/fido.h>
 
 #include <openssl/crypto.h>
 #include <sodium.h>
@@ -385,7 +387,7 @@ static void delete_key(HbKeychainView *v, const char *key_id)
         g_string_free(g, TRUE);
     }
     d = g_new0(DelCtx, 1);
-    d->v = v;
+    d->v = g_object_ref(v);
     d->key_id = g_strdup(key_id);
     d->name = g_strdup(nm);
     d->refs = refs;
@@ -418,6 +420,171 @@ static const struct {
     { "RSA 4096",    "id_rsa_4096",   HB_KEY_RSA,        4096 },
 };
 #define N_TYPES (sizeof(kTypes) / sizeof(kTypes[0]))
+
+#ifdef HAVE_FIDO2
+typedef struct {
+    GPtrArray *devices;
+    GtkWidget *name_e, *comment_e, *device_dd, *pin_e, *error;
+    AdwDialog *dlg;
+    GtkWidget *parent;
+    HbStore *store;
+    char *result_id;
+    gboolean cancelled, busy;
+} FidoDialog;
+
+typedef struct {
+    hb_key_info info;
+    hb_err err;
+    char *error;
+    char *path, *pin, *comment;
+} FidoWork;
+
+static void fido_dialog_free(FidoDialog *d)
+{
+    g_ptr_array_unref(d->devices);
+    g_clear_object(&d->store);
+    g_free(d->result_id);
+    g_free(d);
+}
+
+static void fido_device_free(gpointer data)
+{
+    hb_fido_device *dev = data;
+    if (!dev) return;
+    g_free(dev->path); g_free(dev->name); g_free(dev);
+}
+
+static void fido_work_free(FidoWork *w)
+{
+    hb_key_info_clear(&w->info);
+    if (w->pin) sodium_memzero(w->pin, strlen(w->pin));
+    g_free(w->pin); g_free(w->path); g_free(w->comment); g_free(w->error); g_free(w);
+}
+
+static void fido_thread(GTask *task, gpointer src, gpointer data, GCancellable *cancel)
+{
+    FidoWork *w = data;
+    (void)task; (void)src; (void)cancel;
+    w->err = hb_fido_generate(w->path, w->pin, w->comment, &w->info, &w->error);
+}
+
+static void fido_done(GObject *src, GAsyncResult *res, gpointer ud)
+{
+    FidoDialog *d = ud;
+    FidoWork *w = g_task_get_task_data(G_TASK(res));
+    g_autoptr(AdwDialog) worker_dialog = d->dlg; /* worker reference */
+    (void)src;
+    d->busy = FALSE;
+    if (!d->cancelled)
+        gtk_widget_set_sensitive(GTK_WIDGET(d->dlg), TRUE);
+    if (!d->cancelled)
+        gtk_editable_set_text(GTK_EDITABLE(d->pin_e), "");
+    if (d->cancelled) {
+        fido_work_free(w);
+        fido_dialog_free(d);
+        return;
+    }
+    if (w->err == HB_OK) {
+        hb_obj *o = hb_obj_new("key");
+        const char *name = gtk_editable_get_text(GTK_EDITABLE(d->name_e));
+        hb_obj_set_str(o, "name", name && *name ? name : "security-key");
+        hb_obj_set_str(o, "kind", w->info.kind);
+        hb_obj_set_int(o, "bits", w->info.bits);
+        hb_obj_set_str(o, "public", w->info.public_line);
+        hb_obj_set_str(o, "fingerprint", w->info.fingerprint);
+        hb_obj_set_str(o, "comment", w->info.comment);
+        hb_obj_set_str(o, "format", "openssh");
+        hb_obj_set_int(o, "created", g_get_real_time() / 1000);
+        hb_err save_err = hb_vault_create_key(hb_store_vault(d->store), o,
+                                               w->info.private_text, NULL);
+        if (save_err == HB_OK) {
+            d->result_id = g_strdup(hb_obj_id(o));
+            gtk_label_set_text(GTK_LABEL(d->error), _("安全密钥已加密保存"));
+            gtk_widget_add_css_class(d->error, "hb-green");
+        } else {
+            gtk_label_set_text(GTK_LABEL(d->error), _("无法保存安全密钥，请重试"));
+            gtk_widget_set_visible(d->error, TRUE);
+        }
+        hb_obj_free(o);
+        if (save_err == HB_OK)
+            adw_dialog_close(d->dlg);
+    } else if (!d->cancelled) {
+        gtk_widget_set_sensitive(GTK_WIDGET(d->dlg), TRUE);
+        gtk_label_set_text(GTK_LABEL(d->error), w->error ? w->error : _("FIDO2 生成失败，请确认设备和权限"));
+        gtk_widget_set_visible(d->error, TRUE);
+    }
+    fido_work_free(w);
+}
+
+static void fido_generate_clicked(GtkButton *b, gpointer ud)
+{
+    FidoDialog *d = ud;
+    guint idx = gtk_drop_down_get_selected(GTK_DROP_DOWN(d->device_dd));
+    FidoWork *w;
+    GTask *task;
+    (void)b;
+    if (d->busy || d->cancelled || idx >= d->devices->len) return;
+    hb_fido_device *dev = g_ptr_array_index(d->devices, idx);
+    w = g_new0(FidoWork, 1);
+    w->path = g_strdup(dev->path);
+    w->pin = g_strdup(gtk_editable_get_text(GTK_EDITABLE(d->pin_e)));
+    w->comment = g_strdup(gtk_editable_get_text(GTK_EDITABLE(d->comment_e)));
+    d->busy = TRUE;
+    gtk_widget_set_sensitive(GTK_WIDGET(d->dlg), FALSE);
+    g_object_ref(d->dlg); /* keep widgets alive until completion */
+    task = g_task_new(NULL, NULL, fido_done, d);
+    g_task_set_task_data(task, w, NULL);
+    g_task_run_in_thread(task, fido_thread);
+    g_object_unref(task);
+}
+
+static void fido_closed(AdwDialog *dlg, gpointer ud)
+{
+    FidoDialog *d = ud;
+    (void)dlg;
+    d->cancelled = TRUE;
+    if (!d->busy) fido_dialog_free(d);
+}
+
+static void fido_dialog_open(GtkButton *button, gpointer ud)
+{
+    GtkWidget *parent = GTK_WIDGET(button);
+    HbStore *st = HB_KEYCHAIN_VIEW(ud)->store;
+    hb_fido_device *devices = NULL;
+    size_t n = 0;
+    hb_err e = hb_fido_devices(&devices, &n);
+    if (e != HB_OK || !n) {
+        hb_toast(parent, _("未发现可用 FIDO2 设备。检查 USB/HIDRAW 连接及 udev 权限后重试。"));
+        hb_fido_devices_free(devices, n);
+        return;
+    }
+    FidoDialog *d = g_new0(FidoDialog, 1);
+    GtkWidget *body, *foot, *l, *row, *ok, *cancel;
+    d->devices = g_ptr_array_new_with_free_func(fido_device_free);
+    /* Keep each path/name in GTK-owned objects; release the C list after copying. */
+    for (size_t i = 0; i < n; i++) {
+        hb_fido_device *copy = g_new0(hb_fido_device, 1);
+        copy->path = g_strdup(devices[i].path); copy->name = g_strdup(devices[i].name);
+        g_ptr_array_add(d->devices, copy);
+    }
+    hb_fido_devices_free(devices, n);
+    d->store = g_object_ref(st); d->parent = parent;
+    d->dlg = hb_modal_new(_("生成 FIDO2 SSH 密钥"), &body, &foot);
+    l = gtk_label_new(_("触碰安全密钥以创建 sk-ssh-ed25519@openssh.com 凭据。私钥句柄加密保存在保险库中。"));
+    gtk_label_set_wrap(GTK_LABEL(l), TRUE); gtk_label_set_xalign(GTK_LABEL(l), 0); gtk_box_append(GTK_BOX(body), l);
+    d->name_e = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(d->name_e), _("密钥名称")); gtk_box_append(GTK_BOX(body), d->name_e);
+    d->comment_e = gtk_entry_new(); gtk_entry_set_placeholder_text(GTK_ENTRY(d->comment_e), _("注释")); gtk_box_append(GTK_BOX(body), d->comment_e);
+    const char **labels = g_new0(const char *, n + 1);
+    for (size_t i = 0; i < n; i++) labels[i] = ((hb_fido_device *)g_ptr_array_index(d->devices, i))->name;
+    d->device_dd = gtk_drop_down_new_from_strings(labels); g_free(labels); gtk_box_append(GTK_BOX(body), d->device_dd);
+    d->pin_e = gtk_password_entry_new(); gtk_password_entry_set_show_peek_icon(GTK_PASSWORD_ENTRY(d->pin_e), TRUE); g_object_set(d->pin_e, "placeholder-text", _("PIN（若设备要求；仅本次使用）"), NULL); gtk_box_append(GTK_BOX(body), d->pin_e);
+    d->error = gtk_label_new(""); gtk_label_set_xalign(GTK_LABEL(d->error), 0); gtk_widget_add_css_class(d->error, "hb-red"); gtk_widget_set_visible(d->error, FALSE); gtk_box_append(GTK_BOX(body), d->error);
+    row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8); gtk_widget_set_halign(row, GTK_ALIGN_END);
+    cancel = gtk_button_new_with_label(_("取消")); ok = gtk_button_new_with_label(_("生成并保存")); gtk_widget_add_css_class(cancel, "hb-btn"); gtk_widget_add_css_class(ok, "hb-btn"); gtk_widget_add_css_class(ok, "primary");
+    g_signal_connect_swapped(cancel, "clicked", G_CALLBACK(adw_dialog_close), d->dlg); g_signal_connect(ok, "clicked", G_CALLBACK(fido_generate_clicked), d); gtk_box_append(GTK_BOX(row), cancel); gtk_box_append(GTK_BOX(row), ok); gtk_box_append(GTK_BOX(foot), row);
+    g_signal_connect(d->dlg, "closed", G_CALLBACK(fido_closed), d); adw_dialog_present(d->dlg, parent);
+}
+#endif
 
 typedef struct {
     HbStore           *st;
@@ -458,6 +625,7 @@ static void gen_done(GObject *src, GAsyncResult *res, gpointer ud)
 {
     GenDlg *d = ud;
     GenWork *w = g_task_get_task_data(G_TASK(res));
+    g_autoptr(AdwDialog) worker_dialog = d->dlg;
     hb_vault *v;
     hb_obj *o;
     const char *nm;
@@ -465,13 +633,13 @@ static void gen_done(GObject *src, GAsyncResult *res, gpointer ud)
     (void)src;
 
     d->busy = FALSE;
-    g_object_unref(d->dlg);         /* gen_start 里的保活 ref */
     if (d->cancelled) {             /* 对话框已关 → 丢弃结果 */
-        if (w && w->err == HB_OK)
+        if (w)
             hb_key_info_clear(&w->info);
         g_free(w ? w->comment : NULL);
         g_free(w);
         g_free(d->result_id);
+        g_clear_object(&d->st);
         g_free(d);
         return;
     }
@@ -484,7 +652,7 @@ static void gen_done(GObject *src, GAsyncResult *res, gpointer ud)
         gtk_label_set_text(GTK_LABEL(d->err_l),
             _("生成失败，请重试"));
         gtk_widget_set_visible(d->err_l, TRUE);
-        if (w) { g_free(w->comment); g_free(w); }
+        if (w) { hb_key_info_clear(&w->info); g_free(w->comment); g_free(w); }
         return;
     }
 
@@ -501,8 +669,17 @@ static void gen_done(GObject *src, GAsyncResult *res, gpointer ud)
         gtk_switch_get_active(GTK_SWITCH(d->confirm_sw)));
     hb_obj_set_str(o, "format", "openssh");
     hb_obj_set_int(o, "created", g_get_real_time() / 1000);
-    hb_vault_put(v, o);
-    hb_vault_set_secret(v, hb_obj_id(o), "private", w->info.private_text);
+    hb_err save_err = hb_vault_create_key(v, o, w->info.private_text, NULL);
+    if (save_err != HB_OK) {
+        hb_obj_free(o);
+        gtk_label_set_text(GTK_LABEL(d->err_l),
+            _("无法保存 SSH 密钥，请解锁保险库并重试"));
+        gtk_widget_set_visible(d->err_l, TRUE);
+        hb_key_info_clear(&w->info);
+        g_free(w->comment);
+        g_free(w);
+        return;
+    }
     d->result_id = g_strdup(hb_obj_id(o));
     hb_obj_free(o);
 
@@ -567,6 +744,7 @@ static void gen_closed(AdwDialog *dlg, gpointer ud)
     }
     if (d->cb) d->cb(d->result_id, d->ud);
     g_free(d->result_id);
+    g_clear_object(&d->st);
     g_free(d);
 }
 
@@ -598,7 +776,7 @@ void hb_keychain_generate_dialog(GtkWidget *parent, HbStore *st,
     const char *labels[N_TYPES + 1];
     size_t i;
 
-    d->st = st;
+    d->st = g_object_ref(st);
     d->cb = done_cb;
     d->ud = ud;
     d->dlg = hb_modal_new(_("新建密钥"), &body, &foot);
@@ -652,7 +830,7 @@ void hb_keychain_generate_dialog(GtkWidget *parent, HbStore *st,
         gtk_box_append(GTK_BOX(col), s);
         gtk_box_append(GTK_BOX(swr), col);
     }
-    d->confirm_sw = gtk_switch_new();
+    d->confirm_sw = hb_switch_new();
     gtk_widget_set_valign(d->confirm_sw, GTK_ALIGN_CENTER);
     gtk_box_append(GTK_BOX(swr), d->confirm_sw);
     gtk_widget_add_css_class(swr, "check-row");
@@ -727,6 +905,8 @@ typedef struct {
     hb_err       info_err;
     gboolean     have_src;
     gboolean     inspecting;
+    gboolean     closed, picking;
+    guint        refs;         /* dialog + outstanding file chooser */
     GCancellable *fcancel;    /* 文件选择器：关对话框时取消，防 use-after-free */
 } ImpDlg;
 
@@ -742,6 +922,14 @@ static void imp_clear_src(ImpDlg *d)
     g_clear_pointer(&d->src_path, g_free);
     hb_key_info_clear(&d->info);
     d->info_err = HB_ERR_INVALID;
+}
+
+static void imp_unref(ImpDlg *d)
+{
+    if (--d->refs) return;
+    g_clear_object(&d->fcancel);
+    g_clear_object(&d->st);
+    g_free(d);
 }
 
 static void imp_refresh(ImpDlg *d)
@@ -763,6 +951,7 @@ static void imp_refresh(ImpDlg *d)
     }
 
     pw = gtk_editable_get_text(GTK_EDITABLE(d->pw_e));
+    hb_key_info_clear(&d->info);
     d->info_err = hb_key_inspect((const unsigned char *)d->src, d->src_len,
                                  pw && *pw ? pw : NULL, &d->info);
 
@@ -882,7 +1071,12 @@ static void imp_file_done(GObject *src, GAsyncResult *res, gpointer ud)
     GFileInfo *fi;
     gboolean ok;
     (void)src;
-    if (!gf) return;
+    d->picking = FALSE;
+    if (d->closed || !gf) {
+        g_clear_object(&gf);
+        imp_unref(d);
+        return;
+    }
     /* 与 hb_key_inspect_file 同规则：仅普通文件且 ≤ 1 MiB */
     fi = g_file_query_info(gf,
                            G_FILE_ATTRIBUTE_STANDARD_TYPE ","
@@ -917,15 +1111,18 @@ static void imp_file_done(GObject *src, GAsyncResult *res, gpointer ud)
     }
     imp_refresh(d);
     g_object_unref(gf);
+    imp_unref(d);
 }
 
 static void imp_pick(GtkButton *b, gpointer ud)
 {
     ImpDlg *d = ud;
-    GtkFileDialog *fd = gtk_file_dialog_new();
+    GtkFileDialog *fd;
     GFile *home;
     char *sshdir;
     (void)b;
+    if (d->closed || d->picking) return;
+    fd = gtk_file_dialog_new();
     sshdir = g_build_filename(hb_platform_path("home"), ".ssh", NULL);
     if (g_file_test(sshdir, G_FILE_TEST_IS_DIR)) {
         home = g_file_new_for_path(sshdir);
@@ -935,6 +1132,8 @@ static void imp_pick(GtkButton *b, gpointer ud)
     g_free(sshdir);
     if (!d->fcancel)
         d->fcancel = g_cancellable_new();
+    d->picking = TRUE;
+    d->refs++;
     gtk_file_dialog_open(fd, NULL, d->fcancel, imp_file_done, d);
     g_object_unref(fd);
 }
@@ -964,12 +1163,17 @@ static void imp_save(GtkButton *b, gpointer ud)
         hb_obj_set_str(o, "comment", d->info.comment);
     hb_obj_set_str(o, "format", fmt_str(d->info.format));
     hb_obj_set_int(o, "created", g_get_real_time() / 1000);
-    hb_vault_put(v, o);
-    hb_vault_set_secret(v, hb_obj_id(o), "private", d->info.private_text);
     pw = gtk_editable_get_text(GTK_EDITABLE(d->pw_e));
     rem = gtk_check_button_get_active(GTK_CHECK_BUTTON(d->pw_rem));
-    if (pw && *pw && rem)
-        hb_vault_set_secret(v, hb_obj_id(o), "passphrase", pw);
+    hb_err save_err = hb_vault_create_key(v, o, d->info.private_text,
+                                           pw && *pw && rem ? pw : NULL);
+    if (save_err != HB_OK) {
+        hb_obj_free(o);
+        gtk_label_set_text(GTK_LABEL(d->err_l),
+            save_err == HB_ERR_EXISTS ? _("该密钥已存在") : _("无法保存 SSH 密钥，请解锁保险库并重试"));
+        gtk_widget_set_visible(d->err_l, TRUE);
+        return;
+    }
     t = g_strdup_printf(_("已导入 %s"), hb_obj_get_str(o, "name"));
     hb_obj_free(o);
     hb_toast(GTK_WIDGET(d->dlg), t);
@@ -981,6 +1185,9 @@ static void imp_closed(AdwDialog *dlg, gpointer ud)
 {
     ImpDlg *d = ud;
     (void)dlg;
+    d->closed = TRUE;
+    g_signal_handlers_disconnect_by_data(d->buf, d);
+    g_signal_handlers_disconnect_by_data(d->pw_e, d);
     if (d->fcancel) {
         g_cancellable_cancel(d->fcancel);
         g_object_unref(d->fcancel);
@@ -991,7 +1198,7 @@ static void imp_closed(AdwDialog *dlg, gpointer ud)
     /* 尽力清空粘贴区（GTK 不提供底层存储擦除） */
     if (d->buf)
         gtk_text_buffer_set_text(d->buf, "", 0);
-    g_free(d);
+    imp_unref(d);
 }
 
 static void open_import(HbKeychainView *v)
@@ -1000,7 +1207,8 @@ static void open_import(HbKeychainView *v)
     GtkWidget *body, *foot, *l, *row, *f, *sw, *tv, *c;
     GtkRoot *root = gtk_widget_get_root(GTK_WIDGET(v));
 
-    d->st = v->store;
+    d->st = g_object_ref(v->store);
+    d->refs = 1;
     d->info_err = HB_ERR_INVALID;
     d->dlg = hb_modal_new(_("导入私钥"), &body, &foot);
 
@@ -1148,7 +1356,7 @@ typedef struct {
     hb_obj         *obj;      /* 已加载（编辑保存时 put 回去） */
     AdwDialog      *dlg;
     GtkWidget      *name_e, *comment_e, *confirm_sw;
-    GtkWidget      *clear_pw;
+    GtkWidget      *clear_pw, *err_l;
 } DetDlg;
 
 static void det_closed(AdwDialog *dlg, gpointer ud)
@@ -1156,6 +1364,7 @@ static void det_closed(AdwDialog *dlg, gpointer ud)
     DetDlg *d = ud;
     (void)dlg;
     if (d->obj) hb_obj_free(d->obj);
+    g_clear_object(&d->v);
     g_free(d->key_id);
     g_free(d);
 }
@@ -1164,8 +1373,15 @@ static void det_clear_pw(GtkButton *b, gpointer ud)
 {
     DetDlg *d = ud;
     (void)b;
-    hb_vault_set_secret(hb_store_vault(d->v->store),
-                        d->key_id, "passphrase", NULL);
+    hb_err err = hb_vault_set_secret(hb_store_vault(d->v->store),
+                                      d->key_id, "passphrase", NULL);
+    if (err != HB_OK) {
+        gtk_label_set_text(GTK_LABEL(d->err_l),
+            _("无法清除已保存的口令，请重试"));
+        gtk_widget_set_visible(d->err_l, TRUE);
+        return;
+    }
+    gtk_widget_set_visible(d->err_l, FALSE);
     gtk_widget_set_visible(d->clear_pw, FALSE);
     hb_toast(GTK_WIDGET(d->dlg), _("已清除保存的口令"));
 }
@@ -1174,23 +1390,26 @@ static void det_save(GtkButton *b, gpointer ud)
 {
     DetDlg *d = ud;
     (void)b;
-    if (d->obj) {
-        hb_obj_set_str(d->obj, "name",
-            gtk_editable_get_text(GTK_EDITABLE(d->name_e)));
-        hb_obj_set_str(d->obj, "comment",
-            gtk_editable_get_text(GTK_EDITABLE(d->comment_e)));
-        hb_obj_set_bool(d->obj, "confirm",
-            gtk_switch_get_active(GTK_SWITCH(d->confirm_sw)));
-        hb_vault_put(hb_store_vault(d->v->store), d->obj);
+    hb_err err = hb_vault_update_key_details(hb_store_vault(d->v->store),
+        d->key_id, gtk_editable_get_text(GTK_EDITABLE(d->name_e)),
+        gtk_editable_get_text(GTK_EDITABLE(d->comment_e)),
+        gtk_switch_get_active(GTK_SWITCH(d->confirm_sw)));
+    if (err != HB_OK) {
+        gtk_label_set_text(GTK_LABEL(d->err_l),
+            err == HB_ERR_NOT_FOUND ? _("密钥已被删除，无法保存更改")
+                                   : _("无法保存 SSH 密钥，请解锁保险库并重试"));
+        gtk_widget_set_visible(d->err_l, TRUE);
+        return;
     }
+    g_autoptr(HbKeychainView) view = g_object_ref(d->v);
     adw_dialog_close(d->dlg);
-    hb_toast(GTK_WIDGET(d->v), _("密钥已保存"));
+    hb_toast(GTK_WIDGET(view), _("密钥已保存"));
 }
 
 static void det_del(GtkButton *b, gpointer ud)
 {
     DetDlg *d = ud;
-    HbKeychainView *v = d->v;
+    g_autoptr(HbKeychainView) v = g_object_ref(d->v);
     char *kid = g_strdup(d->key_id);
     (void)b;
     adw_dialog_close(d->dlg);
@@ -1283,7 +1502,7 @@ static void open_detail(HbKeychainView *v, const char *key_id)
     if (hb_obj_tombstone(d->obj))
         { hb_obj_free(d->obj); g_free(d); return; }
 
-    d->v = v;
+    d->v = g_object_ref(v);
     d->key_id = g_strdup(key_id);
     d->dlg = hb_modal_new(hb_obj_get_str(d->obj, "name") ?: _("密钥"),
                           &body, &foot);
@@ -1313,7 +1532,7 @@ static void open_detail(HbKeychainView *v, const char *key_id)
         gtk_label_set_xalign(GTK_LABEL(t), 0);
         gtk_widget_set_hexpand(t, TRUE);
         gtk_box_append(GTK_BOX(swr), t);
-        d->confirm_sw = gtk_switch_new();
+        d->confirm_sw = hb_switch_new();
         gtk_switch_set_active(GTK_SWITCH(d->confirm_sw),
             hb_obj_get_bool(d->obj, "confirm", false));
         gtk_widget_set_valign(d->confirm_sw, GTK_ALIGN_CENTER);
@@ -1321,6 +1540,13 @@ static void open_detail(HbKeychainView *v, const char *key_id)
         gtk_widget_add_css_class(swr, "check-row");
         gtk_box_append(GTK_BOX(body), swr);
     }
+
+    d->err_l = gtk_label_new("");
+    gtk_label_set_wrap(GTK_LABEL(d->err_l), TRUE);
+    gtk_label_set_xalign(GTK_LABEL(d->err_l), 0);
+    gtk_widget_add_css_class(d->err_l, "hb-red");
+    gtk_widget_set_visible(d->err_l, FALSE);
+    gtk_box_append(GTK_BOX(body), d->err_l);
 
     /* 只读信息行 */
     g_snprintf(tb, sizeof tb, "%s · %s",
@@ -1550,6 +1776,163 @@ static void on_newkey_click(GtkButton *b, gpointer ud)
         HB_KEYCHAIN_VIEW(ud)->store, NULL, NULL);
 }
 
+/* Certificate imports retain the Store across the native chooser. */
+typedef struct {
+    HbStore *store;
+    AdwDialog *dlg;
+    GtkWidget *select, *details, *error;
+    GPtrArray *ids;
+    char *line;
+} CertDlg;
+
+static void cert_closed(AdwDialog *dialog, gpointer data)
+{
+    CertDlg *d = data;
+    (void)dialog;
+    g_object_unref(d->store);
+    g_ptr_array_unref(d->ids);
+    g_free(d->line);
+    g_free(d);
+}
+
+static void cert_selected(GtkDropDown *select, GParamSpec *ps, gpointer data)
+{
+    CertDlg *d = data;
+    hb_obj *key = NULL;
+    hb_key_certificate info = {0};
+    guint i = gtk_drop_down_get_selected(select);
+    (void)ps;
+    gtk_label_set_text(GTK_LABEL(d->details), "");
+    if (i >= d->ids->len) return;
+    if (hb_vault_get(hb_store_vault(d->store), g_ptr_array_index(d->ids, i), &key) == HB_OK &&
+        !hb_obj_tombstone(key) &&
+        hb_key_certificate_inspect(d->line, hb_obj_get_str(key, "public"),
+                                   (uint64_t)(g_get_real_time() / G_USEC_PER_SEC), &info) == HB_OK) {
+        GDateTime *date = info.valid_before <= G_MAXINT64 ?
+            g_date_time_new_from_unix_utc((gint64)info.valid_before) : NULL;
+        char *expiry = date ? g_date_time_format(date, "%Y-%m-%d %H:%M UTC") : g_strdup(_("永久"));
+        char *text = g_strdup_printf("%s: %s\n%s: %s\nCA: %s", _("授权主体"),
+            info.principals && *info.principals ? info.principals : _("由服务器决定"),
+            _("有效期至"), expiry, info.ca_fingerprint);
+        gtk_label_set_text(GTK_LABEL(d->details), text);
+        g_free(text); g_free(expiry);
+        if (date) g_date_time_unref(date);
+    }
+    hb_key_certificate_clear(&info);
+    hb_obj_free(key);
+}
+
+static void cert_save(GtkButton *button, gpointer data)
+{
+    CertDlg *d = data;
+    guint i = gtk_drop_down_get_selected(GTK_DROP_DOWN(d->select));
+    (void)button;
+    if (i >= d->ids->len) return;
+    hb_err err = hb_vault_attach_key_certificate(hb_store_vault(d->store),
+        g_ptr_array_index(d->ids, i), d->line);
+    if (err != HB_OK) {
+        gtk_label_set_text(GTK_LABEL(d->error), err == HB_ERR_DB ?
+            _("无法保存 SSH 证书，请重试") :
+            _("证书无效、已过期、尚未生效，或没有匹配的私钥；请先导入对应私钥。"));
+        gtk_widget_set_visible(d->error, TRUE);
+        return;
+    }
+    adw_dialog_close(d->dlg);
+}
+
+static void cert_file_done(GObject *source, GAsyncResult *result, gpointer data)
+{
+    HbKeychainView *view = data; /* chooser owns a reference */
+    GFile *file = gtk_file_dialog_open_finish(GTK_FILE_DIALOG(source), result, NULL);
+    if (!file || !GTK_IS_WINDOW(gtk_widget_get_root(GTK_WIDGET(view)))) {
+        g_clear_object(&file);
+        g_object_unref(view);
+        return;
+    }
+    char *path = g_file_get_path(file);
+    char *line = hb_key_certificate_read_file(path);
+    g_free(path); g_object_unref(file);
+    if (!line) {
+        hb_toast(GTK_WIDGET(view), _("无法读取 SSH 证书文件"));
+        g_object_unref(view);
+        return;
+    }
+    GPtrArray *ids = g_ptr_array_new_with_free_func(g_free);
+    GPtrArray *labels = g_ptr_array_new_with_free_func(g_free);
+    size_t n = 0;
+    hb_obj **keys = hb_store_list(view->store, "key", &n);
+    for (size_t i = 0; i < n; i++) {
+        hb_key_certificate info = {0};
+        if (!hb_obj_tombstone(keys[i]) &&
+            hb_key_certificate_inspect(line, hb_obj_get_str(keys[i], "public"),
+                (uint64_t)(g_get_real_time() / G_USEC_PER_SEC), &info) == HB_OK) {
+            g_ptr_array_add(ids, g_strdup(hb_obj_id(keys[i])));
+            const char *name = hb_obj_get_str(keys[i], "name");
+            g_ptr_array_add(labels, g_strdup(name ? name : hb_obj_id(keys[i])));
+        }
+        hb_key_certificate_clear(&info);
+    }
+    hb_obj_list_free(keys, n);
+    if (!ids->len) {
+        hb_toast(GTK_WIDGET(view), _("证书无效、已过期、尚未生效，或没有匹配的私钥；请先导入对应私钥。"));
+        g_ptr_array_unref(ids); g_ptr_array_unref(labels); g_free(line);
+        g_object_unref(view);
+        return;
+    }
+    CertDlg *d = g_new0(CertDlg, 1);
+    d->store = g_object_ref(view->store);
+    d->ids = ids; d->line = line;
+    GtkWidget *body, *foot;
+    d->dlg = hb_modal_new(_("导入 SSH 用户证书"), &body, &foot);
+    gtk_box_append(GTK_BOX(body), gtk_label_new(_("匹配的密钥")));
+    g_ptr_array_add(labels, NULL);
+    d->select = gtk_drop_down_new_from_strings((const char *const *)labels->pdata);
+    g_ptr_array_unref(labels);
+    gtk_box_append(GTK_BOX(body), d->select);
+    d->details = gtk_label_new("");
+    gtk_label_set_xalign(GTK_LABEL(d->details), 0);
+    gtk_label_set_wrap(GTK_LABEL(d->details), TRUE);
+    gtk_label_set_selectable(GTK_LABEL(d->details), TRUE);
+    gtk_box_append(GTK_BOX(body), d->details);
+    GtkWidget *hint = gtk_label_new(_("本机验证证书签名、有效期和密钥匹配；CA 信任及账号授权由 SSH 服务器决定。在主机认证方式中选择 SSH 证书认证。"));
+    gtk_label_set_wrap(GTK_LABEL(hint), TRUE);
+    gtk_box_append(GTK_BOX(body), hint);
+    d->error = gtk_label_new("");
+    gtk_label_set_wrap(GTK_LABEL(d->error), TRUE);
+    gtk_widget_add_css_class(d->error, "hb-red");
+    gtk_widget_set_visible(d->error, FALSE);
+    gtk_box_append(GTK_BOX(body), d->error);
+    GtkWidget *buttons = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_widget_set_halign(buttons, GTK_ALIGN_END);
+    GtkWidget *cancel = gtk_button_new_with_label(_("取消"));
+    GtkWidget *save = gtk_button_new_with_label(_("导入"));
+    gtk_widget_add_css_class(cancel, "hb-btn");
+    gtk_widget_add_css_class(save, "hb-btn");
+    gtk_widget_add_css_class(save, "primary");
+    g_signal_connect_swapped(cancel, "clicked", G_CALLBACK(adw_dialog_close), d->dlg);
+    g_signal_connect(save, "clicked", G_CALLBACK(cert_save), d);
+    gtk_box_append(GTK_BOX(buttons), cancel); gtk_box_append(GTK_BOX(buttons), save);
+    gtk_box_append(GTK_BOX(foot), buttons);
+    g_signal_connect(d->select, "notify::selected", G_CALLBACK(cert_selected), d);
+    cert_selected(GTK_DROP_DOWN(d->select), NULL, d);
+    g_signal_connect(d->dlg, "closed", G_CALLBACK(cert_closed), d);
+    adw_dialog_present(d->dlg, GTK_WIDGET(view));
+    g_object_unref(view);
+}
+
+static void cert_import_clicked(GtkButton *button, gpointer data)
+{
+    HbKeychainView *view = data;
+    GtkFileDialog *picker = gtk_file_dialog_new();
+    char *path = g_build_filename(hb_platform_path("home"), ".ssh", NULL);
+    GFile *folder = g_file_new_for_path(path);
+    gtk_file_dialog_set_initial_folder(picker, folder);
+    GtkRoot *root = gtk_widget_get_root(GTK_WIDGET(button));
+    gtk_file_dialog_open(picker, GTK_IS_WINDOW(root) ? GTK_WINDOW(root) : NULL,
+                         NULL, cert_file_done, g_object_ref(view));
+    g_object_unref(folder); g_free(path); g_object_unref(picker);
+}
+
 static GtkWidget *build_toolbar(HbKeychainView *v)
 {
     GtkWidget *bar = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
@@ -1581,22 +1964,25 @@ static GtkWidget *build_toolbar(HbKeychainView *v)
         gtk_box_append(GTK_BOX(bar), split);
     }
 
-    /* ghost：Certificate / FIDO2（后续版本） */
+    /* Certificate imports use shared validation. FIDO2 is offered
+     * only when the optional libfido2 backend was compiled in. */
     {
-        const char *txt[] = { _("证书"), _("FIDO2") };
-        const char *ico[] = { "cert", "fido" };
-        int i;
-        for (i = 0; i < 2; i++) {
-            GtkWidget *b = gtk_button_new();
-            GtkWidget *r = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
-            gtk_box_append(GTK_BOX(r), hb_icon_new(ico[i], 13));
-            gtk_box_append(GTK_BOX(r), gtk_label_new(txt[i]));
-            gtk_button_set_child(GTK_BUTTON(b), r);
-            gtk_widget_add_css_class(b, "hb-btn");
-            gtk_widget_set_sensitive(b, FALSE);
-            gtk_widget_set_tooltip_text(b, _("后续版本提供"));
-            gtk_box_append(GTK_BOX(bar), b);
-        }
+        GtkWidget *cert = gtk_button_new_with_label(_("证书"));
+        gtk_widget_add_css_class(cert, "hb-btn");
+        g_signal_connect(cert, "clicked", G_CALLBACK(cert_import_clicked), v); gtk_box_append(GTK_BOX(bar), cert);
+        GtkWidget *fido = gtk_button_new();
+        GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
+        gtk_box_append(GTK_BOX(row), hb_icon_new("fido", 13));
+        gtk_box_append(GTK_BOX(row), gtk_label_new(_("FIDO2 安全密钥")));
+        gtk_button_set_child(GTK_BUTTON(fido), row); gtk_widget_add_css_class(fido, "hb-btn");
+#ifdef HAVE_FIDO2
+        g_signal_connect(fido, "clicked", G_CALLBACK(fido_dialog_open), v);
+        gtk_widget_set_tooltip_text(fido, _("使用 USB FIDO2 安全密钥生成 SSH 密钥"));
+#else
+        gtk_widget_set_sensitive(fido, FALSE);
+        gtk_widget_set_tooltip_text(fido, _("此构建未包含 libfido2。安装 libfido2-dev 并重新构建；设备访问还需要适当的 udev/hidraw 权限。"));
+#endif
+        gtk_box_append(GTK_BOX(bar), fido);
     }
 
     spacer = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
