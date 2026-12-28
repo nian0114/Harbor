@@ -52,6 +52,9 @@ typedef struct {
 } hb_key_certificate;
 hb_err hb_key_certificate_inspect(const char *line,const char *expected_public_line,
                                    uint64_t unix_seconds,hb_key_certificate *out);
+/* Bounded regular-file read (128 KiB), never opens devices/FIFOs blocking.
+ * Returns malloc text or NULL; certificate validation is still required. */
+char *hb_key_certificate_read_file(const char *path);
 void hb_key_certificate_clear(hb_key_certificate *info);
 
 #ifdef __cplusplus

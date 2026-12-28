@@ -107,6 +107,8 @@ static char fix_key[16384];
 static char fix_key_enc[16384];
 static char fix_key_bad[16384];
 static char fix_pem_key[16384];          /* ssh-keygen -m PEM -N pw RSA */
+static char fix_user_cert[16384];
+static char fix_user_cert_expired[16384];
 static hb_key_info fix_k_ed, fix_k_p256, fix_k_rsa;   /* hb_key_generate */
 
 static void field_dup(const char *line, int field, char *out, size_t cap)
@@ -167,6 +169,16 @@ static void fixture_setup(void)
          fix_dir);
     KGEN("/usr/bin/ssh-keygen -t ed25519 -N '' -f %s/badkey -q", fix_dir);
     KGEN("/usr/bin/ssh-keygen -t ed25519 -N '' -f %s/hostkey2 -q", fix_dir);
+    KGEN("/usr/bin/ssh-keygen -t ed25519 -N '' -f %s/user_ca -q", fix_dir);
+    KGEN("/usr/bin/ssh-keygen -s %s/user_ca -I harbor-test -n %s -q -V -1m:+1h %s/client.pub", fix_dir, fix_user, fix_dir);
+    KGEN("cp %s/client-cert.pub %s/user-cert-valid.pub", fix_dir, fix_dir);
+    KGEN("/usr/bin/ssh-keygen -s %s/user_ca -I harbor-expired -n %s -q -V -2h:-1h -z 2 %s/client.pub", fix_dir, fix_user, fix_dir);
+    KGEN("cp %s/client-cert.pub %s/user-cert-expired.pub", fix_dir, fix_dir);
+    KGEN("/usr/bin/ssh-keygen -s %s/user_ca -I harbor-wrong-principal -n harbor-denied-principal -q -V -1m:+1h %s/client.pub", fix_dir, fix_dir);
+    KGEN("cp %s/client-cert.pub %s/user-cert-principal.pub", fix_dir, fix_dir);
+    KGEN("/usr/bin/ssh-keygen -t ed25519 -N '' -f %s/untrusted_ca -q", fix_dir);
+    KGEN("/usr/bin/ssh-keygen -s %s/untrusted_ca -I harbor-untrusted -n %s -q -V -1m:+1h %s/client.pub", fix_dir, fix_user, fix_dir);
+    KGEN("cp %s/client-cert.pub %s/user-cert-untrusted.pub", fix_dir, fix_dir);
     /* 加密 PEM RSA（privkey + passphrase 认证测试用） */
     KGEN("/usr/bin/ssh-keygen -t rsa -b 2048 -m PEM -N 'pwpem12' "
          "-f %s/pem_rsa -q", fix_dir);
@@ -210,6 +222,7 @@ static void fixture_setup(void)
                 "HostKey %s/hostkey\n"
                 "PidFile %s/sshd.pid\n"
                 "AuthorizedKeysFile %s/authorized_keys\n"
+                "TrustedUserCAKeys %s/user_ca.pub\n"
                 "UsePAM no\n"
                 "StrictModes no\n"
                 "PasswordAuthentication no\n"
@@ -218,7 +231,7 @@ static void fixture_setup(void)
                 "PermitTTY yes\n"
                 "Subsystem sftp internal-sftp\n"
                 "LogLevel ERROR\n",
-                fix_port, fix_dir, fix_dir, fix_dir);
+                fix_port, fix_dir, fix_dir, fix_dir, fix_dir);
         fclose(f);
     }
 
@@ -260,6 +273,10 @@ static void fixture_setup(void)
     snprintf(fix_key_bad, sizeof fix_key_bad, "%s", slurp(path));
     snprintf(path, sizeof path, "%s/pem_rsa", fix_dir);
     snprintf(fix_pem_key, sizeof fix_pem_key, "%s", slurp(path));
+    snprintf(path, sizeof path, "%s/user-cert-valid.pub", fix_dir);
+    snprintf(fix_user_cert, sizeof fix_user_cert, "%s", slurp(path));
+    snprintf(path, sizeof path, "%s/user-cert-expired.pub", fix_dir);
+    snprintf(fix_user_cert_expired, sizeof fix_user_cert_expired, "%s", slurp(path));
 
     /* 启动 sshd */
     fix_sshd = fork();
@@ -789,6 +806,91 @@ static void test_missing_required_certificate_rejects(void)
     CHECK_EQ_INT(d.connected, 0);
     CHECK_EQ_INT(d.err_code, HB_SSH_ERR_AUTH);
     hb_session_free(s);
+}
+
+/* OpenSSH CA-signed user certificates are accepted only when valid; an
+ * expired certificate is rejected by Harbor before attempting auth. */
+static void test_user_certificate_auth(void)
+{
+    hb_ssh_opts o = base_opts();
+    hb_session *s;
+    drv d;
+    const char *kl[] = { fix_khline };
+
+    o.known_lines = kl;
+    o.nknown = 1;
+    o.target.privkey = fix_key;
+    o.target.certificate = fix_user_cert;
+    o.command = "echo cert-ok; exit 0";
+    drv_init(&d);
+    s = hb_session_new_ssh(&o, 24, 80, 200);
+    CHECK(s != NULL);
+    if (s) {
+        CHECK(drv_run(s, &d, 10000));
+        CHECK_EQ_INT(d.connected, 1);
+        CHECK_EQ_INT(d.exit_code, 0);
+        hb_session_free(s);
+    }
+
+    o.target.certificate = fix_user_cert_expired;
+    o.command = "echo must-not-run";
+    drv_init(&d);
+    s = hb_session_new_ssh(&o, 24, 80, 200);
+    CHECK(s != NULL);
+    if (s) {
+        CHECK(drv_run(s, &d, 10000));
+        CHECK_EQ_INT(d.connected, 0);
+        CHECK_EQ_INT(d.err_code, HB_SSH_ERR_AUTH);
+        CHECK(strstr(d.err_text, "certificate") != NULL || d.err_text[0]);
+        hb_session_free(s);
+    }
+
+    o.target.privkey = fix_key_bad;
+    o.target.certificate = fix_user_cert;
+    drv_init(&d);
+    s = hb_session_new_ssh(&o, 24, 80, 200);
+    CHECK(s != NULL);
+    if (s) {
+        CHECK(drv_run(s, &d, 10000));
+        CHECK_EQ_INT(d.connected, 0);
+        CHECK_EQ_INT(d.err_code, HB_SSH_ERR_AUTH);
+        hb_session_free(s);
+    }
+}
+
+/* Exercise CertificateFile with a raw private key that sshd also authorizes.
+ * Rejected certificates must not silently retry that raw key. */
+static void test_user_certificate_files(void)
+{
+    const struct { const char *file; int accepted; } cases[] = {
+        { "user-cert-valid.pub", 1 },
+        { "user-cert-expired.pub", 0 },
+        { "user-cert-principal.pub", 0 },
+        { "user-cert-untrusted.pub", 0 },
+        { "missing-cert.pub", 0 }
+    };
+    char identity[4600], certificate[4600];
+    snprintf(identity, sizeof identity, "%s/client", fix_dir);
+    const char *known[] = { fix_khline };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        hb_ssh_opts o = base_opts();
+        o.known_lines = known; o.nknown = 1;
+        o.target.privkey = NULL;
+        o.target.identity_file = identity;
+        snprintf(certificate, sizeof certificate, "%s/%s", fix_dir, cases[i].file);
+        o.target.certificate_file = certificate;
+        o.command = "echo certificate-file; exit 0";
+        drv d; drv_init(&d);
+        hb_session *session = hb_session_new_ssh(&o, 24, 80, 200);
+        CHECK(session != NULL);
+        if (!session) continue;
+        CHECK(drv_run(session, &d, 10000));
+        CHECK_EQ_INT(d.connected, cases[i].accepted);
+        CHECK_EQ_INT(d.prompt_n, 0);
+        if (cases[i].accepted) CHECK_EQ_INT(d.exit_code, 0);
+        else CHECK_EQ_INT(d.err_code, HB_SSH_ERR_AUTH);
+        hb_session_free(session);
+    }
 }
 
 /* 5d. 加密 PEM 私钥文本 + passphrase 直给 → 连上（无 PROMPT） */
@@ -1672,6 +1774,8 @@ int main(void)
     test_key_prompt_cancel();
     test_genkey_auths();
     test_missing_required_certificate_rejects();
+    test_user_certificate_auth();
+    test_user_certificate_files();
     test_pem_enc_auth();
     test_auth_failed();
     test_password_retry();
