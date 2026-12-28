@@ -12,6 +12,7 @@
 #include "harbor/vt.h"
 #include "harbor/vault.h"
 #include "harbor/knownhosts.h"
+#include "harbor/offline_input.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -107,6 +108,8 @@ static char fix_key[16384];
 static char fix_key_enc[16384];
 static char fix_key_bad[16384];
 static char fix_pem_key[16384];          /* ssh-keygen -m PEM -N pw RSA */
+static char fix_user_cert[16384];
+static char fix_user_cert_expired[16384];
 static hb_key_info fix_k_ed, fix_k_p256, fix_k_rsa;   /* hb_key_generate */
 
 static void field_dup(const char *line, int field, char *out, size_t cap)
@@ -131,7 +134,7 @@ static void field_dup(const char *line, int field, char *out, size_t cap)
 
 static void fixture_setup(void)
 {
-    char path[4600];
+    char path[16384];
     char *out;
 
     if (access("/usr/sbin/sshd", X_OK) != 0 ||
@@ -167,6 +170,16 @@ static void fixture_setup(void)
          fix_dir);
     KGEN("/usr/bin/ssh-keygen -t ed25519 -N '' -f %s/badkey -q", fix_dir);
     KGEN("/usr/bin/ssh-keygen -t ed25519 -N '' -f %s/hostkey2 -q", fix_dir);
+    KGEN("/usr/bin/ssh-keygen -t ed25519 -N '' -f %s/user_ca -q", fix_dir);
+    KGEN("/usr/bin/ssh-keygen -s %s/user_ca -I harbor-test -n %s -q -V -1m:+1h %s/client.pub", fix_dir, fix_user, fix_dir);
+    KGEN("cp %s/client-cert.pub %s/user-cert-valid.pub", fix_dir, fix_dir);
+    KGEN("/usr/bin/ssh-keygen -s %s/user_ca -I harbor-expired -n %s -q -V -2h:-1h -z 2 %s/client.pub", fix_dir, fix_user, fix_dir);
+    KGEN("cp %s/client-cert.pub %s/user-cert-expired.pub", fix_dir, fix_dir);
+    KGEN("/usr/bin/ssh-keygen -s %s/user_ca -I harbor-wrong-principal -n harbor-denied-principal -q -V -1m:+1h %s/client.pub", fix_dir, fix_dir);
+    KGEN("cp %s/client-cert.pub %s/user-cert-principal.pub", fix_dir, fix_dir);
+    KGEN("/usr/bin/ssh-keygen -t ed25519 -N '' -f %s/untrusted_ca -q", fix_dir);
+    KGEN("/usr/bin/ssh-keygen -s %s/untrusted_ca -I harbor-untrusted -n %s -q -V -1m:+1h %s/client.pub", fix_dir, fix_user, fix_dir);
+    KGEN("cp %s/client-cert.pub %s/user-cert-untrusted.pub", fix_dir, fix_dir);
     /* 加密 PEM RSA（privkey + passphrase 认证测试用） */
     KGEN("/usr/bin/ssh-keygen -t rsa -b 2048 -m PEM -N 'pwpem12' "
          "-f %s/pem_rsa -q", fix_dir);
@@ -210,6 +223,7 @@ static void fixture_setup(void)
                 "HostKey %s/hostkey\n"
                 "PidFile %s/sshd.pid\n"
                 "AuthorizedKeysFile %s/authorized_keys\n"
+                "TrustedUserCAKeys %s/user_ca.pub\n"
                 "UsePAM no\n"
                 "StrictModes no\n"
                 "PasswordAuthentication no\n"
@@ -218,7 +232,7 @@ static void fixture_setup(void)
                 "PermitTTY yes\n"
                 "Subsystem sftp internal-sftp\n"
                 "LogLevel ERROR\n",
-                fix_port, fix_dir, fix_dir, fix_dir);
+                fix_port, fix_dir, fix_dir, fix_dir, fix_dir);
         fclose(f);
     }
 
@@ -260,6 +274,10 @@ static void fixture_setup(void)
     snprintf(fix_key_bad, sizeof fix_key_bad, "%s", slurp(path));
     snprintf(path, sizeof path, "%s/pem_rsa", fix_dir);
     snprintf(fix_pem_key, sizeof fix_pem_key, "%s", slurp(path));
+    snprintf(path, sizeof path, "%s/user-cert-valid.pub", fix_dir);
+    snprintf(fix_user_cert, sizeof fix_user_cert, "%s", slurp(path));
+    snprintf(path, sizeof path, "%s/user-cert-expired.pub", fix_dir);
+    snprintf(fix_user_cert_expired, sizeof fix_user_cert_expired, "%s", slurp(path));
 
     /* 启动 sshd */
     fix_sshd = fork();
@@ -417,6 +435,12 @@ static bool drv_run(hb_session *s, drv *d, int timeout_ms)
         while (hb_session_next_event(s, &ev))
             drv_take(d, s, &ev);
     }
+    if (!d->exited)
+        fprintf(stderr, "SSH EXIT timeout (%dms): connected=%d stages=%d/%d "
+                "hostkeys=%d prompts=%d osinfo=%d error=%d (%s; %s)\n",
+                timeout_ms, d->connected, d->stages_j, d->stages_t,
+                d->hk_n, d->prompt_n, d->osinfo_n, d->err_code,
+                d->err_text, d->err_text2);
     return d->exited;
 }
 
@@ -791,6 +815,91 @@ static void test_missing_required_certificate_rejects(void)
     hb_session_free(s);
 }
 
+/* OpenSSH CA-signed user certificates are accepted only when valid; an
+ * expired certificate is rejected by Harbor before attempting auth. */
+static void test_user_certificate_auth(void)
+{
+    hb_ssh_opts o = base_opts();
+    hb_session *s;
+    drv d;
+    const char *kl[] = { fix_khline };
+
+    o.known_lines = kl;
+    o.nknown = 1;
+    o.target.privkey = fix_key;
+    o.target.certificate = fix_user_cert;
+    o.command = "echo cert-ok; exit 0";
+    drv_init(&d);
+    s = hb_session_new_ssh(&o, 24, 80, 200);
+    CHECK(s != NULL);
+    if (s) {
+        CHECK(drv_run(s, &d, 10000));
+        CHECK_EQ_INT(d.connected, 1);
+        CHECK_EQ_INT(d.exit_code, 0);
+        hb_session_free(s);
+    }
+
+    o.target.certificate = fix_user_cert_expired;
+    o.command = "echo must-not-run";
+    drv_init(&d);
+    s = hb_session_new_ssh(&o, 24, 80, 200);
+    CHECK(s != NULL);
+    if (s) {
+        CHECK(drv_run(s, &d, 10000));
+        CHECK_EQ_INT(d.connected, 0);
+        CHECK_EQ_INT(d.err_code, HB_SSH_ERR_AUTH);
+        CHECK(strstr(d.err_text, "certificate") != NULL || d.err_text[0]);
+        hb_session_free(s);
+    }
+
+    o.target.privkey = fix_key_bad;
+    o.target.certificate = fix_user_cert;
+    drv_init(&d);
+    s = hb_session_new_ssh(&o, 24, 80, 200);
+    CHECK(s != NULL);
+    if (s) {
+        CHECK(drv_run(s, &d, 10000));
+        CHECK_EQ_INT(d.connected, 0);
+        CHECK_EQ_INT(d.err_code, HB_SSH_ERR_AUTH);
+        hb_session_free(s);
+    }
+}
+
+/* Exercise CertificateFile with a raw private key that sshd also authorizes.
+ * Rejected certificates must not silently retry that raw key. */
+static void test_user_certificate_files(void)
+{
+    const struct { const char *file; int accepted; } cases[] = {
+        { "user-cert-valid.pub", 1 },
+        { "user-cert-expired.pub", 0 },
+        { "user-cert-principal.pub", 0 },
+        { "user-cert-untrusted.pub", 0 },
+        { "missing-cert.pub", 0 }
+    };
+    char identity[4600], certificate[4600];
+    snprintf(identity, sizeof identity, "%s/client", fix_dir);
+    const char *known[] = { fix_khline };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        hb_ssh_opts o = base_opts();
+        o.known_lines = known; o.nknown = 1;
+        o.target.privkey = NULL;
+        o.target.identity_file = identity;
+        snprintf(certificate, sizeof certificate, "%s/%s", fix_dir, cases[i].file);
+        o.target.certificate_file = certificate;
+        o.command = "echo certificate-file; exit 0";
+        drv d; drv_init(&d);
+        hb_session *session = hb_session_new_ssh(&o, 24, 80, 200);
+        CHECK(session != NULL);
+        if (!session) continue;
+        CHECK(drv_run(session, &d, 10000));
+        CHECK_EQ_INT(d.connected, cases[i].accepted);
+        CHECK_EQ_INT(d.prompt_n, 0);
+        if (cases[i].accepted) CHECK_EQ_INT(d.exit_code, 0);
+        else CHECK_EQ_INT(d.err_code, HB_SSH_ERR_AUTH);
+        hb_session_free(session);
+    }
+}
+
 /* 5d. 加密 PEM 私钥文本 + passphrase 直给 → 连上（无 PROMPT） */
 static void test_pem_enc_auth(void)
 {
@@ -945,6 +1054,58 @@ static void test_password_retry(void)
         CHECK_EQ_INT(d.err_code, HB_SSH_ERR_AUTH);
         CHECK_EQ_INT(d.connected, 0);
         hb_session_free(s);
+    }
+    kill(pw, SIGTERM);
+    waitpid(pw, NULL, 0);
+}
+
+/* `auth=ask` maps to AUTO with no loaded password: real sshd must request an
+ * interactive password, and cancellation must terminate without auth retry. */
+static void test_ask_auth_prompts_without_saved_secret(void)
+{
+    pid_t pw = fixture_spawn_pw();
+    hb_ssh_opts o;
+    hb_session *s;
+    drv d;
+    const char *old_home = getenv("HOME");
+    char *saved_home = old_home ? strdup(old_home) : NULL;
+    char *isolated_home = NULL;
+    if (pw < 0) return;
+    isolated_home = strdup("/tmp/harbor-ask-home-XXXXXX");
+    if (isolated_home && !mkdtemp(isolated_home)) {
+        free(isolated_home);
+        isolated_home = NULL;
+    }
+    CHECK(isolated_home != NULL);
+    if (!isolated_home || (old_home && !saved_home) || setenv("HOME", isolated_home, 1)) {
+        CHECK(0);
+        goto done;
+    }
+    o = pw_opts();
+    o.target.auth = HB_SSH_AUTH_AUTO;
+    o.target.password = NULL;
+    o.target.passphrase = NULL;
+    drv_init(&d);
+    d.hk_reply = 1;
+    d.prompt_replies[0] = NULL;
+    d.n_prompts_set = 1;
+    s = hb_session_new_ssh(&o, 24, 80, 200);
+    CHECK(s != NULL);
+    if (s) {
+        CHECK(drv_run(s, &d, 30000));
+        CHECK_EQ_INT(d.prompt_n, 1);
+        CHECK_EQ_INT(d.prompt_codes[0], 0);
+        CHECK_EQ_INT(d.connected, 0);
+        CHECK_EQ_INT(d.err_code, HB_SSH_ERR_CANCELLED);
+        hb_session_free(s);
+    }
+    if (saved_home) setenv("HOME", saved_home, 1);
+    else unsetenv("HOME");
+done:
+    free(saved_home);
+    if (isolated_home) {
+        rmdir(isolated_home);
+        free(isolated_home);
     }
     kill(pw, SIGTERM);
     waitpid(pw, NULL, 0);
@@ -1334,6 +1495,160 @@ static void test_interactive(void)
     hb_session_free(s);
 }
 
+/* A dedicated relay lets the test drop an authenticated connection without
+ * stopping sshd, changing its key, or affecting any other fixture session. */
+static pid_t recovery_relay(int listener)
+{
+    pid_t child = fork();
+    if (child != 0) return child;
+    int client = accept(listener, NULL, NULL);
+    close(listener);
+    int server = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in addr = { .sin_family = AF_INET,
+        .sin_port = htons((uint16_t)fix_port),
+        .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+    if (client < 0 || server < 0 || connect(server, (void *)&addr, sizeof addr))
+        _exit(1);
+    struct pollfd fds[] = {{.fd=client, .events=POLLIN}, {.fd=server, .events=POLLIN}};
+    char buffer[16384];
+    for (;;) {
+        int ready = poll(fds, 2, -1);
+        if (ready < 0 && errno == EINTR) continue;
+        if (ready < 0) _exit(1);
+        for (int i=0; i<2; i++) {
+            if (!(fds[i].revents & (POLLIN | POLLHUP | POLLERR))) continue;
+            ssize_t n = read(fds[i].fd, buffer, sizeof buffer);
+            if (n <= 0) _exit(0);
+            size_t sent = 0;
+            while (sent < (size_t)n) {
+                ssize_t out = write(fds[1-i].fd, buffer+sent, (size_t)n-sent);
+                if (out < 0 && errno == EINTR) continue;
+                if (out <= 0) _exit(1);
+                sent += (size_t)out;
+            }
+        }
+    }
+}
+
+static void recovery_drop(pid_t *relay)
+{
+    if (*relay <= 0) return;
+    kill(*relay, SIGKILL);
+    while (waitpid(*relay, NULL, 0) < 0 && errno == EINTR) {}
+    *relay = -1;
+}
+
+/* Real sshd recovery: use a fresh remote PTY/shell and the retained VT. Remote
+ * file effects and round-trip barriers distinguish delivery from screen echo. */
+static void test_offline_reconnect(void)
+{
+    hb_session *session = NULL;
+    hb_vt *retained = NULL;
+    hb_offline_input *queue = NULL;
+    char *identity = NULL, *next_identity = NULL;
+    pid_t relay = -1;
+    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    CHECK(listener >= 0);
+    if (listener < 0) return;
+    struct sockaddr_in addr = { .sin_family=AF_INET,
+        .sin_addr.s_addr=htonl(INADDR_LOOPBACK) };
+    socklen_t addrlen = sizeof addr;
+    if (bind(listener, (void *)&addr, sizeof addr) ||
+        listen(listener, 2) || getsockname(listener, (void *)&addr, &addrlen)) {
+        CHECK(false); goto out;
+    }
+    hb_ssh_opts opts = base_opts();
+    opts.target.port = ntohs(addr.sin_port);
+    char known[1200], result[4200], command[4800];
+    snprintf(known, sizeof known, "[127.0.0.1]:%d %s", opts.target.port,
+             strchr(fix_khline, ' ')+1);
+    const char *known_lines[] = {known};
+    opts.known_lines = known_lines; opts.nknown = 1;
+    snprintf(result, sizeof result, "%s/recovery-delivered", fix_dir);
+    snprintf(command, sizeof command,
+        "stty -echo; printf 'RECOVERY-OLD-READY\\n'; n=0; "
+        "while IFS= read -r line; do printf '%%s\\n' \"$line\" >> '%s'; "
+        "n=$((n+1)); printf 'RECOVERY-OLD-ACK-%%s\\n' \"$n\"; done", result);
+    opts.command = command;
+    identity = hb_ssh_input_identity(&opts);
+    CHECK(identity != NULL);
+    CHECK_EQ_INT(hb_core_init(), 0);
+    queue = hb_offline_input_new();
+    CHECK(queue != NULL);
+    if (!queue || !identity) goto out;
+    CHECK(hb_offline_input_bind(queue, identity));
+    relay = recovery_relay(listener);
+    CHECK(relay > 0); if (relay <= 0) goto out;
+    drv events; drv_init(&events);
+    session = hb_session_new_ssh(&opts, 24, 100, 200);
+    CHECK(session != NULL); if (!session) goto out;
+    bool ready = wait_screen(session, &events, "RECOVERY-OLD-READY", 8000);
+    CHECK(ready); if (!ready) goto out;
+    hb_session_write(session, "before-drop\n", 12);
+    CHECK(wait_screen(session, &events, "RECOVERY-OLD-ACK-1", 5000));
+    recovery_drop(&relay);
+    bool exited = drv_run(session, &events, 5000);
+    CHECK(exited); if (!exited) goto out;
+    CHECK_EQ_INT(events.err_code, HB_SSH_ERR_DISCONNECTED);
+    CHECK(!hb_session_alive(session));
+    retained = hb_session_steal_vt(session);
+    CHECK(retained != NULL);
+    hb_session_free(session); session = NULL;
+
+    hb_input_event input[] = {
+        {.kind=HB_INPUT_EVENT_PASTE, .bytes="recovered-once", .len=14},
+        {.kind=HB_INPUT_EVENT_KEY, .key=HB_KEY_ENTER}
+    };
+    for (size_t i=0; i<sizeof input/sizeof *input; i++)
+        CHECK(hb_offline_input_append_event(queue, &input[i]));
+    uint64_t revision = hb_offline_input_revision(queue);
+    snprintf(command, sizeof command,
+        "stty -echo; printf 'RECOVERY-NEW-READY\\n'; n=0; "
+        "while IFS= read -r line; do printf '%%s\\n' \"$line\" >> '%s'; "
+        "n=$((n+1)); printf 'RECOVERY-NEW-ACK-%%s\\n' \"$n\"; done", result);
+    opts.reuse_vt = retained;
+    next_identity = hb_ssh_input_identity(&opts);
+    CHECK_EQ_STR(identity, next_identity);
+    CHECK(hb_offline_input_bind(queue, next_identity));
+    CHECK_EQ_INT(hb_offline_input_revision(queue), revision);
+    relay = recovery_relay(listener);
+    CHECK(relay > 0); if (relay <= 0) goto out;
+    drv_init(&events);
+    session = hb_session_new_ssh(&opts, 24, 100, 200);
+    CHECK(session != NULL); if (!session) goto out;
+    CHECK(hb_session_vt(session) == retained);
+    retained = NULL;
+    ready = wait_screen(session, &events, "RECOVERY-NEW-READY", 8000);
+    CHECK(ready); if (!ready) goto out;
+    CHECK_EQ_INT(events.connected, 1);
+    /* Wait for a remote round trip, not a timing-only absence assertion. */
+    hb_session_write(session, "barrier\n", 8);
+    CHECK(wait_screen(session, &events, "RECOVERY-NEW-ACK-1", 5000));
+    CHECK_EQ_STR(slurp(result), "before-drop\nbarrier\n");
+    CHECK_EQ_INT(hb_offline_input_revision(queue), revision);
+    CHECK_EQ_INT(hb_offline_input_size(queue), 22);
+    hb_input_snapshot confirmed = hb_session_input_state(session);
+    CHECK(hb_offline_input_replay(queue, identity, revision, session, confirmed));
+    CHECK(wait_screen(session, &events, "RECOVERY-NEW-ACK-2", 5000));
+    CHECK_EQ_STR(slurp(result), "before-drop\nbarrier\nrecovered-once\n");
+    CHECK_EQ_INT(hb_offline_input_size(queue), 0);
+    CHECK(!hb_offline_input_replay(queue, identity, revision, session, confirmed));
+    CHECK(hb_offline_input_append(queue, "discarded\n", 10));
+    hb_offline_input_clear(queue);
+    CHECK(!hb_offline_input_replay(queue, identity,
+          hb_offline_input_revision(queue), session, hb_session_input_state(session)));
+    hb_session_write(session, "final-barrier\n", 14);
+    CHECK(wait_screen(session, &events, "RECOVERY-NEW-ACK-3", 5000));
+    CHECK_EQ_STR(slurp(result), "before-drop\nbarrier\nrecovered-once\nfinal-barrier\n");
+out:
+    recovery_drop(&relay);
+    if (session) hb_session_free(session);
+    if (retained) hb_vt_free(retained);
+    hb_offline_input_free(queue);
+    free(identity); free(next_identity);
+    close(listener);
+}
+
 /* 10a. 不可达目标 + 200ms 内 close → 迅速结束（CANCELLED 或 UNREACHABLE） */
 static void test_cancel_connect(void)
 {
@@ -1658,9 +1973,21 @@ static void test_parse_target(void)
 
 /* ------------------------------ main ------------------------------ */
 
-int main(void)
+int main(int argc, char **argv)
 {
+    bool osinfo_only = argc == 2 && !strcmp(argv[1], "--osinfo");
+    if (argc != 1 && !osinfo_only) {
+        fprintf(stderr, "usage: %s [--osinfo]\n", argv[0]);
+        return 2;
+    }
     fixture_setup();
+    if (osinfo_only) {
+        test_osinfo();
+        fixture_teardown();
+        fprintf(stderr, "test_ssh (osinfo): %d checks, %d failures\n",
+                hb_t_checks, hb_t_failures);
+        TEST_RETURN();
+    }
     test_parse_target();        /* 不依赖 sshd 的先跑 */
     test_tofu();
     test_known_match();
@@ -1672,9 +1999,12 @@ int main(void)
     test_key_prompt_cancel();
     test_genkey_auths();
     test_missing_required_certificate_rejects();
+    test_user_certificate_auth();
+    test_user_certificate_files();
     test_pem_enc_auth();
     test_auth_failed();
     test_password_retry();
+    test_ask_auth_prompts_without_saved_secret();
     test_inline_identity_choice();
     test_password_cancel();
     test_password_kbi_fallback();
@@ -1686,6 +2016,7 @@ int main(void)
     test_osinfo();
     test_interactive();
     test_paste_dup();
+    test_offline_reconnect();
     test_cancel_connect();
     test_cancel_during_hostkey();
     test_keepalive();

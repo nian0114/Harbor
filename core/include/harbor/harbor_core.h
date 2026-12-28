@@ -8,6 +8,7 @@
 #include "vt.h"
 #include "pty.h"
 #include "session.h"
+#include "offline_input.h"
 #include "serial.h"
 #include "persistent.h"
 #include "recording.h"

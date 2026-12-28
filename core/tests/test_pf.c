@@ -520,6 +520,51 @@ out:
     srv_stop(&es);
 }
 
+/* Queue exactly one full accept budget while SSH waits for host approval.
+ * Every accepted socket, including number 64, must be owned or closed. */
+static void t_accept_burst(void)
+{
+    srv es;
+    CHECK(srv_start(&es, 0) == 0);
+    hb_ssh_opts o = base_opts();
+    hb_pf_rule r = {HB_PF_LOCAL, "127.0.0.1", 0, "127.0.0.1", es.port};
+    int port = 0, sockets[64], count = 0;
+    hb_session *s = hb_session_new_forward(&o, &r, &port, NULL);
+    CHECK(s != NULL && port > 0);
+    if (!s) { srv_stop(&es); return; }
+    for (int i = 0; i < 64; ++i) {
+        int fd = tcp_conn(port);
+        CHECK(fd >= 0);
+        if (fd < 0) break;
+        struct timeval timeout = {3, 0};
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof timeout);
+        sockets[count++] = fd;
+        CHECK(write_all(fd, "burst", 5) == 0);
+    }
+    int approved = 0;
+    int64_t deadline = now_ms()+10000;
+    while (!approved && now_ms() < deadline) {
+        hb_sess_event ev;
+        while (hb_session_next_event(s, &ev)) {
+            if (ev.type == HB_SESS_EV_HOSTKEY) {
+                hb_session_hostkey_reply(s, true);
+                approved = 1;
+            }
+            hb_sess_event_clear(&ev);
+        }
+        usleep(1000);
+    }
+    CHECK(approved && count == 64);
+    for (int i = 0; i < count; ++i) {
+        char reply[5] = {0};
+        CHECK(read_all(sockets[i], reply, 5) == 5);
+        CHECK(memcmp(reply, "burst", 5) == 0);
+        close(sockets[i]);
+    }
+    hb_session_free(s);
+    srv_stop(&es);
+}
+
 /* 2. 吞吐：64MiB 单向 → sink，打印 MB/s */
 static void t_throughput(void)
 {
@@ -586,7 +631,7 @@ out:
 }
 
 /* 3. 半关闭：客户端发完 SHUT_WR → 服务端读到 EOF 回复 → 客户端收全 + EOF */
-static void t_halfclose(void)
+static void t_halfclose(hb_pf_kind kind)
 {
     hcsrv hs;
     hb_pf_rule r;
@@ -600,7 +645,7 @@ static void t_halfclose(void)
     CHECK(hc_start(&hs, "pong-payload-0123456789") == 0);
     drv_init(&d);
     memset(&r, 0, sizeof r);
-    r.kind = HB_PF_LOCAL;
+    r.kind = kind;
     r.bind_addr = "127.0.0.1";
     r.bind_port = 0;
     r.dest_addr = "127.0.0.1";
@@ -608,6 +653,7 @@ static void t_halfclose(void)
     o = base_opts();
     s = fwd_conn(&d, &o, &r, &bp);
     CHECK(s != NULL);
+    if (kind == HB_PF_REMOTE) bp = d.listen_port;
     if (!s || bp <= 0)
         goto out;
 
@@ -1578,11 +1624,14 @@ int main(void)
         return 1;
     }
 
+    t_accept_burst();
+    printf("  t_accept_burst done\n");
     t_local_jump();
     printf("  t_local_jump done\n");
     t_throughput();
     printf("  t_throughput done\n");
-    t_halfclose();
+    t_halfclose(HB_PF_LOCAL);
+    t_halfclose(HB_PF_REMOTE);
     printf("  t_halfclose done\n");
     t_dynamic();
     printf("  t_dynamic done\n");

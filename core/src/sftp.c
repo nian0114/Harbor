@@ -18,19 +18,25 @@
  * 留残件，但绝不留下半截最终文件（先写临时名，收尾才 rename 进位）。
  */
 
+/* The POSIX engine fixtures include this unit with renamed entry points.
+ * Result ownership now belongs to session_result.c in the linked library. */
+#ifndef _WIN32
+#include <dirent.h>
+#include <poll.h>
+#endif
+#undef hb_sftp_result_free
 #include "harbor/sftp.h"
 
 #include "session_priv.h"
 #include "sftp_priv.h"
 #include "ssh_priv.h"
 
-#include <dirent.h>
+#include "sftp_fs.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <limits.h>
 #include <libssh2.h>
 #include <libssh2_sftp.h>
-#include <poll.h>
 #include <pthread.h>
 #include <sodium.h>
 #include <stdatomic.h>
@@ -38,7 +44,6 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
-#include <sys/file.h>
 #include <sys/types.h>
 #include <unistd.h>
 
@@ -145,7 +150,7 @@ typedef struct xfr {                 /* 传输运行态 */
     bool      no_prename;            /* 已知无 posix-rename → 跳过 */
     bool part_owned,part_exists,verifying;
     uint64_t resume_offset,verified,resumed;
-    struct stat local_source;
+    hb_sf_source local_source;
     uint64_t  cur_size;
     int64_t   cur_mtime, cur_atime;
     uint32_t  cur_mode;
@@ -224,7 +229,7 @@ typedef struct {
     sfreq         *act_h, *act_t;
     int            n_xfer;
     ctlop          ctl;
-    sfreq          drain;            /* 空闲 POLLIN 消耗用伪请求 */
+    sfreq          drain;            /* 空闲 HB_NET_READ 消耗用伪请求 */
     bool           draining;
     /* 独占调用属主：sftp_init/sftp_shutdown 内含 channel_open/close，
      * 用 session 级 open_* 中间态 —— EAGAIN 续打期间不得有另一个同类
@@ -361,7 +366,7 @@ static char *dir_name(const char *p)
         return strdup(".");
     if (sl == p)
         return strdup("/");
-    return strndup(p, (size_t)(sl - p));
+    return hb__strndup(p, (size_t)(sl - p));
 }
 
 static const char *base_name(const char *p)
@@ -433,50 +438,11 @@ static char *resume_part(sfreq *r,xfr *x)
     sodium_bin2hex(hex,sizeof hex,digest,sizeof digest);char *dir=dir_name(x->base);if(!dir)return NULL;
     size_t size=strlen(dir)+100;char *path=malloc(size);if(path)snprintf(path,size,"%s/.harbor-resume-%s",dir,hex);free(dir);return path;
 }
-static bool same_local_source(xfr *x)
-{
-    struct stat current;if(!x->lf||fstat(fileno(x->lf),&current))return false;
-#ifdef __APPLE__
-    bool times=current.st_mtimespec.tv_sec==x->local_source.st_mtimespec.tv_sec&&current.st_mtimespec.tv_nsec==x->local_source.st_mtimespec.tv_nsec&&
-        current.st_ctimespec.tv_sec==x->local_source.st_ctimespec.tv_sec&&current.st_ctimespec.tv_nsec==x->local_source.st_ctimespec.tv_nsec;
-#else
-    bool times=current.st_mtim.tv_sec==x->local_source.st_mtim.tv_sec&&current.st_mtim.tv_nsec==x->local_source.st_mtim.tv_nsec&&
-        current.st_ctim.tv_sec==x->local_source.st_ctim.tv_sec&&current.st_ctim.tv_nsec==x->local_source.st_ctim.tv_nsec;
-#endif
-    return times&&current.st_size==x->local_source.st_size&&current.st_dev==x->local_source.st_dev&&current.st_ino==x->local_source.st_ino;
-}
-
-/* 本地临时：<dir>/.<name>.harbor-part-XXXXXX → mkstemp */
-static int lpart_open(const char *fin, char **path_out, uint32_t mode)
-{
-    char *dn = dir_name(fin), *p;
-    size_t n;
-    int fd;
-    if (!dn)
-        return -1;
-    n = strlen(dn) + strlen(base_name(fin)) + 24;
-    p = malloc(n);
-    if (!p) {
-        free(dn);
-        return -1;
-    }
-    snprintf(p, n, "%s/.%s.harbor-part-XXXXXX", dn, base_name(fin));
-    free(dn);
-    fd = mkstemp(p);
-    if (fd >= 0) {
-        fchmod(fd, (mode_t)(mode & 0777));
-        *path_out = p;
-    } else {
-        free(p);
-    }
-    return fd;
-}
-
 static void fill_entry(hb_sftp_entry *en, const char *name, size_t nlen,
                        const LIBSSH2_SFTP_ATTRIBUTES *a, const char *ln)
 {
     memset(en, 0, sizeof *en);
-    en->name = strndup(name, nlen);
+    en->name = hb__strndup(name, nlen);
     if (a->flags & LIBSSH2_SFTP_ATTR_SIZE)
         en->size = a->filesize;
     if (a->flags & LIBSSH2_SFTP_ATTR_ACMODTIME)
@@ -509,17 +475,6 @@ static void entry_clear(hb_sftp_entry *en, size_t n)
         free(en[i].link_target);
     }
     free(en);
-}
-
-void hb_sftp_result_free(hb_sftp_result *r)
-{
-    if (!r)
-        return;
-    free(r->message);
-    if (r->data) { sodium_memzero(r->data,r->data_len); free(r->data); }
-    free(r->path);free(r->partial_path);
-    entry_clear(r->entries, r->n);
-    free(r);
 }
 
 /* ============================ 状态映射 ============================ */
@@ -1007,7 +962,7 @@ static int step_realpath(eng *e, sfreq *r)
     if (e->ctl.rc < 0)
         return req_fail(e, r);
     free(r->dpath);
-    r->dpath = strndup(e->ctl.nbuf, (size_t)e->ctl.rc);
+    r->dpath = hb__strndup(e->ctl.nbuf, (size_t)e->ctl.rc);
     return req_done(e, r, HB_SFTP_OK, NULL);
 }
 
@@ -1166,7 +1121,7 @@ static int step_list(eng *e, sfreq *r)
         if (e->ctl.rc > 0) {
             free(r->ents[i].link_target);
             r->ents[i].link_target =
-                strndup(e->ctl.nbuf, (size_t)e->ctl.rc);
+                hb__strndup(e->ctl.nbuf, (size_t)e->ctl.rc);
         }
         free(r->pend_child);
         r->pend_child = NULL;
@@ -1348,7 +1303,7 @@ static int step_remove(eng *e, sfreq *r)
 /* ============================ 传输 ============================ */
 
 static int xent_push(xent **a, size_t *n, size_t *cap, const char *lp,
-                     const char *rp, const struct stat *lst,
+                     const char *rp, const hb_sf_stat *lst,
                      const LIBSSH2_SFTP_ATTRIBUTES *att)
 {
     xent *ne;
@@ -1370,10 +1325,10 @@ static int xent_push(xent **a, size_t *n, size_t *cap, const char *lp,
         return -1;
     }
     if (lst) {
-        ne->size = (uint64_t)lst->st_size;
-        ne->mtime = (int64_t)lst->st_mtime;
-        ne->mode = (uint32_t)lst->st_mode;
-        ne->is_dir = S_ISDIR(lst->st_mode);
+        ne->size = (uint64_t)lst->size;
+        ne->mtime = (int64_t)lst->mtime;
+        ne->mode = (uint32_t)lst->mode;
+        ne->is_dir = lst->directory;
     } else if (att) {
         if (att->flags & LIBSSH2_SFTP_ATTR_SIZE)
             ne->size = att->filesize;
@@ -1393,27 +1348,29 @@ static int xent_push(xent **a, size_t *n, size_t *cap, const char *lp,
 static int walk_local(xfr *x, const char *ldir, const char *rdir,
                       unsigned *nskip_link)
 {
-    DIR *d = opendir(ldir);
-    struct dirent *de;
+    hb_sf_dir *d = hb_sf_opendir(ldir);
+    char *name = NULL;
+    int next;
     if (!d)
         return -1;
-    while ((de = readdir(d))) {
+    while ((next = hb_sf_readdir(d, &name)) > 0) {
         char *lp, *rp;
-        struct stat st;
+        hb_sf_stat st;
         int bad = 0;
-        if (!strcmp(de->d_name, ".") || !strcmp(de->d_name, ".."))
-            continue;
-        lp = path_join(ldir, de->d_name);
-        rp = path_join(rdir, de->d_name);
-        if (!lp || !rp || lstat(lp, &st) < 0)
+        if (!strcmp(name, ".") || !strcmp(name, ".."))
+            { free(name); continue; }
+        lp = path_join(ldir, name);
+        rp = path_join(rdir, name);
+        free(name);
+        if (!lp || !rp || hb_sf_lstat(lp, &st) < 0)
             bad = 1;
-        if (!bad && S_ISLNK(st.st_mode)) {
+        if (!bad && st.link) {
             (*nskip_link)++;
             free(lp);
             free(rp);
             continue;
         }
-        if (!bad && S_ISDIR(st.st_mode))
+        if (!bad && st.directory)
             bad = xent_push(&x->dirs, &x->nd, &x->dcap, lp, rp, &st,
                             NULL) || walk_local(x, lp, rp, nskip_link);
         else if (!bad)
@@ -1422,12 +1379,12 @@ static int walk_local(xfr *x, const char *ldir, const char *rdir,
         free(lp);
         free(rp);
         if (bad) {
-            closedir(d);
+            hb_sf_closedir(d);
             return -1;
         }
     }
-    closedir(d);
-    return 0;
+    hb_sf_closedir(d);
+    return next < 0 ? -1 : 0;
 }
 
 static int xfer_fail(eng *e, sfreq *r, hb_sftp_status st, const char *msg)
@@ -1558,12 +1515,14 @@ static int xfer_step(eng *e, sfreq *r)
 
     case X_LSTAT_SRC:
         if (up) {
-            struct stat st;
-            if (lstat(r->a, &st) < 0)
+            hb_sf_stat st;
+            if (hb_sf_lstat(r->a, &st) < 0)
                 return xfer_fail(e, r, HB_SFTP_ERR_LOCAL,
                                  strerror(errno));
-            if(r->resume_token&&!S_ISREG(st.st_mode))return xfer_fail(e,r,HB_SFTP_ERR_OTHER,HB_TR("断点续传仅支持普通文件"));
-            if (S_ISDIR(st.st_mode)) {
+            if(r->resume_token&&!S_ISREG(st.mode))return xfer_fail(e,r,HB_SFTP_ERR_OTHER,HB_TR("断点续传仅支持普通文件"));
+            if (st.link)
+                return xfer_fail(e, r, HB_SFTP_ERR_LOCAL, HB_TR("请检查目录、符号链接和重名文件"));
+            if (st.directory) {
                 x->walking = true;
                 emit_prog(e, r, 1);
                 r->wsub = 0;            /* 0=探远端根 1=本地遍历完 */
@@ -1678,9 +1637,9 @@ static int xfer_step(eng *e, sfreq *r)
             f->path = strdup(p);
             if (!r->stk) {
                 /* 根：本地根 = b 已是目录 → 并入 basename */
-                struct stat st;
+                hb_sf_stat st;
                 char *lr;
-                if (lstat(r->b, &st) == 0 && S_ISDIR(st.st_mode))
+                if (hb_sf_lstat(r->b, &st) == 0 && st.directory)
                     lr = path_join(r->b, base_name(r->a));
                 else
                     lr = strdup(r->b);
@@ -1723,7 +1682,7 @@ static int xfer_step(eng *e, sfreq *r)
             }
             /* 恶意服务器目录穿越防护：非法名（'/'、'..'、内嵌 NUL、
              * 控制符）跳过计数；符号链接不跟随（防逃出目标树/防环）。 */
-            if (!hb__sftp_name_ok(e->ctl.nbuf, (size_t)e->ctl.rc)) {
+            if (!hb__sftp_name_ok(e->ctl.nbuf, (size_t)e->ctl.rc) || !hb_sf_local_name(e->ctl.nbuf)) {
                 if (strcmp(e->ctl.nbuf, ".") && strcmp(e->ctl.nbuf, ".."))
                     r->nskip_bad++;
                 return ST_WORK;
@@ -1785,8 +1744,8 @@ static int xfer_step(eng *e, sfreq *r)
             return ST_WORK;
         }
         if (r->wsub == 30) {            /* download 单文件：本地目录并入 */
-            struct stat st;
-            if (lstat(r->b, &st) == 0 && S_ISDIR(st.st_mode)) {
+            hb_sf_stat st;
+            if (hb_sf_lstat(r->b, &st) == 0 && st.directory) {
                 char *p = path_join(r->b, base_name(r->a));
                 if (!p)
                     return xfer_fail(e, r, HB_SFTP_ERR_OTHER,
@@ -1840,13 +1799,12 @@ static int xfer_step(eng *e, sfreq *r)
                 x->di++;
                 return ST_WORK;
             }
-            if (mkdir(d->lp, d->mode ? (mode_t)(d->mode & 0777)
-                                     : (mode_t)0755) < 0 &&
+            if (hb_sf_mkdir(d->lp, d->mode ? (d->mode & 0777) : 0755) < 0 &&
                 errno != EEXIST)
                 return xfer_fail(e, r, HB_SFTP_ERR_LOCAL,
                                  strerror(errno));
             if (d->mode)
-                chmod(d->lp, (mode_t)(d->mode & 0777));
+                hb_sf_chmod(d->lp, d->mode & 0777);
         }
         x->di++;
         return ST_WORK;
@@ -1891,8 +1849,8 @@ static int xfer_step(eng *e, sfreq *r)
             return xfer_fail(e, r, last_err(e, e->ctl.sf), NULL);
         }
         {
-            struct stat st;
-            if (lstat(x->fin, &st) == 0)
+            hb_sf_stat st;
+            if (hb_sf_lstat(x->fin, &st) == 0)
                 goto probe_hit;
             if (errno == ENOENT || errno == ENOTDIR) {
                 r->st = X_OPEN_L;
@@ -1933,29 +1891,28 @@ static int xfer_step(eng *e, sfreq *r)
 
     case X_OPEN_L:
         if(r->resume_token&&!x->part){x->part=resume_part(r,x);if(!x->part)return xfer_fail(e,r,HB_SFTP_ERR_OTHER,HB_TR("内存不足"));xfer_set_path(r);}
+        if (!up && !hb_sf_local_name(base_name(x->fin)))
+            return xfer_fail(e, r, HB_SFTP_ERR_LOCAL, HB_TR("无法解析目标路径"));
         if (up) {
-            if(r->resume_token){
-                int fd=open(x->files[x->fi].lp,O_RDONLY|O_CLOEXEC|O_NOFOLLOW);
-                x->lf=fd<0?NULL:fdopen(fd,"rb");if(fd>=0&&!x->lf)close(fd);
-            } else x->lf = fopen(x->files[x->fi].lp, "rb");
+            x->lf = hb_sf_fopen(x->files[x->fi].lp, r->resume_token != NULL);
             if (!x->lf)
                 return xfer_fail(e, r, HB_SFTP_ERR_LOCAL,strerror(errno));
             if(r->resume_token){
-                if(fstat(fileno(x->lf),&x->local_source)||!S_ISREG(x->local_source.st_mode)||(uint64_t)x->local_source.st_size!=x->cur_size)return xfer_fail(e,r,HB_SFTP_ERR_CHANGED,NULL);
+                if(!hb_sf_source_info(x->lf, &x->local_source) || x->local_source.size != x->cur_size)return xfer_fail(e,r,HB_SFTP_ERR_CHANGED,NULL);
                 r->st=X_RESUME_PROBE;return ST_WORK;
             }
         } else {
             if(r->resume_token){
-                x->lfd=open(x->part,O_RDWR|O_CREAT|O_EXCL|O_CLOEXEC|O_NOFOLLOW,0600);
-                bool created=x->lfd>=0;
-                if(x->lfd<0&&errno==EEXIST)x->lfd=open(x->part,O_RDWR|O_CLOEXEC|O_NOFOLLOW);
-                struct stat part;
-                if(x->lfd<0||fstat(x->lfd,&part)||!S_ISREG(part.st_mode)||part.st_uid!=geteuid()||part.st_nlink!=1||(part.st_mode&077)||(uint64_t)part.st_size>x->cur_size||flock(x->lfd,LOCK_EX|LOCK_NB))return xfer_fail(e,r,HB_SFTP_ERR_RESUME_MISMATCH,NULL);
-                x->part_owned=created||part.st_size==0;x->resume_offset=(uint64_t)part.st_size;r->st=X_OPEN_R;return ST_WORK;
+                x->lfd = hb_sf_checkpoint(x->part, x->cur_size, &x->resume_offset);
+                if (x->lfd < 0)
+                    return xfer_fail(e, r, HB_SFTP_ERR_RESUME_MISMATCH, NULL);
+                x->part_owned = x->resume_offset == 0;
+                r->st = X_OPEN_R;
+                return ST_WORK;
             }
             free(x->part);
             x->part = NULL;
-            x->lfd = lpart_open(x->fin, &x->part, x->cur_mode);x->part_owned=true;
+            x->lfd = hb_sf_part(x->fin, &x->part, x->cur_mode);x->part_owned=true;
             if (x->lfd < 0)
                 return xfer_fail(e, r, HB_SFTP_ERR_LOCAL,
                                  strerror(errno));
@@ -2047,7 +2004,7 @@ static int xfer_step(eng *e, sfreq *r)
                     if (ferror(x->lf))
                         return xfer_fail(e, r, HB_SFTP_ERR_LOCAL,
                                          strerror(errno));
-                    if(r->resume_token&&(!same_local_source(x)||x->done!=x->cur_size))return xfer_fail(e,r,HB_SFTP_ERR_CHANGED,NULL);
+                    if(r->resume_token&&(!hb_sf_source_unchanged(x->lf, &x->local_source)||x->done!=x->cur_size))return xfer_fail(e,r,HB_SFTP_ERR_CHANGED,NULL);
                     fclose(x->lf);
                     x->lf = NULL;
                     r->st = X_CLOSE_R;
@@ -2100,9 +2057,10 @@ static int xfer_step(eng *e, sfreq *r)
             while (off < (size_t)n) {
                 ssize_t w = write(x->lfd, x->buf + off,
                                   (size_t)n - off);
-                if (w < 0) {
-                    if (errno == EINTR)
+                if (w <= 0) {
+                    if (w < 0 && errno == EINTR)
                         continue;
+                    if (!w) errno = EIO;
                     return xfer_fail(e, r, HB_SFTP_ERR_LOCAL,
                                      strerror(errno));
                 }
@@ -2140,16 +2098,8 @@ static int xfer_step(eng *e, sfreq *r)
             return ST_WORK;
         }
         /* 下载：fsync + futimens + close（本地同步） */
-        if (fsync(x->lfd) < 0)
+        if (hb_sf_flush(x->lfd, x->cur_atime ? x->cur_atime : x->cur_mtime, x->cur_mtime) < 0)
             return xfer_fail(e, r, HB_SFTP_ERR_LOCAL, strerror(errno));
-        {
-            struct timespec ts[2] = {
-                { .tv_sec = x->cur_atime ? x->cur_atime : x->cur_mtime,
-                  .tv_nsec = 0 },
-                { .tv_sec = x->cur_mtime, .tv_nsec = 0 },
-            };
-            futimens(x->lfd, ts);
-        }
         if(!r->resume_token){close(x->lfd);x->lfd=-1;}
         r->st = X_REN;
         return ST_WORK;
@@ -2191,12 +2141,12 @@ static int xfer_step(eng *e, sfreq *r)
             if (e->ctl.rc < 0)
                 return xfer_fail(e, r, last_err(e, e->ctl.sf), NULL);
         } else {
-            if (rename(x->part, x->fin) < 0)
+            if (hb_sf_rename(x->part, x->fin, x->lfd) < 0)
                 return xfer_fail(e, r, HB_SFTP_ERR_LOCAL,
                                  strerror(errno));
         }
 ren_ok:
-        if(r->resume_token&&!up&&x->lfd>=0){fchmod(x->lfd,(mode_t)(x->cur_mode&0777));close(x->lfd);x->lfd=-1;}
+        if(r->resume_token&&!up&&x->lfd>=0){hb_sf_final_mode(x->lfd, x->cur_mode);close(x->lfd);x->lfd=-1;}
         free(x->part);
         x->part = NULL;
         if(r->resume_token&&up){r->st=X_FINAL_META;return ST_WORK;}
@@ -2232,6 +2182,18 @@ ren_ok:
         r->st = X_Z_UNLINK;
         return ST_WORK;
     case X_Z_UNLINK:
+        /* Close the exclusive Windows handle before deleting a cancelled
+         * download. Paused transfers still sync their private checkpoint. */
+        if (x->lf) {
+            fclose(x->lf);
+            x->lf = NULL;
+        }
+        if (x->lfd >= 0) {
+            if(r->resume_token&&r->preserve_partial&&hb_sf_sync(x->lfd)){
+                r->dst=HB_SFTP_ERR_LOCAL;free(r->dmsg);r->dmsg=strdup(strerror(errno));
+            }
+            close(x->lfd);x->lfd=-1;
+        }
         if (x->part) {
             if(r->resume_token&&(r->preserve_partial||!x->part_owned)){
                 r->preserve_partial=true;free(r->partial_path);r->partial_path=strdup(x->part);
@@ -2241,20 +2203,10 @@ ren_ok:
                            NULL) == ST_BLK)
                     return ST_BLK;
             } else {
-                unlink(x->part);        /* 本地临时件总能删 */
+                hb_sf_unlink(x->part);        /* 本地临时件总能删 */
             }
             free(x->part);
             x->part = NULL;
-        }
-        if (x->lf) {
-            fclose(x->lf);
-            x->lf = NULL;
-        }
-        if (x->lfd >= 0) {
-            if(r->resume_token&&r->preserve_partial&&fsync(x->lfd)){
-                r->dst=HB_SFTP_ERR_LOCAL;free(r->dmsg);r->dmsg=strdup(strerror(errno));
-            }
-            close(x->lfd);x->lfd=-1;
         }
         r->st = X_Z_SFTP;
         return ST_WORK;
@@ -2528,7 +2480,7 @@ static int eng_sweep(eng *e)
      * —— 借任一 channel 发 1 字节 window-adjust 代偿排空（1.11.0
      * mismatch-resume 会把残包续发干净；adjust 自己被吞仅多记 1
      * 字节窗口，远端不知情因而无害）。排空前所有请求被 tx_try 挡住；
-     * EAGAIN 不算进展 → 交还 poll 等 POLLOUT，不空转。
+     * EAGAIN 不算进展 → 交还 poll 等 HB_NET_WRITE，不空转。
      * 1.11.1 起 mismatch 直接 EAGAIN 且不再排空 —— 代偿排不动时
      * 给死线判连接死，总比全请求永久饿死强（正常路径下属主生前会
      * 由 cancel 泵清，孤儿极少出现）。 */
@@ -2661,7 +2613,7 @@ static int eng_sweep(eng *e)
     }
 
     /* 出站挂起仍在属主名下：本轮不算进展，交还主循环 poll 等
-     * POLLOUT。否则属主以 CPU 速度连续重试 —— libssh2 的
+     * HB_NET_WRITE。否则属主以 CPU 速度连续重试 —— libssh2 的
      * transport_send 一次调用内 排空残包→组发新包 ，socket 一
      * 直满就永远以挂起态收尾（实测 dirs 恒定 OUTBOUND、被拦调
      * 用每秒数十万），非属主的 meta 请求被饿死到分钟级；同时
@@ -2727,7 +2679,7 @@ static void eng_abort_all(eng *e, hb_sftp_status st)
                 r->preserve_partial=true;free(r->partial_path);r->partial_path=strdup(r->x->part);
             }
             if (r->x->part && r->op == RQ_DOWNLOAD && !r->resume_token) {
-                unlink(r->x->part);
+                hb_sf_unlink(r->x->part);
                 free(r->x->part);
                 r->x->part = NULL;
             }
@@ -2748,7 +2700,7 @@ int hb__sftp_run(void *ctx, hb_session *s)
 {
     hb_ssh *h = ctx;
     eng *e = h->sftp_eng;
-    int cmd_fd = hb__session_cmd_fd(s);
+    hb_socket cmd_fd = hb__session_cmd_fd(s);
     char junk[64];
 
     if (!e || !e->sf)
@@ -2792,7 +2744,7 @@ int hb__sftp_run(void *ctx, hb_session *s)
         /* 全 ST_BLK / 空闲 → poll 等 socket 或命令管道 */
         {
             int dirs, tmo, n;
-            struct pollfd pf[2];
+            hb_net_watch pf[2];
 
             if (e->conn_dead)
                 continue;
@@ -2805,42 +2757,51 @@ int hb__sftp_run(void *ctx, hb_session *s)
                 continue;
             }
             dirs = libssh2_session_block_directions(e->hp->sess);
-            pf[0].fd = cmd_fd;
-            pf[0].events = POLLIN;
-            pf[0].revents = 0;
-            pf[1].fd = e->hp->sock;
-            /* POLLIN 恒订：keepalive 回复等杂散入站包随时可能到，
+            pf[0].socket = cmd_fd;
+            pf[0].events = HB_NET_READ;
+            pf[0].ready = 0;
+            pf[1].socket = e->hp->sock;
+            /* HB_NET_READ 恒订：keepalive 回复等杂散入站包随时可能到，
              * 漏订会让 ka_last_in 不刷新、半开检测误判断线，
              * 也会让 drain 机制失去触发机会。 */
-            pf[1].events = POLLIN | POLLERR | POLLHUP;
+            pf[1].events = HB_NET_READ | HB_NET_ERROR | HB_NET_HANGUP;
             if ((dirs & LIBSSH2_SESSION_BLOCK_OUTBOUND) || tx_pend(e))
                 /* block_directions 只报最后一个 EAGAIN 调用的方向：
                  * 挂起出站包存在但上个调用堵在入站时 dirs 不含
-                 * OUTBOUND —— 不补订 POLLOUT 残包只能靠 50ms 兜底
+                 * OUTBOUND —— 不补订 HB_NET_WRITE 残包只能靠 50ms 兜底
                  * 周期慢排空（限速链路实测吞吐掉一个量级）。 */
-                pf[1].events |= POLLOUT;
+                pf[1].events |= HB_NET_WRITE;
             /* block_directions 只反映最后一个 EAGAIN 调用想等的方向；
-             * ctl 槽在飞必然等入站 → 总补 POLLIN。 */
+             * ctl 槽在飞必然等入站 → 总补 HB_NET_READ。 */
             if (e->ctl.owner)
-                pf[1].events |= POLLIN;
+                pf[1].events |= HB_NET_READ;
             /* 有活跃请求时封顶 50ms：防止漏订方向卡死到 keepalive 周期 */
             if ((e->act_h || e->draining) && (tmo < 0 || tmo > 50))
                 tmo = 50;
             if (e->shutting && (tmo < 0 || tmo > 2000))
                 tmo = 2000;
-            n = poll(pf, 2, tmo);
+            /* No keepalive deadline: use a finite wait as required by
+             * hb_net_wait. The command channel still wakes us immediately. */
+            if (tmo < 0)
+                tmo = 2000;
+            n = hb_net_wait(pf, 2, tmo);
             if (n < 0) {
-                if (errno == EINTR)
+                if (hb_net_interrupted(hb_net_error()))
                     continue;
                 CONN_DIE(e, 7);
                 continue;
             }
-            if (pf[0].revents & POLLIN) {
+            if (pf[0].ready & HB_NET_READ) {
                 ssize_t nr;
+#ifdef _WIN32
+                while ((nr = hb_net_recv(cmd_fd, junk, sizeof junk)) > 0)
+#else
+                /* Unix sessions use a pipe, not a socket, for wakeups. */
                 while ((nr = read(cmd_fd, junk, sizeof junk)) > 0)
+#endif
                     ;
             }
-            if (pf[1].revents & POLLIN) {
+            if (pf[1].ready & HB_NET_READ) {
                 h->ka_last_in = hb_now_ms();
                 /* drain 伪请求吃掉杂散入站包（keepalive 回复等）。
                  * 避开 ctl 槽占用与独占调用（sftp_init/shutdown）；
@@ -2855,7 +2816,7 @@ int hb__sftp_run(void *ctx, hb_session *s)
                     e->draining = true;
                 }
             }
-            if (pf[1].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+            if (pf[1].ready & (HB_NET_ERROR | HB_NET_HANGUP)) {
                 CONN_DIE(e, 8);
                 h->disconnected = true;
             }
@@ -2955,8 +2916,8 @@ static uint32_t submit_extended(hb_session *s, int op, const char *a, const char
     r->flag = flag;
     r->conf = conf;
     if(op==RQ_CONTROL){r->control=calloc(1,sizeof *r->control);if(!r->control)goto bad;}
-    r->a = strdup(a);
-    r->b = b ? strdup(b) : NULL;
+    r->a = op == RQ_UPLOAD ? hb_sf_local_path(a) : strdup(a);
+    r->b = b ? (op == RQ_DOWNLOAD ? hb_sf_local_path(b) : strdup(b)) : NULL;
     if (!r->a || (b && !r->b))
         goto bad;
     if (r->is_xfer) {

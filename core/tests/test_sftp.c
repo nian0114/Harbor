@@ -11,6 +11,7 @@
 #include "harbor/sftp.h"
 #include "harbor/ssh.h"
 
+#include "session_priv.h"
 #include "sftp_priv.h"      /* 目录穿越防护判定函数（直接单测） */
 
 #include <arpa/inet.h>
@@ -317,6 +318,35 @@ static int session_child_pids(pid_t *out, int max)
 /* ------------------------------ 测试 ------------------------------ */
 
 /* T1+T2+T3+T5+T6+T7+T9：一个会话顺串 */
+/* An idle engine must drain wake notifications and accept later requests,
+ * including when the caller disables keepalives. */
+static void test_idle_wakeup(void)
+{
+    for (int keepalive = 1; keepalive >= 0; --keepalive) {
+        hb_ssh_opts o = base_opts();
+        sdrv d;
+        o.keepalive_s = keepalive;
+        sdrv_init(&d);
+        hb_session *s = sftp_conn(&d, &o);
+        CHECK(s != NULL);
+        if (!s) { sdrv_free(&d); continue; }
+        for (int round = 0; round < 2; ++round) {
+            uint32_t req = hb_sftp_realpath(s, ".");
+            CHECK(req != 0);
+            hb_sftp_result *r = wait_done(s, &d, req, 5000);
+            CHECK(r && r->status == HB_SFTP_OK);
+            usleep(200000);
+            pump(s, &d);
+            CHECK(!d.exited);
+            struct pollfd wake = { .fd = hb__session_cmd_fd(s),
+                                  .events = POLLIN };
+            CHECK(poll(&wake, 1, 0) == 0);
+        }
+        hb_session_free(s);
+        sdrv_free(&d);
+    }
+}
+
 static void test_main_ops(void)
 {
     sdrv d;
@@ -1390,6 +1420,7 @@ int main(int argc, char **argv)
 #define RUN(t) do { if (!only || !strcmp(only, #t)) t(); } while (0)
     RUN(test_bounded_read);
     RUN(test_safenames);
+    RUN(test_idle_wakeup);
     RUN(test_main_ops);
     RUN(test_atomicity);
     RUN(test_stall_bound);

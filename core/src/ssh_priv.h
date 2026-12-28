@@ -4,12 +4,15 @@
 /* ssh.c 内部结构对 sftp.c（SFTP 引擎）开放的最小面。
  * 定义只搬不动：c_hop / pump_t / hop / hb_ssh 与等待码保持 ssh.c 语义。 */
 
+#include "net.h"
 #include "harbor/ssh.h"
 #include "session_priv.h"
 
 #include <libssh2.h>
 #include <libssh2_sftp.h>
+#ifndef _WIN32
 #include <netdb.h>
+#endif
 #include <pthread.h>
 #include <stdarg.h>
 #include <stdint.h>
@@ -41,8 +44,8 @@ typedef struct {
 typedef struct {
     LIBSSH2_SESSION *sess;
     LIBSSH2_CHANNEL *ch;
-    int              hop_fd;   /* 上一跳 session 的底层 socket */
-    int              pair;     /* 泵持有的 socketpair 端 */
+    hb_socket        hop_fd;   /* 上一跳 session 的底层 socket */
+    hb_socket        pair;     /* 泵持有的 socketpair 端 */
     pthread_t        th;
     bool             started;
     volatile bool    stop;
@@ -62,7 +65,7 @@ typedef struct {
     char             mark;     /* 'J' / 'T' */
     char             pfx[160]; /* "" 或 "[跳板 i/N label] " */
     LIBSSH2_SESSION *sess;
-    int              sock;     /* 真 socket（首跳）或 socketpair 端 */
+    hb_socket        sock;     /* 真 socket（首跳）或 socketpair 端 */
     LIBSSH2_CHANNEL *chan;     /* 目标：shell/exec；跳板：fwd channel */
     pump_t           pump;
     bool             pump_on;

@@ -1,21 +1,23 @@
+#include "net.h"
 #include "harbor/platform.h"
 #include "harbor/session.h"
 
 #include "harbor/sftp.h"
 #include "harbor/pf.h"
 #include "harbor/ssh.h"
-#include "sockutil.h"
 #include "session_priv.h"
 #include "recording_priv.h"
 
 #include <errno.h>
 #include <stdio.h>
 #include <fcntl.h>
+#ifndef _WIN32
 #include <poll.h>
+#include <termios.h>
+#endif
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
-#include <termios.h>
 #include <unistd.h>
 #ifdef __APPLE__
 #include <libproc.h>
@@ -23,6 +25,24 @@
 #include <sys/select.h>
 #elif defined(__linux__)
 #include <dirent.h>
+#endif
+
+#ifdef _WIN32
+#define channel_read hb_net_recv
+#define channel_write hb_net_send
+#define channel_close hb_net_close
+#define SESSION_READ HB_NET_READ
+#define SESSION_WRITE HB_NET_WRITE
+#define SESSION_HANGUP HB_NET_HANGUP
+#define SESSION_ERROR HB_NET_ERROR
+#else
+#define channel_read read
+#define channel_write write
+#define channel_close close
+#define SESSION_READ POLLIN
+#define SESSION_WRITE POLLOUT
+#define SESSION_HANGUP POLLHUP
+#define SESSION_ERROR (POLLERR | POLLNVAL)
 #endif
 
 #define READ_CHUNK (64 * 1024)
@@ -44,8 +64,8 @@ struct hb_session {
     pthread_t th;
     bool     th_started;
 
-    int cmd_r, cmd_w;   /* UI→线程（写队列/resize/close 唤醒） */
-    int ev_r,  ev_w;    /* 线程→UI（事件可读） */
+    hb_socket cmd_r, cmd_w;   /* UI→线程（写队列/resize/close 唤醒） */
+    hb_socket ev_r, ev_w;    /* 线程→UI（事件可读） */
 
     pthread_mutex_t mu;
     ev_node *ev_head, *ev_tail;
@@ -142,19 +162,6 @@ void hb_sess_event_clear(hb_sess_event *ev)
     ev->watch = NULL;
 }
 
-static char *xstrndup(const char *s, size_t n)
-{
-    char *p;
-    if (!s)
-        return NULL;
-    p = malloc(n + 1);
-    if (p) {
-        memcpy(p, s, n);
-        p[n] = 0;
-    }
-    return p;
-}
-
 void hb__session_emit_ex(hb_session *s, hb_sess_ev_type type, char mark,
                          int code, const char *text, const char *text2,
                          const char *extra)
@@ -182,9 +189,9 @@ void hb__session_emit_ex(hb_session *s, hb_sess_ev_type type, char mark,
     n->ev.type = type;
     n->ev.mark = mark;
     n->ev.code = code;
-    n->ev.text = text ? xstrndup(text, strlen(text)) : NULL;
-    n->ev.text2 = text2 ? xstrndup(text2, strlen(text2)) : NULL;
-    n->ev.extra = extra ? xstrndup(extra, strlen(extra)) : NULL;
+    n->ev.text = text ? strdup(text) : NULL;
+    n->ev.text2 = text2 ? strdup(text2) : NULL;
+    n->ev.extra = extra ? strdup(extra) : NULL;
     n->ev.ts_ms = hb_now_ms();
 
     if (type == HB_SESS_EV_OUTPUT)
@@ -197,7 +204,7 @@ void hb__session_emit_ex(hb_session *s, hb_sess_ev_type type, char mark,
         s->ev_head = n;
     s->ev_tail = n;
     pthread_mutex_unlock(&s->mu);
-    if (write(s->ev_w, &w, 1) < 0) { /* 忽略 EAGAIN */ }
+    if (channel_write(s->ev_w, &w, 1) < 0) { /* 忽略 EAGAIN */ }
 }
 
 void hb__session_emit(hb_session *s, hb_sess_ev_type type, char mark, int code,
@@ -427,10 +434,10 @@ static void emit_watch_hit(hb_session *s, const hb_watch_hit *hit)
     cp = calloc(1, sizeof *cp);
     if (!n || !cp) { free(n); free(cp); return; }
     *cp = *hit;
-    cp->rule    = hit->rule    ? xstrndup(hit->rule, strlen(hit->rule))       : NULL;
-    cp->line    = hit->line    ? xstrndup(hit->line, strlen(hit->line))       : NULL;
-    cp->command = hit->command ? xstrndup(hit->command, strlen(hit->command)) : NULL;
-    cp->title   = hit->title   ? xstrndup(hit->title, strlen(hit->title))     : NULL;
+    cp->rule    = hit->rule    ? strdup(hit->rule)    : NULL;
+    cp->line    = hit->line    ? strdup(hit->line)    : NULL;
+    cp->command = hit->command ? strdup(hit->command) : NULL;
+    cp->title   = hit->title   ? strdup(hit->title)   : NULL;
     n->ev.type = HB_SESS_EV_WATCH;
     n->ev.watch = cp;
     n->ev.ts_ms = hb_now_ms();
@@ -442,7 +449,7 @@ static void emit_watch_hit(hb_session *s, const hb_watch_hit *hit)
         s->ev_head = n;
     s->ev_tail = n;
     pthread_mutex_unlock(&s->mu);
-    if (write(s->ev_w, &w, 1) < 0) {}
+    if (channel_write(s->ev_w, &w, 1) < 0) {}
 }
 
 /* SFTP 结果事件：r 的所有权移交事件队列 */
@@ -467,7 +474,7 @@ void hb__session_emit_sftp(hb_session *s, struct hb_sftp_result *r)
         s->ev_head = n;
     s->ev_tail = n;
     pthread_mutex_unlock(&s->mu);
-    if (write(s->ev_w, &w, 1) < 0) {}
+    if (channel_write(s->ev_w, &w, 1) < 0) {}
 }
 
 /* 转发状态事件：st 的所有权移交事件队列 */
@@ -492,7 +499,7 @@ void hb__session_emit_pf(hb_session *s, struct hb_pf_status *st)
         s->ev_head = n;
     s->ev_tail = n;
     pthread_mutex_unlock(&s->mu);
-    if (write(s->ev_w, &w, 1) < 0) {}
+    if (channel_write(s->ev_w, &w, 1) < 0) {}
 }
 
 void hb__session_set_udata(hb_session *s, void *p)
@@ -520,12 +527,12 @@ void hb__session_wake(hb_session *s)
     char w = 'w';
     if (!s)
         return;
-    if (write(s->cmd_w, &w, 1) < 0) {}
+    if (channel_write(s->cmd_w, &w, 1) < 0) {}
 }
 
-int hb__session_cmd_fd(hb_session *s)
+hb_socket hb__session_cmd_fd(hb_session *s)
 {
-    return s ? s->cmd_r : -1;
+    return s ? s->cmd_r : HB_SOCKET_INVALID;
 }
 
 /* 引擎全部调用都收拢在 mu 内，替换/销毁才与线程安全。 */
@@ -705,9 +712,9 @@ bool hb__session_cancelled(hb_session *s)
     return c;
 }
 
-int hb_session_event_fd(hb_session *s)
+hb_session_handle hb_session_event_fd(hb_session *s)
 {
-    return s ? s->ev_r : -1;
+    return s ? (hb_session_handle)s->ev_r : (hb_session_handle)-1;
 }
 
 bool hb_session_next_event(hb_session *s, hb_sess_event *out)
@@ -730,7 +737,7 @@ bool hb_session_next_event(hb_session *s, hb_sess_event *out)
         /* 队列空：持锁排干唤醒字节。生产者是入队(锁内) → 写字节(锁外)，
          * 我们排干期间它拿不到锁，所以它写进管道的任何字节必然对应
          * 我们解锁之后入队的事件 —— 不会丢唤醒。 */
-        while (read(s->ev_r, buf, sizeof buf) > 0) {}
+        while (channel_read(s->ev_r, buf, sizeof buf) > 0) {}
     }
     pthread_mutex_unlock(&s->mu);
 
@@ -741,6 +748,27 @@ bool hb_session_next_event(hb_session *s, hb_sess_event *out)
     return true;
 }
 
+#ifdef _WIN32
+/* The disk writer uses POSIX-only open flags and fsync. Report its absence
+ * before accepting a request on the Windows transport-only build. */
+hb_err hb_session_record_start(hb_session *s, const char *path, uint64_t limit)
+{
+    (void)s; (void)path; (void)limit;
+    return HB_ERR_UNSUPPORTED;
+}
+void hb_session_record_stop(hb_session *s) { (void)s; }
+bool hb_session_recording(hb_session *s) { (void)s; return false; }
+static void record_finish(hb_session *s, int code) { (void)s; (void)code; }
+static void record_control(hb_session *s) { (void)s; }
+void hb__session_record_resize(hb_session *s, int rows, int cols)
+{
+    (void)s; (void)rows; (void)cols;
+}
+static void record_output(hb_session *s, const char *bytes, size_t length)
+{
+    (void)s; (void)bytes; (void)length;
+}
+#else
 /* Recording owns an independent output consumer; the FR-12 sharing tap is
  * never replaced. Snapshot/start, output and resize boundaries are serialized
  * on the terminal worker; disk I/O/compression runs on its own bounded thread. */
@@ -808,6 +836,12 @@ bool hb_session_recording(hb_session *s)
     if(!s)return false;pthread_mutex_lock(&s->mu);bool active=s->record_requested;pthread_mutex_unlock(&s->mu);return active;
 }
 
+static void record_output(hb_session *s, const char *bytes, size_t length)
+{
+    if (s->recording) hb__record_output(s->recording, bytes, length);
+}
+#endif
+
 /* ------------------------------ vt → session 桥 ------------------------------ */
 
 static void sess_vt_out(const char *bytes, size_t len, void *ud)
@@ -816,6 +850,7 @@ static void sess_vt_out(const char *bytes, size_t len, void *ud)
     char w = 'w';
     if (s->replaying) return;
     pthread_mutex_lock(&s->mu);
+    s->input_revision++;
     if (s->wq_len + len > s->wq_cap) {
         size_t ncap = (s->wq_len + len) * 2 + 256;
         uint8_t *nb = realloc(s->wq, ncap);
@@ -829,7 +864,7 @@ static void sess_vt_out(const char *bytes, size_t len, void *ud)
         s->wq_len += len;
     }
     pthread_mutex_unlock(&s->mu);
-    if (write(s->cmd_w, &w, 1) < 0) {}
+    if (channel_write(s->cmd_w, &w, 1) < 0) {}
 }
 
 static void sess_vt_event(const hb_vt_event *ev, void *ud)
@@ -998,7 +1033,7 @@ void hb__session_output(hb_session *s,const char *bytes,size_t length,bool repla
     s->replaying=replay;
     if(replay)hb_vt_feed(s->vt,bytes,length);
     else {
-        if(s->recording)hb__record_output(s->recording,bytes,length);
+        record_output(s, bytes, length);
         hb_session_tap_fn tap;void *ud;
         pthread_mutex_lock(&s->mu);tap=s->tap;ud=s->tap_ud;pthread_mutex_unlock(&s->mu);
         if(tap)tap(s,bytes,length,ud);
@@ -1009,7 +1044,7 @@ void hb__session_output(hb_session *s,const char *bytes,size_t length,bool repla
 }
 bool hb__session_process(hb_session *s)
 {
-    char commands[64];while(read(s->cmd_r,commands,sizeof commands)>0){}
+    char commands[64];while(channel_read(s->cmd_r,commands,sizeof commands)>0){}
     pthread_mutex_lock(&s->mu);
     bool closing=s->want_close;int rows=s->pend_rows,cols=s->pend_cols;s->pend_rows=0;
     pthread_mutex_unlock(&s->mu);
@@ -1107,17 +1142,27 @@ static void *sess_thread(void *arg)
     }
 
     for (;;) {
+#ifdef _WIN32
+        hb_net_watch pf[2];
+#else
         struct pollfd pf[2];
+#endif
         int nfd, tmo;
         char cmds[64];
         ssize_t nr;
 
+#ifdef _WIN32
+        pf[0] = (hb_net_watch){s->cmd_r, HB_NET_READ, 0};
+        pf[1] = (hb_net_watch){s->tr.fd(s->tr.ctx), HB_NET_READ |
+                              (sess_pending_write(s) ? HB_NET_WRITE : 0), 0};
+#else
         pf[0].fd = s->cmd_r;
         pf[0].events = POLLIN;
         pf[0].revents = 0;
         pf[1].fd = s->tr.fd(s->tr.ctx);
         pf[1].events = POLLIN | (sess_pending_write(s) ? POLLOUT : 0);
         pf[1].revents = 0;
+#endif
         /* poll 超时 = min(传输层 tick, watch 建议的下个检查时刻) */
         tmo = s->tr.tick ? s->tr.tick(s->tr.ctx) : -1;
         bool buffered = s->tr.buffered && s->tr.buffered(s->tr.ctx);
@@ -1129,22 +1174,36 @@ static void *sess_thread(void *arg)
             tmo = (tmo < 0) ? wt : (wt < tmo ? wt : tmo);
         }
         pthread_mutex_unlock(&s->mu);
+#ifdef _WIN32
+        nfd = hb_net_wait(pf, 2, tmo < 0 ? 60000 : tmo);
+#else
 #ifdef __APPLE__
         if (s->tr.fd == pty_fd_op)
             nfd = pty_wait(pf, tmo);
         else
 #endif
             nfd = poll(pf, 2, tmo);
+#endif
         if (nfd < 0) {
-            if (errno == EINTR)
+            if (hb_net_interrupted(hb_net_error()))
                 continue;
             break;
         }
 
+#ifdef _WIN32
+        if (pf[0].ready & HB_NET_READ) {
+#else
         if (pf[0].revents & POLLIN) {
-            while ((nr = read(s->cmd_r, cmds, sizeof cmds)) > 0) {}
+#endif
+            while ((nr = channel_read(s->cmd_r, cmds, sizeof cmds)) > 0) {}
         }
 
+#ifdef _WIN32
+        unsigned transport_ready = pf[1].ready;
+#else
+        unsigned transport_ready = pf[1].revents;
+#endif
+        if (buffered) transport_ready |= SESSION_READ;
         /* 处理控制命令 */
         pthread_mutex_lock(&s->mu);
         if (s->want_close) {
@@ -1170,11 +1229,11 @@ static void *sess_thread(void *arg)
         sess_run_queued(s);
 
         /* 写冲刷 */
-        if (pf[1].revents & (POLLOUT | POLLIN) || sess_pending_write(s))
+        if (transport_ready & (SESSION_WRITE | SESSION_READ) || sess_pending_write(s))
             sess_flush_write(s);
 
         /* 读：pty 一次只吐几十字节，聚满一块再喂 vt，否则每次喂都是固定开销 */
-        if (buffered || (pf[1].revents & POLLIN)) {
+        if (transport_ready & SESSION_READ) {
             size_t len = 0;
             for (;;) {
                 ssize_t n = s->tr.read(s->tr.ctx, buf + len, READ_CHUNK - len);
@@ -1190,7 +1249,7 @@ static void *sess_thread(void *arg)
                 break;
             }
             if (len) {
-                if(s->recording)hb__record_output(s->recording,buf,len);
+                record_output(s, buf, len);
                 hb_session_tap_fn tf;
                 void *td;
                 pthread_mutex_lock(&s->mu);
@@ -1203,12 +1262,12 @@ static void *sess_thread(void *arg)
                 out_dirty = true;
             }
         }
-        if (pf[1].revents & (POLLERR | POLLHUP | POLLNVAL))
+        if (transport_ready & (SESSION_ERROR | SESSION_HANGUP))
             eof = true;
 
         if (s->tr.poll_exit && s->tr.poll_exit(s->tr.ctx, &code)) {
             /* 进程已死：可能还有残留输出，下一轮 POLLIN 读干后再退 */
-            if (!eof && (pf[1].revents & POLLIN) == 0)
+            if (!eof && (transport_ready & SESSION_READ) == 0)
                 eof = true;
         }
         /* 每轮 poll 通知一次；out_pending 事件侧再合并 */
@@ -1239,7 +1298,11 @@ static void *sess_thread(void *arg)
     if (code < 0 && s->tr.poll_exit) {
         int c = -1, i;
         for (i = 0; i < 100 && !s->tr.poll_exit(s->tr.ctx, &c); i++)
+#ifdef _WIN32
+            Sleep(1);
+#else
             usleep(1000);
+#endif
         if (i < 100)
             code = c;
     }
@@ -1260,6 +1323,7 @@ static void *sess_thread(void *arg)
 
 /* ------------------------------ 构造/接口 ------------------------------ */
 
+#ifndef _WIN32
 static int pty_fd_op(void *ctx) { return hb_pty_fd(ctx); }
 static ssize_t pty_read_op(void *ctx, char *b, size_t n) { return read(hb_pty_fd(ctx), b, n); }
 static ssize_t pty_write_op(void *ctx, const char *b, size_t n) { return write(hb_pty_fd(ctx), b, n); }
@@ -1267,6 +1331,8 @@ static int pty_resize_op(void *ctx, int r, int c) { return hb_pty_resize(ctx, r,
 static bool pty_poll_exit_op(void *ctx, int *code) { return hb_pty_reap(ctx, code); }
 static void pty_close_op(void *ctx) { hb_pty_hangup(ctx); }
 static void pty_destroy_op(void *ctx) { hb_pty_free(ctx); }
+
+#endif
 
 hb_session *hb_session_new_transport(hb_session_transport *tr,
                                    int rows, int cols, int scrollback_lines,
@@ -1297,6 +1363,16 @@ hb_session *hb_session_new_transport(hb_session_transport *tr,
     s->exit_code = -1;
     s->watch_next = -1;
 
+#ifdef _WIN32
+    hb_socket pair[2];
+    if (hb_net_pair(pair) != 0) goto fail;
+    s->cmd_r = pair[0]; s->cmd_w = pair[1];
+    if (hb_net_pair(pair) != 0) {
+        channel_close(s->cmd_r); channel_close(s->cmd_w);
+        goto fail;
+    }
+    s->ev_r = pair[0]; s->ev_w = pair[1];
+#else
     {
         int p[2];
         if (pipe(p) != 0)
@@ -1307,8 +1383,8 @@ hb_session *hb_session_new_transport(hb_session_transport *tr,
     {
         int p[2];
         if (pipe(p) != 0) {
-            close(s->cmd_r);
-            close(s->cmd_w);
+            channel_close(s->cmd_r);
+            channel_close(s->cmd_w);
             goto fail;
         }
         s->ev_r = p[0];
@@ -1326,15 +1402,19 @@ hb_session *hb_session_new_transport(hb_session_transport *tr,
         fcntl(s->ev_w, F_SETFL, flags | O_NONBLOCK);
     }
 
+#endif
+
     if (pthread_create(&s->th, NULL, sess_thread, s) != 0) {
-        close(s->cmd_r); close(s->cmd_w);
-        close(s->ev_r);  close(s->ev_w);
+        channel_close(s->cmd_r); channel_close(s->cmd_w);
+        channel_close(s->ev_r);  channel_close(s->ev_w);
         goto fail;
     }
     s->th_started = true;
     return s;
 
 fail:
+    pthread_cond_destroy(&s->reply_cv);
+    pthread_mutex_destroy(&s->mu);
     /* 复用的 vt 不在失败时释放：所有权仍归调用方（摘掉指向本 s 的回调） */
     if (s->vt == reuse_vt) {
         hb_vt_set_output_fn(s->vt, NULL, NULL);
@@ -1346,6 +1426,7 @@ fail:
     return NULL;
 }
 
+#ifndef _WIN32
 hb_session *hb_session_new_local_vt(const hb_pty_opts *opts, hb_vt *reuse,
                                     int scrollback_lines)
 {
@@ -1397,6 +1478,8 @@ hb_session *hb_session_new_local(const hb_pty_opts *opts, int scrollback_lines)
     return hb_session_new_local_vt(opts, NULL, scrollback_lines);
 }
 
+#endif
+
 hb_vt *hb_session_vt(hb_session *s) { return s ? s->vt : NULL; }
 
 hb_vt *hb_session_steal_vt(hb_session *s)
@@ -1438,7 +1521,7 @@ void hb_session_set_watch(hb_session *s, const hb_watch_cfg *cfg)
     if (old)
         hb_watch_free(old);
     /* 唤醒 session 线程重算 poll 超时 */
-    if (nw && write(s->cmd_w, &w, 1) < 0) {}
+    if (nw && channel_write(s->cmd_w, &w, 1) < 0) {}
 }
 
 void hb_session_set_history(hb_session *s, bool on)
@@ -1481,13 +1564,14 @@ bool hb_session_queue_notice(hb_session *s, uint64_t generation, const char *dat
         memcpy(s->wq, data, len);
         s->wq_len = len;
         s->input_generation++;
+        s->input_revision++;
         if (s->watch)
             hb_watch_input(s->watch, hb_now_ms());
     }
     pthread_mutex_unlock(&s->mu);
     if (ready) {
         char w = 'w';
-        while (write(s->cmd_w, &w, 1) < 0 && errno == EINTR) {}
+        while (channel_write(s->cmd_w, &w, 1) < 0 && hb_net_interrupted(hb_net_error())) {}
     }
     return ready;
 }
@@ -1501,6 +1585,7 @@ void hb_session_write(hb_session *s, const char *data, size_t len)
     if (s->hist_on)
         hist_bytes(s, data, len);
     pthread_mutex_lock(&s->mu);
+    s->input_revision++;
     if (s->wq_len + len > s->wq_cap) {
         size_t ncap = (s->wq_len + len) * 2 + 256;
         uint8_t *nb = realloc(s->wq, ncap);
@@ -1514,7 +1599,7 @@ void hb_session_write(hb_session *s, const char *data, size_t len)
         s->wq_len += len;
     }
     pthread_mutex_unlock(&s->mu);
-    if (write(s->cmd_w, &w, 1) < 0) {}
+    if (channel_write(s->cmd_w, &w, 1) < 0) {}
 }
 
 void hb_session_key(hb_session *s, hb_key key, int mods)
@@ -1596,7 +1681,7 @@ void hb_session_resize(hb_session *s, int rows, int cols)
     s->pend_rows = rows;
     s->pend_cols = cols;
     pthread_mutex_unlock(&s->mu);
-    if (write(s->cmd_w, &w, 1) < 0) {}
+    if (channel_write(s->cmd_w, &w, 1) < 0) {}
 }
 
 bool hb_session_alive(hb_session *s)
@@ -1610,6 +1695,7 @@ bool hb_session_alive(hb_session *s)
     return a;
 }
 
+#ifndef _WIN32
 static pid_t session_local_foreground(hb_session *s,int *fd_out)
 {
     if(!s)return -1;
@@ -1727,7 +1813,31 @@ bool hb_session_raw_editor(hb_session *s,int64_t pid)
     return ok;
 }
 
-hb_input_snapshot hb_session_input_state(hb_session *s)
+#else
+bool hb_session_foreground_process(hb_session *s, hb_session_process_info *out)
+{
+    (void)s;
+    if (out) memset(out, 0, sizeof *out);
+    return false;
+}
+
+bool hb_session_foreground_processes(hb_session *s, hb_session_process_info *out,
+                                     size_t capacity, size_t *count)
+{
+    (void)s; (void)out; (void)capacity;
+    if (count) *count = 0;
+    return false;
+}
+
+bool hb_session_raw_editor(hb_session *s, int64_t pid)
+{
+    (void)s; (void)pid;
+    return false;
+}
+#endif
+
+/* Caller holds VT (if present), then mu; also used for guarded enqueue. */
+static hb_input_snapshot input_state_locked(hb_session *s)
 {
     hb_input_snapshot snapshot = { .state = HB_INPUT_ENDED };
     bool connected, ended, osc_seen, prompt, shell, local, run;
@@ -1735,21 +1845,22 @@ hb_input_snapshot hb_session_input_state(hb_session *s)
     pid_t foreground = -1, shell_group = -1;
     hb_input_state state;
     if (!s) return snapshot;
-    /* Match VT callback lock order and keep OSC context stable while sampling.
-     * All VT queries use its recursive lock; never acquire VT after mu. */
-    if (s->vt) hb_vt_lock(s->vt);
-    pthread_mutex_lock(&s->mu);
     ended = s->exited || s->want_close;
     connected = s->input_connected;
     osc_seen = s->input_osc_seen;
     prompt = s->input_prompt;
     shell = s->input_shell;
     reply_kind = s->reply_kind;
+#ifdef _WIN32
+    local = false;
+#else
     local = s->tr.fd == pty_fd_op;
+#endif
     run = s->tr.run != NULL && !s->tr.metadata_completions;
     state = ended ? HB_INPUT_ENDED : !connected || run ? HB_INPUT_CONNECTING : HB_INPUT_UNKNOWN;
     if (!ended && connected && !run) {
         bool secret = reply_kind == HB__REPLY_PROMPT, alternate = false;
+#ifndef _WIN32
         if (local) {
             struct termios settings;
             int fd = hb_pty_fd(s->tr.ctx);
@@ -1763,12 +1874,14 @@ hb_input_snapshot hb_session_input_state(hb_session *s)
                 ((settings.c_lflag & ICANON) || !shell ||
                  (foreground > 0 && foreground != shell_group))) secret = true;
         }
+#endif
         if (s->vt) {
             int row, col;
             char *text;
             hb_vt_cursor(s->vt, &row, &col, NULL, NULL, NULL);
             text = hb_vt_get_text(s->vt, row, 0, row, col, true);
-            secret = secret || text_secret_prompt(text);
+            /* A failed prompt snapshot cannot authorize recovery input. */
+            secret = secret || !text || text_secret_prompt(text);
             free(text);
             alternate = hb_vt_altscreen(s->vt);
         }
@@ -1783,9 +1896,90 @@ hb_input_snapshot hb_session_input_state(hb_session *s)
     }
     snapshot.state = state;
     snapshot.revision = s->input_revision;
+    return snapshot;
+}
+
+hb_input_snapshot hb_session_input_state(hb_session *s)
+{
+    if (!s) return (hb_input_snapshot){ .state = HB_INPUT_ENDED };
+    /* Match VT callbacks: never acquire VT after mu. */
+    if (s->vt) hb_vt_lock(s->vt);
+    pthread_mutex_lock(&s->mu);
+    hb_input_snapshot snapshot = input_state_locked(s);
     pthread_mutex_unlock(&s->mu);
     if (s->vt) hb_vt_unlock(s->vt);
     return snapshot;
+}
+
+bool hb_session_write_guarded(hb_session *s, hb_input_snapshot expected,
+                               const char *bytes, size_t len)
+{
+    hb_input_event event = { .kind = HB_INPUT_EVENT_RAW, .bytes = bytes, .len = len };
+    return hb_session_write_events_guarded(s, expected, &event, 1);
+}
+
+static bool write_events_guarded(hb_session *s, hb_input_snapshot expected,
+                                  const hb_input_event *events, size_t count,
+                                  bool user_paste)
+{
+    if (!s || !s->vt || !events || !count) return false;
+    bool accepted = false;
+    char *bytes = NULL;
+    size_t len = 0;
+    if (s->vt) hb_vt_lock(s->vt);
+    pthread_mutex_lock(&s->mu);
+    hb_input_snapshot current = input_state_locked(s);
+    if (current.state != expected.state || current.revision != expected.revision ||
+        (current.state != HB_INPUT_IDLE && current.state != HB_INPUT_BUSY &&
+         current.state != HB_INPUT_UNKNOWN)) goto out;
+    if (!hb_vt_encode_input(s->vt, events, count, &bytes, &len) ||
+        len > SIZE_MAX - s->wq_len) goto out;
+    size_t needed = s->wq_len + len;
+    if (needed > s->wq_cap) {
+        uint8_t *grown = realloc(s->wq, needed);
+        if (!grown) goto out;
+        s->wq = grown;
+        s->wq_cap = needed;
+    }
+    memcpy(s->wq + s->wq_len, bytes, len);
+    s->wq_len = needed;
+    /* Invalidate pending notices as well as other approvals. */
+    s->input_generation++;
+    s->input_revision++;
+    if (s->watch) hb_watch_input(s->watch, hb_now_ms());
+    accepted = true;
+out:
+    pthread_mutex_unlock(&s->mu);
+    /* User-initiated snippets keep the ordinary paste/Return history rules.
+     * Only accepted input may update the UI-owned heuristic line. Hold VT until
+     * this is done so an echo cannot move its anchor between validation and
+     * tracking; hist_finish_line may enqueue an event and must not hold mu.
+     * Recovery/installer callers continue bypassing heuristic capture. */
+    if (accepted && user_paste && s->hist_on) {
+        hist_bytes(s, events[0].bytes, events[0].len);
+        if (count == 2) hist_finish_line(s);
+    }
+    if (s->vt) hb_vt_unlock(s->vt);
+    hb_secret_free(bytes);
+    if (accepted) hb__session_wake(s);
+    return accepted;
+}
+
+bool hb_session_write_events_guarded(hb_session *s, hb_input_snapshot expected,
+                                      const hb_input_event *events, size_t count)
+{
+    return write_events_guarded(s, expected, events, count, false);
+}
+
+bool hb_session_paste_guarded(hb_session *s, hb_input_snapshot expected,
+                               const char *utf8, bool run)
+{
+    if (!utf8) return false;
+    hb_input_event events[] = {
+        {.kind=HB_INPUT_EVENT_PASTE, .bytes=utf8, .len=strlen(utf8)},
+        {.kind=HB_INPUT_EVENT_KEY, .key=HB_KEY_ENTER}
+    };
+    return write_events_guarded(s, expected, events, run ? 2 : 1, true);
 }
 
 void hb_session_close(hb_session *s)
@@ -1797,7 +1991,7 @@ void hb_session_close(hb_session *s)
     s->want_close = true;
     pthread_cond_broadcast(&s->reply_cv);   /* 唤醒阻塞在应答等待的连接线程 */
     pthread_mutex_unlock(&s->mu);
-    if (write(s->cmd_w, &w, 1) < 0) {}
+    if (channel_write(s->cmd_w, &w, 1) < 0) {}
 }
 
 void hb_session_set_tap(hb_session *s, hb_session_tap_fn fn, void *ud)
@@ -1914,7 +2108,7 @@ void hb_session_run_on_thread(hb_session *s, hb_session_run_fn fn, void *ud)
             hb_vt_unlock(s->vt);
         return;
     }
-    if (write(s->cmd_w, &w, 1) < 0) {}
+    if (channel_write(s->cmd_w, &w, 1) < 0) {}
 }
 
 void hb_session_free(hb_session *s)
@@ -1932,19 +2126,11 @@ void hb_session_free(hb_session *s)
     while (s->ev_head) {
         n = s->ev_head;
         s->ev_head = n->next;
-        free(n->ev.text);
-        free(n->ev.text2);
-        free(n->ev.extra);
-        if (n->ev.watch) {
-            hb_watch_hit_clear(n->ev.watch);
-            free(n->ev.watch);
-        }
-        if (n->ev.sftp)
-            hb_sftp_result_free(n->ev.sftp);
+        hb_sess_event_clear(&n->ev);
         free(n);
     }
-    close(s->cmd_r); close(s->cmd_w);
-    close(s->ev_r);  close(s->ev_w);
+    channel_close(s->cmd_r); channel_close(s->cmd_w);
+    channel_close(s->ev_r);  channel_close(s->ev_w);
     while (s->run_head) {
         run_node *n = s->run_head;
         s->run_head = n->next;

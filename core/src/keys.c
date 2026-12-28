@@ -1,3 +1,4 @@
+#include "session_priv.h"
 #include "harbor/platform.h"
 #include "harbor/keys.h"
 #include "harbor/ssh.h"
@@ -5,6 +6,11 @@
 
 #include <errno.h>
 #include <fcntl.h>
+#ifdef _WIN32
+#define HB_KEY_OPEN_FLAGS (O_RDONLY | O_BINARY)
+#else
+#define HB_KEY_OPEN_FLAGS (O_RDONLY | O_NONBLOCK)
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -548,7 +554,7 @@ static hb_err inspect_openssh(const unsigned char *data, size_t len,
                         free(out->public_line);
                         out->public_line = nl;
                     }
-                    out->comment = strndup((const char *)cm, cml);
+                    out->comment = hb__strndup((const char *)cm, cml);
                 }
             }
         }
@@ -793,3 +799,23 @@ void hb_key_info_clear(hb_key_info *k)
 #include "keys_certificate.inc"
 
 #include "keys_sk.inc"
+
+char *hb_key_certificate_read_file(const char *path)
+{
+    if(!path)return NULL;
+    int fd=open(path,HB_KEY_OPEN_FLAGS);if(fd<0)return NULL;
+    struct stat info;char *line=NULL;size_t got=0;
+    if(fstat(fd,&info)!=0 || !S_ISREG(info.st_mode) || info.st_size<=0 || info.st_size>131072)goto done;
+    size_t size=(size_t)info.st_size;line=malloc(size+1);if(!line)goto done;
+    while(got<size) {
+        ssize_t n=read(fd,line+got,size-got);
+        if(n<0 && errno==EINTR)continue;
+        if(n<=0)break;
+        got+=(size_t)n;
+    }
+    char extra;
+    if(got!=size || read(fd,&extra,1)!=0){free(line);line=NULL;}
+    else line[size]=0;
+done:
+    close(fd);return line;
+}

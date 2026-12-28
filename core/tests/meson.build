@@ -236,3 +236,19 @@ endif
 
 test('platform-abi', executable('test_platform', 'test_platform.c', dependencies: harbor_core_dep))
 test('client-policy', executable('test_client_policy', 'test_client_policy.c', dependencies: harbor_core_dep))
+
+test_ssh_randomart = executable('test_ssh_randomart', 'test_ssh_randomart.c',
+    include_directories: core_priv_inc, dependencies: harbor_core_dep)
+test('ssh-randomart', test_ssh_randomart, suite: 'core')
+
+test_net = executable('test_net', 'test_net.c',
+    include_directories: core_priv_inc, dependencies: harbor_core_dep)
+test('net', test_net, suite: 'core')
+
+test_offline_input = executable('test_offline_input', 'test_offline_input.c',
+    include_directories: core_priv_inc, dependencies: harbor_core_dep)
+test('offline-input', test_offline_input, suite: 'core')
+
+test_session_net = executable('test_session_net', 'test_session_net.c',
+    include_directories: core_priv_inc, dependencies: harbor_core_dep)
+test('session-net', test_session_net, suite: 'core')

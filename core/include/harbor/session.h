@@ -94,7 +94,12 @@ hb_session *hb_session_new_local(const hb_pty_opts *opts, int scrollback_lines);
 hb_session *hb_session_new_local_vt(const hb_pty_opts *opts, hb_vt *reuse,
                                     int scrollback_lines);
 
-int   hb_session_event_fd(hb_session *s);
+#ifdef _WIN32
+typedef intptr_t hb_session_handle; /* native WinSock event-channel handle */
+#else
+typedef int hb_session_handle; /* POSIX descriptor, unchanged ABI */
+#endif
+hb_session_handle hb_session_event_fd(hb_session *s);
 bool  hb_session_next_event(hb_session *s, hb_sess_event *out);
 
 hb_vt *hb_session_vt(hb_session *s);
@@ -137,9 +142,27 @@ typedef struct { hb_input_state state; uint64_t revision; } hb_input_snapshot;
 /* Read-only input context for broadcast/automated paste. Local foreground
  * processes and ECHO, OSC133 and recognizable secret prompts inform the state.
  * Without sufficient shell signals return UNKNOWN, never assume idle. revision
- * changes when observed context or OSC133 phase changes, even between reads.
+ * changes when observed context, OSC133 phase or queued input changes.
  * The caller must keep the session alive for the duration of this call. */
 hb_input_snapshot hb_session_input_state(hb_session *s);
+/* Atomically recheck the confirmed context and enqueue raw recovery input.
+ * Refuses sensitive/connecting/ended or stale snapshots and allocation failure;
+ * false queues nothing. Success invalidates the snapshot, bypasses history and
+ * is enqueue acceptance, not a remote-delivery guarantee. Remote state can change
+ * after acceptance. Caller retains ownership of bytes and session lifetime. */
+bool hb_session_write_guarded(hb_session *s, hb_input_snapshot expected,
+                               const char *bytes, size_t len);
+/* Same approval/once-only contract, encoding the entire typed batch using the
+ * current VT modes under the same locks. No prefix is queued on any failure. */
+bool hb_session_write_events_guarded(hb_session *s, hb_input_snapshot expected,
+                                      const hb_input_event *events, size_t count);
+/* User-initiated paste with optional Return, atomically accepted as one batch.
+ * Same guards as above, but successful input participates in ordinary paste
+ * history heuristics. Call from the UI input owner, like hb_session_paste.
+ * No history is fabricated for rejected input or merely queued execution;
+ * actual OSC 133 output and no-echo/privacy filters retain their usual rules. */
+bool hb_session_paste_guarded(hb_session *s, hb_input_snapshot expected,
+                               const char *utf8, bool run);
 /* Only distinguishes a specific local foreground TUI using raw input from
  * a canonical hidden read. Caller must separately verify the visible editor. */
 bool hb_session_raw_editor(hb_session *s,int64_t pid);

@@ -3,13 +3,30 @@
 
 /* 传输层 vtable（内部）：pty 现在、ssh 下一单元接入。 */
 
+#include "net.h"
 #include "harbor/session.h"
+#include <stdlib.h>
+#include <string.h>
+
+/* Copy bounded protocol text even on CRTs without POSIX strndup. */
+static inline char *hb__strndup(const char *s, size_t limit)
+{
+    if (!s) return NULL;
+    size_t len = strnlen(s, limit);
+    if (len == SIZE_MAX) return NULL;
+    char *copy = malloc(len + 1);
+    if (copy) {
+        memcpy(copy, s, len);
+        copy[len] = 0;
+    }
+    return copy;
+}
 
 typedef struct {
     void *ctx;
     bool (*buffered)(void *ctx);
 
-    int      (*fd)(void *ctx);                                   /* poll 用 fd */
+    hb_socket (*fd)(void *ctx);                                   /* poll 用 fd */
     ssize_t  (*read)(void *ctx, char *buf, size_t len);          /* EAGAIN 表示暂无 */
     ssize_t  (*write)(void *ctx, const char *buf, size_t len);   /* 可短写/EAGAIN */
     int      (*resize)(void *ctx, int rows, int cols);           /* 0 ok */
@@ -54,7 +71,7 @@ void  hb__session_set_udata(hb_session *s, void *p);
 void *hb__session_udata(hb_session *s);
 /* UI 线程戳醒 session 线程（请求入队/取消后）。 */
 void  hb__session_wake(hb_session *s);
-int   hb__session_cmd_fd(hb_session *s);   /* 命令管道读端（供 tr.run poll） */
+hb_socket hb__session_cmd_fd(hb_session *s);   /* 命令管道读端（供 tr.run poll） */
 /* SFTP 请求结果事件（HB_SESS_EV_SFTP）：r 由事件队列接管所有权。 */
 struct hb_sftp_result;
 void  hb__session_emit_sftp(hb_session *s, struct hb_sftp_result *r);

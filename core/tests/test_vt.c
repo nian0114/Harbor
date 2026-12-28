@@ -362,6 +362,40 @@ static void test_wide_and_wrap(void)
     hb_vt_free(v);
 }
 
+/* Native renderers must handle a cursor explicitly addressed into the
+ * continuation cell of a wide glyph, including the last terminal column. */
+static void test_cursor_wide_cell(void)
+{
+    hb_vt *v = mkvt(2, 4, 0);
+    const char *screen = "\033[1;3H\033[8m\xe4\xb8\xad\033[0m\033[1;4H";
+    hb_vt_feed(v, screen, strlen(screen));
+    for (int mode = 1; mode <= 6; ++mode) {
+        char escape[16];
+        snprintf(escape, sizeof escape, "\033[%d q", mode);
+        hb_vt_feed(v, escape, strlen(escape));
+        int row = -1, col = -1, shape = 0;
+        bool visible = false, blink = false;
+        hb_vt_cursor(v, &row, &col, &visible, &blink, &shape);
+        CHECK_EQ_INT(row, 0);
+        CHECK_EQ_INT(col, 3);
+        CHECK(visible);
+        CHECK_EQ_INT(shape, (mode + 1) / 2);
+        CHECK_EQ_INT(blink, mode % 2);
+        hb_cell head, tail;
+        CHECK(hb_vt_get_cell(v, row, col, &tail));
+        CHECK_EQ_INT(tail.width, 0);
+        CHECK(hb_vt_get_cell(v, row, col - 1, &head));
+        CHECK_EQ_INT(head.width, 2);
+        CHECK_EQ_INT(head.chars[0], 0x4e2d);
+        CHECK(head.attrs & HB_ATTR_CONCEAL);
+    }
+    hb_vt_feed(v, "\033[?25l", 6);
+    bool visible = true;
+    hb_vt_cursor(v, NULL, NULL, &visible, NULL, NULL);
+    CHECK(!visible);
+    hb_vt_free(v);
+}
+
 static void check_text(hb_vt *v, int r0, int c0, int r1, int c1,
                        bool block, const char *expected)
 {
@@ -586,6 +620,47 @@ static void test_search(void)
     CHECK_EQ_INT(n, 0);
     CHECK(m == NULL);
     hb_vt_free(v);
+}
+
+static void test_search_unicode(void)
+{
+    hb_vt *v = mkvt(2, 18, 8);
+    const char *text = "x中文 a\xcc\x81Z 中文\r\nnext\r\nlast";
+    hb_vt_feed(v, text, strlen(text));
+    hb_vt_match *m = NULL;
+    size_t n = hb_vt_search(v, "中文", false, &m);
+    CHECK_EQ_INT(n, 2);
+    if (n == 2) {
+        CHECK_EQ_INT(m[0].row, -1);
+        CHECK_EQ_INT(m[0].col, 1);
+        CHECK_EQ_INT(m[0].len, 4);
+        CHECK_EQ_INT(m[1].col, 9);
+        CHECK_EQ_INT(m[1].len, 4);
+    }
+    free(m);
+    n = hb_vt_search(v, "a\xcc\x81Z", false, &m);
+    CHECK_EQ_INT(n, 1);
+    if (n) { CHECK_EQ_INT(m[0].col, 6); CHECK_EQ_INT(m[0].len, 2); }
+    free(m);
+    n = hb_vt_search(v, "aZ", false, &m);
+    CHECK_EQ_INT(n, 0);
+    free(m);
+    n = hb_vt_search(v, "文 a\xcc\x81", true, &m);
+    CHECK_EQ_INT(n, 1);
+    if (n) { CHECK_EQ_INT(m[0].col, 3); CHECK_EQ_INT(m[0].len, 4); }
+    free(m);
+    hb_vt_search_snapshot *snapshot = hb_vt_search_snapshot_new(v, NULL);
+    hb_vt_reset_for_reuse(v);
+    hb_vt_free(v);
+    n = hb_vt_search_snapshot_find(snapshot, "文 a\xcc\x81Z", false, &m);
+    CHECK_EQ_INT(n, 1);
+    if (n) {
+        CHECK_EQ_INT(m[0].row, -1);
+        CHECK_EQ_INT(m[0].col, 3);
+        CHECK_EQ_INT(m[0].len, 5);
+    }
+    free(m);
+    hb_vt_search_snapshot_free(snapshot);
 }
 
 static void test_osc_events(void)
@@ -1254,6 +1329,7 @@ int main(void)
     test_faint_sgr();
     test_faint_controls_and_saved_pen();
     test_wide_and_wrap();
+    test_cursor_wide_cell();
     test_extract_unicode();
     test_non_bmp_text_roundtrip();
     test_utf8_feed_boundaries();
@@ -1261,6 +1337,7 @@ int main(void)
     test_utf8_buffer_preserves_osc_bytes();
     test_scrollback();
     test_search();
+    test_search_unicode();
     test_total_pushed();
     test_osc_events();
     test_input();
