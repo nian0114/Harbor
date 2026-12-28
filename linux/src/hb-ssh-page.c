@@ -1,5 +1,7 @@
 #include "hb-ssh-page.h"
 #include "hb-conn.h"
+#include "hb-dialogs.h"
+#include <harbor/offline_input.h>
 #include "hb-connect-view.h"
 #include "hb-terminal.h"
 #include "hb-find-bar.h"
@@ -57,6 +59,8 @@ struct _HbSshPage {
 
     /* 会话：连接流程（认证/主机密钥/日志/凭据）由 HbConnCtl 全权处理 */
     HbConnCtl  *ctl;
+    guint64     startup_generation; /* one startup request per connection */
+    gboolean    failed;
     gboolean    connecting;     /* 当前处于连接流程（含重连尝试） */
     gboolean    dead;           /* 干净 EXIT 后的终态 */
 
@@ -74,10 +78,10 @@ struct _HbSshPage {
     GtkWidget  *tt_icon;
     GtkWidget  *reconn_btn;
     GtkWidget  *watch_btn;
-    GtkWidget  *share_btn;
+    GtkWidget  *share_btn;       /* owned across header reparenting */
+    GtkWidget  *share_status;
     GtkWidget  *persistent_btn;
     int persistent_result;
-    guint connection_revision;
     GtkWidget  *find_bar;
     GtkWidget  *st_conn;
     GtkWidget  *st_sb;
@@ -85,7 +89,9 @@ struct _HbSshPage {
     GtkWidget  *dead_lbl;
     GtkWidget  *strip;          /* 断线重连条 */
     GtkWidget  *strip_label;
-    GtkWidget  *buf_hint;       /* "输入将在重连后发送" */
+    GtkWidget  *buf_hint, *buf_label, *buf_send;
+    AdwDialog  *buffer_dialog; /* weak; invalidated before attempt changes */
+    gboolean    disposed;
 
     /* FR-13 完成监控（会话级状态，重连后重挂到新 session） */
     gboolean    watch_on;
@@ -98,7 +104,7 @@ struct _HbSshPage {
     guint       backoff_src;
     int         backoff_k;      /* 第 k 次重连（0=未在退避） */
     int         countdown;      /* 距下次重连的秒数 */
-    GString    *inbuf;          /* 断线期本地缓冲（≤4KiB） */
+    hb_offline_input *inbuf;    /* locked memory, per-tab, <=16 KiB */
 
     /* 重连：从死会话偷出的 vt，供下一次 start_connect 复用 */
     hb_vt      *reuse_vt;
@@ -172,6 +178,8 @@ static const char *os_avatar(const char *os)
 
 static void set_status(HbSshPage *p, const char *txt, const char *cls)
 {
+    gtk_widget_set_sensitive(p->share_btn, !p->connecting && !p->dead &&
+        hb_session_alive(hb_ssh_page_session(p)));
     gtk_label_set_label(GTK_LABEL(p->st_conn), txt);
     gtk_widget_remove_css_class(p->st_conn, "hb-term-ok");
     gtk_widget_remove_css_class(p->st_conn, "hb-term-ended");
@@ -198,7 +206,8 @@ static void on_osinfo(HbConnCtl *c, const char *id, const char *pretty,
     if (p->host_id &&
         hb_vault_get(hb_store_vault(p->store), p->host_id, &h) == HB_OK && h) {
         const char *os = hb_obj_get_str(h, "os");
-        if (!os || !*os || !strcmp(os, "auto")) {
+        if (!hb_obj_tombstone(h) && !g_strcmp0(hb_obj_type(h), "host") &&
+            (!os || !*os || !strcmp(os, "auto"))) {
             hb_obj_set_str(h, "os", norm);
             hb_vault_put(hb_store_vault(p->store), h);
         }
@@ -209,6 +218,121 @@ static void on_osinfo(HbConnCtl *c, const char *id, const char *pretty,
     tab_icon(p, os_avatar(norm));
     if (p->tt_icon)
         hb_icon_set_name(HB_ICON(p->tt_icon), os_avatar(norm));
+}
+
+/* Recovery input is never replayed by a connection callback. */
+static gboolean buffer_context_allowed(hb_input_snapshot context)
+{
+    return context.state == HB_INPUT_IDLE || context.state == HB_INPUT_BUSY ||
+           context.state == HB_INPUT_UNKNOWN;
+}
+
+static void buffer_update(HbSshPage *p)
+{
+    size_t size = hb_offline_input_size(p->inbuf);
+    gboolean full = hb_offline_input_full(p->inbuf);
+    hb_session *session = hb_conn_ctl_session(p->ctl);
+    char *text = full
+        ? g_strdup(_("离线输入已满（16 KiB）；新增输入未保存。请发送或丢弃缓存。"))
+        : g_strdup_printf(_("离线输入：%zu 字节；重连后需确认发送"), size);
+    gtk_label_set_text(GTK_LABEL(p->buf_label), text);
+    g_free(text);
+    gtk_widget_set_visible(p->buf_hint, size > 0 || full);
+    gtk_widget_set_sensitive(p->buf_send, size > 0 && !p->connecting &&
+        !p->dead && session && hb_session_alive(session));
+    hb_terminal_set_offline_capture(HB_TERMINAL(p->term), size > 0 || full);
+}
+
+static void buffer_close_dialog(HbSshPage *p)
+{
+    if (p->buffer_dialog) {
+        AdwDialog *dialog = p->buffer_dialog;
+        g_object_remove_weak_pointer(G_OBJECT(dialog),
+                                     (gpointer *)&p->buffer_dialog);
+        p->buffer_dialog = NULL;
+        adw_dialog_force_close(dialog);
+    }
+}
+
+typedef struct {
+    GWeakRef page;
+    hb_session *session; /* compare only until validated against ctl */
+    char *identity;
+    uint64_t revision;
+    hb_input_snapshot context;
+    AdwDialog *dialog; /* borrowed during closed callback */
+} BufferReply;
+
+static gboolean buffer_replay(HbSshPage *p, BufferReply *reply)
+{
+    hb_session *session = hb_conn_ctl_session(p->ctl);
+    if (p->disposed || p->connecting || p->dead || !session || session != reply->session ||
+        !hb_session_alive(session) ||
+        g_strcmp0(reply->identity, hb_conn_ctl_input_identity(p->ctl))) return FALSE;
+    hb_input_snapshot context = hb_session_input_state(session);
+    if (!buffer_context_allowed(context) || context.state != reply->context.state ||
+        context.revision != reply->context.revision) return FALSE;
+    return hb_offline_input_replay(p->inbuf, reply->identity, reply->revision,
+                                    session, reply->context);
+}
+
+static void on_buffer_confirm(gboolean accepted, gpointer data)
+{
+    BufferReply *reply = data;
+    HbSshPage *p = g_weak_ref_get(&reply->page);
+    if (p) {
+        gboolean current = p->buffer_dialog == reply->dialog;
+        if (current) {
+            g_object_remove_weak_pointer(G_OBJECT(reply->dialog),
+                                         (gpointer *)&p->buffer_dialog);
+            p->buffer_dialog = NULL;
+        }
+        if (accepted && current && !p->disposed) {
+            if (!buffer_replay(p, reply))
+                hb_toast(GTK_WIDGET(p), _("会话或输入状态已改变，请重新确认发送"));
+        }
+        if (!p->disposed) buffer_update(p);
+        g_object_unref(p);
+    }
+    g_weak_ref_clear(&reply->page);
+    g_free(reply->identity);
+    g_free(reply);
+}
+
+static void on_buffer_send(GtkButton *button, gpointer data)
+{
+    HbSshPage *p = data;
+    (void)button;
+    hb_session *session = hb_conn_ctl_session(p->ctl);
+    if (p->buffer_dialog || p->connecting || p->dead || !session ||
+        !hb_session_alive(session) || !hb_offline_input_size(p->inbuf)) return;
+    hb_input_snapshot context = hb_session_input_state(session);
+    if (!buffer_context_allowed(context)) {
+        hb_toast(GTK_WIDGET(p), _("当前输入位置不可发送缓存，请稍后重试"));
+        return;
+    }
+    BufferReply *reply = g_new0(BufferReply, 1);
+    g_weak_ref_init(&reply->page, p);
+    reply->session = session;
+    reply->identity = g_strdup(hb_conn_ctl_input_identity(p->ctl));
+    reply->context = context;
+    reply->revision = hb_offline_input_revision(p->inbuf);
+    p->buffer_dialog = hb_dialog_confirm(GTK_WIDGET(p),
+        _("发送断线期间的输入？"),
+        _("这些输入可能包含命令和回车，将仅发送到此标签的新 Shell。请确认当前远端程序和输入位置；不会发送到其他分屏。"),
+        _("发送"), FALSE, on_buffer_confirm, reply);
+    reply->dialog = p->buffer_dialog;
+    g_object_add_weak_pointer(G_OBJECT(p->buffer_dialog),
+                              (gpointer *)&p->buffer_dialog);
+}
+
+static void on_buffer_discard(GtkButton *button, gpointer data)
+{
+    HbSshPage *p = data;
+    (void)button;
+    buffer_close_dialog(p);
+    hb_offline_input_clear(p->inbuf);
+    buffer_update(p);
 }
 
 /* ------------------------- 断线重连 ------------------------- */
@@ -223,7 +347,6 @@ static void stop_backoff(HbSshPage *p)
         p->backoff_src = 0;
     }
     gtk_widget_set_visible(p->strip, FALSE);
-    gtk_widget_set_visible(p->buf_hint, FALSE);
 }
 
 static void strip_set(HbSshPage *p, const char *txt)
@@ -276,31 +399,51 @@ static void on_reconn_cancel(GtkButton *b, gpointer ud)
     HbSshPage *p = ud;
     (void)b;
     stop_backoff(p);
+    hb_vt *retained = hb_conn_ctl_stop(p->ctl);
+    /* A key-use confirmation can precede session creation; show the retained
+     * scrollback without wiring it to any transport or event source. */
+    if (!hb_conn_ctl_session(p->ctl) && retained)
+        hb_terminal_set_external_vt(HB_TERMINAL(p->term), retained);
+    p->connecting = FALSE;
+    p->reconnected_feed = FALSE;
     p->backoff_k = 0;
     p->dead = TRUE;
     if(p->persistent_result){
         gtk_stack_set_visible_child_name(GTK_STACK(p->stack),"term");
         set_status(p,p->persistent_result==4?_("持久会话组件已卸载"):_("远端会话已终止，输出缓存已清理"),"hb-term-ended");
     } else set_status(p, _("● 会话已结束"), "hb-term-ended");
+    tab_dot(p, NULL);
     gtk_widget_set_visible(p->dead_lbl, TRUE);
     gtk_widget_set_visible(p->reconn_btn, TRUE);
-    g_string_set_size(p->inbuf, 0);
+    buffer_close_dialog(p);
+    hb_offline_input_clear(p->inbuf);
+    buffer_update(p);
 }
 
-/* 会话已死（断线/退出）时的用户输入 → 本地缓冲（≤4KiB），
- * 重连成功后 flush。dead-input 信号只在会话死时才发出，所以无条件缓冲。 */
-static void on_dead_input(HbTerminal *t, const char *utf8, gpointer ud)
+/* Disconnected input, or input while a previous queue awaits a decision. */
+static void on_offline_input(HbTerminal *t, const hb_input_event *event, gpointer ud)
 {
     HbSshPage *p = ud;
     (void)t;
-    if (p->inbuf->len + strlen(utf8) > 4096) return;   /* 满则丢 */
-    g_string_append(p->inbuf, utf8);
-    gtk_widget_set_visible(p->buf_hint, TRUE);
+    if (p->disposed || !event) return;
+    hb_offline_input_bind(p->inbuf, hb_conn_ctl_input_identity(p->ctl));
+    if (!hb_offline_input_append_event(p->inbuf, event) &&
+        !hb_offline_input_full(p->inbuf))
+        hb_toast(GTK_WIDGET(p), _("无法缓存离线输入，请重新连接后重试"));
+    buffer_update(p);
 }
 
 /* ------------------------- 会话生命周期 ------------------------- */
 
 /* 偷出旧 vt、喂入重连提示行、起新会话（reuse_vt），重绑终端。 */
+static gboolean reconnect_when_exited(gpointer data)
+{
+    HbSshPage *p = data;
+    p->backoff_src = 0;
+    reconnect_now(p);
+    return G_SOURCE_REMOVE;
+}
+
 static void reconnect_now(HbSshPage *p)
 {
     char mark[128];
@@ -312,6 +455,12 @@ static void reconnect_now(HbSshPage *p)
     }
     if (sess && !hb_session_alive(sess)) {
         p->reuse_vt = hb_session_steal_vt(sess);
+        if (!p->reuse_vt && hb_session_vt(sess)) {
+            /* close() wakes the worker but does not join it. Wait for EXIT
+             * before replacing the owner, or a fast retry loses scrollback. */
+            p->backoff_src = g_timeout_add(25, reconnect_when_exited, p);
+            return;
+        }
         if (p->reuse_vt) {
             g_snprintf(mark, sizeof mark, "\r\n\e[2m%s\e[0m\r\n",
                        _("[重新连接…]"));
@@ -332,6 +481,8 @@ static void on_ctl_exited(HbConnCtl *c, int code, gpointer ud)
     HbSshPage *p = ud;
     (void)c; (void)code;
     p->dead = TRUE;
+    buffer_close_dialog(p);
+    buffer_update(p);
     set_status(p, _("● 会话已结束"), "hb-term-ended");
     tab_dot(p, NULL);
     gtk_widget_set_visible(p->dead_lbl, TRUE);
@@ -363,6 +514,7 @@ static void on_title(HbTerminal *t, const char *title, gpointer ud)
     else
         f = g_strdup_printf("ssh %s@%s", p->huser, p->hname);
     gtk_label_set_label(GTK_LABEL(p->tt_label), f);
+    gtk_widget_set_tooltip_text(p->tt_label, f);
     g_free(p->disp_title);
     p->disp_title = g_strdup(f);
     g_free(f);
@@ -402,27 +554,15 @@ static void on_notify(HbTerminal *t, const char *title, const char *body,
 
 static void watch_refresh_ui(HbSshPage *p)
 {
-    char *t;
-    GtkWidget *bx;
-
-    if (!p->watch_btn)
-        return;
-    bx = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
-    gtk_box_append(GTK_BOX(bx), hb_icon_new("eye", 13));
-    gtk_box_append(GTK_BOX(bx),
-        gtk_label_new(p->watch_on ? _("监控 开") : _("监控 关")));
-    gtk_button_set_child(GTK_BUTTON(p->watch_btn), bx);
-    if (p->watch_on) {
-        gtk_widget_add_css_class(p->watch_btn, "on");
-        t = hb_watch_signal_summary(p->watch_signals);
-    } else {
-        gtk_widget_remove_css_class(p->watch_btn, "on");
-        t = NULL;
-    }
+    const char *label = p->watch_on ? _("监控 开") : _("监控 关");
+    g_autofree char *summary = p->watch_on ? hb_watch_signal_summary(p->watch_signals) : NULL;
+    if (p->watch_on) gtk_widget_add_css_class(p->watch_btn, "watch-on");
+    else gtk_widget_remove_css_class(p->watch_btn, "watch-on");
+    gtk_widget_set_tooltip_text(p->watch_btn, label);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(p->watch_btn),
+        GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
     if (p->st_watch)
-        gtk_label_set_label(GTK_LABEL(p->st_watch),
-                            t ? t : _("监控: 关"));
-    g_free(t);
+        gtk_label_set_label(GTK_LABEL(p->st_watch), summary ? summary : _("监控: 关"));
 }
 
 static void watch_apply_session(HbSshPage *p)
@@ -445,7 +585,12 @@ static void watch_set(gpointer ud, gboolean on, unsigned signals)
 static hb_session *watch_get_sess(gpointer ud)
 {
     HbSshPage *p = ud;
-    return hb_conn_ctl_session(p->ctl);
+    return !p->connecting && !p->dead ? hb_conn_ctl_session(p->ctl) : NULL;
+}
+
+static guint64 watch_get_generation(gpointer ud)
+{
+    return hb_conn_ctl_generation(HB_SSH_PAGE(ud)->ctl);
 }
 
 static void on_find_btn(GtkButton *b, gpointer ud)
@@ -462,7 +607,7 @@ static void on_share_btn(GtkButton *b, gpointer ud)
     hb_session *sess;
     (void)b;
     sess = hb_ssh_page_session(p);
-    if (!sess) return;
+    if (p->connecting || p->dead || !hb_session_alive(sess)) return;
     t = g_strdup_printf("ssh %s@%s", p->huser, p->hname);
     hb_share_dialog_present(GTK_WIDGET(p), sess,
                             p->disp_title ? p->disp_title : t,
@@ -475,9 +620,13 @@ static void on_watch_btn(GtkButton *b, gpointer ud)
     HbSshPage *p = ud;
     HbWatchUiOps ops = {0};
     (void)b;
+    if (!gtk_widget_get_root(GTK_WIDGET(p))) return;
     ops.page = GTK_WIDGET(p);
     ops.store = p->store;
     ops.host_id = p->host_id;
+    ops.host_label = hb_conn_ctl_target_label(p->ctl);
+    if (!ops.host_label || !*ops.host_label)
+        ops.host_label = p->hname && *p->hname ? p->hname : p->haddr;
     ops.is_ssh = TRUE;
     ops.on = p->watch_on;
     ops.signals = p->watch_signals;
@@ -485,6 +634,7 @@ static void on_watch_btn(GtkButton *b, gpointer ud)
     ops.apply_ud = p;
     ops.session = watch_get_sess;
     ops.session_ud = p;
+    ops.session_generation = watch_get_generation;
     hb_watch_ui_open(&ops);
 }
 
@@ -494,18 +644,6 @@ static void on_session_ev(HbTerminal *t, const hb_sess_event *ev, gpointer ud);
 
 /* CONNECTED：切终端 + startup snippet + 重连提示（日志/凭据/
  * last_connected 已由 ctl 处理完） */
-typedef struct {GWeakRef page;hb_session *session;guint revision;char *bytes;} ReconnectInput;
-static void reconnect_input_approved(gboolean accepted,gpointer data)
-{
-    ReconnectInput *request=data;HbSshPage *page=g_weak_ref_get(&request->page);
-    if(accepted&&page&&page->connection_revision==request->revision&&
-       hb_conn_ctl_session(page->ctl)==request->session&&hb_session_alive(request->session))
-        hb_session_write(request->session,request->bytes,strlen(request->bytes));
-    if(page)g_object_unref(page);
-    g_weak_ref_clear(&request->page);
-    volatile char *cursor=request->bytes;size_t length=strlen(request->bytes);for(size_t i=0;i<length;i++)cursor[i]=0;
-    g_free(request->bytes);g_free(request);
-}
 static void on_ctl_connected(HbConnCtl *c, gpointer ud)
 {
     HbSshPage *p = ud;
@@ -513,19 +651,27 @@ static void on_ctl_connected(HbConnCtl *c, gpointer ud)
     hb_obj *h = NULL;
     char *t;
 
+    if (p->disposed || !sess) return;
     p->connecting = FALSE;
     p->backoff_k = 0;
     stop_backoff(p);
     p->dead = FALSE;p->persistent_result=0;
 
-    /* startup_snippet：共享发送流（变量 / run） */
-    if (hb_conn_ctl_allow_startup(c) && p->host_id &&
-        hb_vault_get(hb_store_vault(p->store), p->host_id, &h) == HB_OK && h) {
-        const char *snid = hb_obj_get_str(h, "startup_snippet");
-        if (snid && *snid)
-            hb_snippet_send_to_session(GTK_WIDGET(p), sess,
-                                       p->store, snid);
-        hb_obj_free(h);
+    /* Consume before lookup/presentation: cancelling or losing the record
+     * must not retry on a duplicate connected notification. A reconnect has
+     * a new generation even when the session allocation reuses its address. */
+    guint64 generation = hb_conn_ctl_generation(c);
+    if (p->startup_generation != generation) {
+        p->startup_generation = generation;
+        if (hb_conn_ctl_allow_startup(c) && p->host_id &&
+            hb_vault_get(hb_store_vault(p->store), p->host_id, &h) == HB_OK && h) {
+            if (!hb_obj_tombstone(h) && !g_strcmp0(hb_obj_type(h), "host")) {
+                g_autofree char *snid = hb_snippet_startup_reference(h, hb_store_vault(p->store));
+                if (*snid)
+                    hb_snippet_send_to_session(GTK_WIDGET(p), sess, p->store, snid);
+            }
+            hb_obj_free(h);
+        }
     }
 
     gtk_stack_set_visible_child_name(GTK_STACK(p->stack), "term");
@@ -533,38 +679,33 @@ static void on_ctl_connected(HbConnCtl *c, gpointer ud)
     tab_dot(p, "ok");
     gtk_widget_set_visible(p->reconn_btn, FALSE);
     gtk_widget_set_visible(p->dead_lbl, FALSE);
-    gtk_widget_set_visible(p->buf_hint, FALSE);
+    buffer_update(p);
 
     /* 工具栏标题 */
     t = g_strdup_printf("ssh %s@%s", p->huser, p->hname);
     gtk_label_set_label(GTK_LABEL(p->tt_label), t);
+    gtk_widget_set_tooltip_text(p->tt_label, t);
     g_free(t);
     tab_title(p, p->hname);
     tab_icon(p, os_avatar(p->os_key));
 
-    /* 重连成功 → 注入提示行 + flush 缓冲输入 */
+    /* Reconnect preserves history; buffered commands require explicit approval. */
     if (p->reconnected_feed) {
         hb_vt *v = hb_session_vt(sess);
         if (v) {
-            char l1[128], l2[512];
+            char l1[128];
             g_snprintf(l1, sizeof l1, "\e[2m%s\e[0m\r\n",
                        _("[重新连接成功]"));
-            g_snprintf(l2, sizeof l2, "\e[33m%s\e[0m\r\n",
-                hb_conn_ctl_persistent_enabled(c)?_("已恢复原远端进程与输出，历史通知不会重复触发。"):
-                _("标准 SSH 已重连到新 Shell；滚动历史保留不代表原远端进程已恢复。可在持久会话管理中显式启用远端组件。"));
+            const char *guidance = hb_conn_ctl_persistent_enabled(c)?_("已恢复原远端进程与输出，历史通知不会重复触发。"):
+                _("标准 SSH 已重连到新 Shell；滚动历史保留不代表原远端进程已恢复。可在持久会话管理中显式启用远端组件。");
             hb_vt_lock(v);
             hb_vt_feed(v, l1, strlen(l1));
-            hb_vt_feed(v, l2, strlen(l2));
+            hb_vt_feed(v, "\e[33m", 5);
+            hb_vt_feed(v, guidance, strlen(guidance));
+            hb_vt_feed(v, "\e[0m\r\n", 6);
             hb_vt_unlock(v);
         }
         p->reconnected_feed = FALSE;
-    }
-    if (p->inbuf->len) {
-        ReconnectInput *request=g_new0(ReconnectInput,1);g_weak_ref_init(&request->page,p);
-        request->session=sess;request->revision=p->connection_revision;request->bytes=g_strdup(p->inbuf->str);
-        g_string_set_size(p->inbuf,0);
-        hb_dialog_confirm(GTK_WIDGET(p),_("发送断线期间缓存的输入？"),
-            _("只发送到此标签的新连接。取消将丢弃缓存输入。"),_("发送"),FALSE,reconnect_input_approved,request);
     }
     gtk_widget_grab_focus(p->term);
 }
@@ -625,11 +766,15 @@ static void on_ctl_session(HbConnCtl *c, gpointer sess_p, gpointer ud)
 {
     HbSshPage *p = ud;
     hb_session *sess = sess_p;
-    (void)c;
+    size_t queued = hb_offline_input_size(p->inbuf);
+    hb_offline_input_bind(p->inbuf, hb_conn_ctl_input_identity(c));
+    if (queued && !hb_offline_input_size(p->inbuf))
+        hb_toast(GTK_WIDGET(p), _("连接目标或跳板已改变，已丢弃离线输入"));
     hb_terminal_set_session(HB_TERMINAL(p->term), sess);
+    buffer_update(p);
     if (p->share_btn && p->win && p->tab_id)
         hb_share_owner_wire(GTK_WIDGET(p), sess, p->share_btn,
-                            GTK_WIDGET(p->win), p->tab_id);
+                            p->share_status, p->tab_id);
     hb_session_set_history(sess, p->hist_on);
     watch_apply_session(p);       /* 监控状态随（重）连重挂 */
     set_status(p, _("● 连接中…"), "hb-term-warn");
@@ -643,6 +788,9 @@ static void on_ctl_failed(HbConnCtl *c, int code, const char *title,
     HbSshPage *p = ud;
     (void)c;
     p->connecting = FALSE;
+    p->failed = TRUE;
+    buffer_close_dialog(p);
+    buffer_update(p);
     stop_backoff(p);
     p->backoff_k = 0;
     gtk_stack_set_visible_child_name(GTK_STACK(p->stack), "connect");
@@ -655,6 +803,8 @@ static void on_ctl_disconn(HbConnCtl *c, gpointer ud)
 {
     HbSshPage *p = ud;
     (void)c;
+    buffer_close_dialog(p);
+    buffer_update(p);
     start_backoff(p);
 }
 
@@ -670,13 +820,15 @@ static void free_session(HbSshPage *p)
 
 static void start_connect(HbSshPage *p, gboolean is_reconnect)
 {
-    p->connection_revision++;
-    if(!is_reconnect)g_string_set_size(p->inbuf,0);
+    if (!is_reconnect) hb_offline_input_clear(p->inbuf);
     hb_vt *vt;
+    buffer_close_dialog(p);
     /* 上次尝试的错误卡（含重连路径） */
     hb_connect_view_clear_error(HB_CONNECT_VIEW(p->conn_view));
+    p->failed = FALSE;
     p->connecting = TRUE;
     p->persistent_result=0;
+    buffer_update(p);
     p->was_reconnect = is_reconnect;
     p->reconnected_feed = is_reconnect;
     if (!is_reconnect) {
@@ -689,6 +841,9 @@ static void start_connect(HbSshPage *p, gboolean is_reconnect)
      * 重连 vt 交出所有权（ctl 持有至成功消费或拒用后保留）。 */
     vt = p->reuse_vt;
     p->reuse_vt = NULL;
+    /* start() frees the previous session even when new options or allocation
+     * fail, in which case no replacement session signal will arrive. */
+    hb_terminal_set_session(HB_TERMINAL(p->term), NULL);
     hb_conn_ctl_start(p->ctl, p->host_id, vt, 24, 80);
 }
 
@@ -790,9 +945,13 @@ static GtkWidget *build_term_view(HbSshPage *p)
     gtk_box_append(GTK_BOX(bar), p->tt_icon);
     t = g_strdup_printf("ssh %s@%s", p->huser, p->hname);
     p->tt_label = gtk_label_new(t);
+    gtk_widget_set_tooltip_text(p->tt_label, t);
     g_free(t);
     gtk_widget_add_css_class(p->tt_label, "hb-term-tt");
     gtk_label_set_xalign(GTK_LABEL(p->tt_label), 0);
+    gtk_label_set_ellipsize(GTK_LABEL(p->tt_label), PANGO_ELLIPSIZE_END);
+    gtk_label_set_single_line_mode(GTK_LABEL(p->tt_label), TRUE);
+    gtk_label_set_max_width_chars(GTK_LABEL(p->tt_label), 64);
     gtk_box_append(GTK_BOX(bar), p->tt_label);
     {
         GtkWidget *sp = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
@@ -811,18 +970,22 @@ static GtkWidget *build_term_view(HbSshPage *p)
                          G_CALLBACK(on_find_btn), p);
         gtk_box_append(GTK_BOX(bar), fb);
     }
-    p->watch_btn = gtk_button_new();
-    gtk_widget_add_css_class(p->watch_btn, "tbtn");
-    g_signal_connect(p->watch_btn, "clicked",
-                     G_CALLBACK(on_watch_btn), p);
-    gtk_box_append(GTK_BOX(bar), p->watch_btn);
-    p->share_btn = gtk_button_new_with_label(_("共享"));
-    gtk_widget_add_css_class(p->share_btn, "tbtn");
-    gtk_widget_set_tooltip_text(p->share_btn,
-                                _("共享会话（端到端加密）"));
-    g_signal_connect(p->share_btn, "clicked",
-                     G_CALLBACK(on_share_btn), p);
-    gtk_box_append(GTK_BOX(bar), p->share_btn);
+    p->watch_btn = g_object_ref_sink(gtk_button_new());
+    gtk_button_set_child(GTK_BUTTON(p->watch_btn), hb_icon_new("eye", 13));
+    gtk_widget_add_css_class(p->watch_btn, "hb-watch-action");
+    gtk_widget_set_valign(p->watch_btn, GTK_ALIGN_CENTER);
+    g_signal_connect_object(p->watch_btn, "clicked",
+                             G_CALLBACK(on_watch_btn), p, 0);
+    p->share_btn = g_object_ref_sink(gtk_button_new());
+    gtk_button_set_child(GTK_BUTTON(p->share_btn), hb_icon_new("broadcast", 13));
+    gtk_widget_add_css_class(p->share_btn, "hb-share-action");
+    gtk_widget_set_valign(p->share_btn, GTK_ALIGN_CENTER);
+    gtk_widget_set_tooltip_text(p->share_btn, _("共享 Console"));
+    gtk_accessible_update_property(GTK_ACCESSIBLE(p->share_btn),
+        GTK_ACCESSIBLE_PROPERTY_LABEL, _("共享 Console"), -1);
+    gtk_widget_set_sensitive(p->share_btn, FALSE);
+    g_signal_connect_object(p->share_btn, "clicked",
+                             G_CALLBACK(on_share_btn), p, 0);
     p->reconn_btn = gtk_button_new();
     gtk_widget_add_css_class(p->reconn_btn, "tbtn");
     {
@@ -919,9 +1082,19 @@ static GtkWidget *build_term_view(HbSshPage *p)
     hb_find_bar_bind(HB_FIND_BAR(p->find_bar), HB_TERMINAL(p->term));
 
     /* 缓冲输入提示 */
-    p->buf_hint = gtk_label_new(_("输入将在重连后发送"));
+    p->buf_hint = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     gtk_widget_add_css_class(p->buf_hint, "hb-disc-strip");
-    gtk_label_set_xalign(GTK_LABEL(p->buf_hint), 0);
+    p->buf_label = gtk_label_new(NULL);
+    gtk_label_set_wrap(GTK_LABEL(p->buf_label), TRUE);
+    gtk_label_set_xalign(GTK_LABEL(p->buf_label), 0);
+    gtk_widget_set_hexpand(p->buf_label, TRUE);
+    gtk_box_append(GTK_BOX(p->buf_hint), p->buf_label);
+    p->buf_send = gtk_button_new_with_label(_("发送"));
+    g_signal_connect(p->buf_send, "clicked", G_CALLBACK(on_buffer_send), p);
+    gtk_box_append(GTK_BOX(p->buf_hint), p->buf_send);
+    GtkWidget *discard = gtk_button_new_with_label(_("丢弃"));
+    g_signal_connect(discard, "clicked", G_CALLBACK(on_buffer_discard), p);
+    gtk_box_append(GTK_BOX(p->buf_hint), discard);
     gtk_widget_set_visible(p->buf_hint, FALSE);
     gtk_box_append(GTK_BOX(box), p->buf_hint);
 
@@ -941,6 +1114,11 @@ static GtkWidget *build_term_view(HbSshPage *p)
         GtkWidget *sp = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
         gtk_widget_set_hexpand(sp, TRUE);
         gtk_box_append(GTK_BOX(st), sp);
+        p->share_status = gtk_label_new(_("共享中"));
+        gtk_widget_add_css_class(p->share_status, "hb-share-status");
+        gtk_widget_set_visible(p->share_status, FALSE);
+        gtk_box_append(GTK_BOX(st), p->share_status);
+
         p->st_watch = gtk_label_new(_("监控: 关"));
         gtk_widget_add_css_class(p->st_watch, "hb-term-muted");
         gtk_box_append(GTK_BOX(st), p->st_watch);
@@ -958,6 +1136,9 @@ static GtkWidget *build_term_view(HbSshPage *p)
 static void hb_ssh_page_dispose(GObject *o)
 {
     HbSshPage *p = HB_SSH_PAGE(o);
+    p->disposed = TRUE;
+    buffer_close_dialog(p);
+    hb_offline_input_clear(p->inbuf);
     if (p->backoff_src) {
         g_source_remove(p->backoff_src);
         p->backoff_src = 0;
@@ -985,8 +1166,10 @@ static void hb_ssh_page_finalize(GObject *o)
     g_free(p->os_key);
     g_free(p->disp_title);
     g_clear_object(&p->status_bar);
+    g_clear_object(&p->share_btn);
+    g_clear_object(&p->watch_btn);
     g_free(p->theme_id);
-    if (p->inbuf) g_string_free(p->inbuf, TRUE);
+    hb_offline_input_free(p->inbuf);
     G_OBJECT_CLASS(hb_ssh_page_parent_class)->finalize(o);
 }
 
@@ -1002,7 +1185,7 @@ static void hb_ssh_page_class_init(HbSshPageClass *klass)
 static void hb_ssh_page_init(HbSshPage *p)
 {
     p->sb_lines = 10000;
-    p->inbuf = g_string_new(NULL);
+    p->inbuf = hb_offline_input_new();
 
     gtk_orientable_set_orientation(GTK_ORIENTABLE(p),
                                    GTK_ORIENTATION_VERTICAL);
@@ -1093,7 +1276,7 @@ GtkWidget *hb_ssh_page_new(HbStore *st, const hb_obj *host)
     g_signal_connect(p->term, "title-changed",
                      G_CALLBACK(on_title), p);
     g_signal_connect(p->term, "exited", G_CALLBACK(on_exited), p);
-    g_signal_connect(p->term, "dead-input", G_CALLBACK(on_dead_input), p);
+    g_signal_connect(p->term, "offline-input", G_CALLBACK(on_offline_input), p);
     g_signal_connect(p->term, "notify-event", G_CALLBACK(on_notify), p);
 
     p->changed_handler = g_signal_connect(st, "changed",
@@ -1109,6 +1292,8 @@ void hb_ssh_page_attach_tab(HbSshPage *p, GtkWidget *win, const char *tab_id)
     p->win = HB_WINDOW(win);
     g_free(p->tab_id);
     p->tab_id = g_strdup(tab_id);
+    hb_share_owner_wire(GTK_WIDGET(p), hb_ssh_page_session(p), p->share_btn,
+                        p->share_status, tab_id);
     /* workspace pane 不占整个 tab 的 host 关联（多 pane 多 host） */
     if (!p->compact)
         hb_window_set_tab_host(p->win, tab_id, p->host_id);
@@ -1118,7 +1303,12 @@ void hb_ssh_page_attach_tab(HbSshPage *p, GtkWidget *win, const char *tab_id)
 void hb_ssh_page_feed_input(HbSshPage *p, const char *text)
 {
     hb_session *sess = hb_conn_ctl_session(p->ctl);
-    if (sess && text)
+    if (!text || p->disposed) return;
+    if (hb_terminal_offline_capture(HB_TERMINAL(p->term)) ||
+        !sess || !hb_session_alive(sess)) {
+        hb_input_event event = { .kind=HB_INPUT_EVENT_RAW, .bytes=text, .len=strlen(text) };
+        on_offline_input(HB_TERMINAL(p->term), &event, p);
+    } else
         hb_session_write(sess, text, strlen(text));
 }
 
@@ -1186,6 +1376,16 @@ static GtkWidget *sp_status_widget(HbSessionPage *sp)
     return HB_SSH_PAGE(sp)->status_bar;
 }
 
+static GtkWidget *sp_watch_button(HbSessionPage *sp)
+{
+    return HB_SSH_PAGE(sp)->watch_btn;
+}
+
+static GtkWidget *sp_share_button(HbSessionPage *sp)
+{
+    return HB_SSH_PAGE(sp)->share_btn;
+}
+
 static void sp_open_find(HbSessionPage *sp)
 {
     hb_ssh_page_find_open(HB_SSH_PAGE(sp));
@@ -1232,13 +1432,21 @@ static void sp_attach_tab(HbSessionPage *sp, GtkWidget *win,
     hb_ssh_page_attach_tab(HB_SSH_PAGE(sp), win, tab_id);
 }
 
+static HbSessionState sp_state(HbSessionPage *sp)
+{
+    return hb_ssh_page_state(HB_SSH_PAGE(sp));
+}
+
 static void hb_ssh_page_iface_init(HbSessionPageInterface *iface)
 {
+    iface->state = sp_state;
     iface->terminal       = sp_terminal;
     iface->title          = sp_title;
     iface->icon           = sp_icon;
     iface->set_compact    = sp_set_compact;
     iface->status_widget  = sp_status_widget;
+    iface->share_button   = sp_share_button;
+    iface->watch_button   = sp_watch_button;
     iface->open_find      = sp_open_find;
     iface->open_watch     = sp_open_watch;
     iface->is_dead        = sp_is_dead;
@@ -1335,4 +1543,15 @@ static void on_ctl_persistent(HbConnCtl *controller,int code,gpointer data)
 {
     (void)controller;HbSshPage *page=data;
     if(code==3||code==4)page->persistent_result=code;
+}
+
+HbSessionState hb_ssh_page_state(HbSshPage *p)
+{
+    if (p->disposed) return HB_SESSION_ENDED;
+    if (p->failed) return HB_SESSION_FAILED;
+    if (p->backoff_src || (p->connecting && p->was_reconnect))
+        return HB_SESSION_RECONNECTING;
+    if (p->connecting) return HB_SESSION_CONNECTING;
+    if (p->dead) return HB_SESSION_ENDED;
+    return hb_session_state(hb_ssh_page_session(p));
 }

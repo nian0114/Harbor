@@ -4,6 +4,7 @@
 #include <gtk/gtk.h>
 #include <harbor/session.h>
 #include "hb-store.h"
+#include "hb-session-state.h"
 
 G_BEGIN_DECLS
 
@@ -25,6 +26,8 @@ hb_session *hb_ssh_page_session(HbSshPage *p);
 
 /* 打开 scrollback 查找条（Ctrl+Shift+F / 工具栏放大镜） */
 void hb_ssh_page_find_open(HbSshPage *p);
+
+HbSessionState hb_ssh_page_state(HbSshPage *p);
 
 /* signals: "edit-host"(gchar *host_id) — 目前无人连接（主机 CRUD 单元预留） */
 

@@ -3,6 +3,7 @@
 
 #include <gtk/gtk.h>
 #include "hb-store.h"
+#include "hb-session-state.h"
 
 G_BEGIN_DECLS
 
@@ -21,6 +22,8 @@ void       hb_desktop_page_attach_tab(HbDesktopPage *p, GtkWidget *win,
  * 会话并回 connect 视图（tab 保留）。 */
 gboolean   hb_desktop_page_connected(HbDesktopPage *p);
 void       hb_desktop_page_disconnect(HbDesktopPage *p);
+
+HbSessionState hb_desktop_page_state(HbDesktopPage *p);
 
 G_END_DECLS
 

@@ -9,6 +9,7 @@
 #include "hb-term-theme.h"
 
 #include <string.h>
+#include <math.h>
 #include <glib/gi18n.h>
 
 struct _HbSharePage {
@@ -19,6 +20,7 @@ struct _HbSharePage {
     GtkWidget         *term;         /* HbTerminal ext_vt 模式 */
     GtkWidget         *clamp;        /* letterbox 包装 */
     GtkWidget         *banner;
+    GtkWidget         *title_lbl, *connecting;
     GtkWidget         *perm_lbl;
     GtkWidget         *notice;       /* 只读提示（rate-limit） */
     GtkWidget         *overlay_end;  /* ended overlay */
@@ -26,7 +28,11 @@ struct _HbSharePage {
     guint              notice_src;
     gint64             last_notice;
     gulong             sig_ev, sig_ended, sig_dead;
+    gboolean           has_snapshot;
     gboolean           ended;
+    HbStore           *store; /* borrowed singleton */
+    gulong             settings_handler;
+    char              *theme_class;
 };
 
 G_DEFINE_TYPE(HbSharePage, hb_share_page, GTK_TYPE_BOX)
@@ -42,19 +48,59 @@ static void fit_term(HbSharePage *p)
     hb_terminal_cell_size(HB_TERMINAL(p->term), &cw, &ch);
     if (cw > 0 && ch > 0)
         gtk_widget_set_size_request(p->term,
-            (int)(c * cw + 32), (int)(r * ch + 28));
+            (int)ceil(c * cw + 32), (int)ceil(r * ch + 28));
+}
+
+static void apply_viewer_settings(HbSharePage *p)
+{
+    if (!p->term || !p->store) return;
+    hb_obj *settings = NULL;
+    hb_vault *vault = hb_store_vault(p->store);
+    if (!vault || hb_vault_settings(vault, &settings) != HB_OK || !settings) return;
+    const HbTermTheme *theme = hb_term_theme_get(hb_obj_get_str(settings, "theme"));
+    if (p->theme_class) gtk_widget_remove_css_class(GTK_WIDGET(p), p->theme_class);
+    g_free(p->theme_class);
+    p->theme_class = g_strdup_printf("theme-%s", theme->id);
+    gtk_widget_add_css_class(GTK_WIDGET(p), p->theme_class);
+    hb_terminal_set_theme(HB_TERMINAL(p->term), theme);
+    hb_terminal_set_font(HB_TERMINAL(p->term),
+        hb_obj_get_str(settings, "font_family"),
+        hb_obj_get_int(settings, "font_size", 13),
+        hb_obj_get_double(settings, "line_height", 1.5));
+    hb_terminal_set_cursor_blink(HB_TERMINAL(p->term),
+        hb_obj_get_bool(settings, "cursor_blink", true));
+    /* Viewers never inherit the owner's OSC 52 clipboard permission. */
+    hb_terminal_set_osc52(HB_TERMINAL(p->term), FALSE);
+    hb_obj_free(settings);
+    if (p->ctx) fit_term(p);
+}
+
+static void viewer_settings_changed(HbStore *store, const char *type,
+                                    const char *id, gpointer data)
+{
+    (void)store; (void)id;
+    if (!g_strcmp0(type, "settings")) apply_viewer_settings(data);
 }
 
 static void update_banner(HbSharePage *p)
 {
     int perm = hb_share_peer_ctx_perm(p->ctx);
+    const char *title = hb_share_peer_ctx_title(p->ctx);
+    g_autofree char *watching = g_strdup_printf(_("正在观看 %s"),
+        (title && *title) ? title : _("共享会话"));
+    gboolean ready = p->has_snapshot && !p->ended;
+    gtk_label_set_text(GTK_LABEL(p->title_lbl), p->ended ? _("共享已结束") :
+        (ready ? watching : _("正在连接共享会话…")));
+    gtk_spinner_set_spinning(GTK_SPINNER(p->connecting), !p->has_snapshot && !p->ended);
+    gtk_widget_set_visible(p->connecting, !p->has_snapshot && !p->ended);
+    gtk_widget_set_visible(p->perm_lbl, ready);
     gtk_label_set_label(GTK_LABEL(p->perm_lbl),
         perm == HB_SHARE_COLLAB ? _("可协作") : _("只读"));
     gtk_widget_remove_css_class(p->perm_lbl, "collab");
     if (perm == HB_SHARE_COLLAB)
         gtk_widget_add_css_class(p->perm_lbl, "collab");
     hb_terminal_set_external_writable(HB_TERMINAL(p->term),
-                                      perm == HB_SHARE_COLLAB);
+                                      ready && perm == HB_SHARE_COLLAB);
 }
 
 static gboolean hide_notice(gpointer ud)
@@ -83,6 +129,7 @@ static void show_ended(HbSharePage *p, const char *reason)
     const char *txt;
     if (p->ended) return;
     p->ended = TRUE;
+    update_banner(p);
     if (!reason) reason = "stopped";
     if (!strcmp(reason, "stopped"))      txt = _("所有者已停止共享");
     else if (!strcmp(reason, "kicked"))  txt = _("已被移除");
@@ -98,7 +145,7 @@ static void on_dead_input(HbTerminal *t, const gchar *utf8,
 {
     (void)t; (void)utf8;
     if (!p->ended)
-        show_notice(p, _("只读模式，输入未生效"));
+        show_notice(p, p->has_snapshot ? _("只读模式，输入未生效") : _("正在连接共享会话…"));
 }
 
 static void on_peer_event(HbShareService *s, gpointer ctx,
@@ -106,13 +153,22 @@ static void on_peer_event(HbShareService *s, gpointer ctx,
 {
     hb_share_event *ev = evp;
     (void)s;
-    if (ctx != p->ctx) return;
+    if (!p->ctx || ctx != p->ctx || p->ended) return;
     switch (ev->type) {
     case HB_SH_EV_SNAPSHOT:
+        p->has_snapshot = TRUE;
+        update_banner(p);
+        /* A previous waiting hint must not survive the first real frame. */
+        if (p->notice_src) g_source_remove(p->notice_src);
+        p->notice_src = 0;
+        p->last_notice = 0;
+        gtk_widget_set_visible(p->notice, FALSE);
+        /* fall through */
     case HB_SH_EV_RESIZE:
         fit_term(p);
         hb_terminal_external_poke(HB_TERMINAL(p->term));
         break;
+    case HB_SH_EV_PAKE_OK:
     case HB_SH_EV_PERM:
         update_banner(p);
         break;
@@ -245,9 +301,7 @@ char *hb_share_page_screen(GtkWidget *page)
 GtkWidget *hb_share_page_new(hb_share_peer_ctx *ctx)
 {
     HbSharePage *p = g_object_new(HB_TYPE_SHARE_PAGE, NULL);
-    GtkWidget *title_l, *e2e, *leave, *center, *endbox;
-    const char *title;
-    char *btxt;
+    GtkWidget *e2e, *leave, *center, *endbox;
 
     p->ctx = ctx;
     p->svc = hb_share_service_default();
@@ -261,13 +315,12 @@ GtkWidget *hb_share_page_new(hb_share_peer_ctx *ctx)
     gtk_widget_set_margin_bottom(p->banner, 6);
 
     gtk_box_append(GTK_BOX(p->banner), hb_icon_new("broadcast", 14));
-    title = hb_share_peer_ctx_title(ctx);
-    btxt = g_strdup_printf(_("正在观看 %s"),
-                           (title && *title) ? title : _("共享会话"));
-    title_l = gtk_label_new(btxt);
-    g_free(btxt);
-    gtk_widget_add_css_class(title_l, "hb-share-banner-title");
-    gtk_box_append(GTK_BOX(p->banner), title_l);
+    p->connecting = gtk_spinner_new();
+    gtk_box_append(GTK_BOX(p->banner), p->connecting);
+    p->title_lbl = gtk_label_new("");
+    gtk_widget_add_css_class(p->title_lbl, "hb-share-banner-title");
+    gtk_label_set_ellipsize(GTK_LABEL(p->title_lbl), PANGO_ELLIPSIZE_END);
+    gtk_box_append(GTK_BOX(p->banner), p->title_lbl);
 
     p->perm_lbl = gtk_label_new(_("只读"));
     gtk_widget_add_css_class(p->perm_lbl, "hb-share-pill");
@@ -306,32 +359,10 @@ GtkWidget *hb_share_page_new(hb_share_peer_ctx *ctx)
         gtk_widget_set_vexpand(p->term, FALSE);
         gtk_widget_set_halign(p->term, GTK_ALIGN_CENTER);
         gtk_widget_set_valign(p->term, GTK_ALIGN_CENTER);
-        /* 主题/字体按 settings（与普通终端一致） */
-        {
-            hb_obj *o = NULL;
-            const char *theme_id = "harbor";
-            const char *family = "Monospace";
-            double px = 13, lh = 1.5;
-            HbStore *st = hb_store_default();
-            if (hb_vault_settings(hb_store_vault(st), &o) == HB_OK &&
-                o) {
-                const char *t = hb_obj_get_str(o, "theme");
-                const char *f = hb_obj_get_str(o, "font_family");
-                if (t && *t) theme_id = t;
-                if (f && *f) family = f;
-                px = (double)hb_obj_get_int(o, "font_size", 13);
-                lh = hb_obj_get_double(o, "line_height", 1.5);
-            }
-            {
-                g_autofree char *tc =
-                    g_strdup_printf("theme-%s", theme_id);
-                gtk_widget_add_css_class(GTK_WIDGET(p), tc);
-            }
-            hb_terminal_set_theme(HB_TERMINAL(p->term),
-                                  hb_term_theme_get(theme_id));
-            hb_terminal_set_font(HB_TERMINAL(p->term), family, px,
-                                 lh);
-        }
+        p->store = hb_store_default();
+        apply_viewer_settings(p);
+        p->settings_handler = g_signal_connect(p->store, "changed",
+            G_CALLBACK(viewer_settings_changed), p);
         hb_terminal_set_external_vt(HB_TERMINAL(p->term),
                                     hb_share_peer_ctx_vt(ctx));
         gtk_box_append(GTK_BOX(p->clamp), p->term);
@@ -379,16 +410,26 @@ GtkWidget *hb_share_page_new(hb_share_peer_ctx *ctx)
 static void hb_share_page_dispose(GObject *o)
 {
     HbSharePage *p = HB_SHARE_PAGE(o);
+    if (p->settings_handler && p->store)
+        g_signal_handler_disconnect(p->store, p->settings_handler);
+    p->settings_handler = 0;
+    p->store = NULL;
+    g_clear_pointer(&p->theme_class, g_free);
     if (p->svc) {
-        g_signal_handler_disconnect(p->svc, p->sig_ev);
-        g_signal_handler_disconnect(p->svc, p->sig_ended);
+        if (p->sig_ev) g_signal_handler_disconnect(p->svc, p->sig_ev);
+        if (p->sig_ended) g_signal_handler_disconnect(p->svc, p->sig_ended);
     }
-    if (p->notice_src)
-        g_source_remove(p->notice_src);
+    p->sig_ev = p->sig_ended = 0;
+    if (p->notice_src) g_source_remove(p->notice_src);
+    p->notice_src = 0;
     /* stack 的 crossfade 会让本页在 dispose 后才真正销毁子树：
      * 先摘掉外部 vt，防止滞留的 blink 定时器访问已释放的 vt。 */
-    if (p->term)
+    if (p->term) {
+        if (p->sig_dead) g_signal_handler_disconnect(p->term, p->sig_dead);
         hb_terminal_set_external_vt(HB_TERMINAL(p->term), NULL);
+    }
+    p->sig_dead = 0;
+    p->term = NULL;
     if (p->ctx)
         hb_share_service_release_peer(p->svc, p->ctx);
     p->ctx = NULL;
@@ -404,4 +445,10 @@ static void hb_share_page_init(HbSharePage *p)
 {
     gtk_orientable_set_orientation(GTK_ORIENTABLE(p),
                                    GTK_ORIENTATION_VERTICAL);
+}
+
+HbSessionState hb_share_page_state(HbSharePage *p)
+{
+    if (p->ended || !p->ctx) return HB_SESSION_ENDED;
+    return p->has_snapshot ? HB_SESSION_READY : HB_SESSION_CONNECTING;
 }

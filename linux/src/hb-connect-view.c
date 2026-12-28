@@ -16,8 +16,8 @@ struct _HbConnectView {
     GtkWidget *nm;
     GtkWidget *sub;
 
-    GtkWidget *node[3];
-    GtkWidget *bar[2];
+    GtkWidget *node[5];
+    GtkWidget *bar[4];
     GtkWidget *log_box;
     GtkWidget *log_scroll;
     GtkWidget *hide_btn;
@@ -27,6 +27,7 @@ struct _HbConnectView {
     GtkWidget *err_card;
     GtkWidget *foot;
     gboolean   show_edit;
+    gboolean   failed;
 };
 
 G_DEFINE_TYPE(HbConnectView, hb_connect_view, GTK_TYPE_BOX)
@@ -39,9 +40,9 @@ static guint sigs[N_SIGS];
 /* stage 0-1 → node0, 2 → node1, 3-4 → node2 */
 static int node_of(int stage)
 {
-    if (stage <= 1) return 0;
-    if (stage == 2) return 1;
-    return 2;
+    if (stage < 0) return 0;       /* username / start of connection flow */
+    if (stage <= 1) return 1;      /* resolver + TCP */
+    return CLAMP(stage, 0, 4);     /* SSH, auth, shell */
 }
 
 static void set_node(GtkWidget *n, const char *state)
@@ -50,21 +51,24 @@ static void set_node(GtkWidget *n, const char *state)
     gtk_widget_remove_css_class(n, "active");
     gtk_widget_remove_css_class(n, "spin");
     gtk_widget_remove_css_class(n, "done");
+    gtk_widget_remove_css_class(n, "failed");
     if (state) gtk_widget_add_css_class(n, state);
 }
 
 static void update_nodes(HbConnectView *v)
 {
     int cur = node_of(v->cur_stage), i;
-    for (i = 0; i < 3; i++) {
-        if (i < cur)       set_node(v->node[i], "done");
+    for (i = 0; i < 5; i++) {
+        if (v->failed)     set_node(v->node[i], "failed");
+        else if (i < cur)  set_node(v->node[i], "done");
         else if (i == cur) set_node(v->node[i], "active spin");
         else               set_node(v->node[i], "pending");
     }
-    for (i = 0; i < 2; i++) {
+    for (i = 0; i < 4; i++) {
         gtk_widget_remove_css_class(v->bar[i], "pending");
         gtk_widget_remove_css_class(v->bar[i], "done");
-        gtk_widget_add_css_class(v->bar[i],
+        gtk_widget_remove_css_class(v->bar[i], "failed");
+        gtk_widget_add_css_class(v->bar[i], v->failed ? "failed" :
                                i < cur ? "done" : "pending");
     }
 }
@@ -110,6 +114,8 @@ void hb_connect_view_error(HbConnectView *v, const char *msg,
         gtk_widget_unparent(v->err_card);
         v->err_card = NULL;
     }
+    v->failed = TRUE;
+    update_nodes(v);
     card = gtk_box_new(GTK_ORIENTATION_VERTICAL, 10);
     gtk_widget_add_css_class(card, "connect-errcard");
     gtk_widget_set_halign(card, GTK_ALIGN_CENTER);
@@ -185,6 +191,7 @@ void hb_connect_view_reset(HbConnectView *v)
     GtkWidget *ch;
     hb_connect_view_clear_error(v);
     v->cur_stage = -1;
+    v->failed = FALSE;
     update_nodes(v);
     while ((ch = gtk_widget_get_first_child(v->log_box)))
         gtk_widget_unparent(ch);
@@ -198,6 +205,7 @@ void hb_connect_view_stage(HbConnectView *v, int idx,
     add_log_line(v, text ? text : "", mark == 'e');
     if (idx > v->cur_stage) {
         v->cur_stage = idx;
+        v->failed = FALSE;
         update_nodes(v);
     }
 }
@@ -216,7 +224,9 @@ void hb_connect_view_set_head(HbConnectView *v, const char *avatar_key,
         hb_os_avatar_set_key(v->av, avatar_key);
     }
     gtk_label_set_label(GTK_LABEL(v->nm), name ? name : "");
+    gtk_widget_set_tooltip_text(v->nm, name);
     gtk_label_set_label(GTK_LABEL(v->sub), sub ? sub : "");
+    gtk_widget_set_tooltip_text(v->sub, sub);
 }
 
 /* ------------------------- 构建 ------------------------- */
@@ -238,7 +248,8 @@ static void hb_connect_view_init(HbConnectView *v)
 {
     GtkWidget *head, *txtcol, *track, *foot;
     int i;
-    static const char *node_icons[] = { "link", "shield", "terminal" };
+    static const char *node_icons[] = { "user", "plug", "fingerprint", "key", "terminal" };
+    static const char *node_labels[] = { "Username", "TCP", "Host key", "Authentication", "Shell" };
 
     gtk_orientable_set_orientation(GTK_ORIENTABLE(v),
                                    GTK_ORIENTATION_VERTICAL);
@@ -255,17 +266,19 @@ static void hb_connect_view_init(HbConnectView *v)
     v->nm = gtk_label_new("");
     gtk_widget_add_css_class(v->nm, "connect-name");
     gtk_label_set_xalign(GTK_LABEL(v->nm), 0);
+    gtk_label_set_ellipsize(GTK_LABEL(v->nm), PANGO_ELLIPSIZE_END);
+    gtk_label_set_single_line_mode(GTK_LABEL(v->nm), TRUE);
+    gtk_label_set_max_width_chars(GTK_LABEL(v->nm), 64);
     gtk_box_append(GTK_BOX(txtcol), v->nm);
     v->sub = gtk_label_new("");
     gtk_widget_add_css_class(v->sub, "connect-sub");
     gtk_label_set_xalign(GTK_LABEL(v->sub), 0);
+    gtk_label_set_ellipsize(GTK_LABEL(v->sub), PANGO_ELLIPSIZE_END);
+    gtk_label_set_single_line_mode(GTK_LABEL(v->sub), TRUE);
+    gtk_label_set_max_width_chars(GTK_LABEL(v->sub), 64);
     gtk_box_append(GTK_BOX(txtcol), v->sub);
+    gtk_widget_set_hexpand(txtcol, TRUE);
     gtk_box_append(GTK_BOX(head), txtcol);
-    {
-        GtkWidget *sp = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
-        gtk_widget_set_hexpand(sp, TRUE);
-        gtk_box_append(GTK_BOX(head), sp);
-    }
     v->hide_btn = gtk_button_new_with_label(_("隐藏日志"));
     gtk_widget_add_css_class(v->hide_btn, "hb-btn");
     gtk_widget_add_css_class(v->hide_btn, "sm");
@@ -279,15 +292,16 @@ static void hb_connect_view_init(HbConnectView *v)
     track = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
     gtk_widget_add_css_class(track, "progress-track");
     gtk_widget_set_halign(track, GTK_ALIGN_CENTER);
-    for (i = 0; i < 3; i++) {
+    for (i = 0; i < 5; i++) {
         v->node[i] = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
         gtk_widget_add_css_class(v->node[i], "node");
         gtk_widget_add_css_class(v->node[i], "pending");
+        gtk_widget_set_tooltip_text(v->node[i], _(node_labels[i]));
         gtk_box_append(GTK_BOX(v->node[i]),
                        hb_icon_new(node_icons[i], 12));
-        gtk_widget_set_size_request(v->node[i], 22, 22);
+        gtk_widget_set_size_request(v->node[i], 28, 28);
         gtk_box_append(GTK_BOX(track), v->node[i]);
-        if (i < 2) {
+        if (i < 4) {
             v->bar[i] = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
             gtk_widget_add_css_class(v->bar[i], "bar");
             gtk_widget_add_css_class(v->bar[i], "pending");

@@ -7,6 +7,7 @@
  * 冲突行内红字并阻止保存；非回环绑定/低端口只给提示不阻止。
  * ================================================================== */
 
+#include "hb-switch.h"
 #include "hb-forward-form.h"
 #include "hb-forward-mgr.h"
 #include "hb-dialogs.h"
@@ -642,7 +643,7 @@ void hb_forward_form_open(GtkWidget *parent, HbStore *st, hb_obj *obj)
         }
         gtk_box_append(GTK_BOX(row), vb);
     }
-    f->auto_sw = gtk_switch_new();
+    f->auto_sw = hb_switch_new();
     gtk_widget_set_valign(f->auto_sw, GTK_ALIGN_CENTER);
     gtk_widget_set_hexpand(f->auto_sw, TRUE);
     gtk_widget_set_halign(f->auto_sw, GTK_ALIGN_END);

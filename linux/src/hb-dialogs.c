@@ -15,15 +15,21 @@ static GtkWidget *modal_new(const char *title, int width,
     GtkWidget *wrap, *hb, *title_l, *close_b, *body, *foot, *sw;
 
     dlg = adw_dialog_new();
+    adw_dialog_set_title(dlg, title);
     gtk_widget_add_css_class(GTK_WIDGET(dlg), "hb-modal");
     adw_dialog_set_content_width(dlg, width);
     adw_dialog_set_follows_content_size(dlg, TRUE);
+    adw_dialog_set_presentation_mode(dlg, ADW_DIALOG_AUTO);
 
     hb = gtk_header_bar_new();
     gtk_widget_add_css_class(hb, "hb-modal-header");
     gtk_header_bar_set_show_title_buttons(GTK_HEADER_BAR(hb), FALSE);
     gtk_header_bar_set_decoration_layout(GTK_HEADER_BAR(hb), "");
     title_l = gtk_label_new(title);
+    gtk_label_set_ellipsize(GTK_LABEL(title_l), PANGO_ELLIPSIZE_END);
+    gtk_label_set_single_line_mode(GTK_LABEL(title_l), TRUE);
+    gtk_label_set_max_width_chars(GTK_LABEL(title_l), 48);
+    gtk_widget_set_tooltip_text(title_l, title);
     gtk_widget_add_css_class(title_l, "hb-modal-title");
     gtk_header_bar_set_title_widget(GTK_HEADER_BAR(hb), title_l);
     close_b = gtk_button_new();
@@ -31,8 +37,8 @@ static GtkWidget *modal_new(const char *title, int width,
     gtk_widget_add_css_class(close_b, "flat");
     gtk_button_set_child(GTK_BUTTON(close_b), hb_icon_new("x", 12));
     gtk_header_bar_pack_end(GTK_HEADER_BAR(hb), close_b);
-    g_signal_connect_swapped(close_b, "clicked",
-                             G_CALLBACK(adw_dialog_close), dlg);
+    g_signal_connect_object(close_b, "clicked",
+                            G_CALLBACK(adw_dialog_close), dlg, G_CONNECT_SWAPPED);
 
     body = gtk_box_new(GTK_ORIENTATION_VERTICAL, 14);
     gtk_widget_set_margin_start(body, 20);
@@ -134,21 +140,21 @@ static GtkWidget *footer_new(const char *cancel_txt, const char *ok_txt,
 /* ============================ TOFU ============================ */
 
 typedef struct {
-    hb_dialog_bool_cb cb;
+    hb_dialog_trust_cb cb;
     gpointer          ud;
     AdwDialog        *dlg;
-    gboolean          accepted;
+    int               trust_mode;
 } TofuData;
 
+static void tofu_action(GtkButton *b, TofuData *d)
+{ d->trust_mode = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(b), "trust-mode")); adw_dialog_close(d->dlg); }
 static void tofu_cancel(GtkButton *b, TofuData *d)
-{ (void)b; d->accepted = FALSE; adw_dialog_close(d->dlg); }
-static void tofu_ok(GtkButton *b, TofuData *d)
-{ (void)b; d->accepted = TRUE;  adw_dialog_close(d->dlg); }
+{ (void)b; d->trust_mode = 0; adw_dialog_close(d->dlg); }
 
 static void tofu_closed(AdwDialog *dlg, TofuData *d)
 {
     (void)dlg;
-    if (d->cb) d->cb(d->accepted, d->ud);
+    if (d->cb) d->cb(d->trust_mode, d->ud);
     g_free(d);
 }
 
@@ -157,7 +163,7 @@ AdwDialog *hb_dialog_tofu(GtkWindow *parent, const char *host_port,
                           const char *randomart,
                           hb_dialog_bool_cb cb, gpointer ud)
 {
-    GtkWidget *dlg, *body, *foot, *row, *art, *f, *ok, *cancel;
+    GtkWidget *dlg, *body, *foot, *row, *art, *f, *once, *add, *cancel;
     TofuData *d = g_new0(TofuData, 1);
     d->cb = cb;
     d->ud = ud;
@@ -194,10 +200,24 @@ AdwDialog *hb_dialog_tofu(GtkWindow *parent, const char *host_port,
         _("信任后写入已知主机并经 E2EE 同步。之后指纹若变更将红色告警并阻断连接。"),
         "plain"));
 
-    f = footer_new(_("取消"), _("信任并继续"), "primary", &ok);
-    cancel = gtk_widget_get_first_child(f);
+    f = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_widget_add_css_class(f, "hb-modal-footer");
+    gtk_widget_set_halign(f, GTK_ALIGN_END);
+    cancel = gtk_button_new_with_label(_("取消"));
+    once = gtk_button_new_with_label(_("本次信任并继续"));
+    add = gtk_button_new_with_label(_("添加到已知主机并继续"));
+    gtk_widget_add_css_class(cancel, "hb-btn");
+    gtk_widget_add_css_class(once, "hb-btn");
+    gtk_widget_add_css_class(add, "hb-btn");
+    gtk_widget_add_css_class(add, "primary");
+    g_object_set_data(G_OBJECT(once), "trust-mode", GINT_TO_POINTER(1));
+    g_object_set_data(G_OBJECT(add), "trust-mode", GINT_TO_POINTER(2));
     g_signal_connect(cancel, "clicked", G_CALLBACK(tofu_cancel), d);
-    g_signal_connect(ok, "clicked", G_CALLBACK(tofu_ok), d);
+    g_signal_connect(once, "clicked", G_CALLBACK(tofu_action), d);
+    g_signal_connect(add, "clicked", G_CALLBACK(tofu_action), d);
+    gtk_box_append(GTK_BOX(f), cancel);
+    gtk_box_append(GTK_BOX(f), once);
+    gtk_box_append(GTK_BOX(f), add);
     gtk_widget_set_margin_start(f, 20);
     gtk_widget_set_margin_end(f, 20);
     gtk_widget_set_margin_top(f, 4);
@@ -364,6 +384,7 @@ static void pw_closed(AdwDialog *dlg, PwData *d)
 AdwDialog *hb_dialog_password(GtkWindow *parent, const char *prompt,
                               gboolean is_passphrase,
                               gboolean show_remember,
+                              gboolean allow_remember,
                               hb_dialog_secret_cb cb, gpointer ud)
 {
     GtkWidget *dlg, *body, *foot, *f, *ok, *cancel;
@@ -388,6 +409,9 @@ AdwDialog *hb_dialog_password(GtkWindow *parent, const char *prompt,
 
     if (show_remember) {
         d->remember = gtk_check_button_new_with_label(_("记住（加密保存）"));
+        gtk_widget_set_sensitive(d->remember, allow_remember);
+        if (!allow_remember)
+            gtk_widget_set_tooltip_text(d->remember, _("此主机设置为每次连接时输入，不会保存本次凭据。"));
         gtk_widget_add_css_class(d->remember, "check-row");
         gtk_widget_set_halign(d->remember, GTK_ALIGN_START);
         gtk_box_append(GTK_BOX(body), d->remember);
@@ -453,19 +477,49 @@ AdwDialog *hb_modal_new(const char *title,
 typedef struct {
     hb_dialog_bool_cb cb;
     gpointer          ud;
-    AdwDialog        *dlg;
     gboolean          accepted;
+    gboolean          responded;
+    gboolean          closed;
 } CfmData;
 
-static void cfm_cancel(GtkButton *b, CfmData *d)
-{ (void)b; d->accepted = FALSE; adw_dialog_close(d->dlg); }
-static void cfm_ok(GtkButton *b, CfmData *d)
-{ (void)b; d->accepted = TRUE;  adw_dialog_close(d->dlg); }
+static void cfm_complete(CfmData *d, gboolean accepted)
+{
+    if (d->closed) return;
+    d->closed = TRUE;
+    hb_dialog_bool_cb cb = d->cb;
+    gpointer ud = d->ud;
+    d->cb = NULL;
+    d->ud = NULL;
+    /* The callback may destroy the dialog/window, freeing d. */
+    if (cb) cb(accepted, ud);
+}
+
+static void cfm_free(gpointer data)
+{
+    CfmData *d = data;
+    /* Window teardown may dispose a dialog without emitting closed. */
+    cfm_complete(d, FALSE);
+    g_free(d);
+}
+
+static void cfm_respond(AdwDialog *dlg, gboolean accepted)
+{
+    CfmData *d = g_object_get_data(G_OBJECT(dlg), "confirm-context");
+    if (!d || d->closed || d->responded ||
+        !gtk_widget_get_mapped(GTK_WIDGET(dlg))) return;
+    d->responded = TRUE;
+    d->accepted = accepted;
+    adw_dialog_close(dlg);
+}
+
+static void cfm_cancel(GtkButton *b, AdwDialog *dlg)
+{ (void)b; cfm_respond(dlg, FALSE); }
+static void cfm_ok(GtkButton *b, AdwDialog *dlg)
+{ (void)b; cfm_respond(dlg, TRUE); }
 static void cfm_closed(AdwDialog *dlg, CfmData *d)
 {
     (void)dlg;
-    if (d->cb) d->cb(d->accepted, d->ud);
-    g_free(d);
+    cfm_complete(d, d->accepted);
 }
 
 /* 对话框的承载 widget：parent 尚未挂进窗口层级时（如新 tab 建页即刻
@@ -497,7 +551,7 @@ AdwDialog *hb_dialog_confirm(GtkWidget *parent, const char *title,
     d->ud = ud;
 
     dlg = modal_new(title, 420, &body, &foot);
-    d->dlg = ADW_DIALOG(dlg);
+    g_object_set_data_full(G_OBJECT(dlg), "confirm-context", d, cfm_free);
 
     msg = gtk_label_new(NULL);
     gtk_label_set_markup(GTK_LABEL(msg), markup ? markup : "");
@@ -508,8 +562,8 @@ AdwDialog *hb_dialog_confirm(GtkWidget *parent, const char *title,
 
     f = footer_new(_("取消"), ok_label, danger ? "danger" : "primary", &ok);
     cancel = gtk_widget_get_first_child(f);
-    g_signal_connect(cancel, "clicked", G_CALLBACK(cfm_cancel), d);
-    g_signal_connect(ok, "clicked", G_CALLBACK(cfm_ok), d);
+    g_signal_connect_object(cancel, "clicked", G_CALLBACK(cfm_cancel), dlg, 0);
+    g_signal_connect_object(ok, "clicked", G_CALLBACK(cfm_ok), dlg, 0);
     gtk_widget_set_margin_start(f, 20);
     gtk_widget_set_margin_end(f, 20);
     gtk_widget_set_margin_top(f, 4);
@@ -543,8 +597,8 @@ void hb_dialog_text(GtkWidget *parent, const char *title, const char *text)
     gtk_widget_add_css_class(ok, "hb-btn");
     gtk_widget_add_css_class(ok, "primary");
     gtk_box_append(GTK_BOX(f), ok);
-    g_signal_connect_swapped(ok, "clicked",
-                             G_CALLBACK(adw_dialog_close), dlg);
+    g_signal_connect_object(ok, "clicked",
+                            G_CALLBACK(adw_dialog_close), dlg, G_CONNECT_SWAPPED);
     gtk_widget_set_margin_start(f, 20);
     gtk_widget_set_margin_end(f, 20);
     gtk_widget_set_margin_top(f, 4);

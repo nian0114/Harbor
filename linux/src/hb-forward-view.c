@@ -6,6 +6,7 @@
  * 实时状态经 HbForwardMgr "changed" 单行刷新（STATS ≤1/s，不重建表）。
  * ================================================================== */
 
+#include "hb-switch.h"
 #include "hb-forward-view.h"
 #include "hb-forward-form.h"
 #include "hb-forward-mgr.h"
@@ -591,7 +592,7 @@ static GtkWidget *build_row(HbForwardView *v, hb_obj *o)
     add_dclick(r->pill, r);
 
     /* 动作：switch / edit / delete */
-    r->sw = gtk_switch_new();
+    r->sw = hb_switch_new();
     gtk_widget_add_css_class(r->sw, "green");
     gtk_widget_set_valign(r->sw, GTK_ALIGN_CENTER);
     gtk_widget_set_margin_start(r->sw, 14);

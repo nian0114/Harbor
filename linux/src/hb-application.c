@@ -69,7 +69,7 @@ static gboolean shot_window(GtkWidget *win, const char *path)
     GskRenderNode *node;
     GdkTexture *tex;
     graphene_rect_t bounds;
-    int w = gtk_widget_get_width(win), h = gtk_widget_get_height(win);
+    int w = gdk_surface_get_width(surf), h = gdk_surface_get_height(surf);
     gboolean ok;
 
     graphene_rect_init(&bounds, 0, 0, (float)w, (float)h);
@@ -289,7 +289,7 @@ static void on_dev_share_join(GSimpleAction *a, GVariant *p, gpointer ud)
         dev_share_member_list(GTK_APPLICATION(ud), f[1]);
     } else if (f[0] && f[1] && f[2] && !strcmp(f[0], "guest")) {
         hb_share_service_join_guest(hb_share_service_default(),
-                                    f[1], f[2], dev_join_cb, ud);
+                                    f[1], f[2], NULL, dev_join_cb, ud);
     }
     g_strfreev(f);
 }
@@ -434,7 +434,7 @@ static void member_list_cb(HbShareService *s, GList *items,
             if (!strcmp(i->share_id, jc->sid)) {
                 hb_share_service_join_member(
                     hb_share_service_default(), i->share_id,
-                    i->meta_b64, dev_join_cb, jc->app);
+                    i->meta_b64, NULL, dev_join_cb, jc->app);
                 g_free(jc->sid); g_free(jc);
                 return;
             }
@@ -522,6 +522,15 @@ static void on_dev_sync_auth(GSimpleAction *a, GVariant *param, gpointer ud)
     {
         guint _n = g_strv_length(f);
 #define DEV_F(i) ((i) < _n ? f[i] : NULL)
+    if ((!strcmp(op, "login") || !strcmp(op, "register") || !strcmp(op, "recover")) && DEV_F(1)) {
+        GError *error = NULL;
+        if (!hb_sync_service_configure_server(s, f[1], &error)) {
+            g_printerr("sync-auth configuration: %s\n", error->message);
+            g_clear_error(&error);
+            g_strfreev(f);
+            return;
+        }
+    }
     if (!strcmp(op, "login") && DEV_F(3))
         hb_sync_service_login(s, f[1], f[2], f[3], DEV_F(4),
                               dev_auth_cb, NULL);
@@ -980,9 +989,16 @@ static gboolean bg_check(gpointer ud)
     return G_SOURCE_CONTINUE;
 }
 
-/* 暗色 token provider：有效主题为暗时加载 theme-dark.css 覆盖同名
- * @define-color，style.css 里的全部颜色即随之翻转。 */
+/* Active skin provider. Each skin file contains the prototype semantic
+ * token values and is swapped atomically when skin or effective mode changes. */
 static GtkCssProvider *dark_css;
+static char *selected_app_theme;
+static char *active_app_theme;
+
+static const char *const app_theme_ids[] = {
+    "harbor-light", "nordic-mist", "warm-sand",
+    "midnight-slate", "graphite-pro", "forest-night"
+};
 
 static void update_dark_provider(void)
 {
@@ -990,18 +1006,36 @@ static void update_dark_provider(void)
         adw_style_manager_get_default());
     GdkDisplay *d = gdk_display_get_default();
 
-    if (dark && !dark_css) {
-        dark_css = gtk_css_provider_new();
-        gtk_css_provider_load_from_resource(
-            dark_css, "/dev/harbor/Harbor/theme-dark.css");
-        gtk_style_context_add_provider_for_display(
-            d, GTK_STYLE_PROVIDER(dark_css),
-            GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
-    } else if (!dark && dark_css) {
-        gtk_style_context_remove_provider_for_display(
-            d, GTK_STYLE_PROVIDER(dark_css));
+    int index = 0;
+    for (int i = 0; i < 6; i++)
+        if (!g_strcmp0(selected_app_theme, app_theme_ids[i])) index = i;
+    const char *id = app_theme_ids[index % 3 + (dark ? 3 : 0)];
+    if (!g_strcmp0(active_app_theme, id)) return;
+    if (dark_css) {
+        gtk_style_context_remove_provider_for_display(d, GTK_STYLE_PROVIDER(dark_css));
         g_clear_object(&dark_css);
     }
+    dark_css = gtk_css_provider_new();
+    char *resource = g_strdup_printf("/dev/harbor/Harbor/theme-%s.css", id);
+    gtk_css_provider_load_from_resource(dark_css, resource);
+    g_free(resource);
+    gtk_style_context_add_provider_for_display(d, GTK_STYLE_PROVIDER(dark_css),
+                                               GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 1);
+    g_free(active_app_theme);
+    active_app_theme = g_strdup(id);
+}
+
+static GtkCssProvider *motion_css;
+
+static void on_gtk_animations_changed(GObject *settings, GParamSpec *ps, gpointer ud)
+{
+    (void)ps; (void)ud;
+    GtkSettings *gtk = GTK_SETTINGS(settings);
+    gboolean enabled = TRUE;
+    g_object_get(gtk, "gtk-enable-animations", &enabled, NULL);
+    if (!motion_css) return;
+    gtk_css_provider_load_from_string(motion_css, enabled ? "" :
+        "* { transition-duration: 0s; animation-duration: 0s; }");
 }
 
 static void on_dark_changed(GObject *o, GParamSpec *ps, gpointer ud)
@@ -1024,11 +1058,14 @@ void hb_application_apply_theme(void)
     const char *t = "light";
     AdwStyleManager *m = adw_style_manager_get_default();
 
-    if (hb_vault_settings(hb_store_vault(hb_store_default()), &o) == HB_OK
+    if (hb_store_vault(hb_store_default()) &&
+        hb_vault_settings(hb_store_vault(hb_store_default()), &o) == HB_OK
         && o) {
         const char *x = hb_obj_get_str(o, "ui_theme");
         if (x && *x)
             t = x;
+        g_free(selected_app_theme);
+        selected_app_theme = g_strdup(hb_obj_get_str(o, "app_theme"));
     }
     if (!strcmp(t, "dark"))
         adw_style_manager_set_color_scheme(m, ADW_COLOR_SCHEME_FORCE_DARK);
@@ -1045,7 +1082,7 @@ void hb_application_apply_theme(void)
  * cmd: section|name  drawer|hid  hostform[|hid]  palette  notif
  *      toast|text  sftp|hid  key|accel  scheme|light|dark|system
  *      listmode|0|1  bkexport  bkimport  drawerclose  closetop
- *      lang|system|zh_CN|en  lang   （空 id = 点重启） */
+ *      app-theme|id  lang|system|zh_CN|en  lang   （空 id = 点重启） */
 static void on_dev_ui(GSimpleAction *a, GVariant *param, gpointer ud)
 {
     GtkWindow *win;
@@ -1101,6 +1138,26 @@ static void on_dev_ui(GSimpleAction *a, GVariant *param, gpointer ud)
             adw_style_manager_set_color_scheme(m, ADW_COLOR_SCHEME_DEFAULT);
         else
             adw_style_manager_set_color_scheme(m, ADW_COLOR_SCHEME_FORCE_LIGHT);
+    } else if (!strcmp(f[0], "app-theme") && f[1]) {
+        static const char *const ids[] = { "harbor-light", "nordic-mist",
+            "warm-sand", "midnight-slate", "graphite-pro", "forest-night" };
+        gboolean valid = FALSE;
+        for (guint i = 0; i < G_N_ELEMENTS(ids); i++)
+            if (!g_strcmp0(f[1], ids[i])) valid = TRUE;
+        if (valid) {
+            hb_obj *settings = NULL;
+            hb_vault *vault = hb_store_vault(hb_store_default());
+            if (hb_vault_settings(vault, &settings) == HB_OK && settings) {
+                hb_obj_set_str(settings, "app_theme", f[1]);
+                hb_obj_set_str(settings, "ui_theme",
+                               g_str_has_suffix(f[1], "slate") ||
+                               g_str_has_suffix(f[1], "pro") ||
+                               g_str_has_suffix(f[1], "night") ? "dark" : "light");
+                if (hb_vault_put(vault, settings) == HB_OK)
+                    hb_application_apply_theme();
+                hb_obj_free(settings);
+            }
+        }
     } else if (!strcmp(f[0], "listmode") && f[1]) {
         GtkWidget *vp = hb_window_vault_page(HB_WINDOW(win));
         GtkWidget *hv = vp ? hb_vault_page_hosts_view(HB_VAULT_PAGE(vp))
@@ -1417,6 +1474,17 @@ static void hb_application_startup(GApplication *app)
         GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
     g_object_unref(css);
 
+    motion_css = gtk_css_provider_new();
+    gtk_style_context_add_provider_for_display(
+        gdk_display_get_default(), GTK_STYLE_PROVIDER(motion_css),
+        GTK_STYLE_PROVIDER_PRIORITY_APPLICATION + 20);
+    GtkSettings *settings = gtk_settings_get_default();
+    if (settings) {
+        g_signal_connect(settings, "notify::gtk-enable-animations",
+                         G_CALLBACK(on_gtk_animations_changed), NULL);
+        on_gtk_animations_changed(G_OBJECT(settings), NULL, NULL);
+    }
+
     g_signal_connect(adw_style_manager_get_default(), "notify::dark",
         G_CALLBACK(on_dark_changed), NULL);
     /* settings.shortcuts/ui_theme 被本机或 sync 改动时即时应用 */
@@ -1442,16 +1510,54 @@ static void on_host_connect(GtkWidget *hv, const char *hid, gpointer ud)
 /* 快速连接：已有主机精确命中（name == 文本，或解析出的
  * address+port+user 相等 —— 不做子串匹配，10.0.0.1 不会误连
  * 10.0.0.12）则直接 connect；否则解析文本建主机。 */
+typedef struct { GWeakRef win; hb_vault *vault; char *host; int port; } AskUser;
+
+static void quick_connect_user_done(const char *user, gpointer data)
+{
+    AskUser *ask = data;
+    g_autoptr(HbWindow) win = g_weak_ref_get(&ask->win);
+    g_weak_ref_clear(&ask->win);
+    if (win && gtk_window_get_application(GTK_WINDOW(win)) && user && *user) {
+        hb_obj *h = hb_obj_new("host");
+        hb_obj_set_str(h, "name", ask->host);
+        hb_obj_set_str(h, "address", ask->host);
+        hb_obj_set_str(h, "user", user);
+        hb_obj_set_int(h, "port", ask->port);
+        hb_obj_set_str(h, "proto", "ssh");
+        hb_obj_set_str(h, "os", "auto");
+        hb_obj_set_str(h, "auth", "ask");
+        if (hb_vault_put(ask->vault, h) == HB_OK)
+            hb_host_connect_obj(win, hb_store_default(), h);
+        hb_obj_free(h);
+    }
+    g_free(ask->host);
+    g_free(ask);
+}
+
 static void quick_connect(HbWindow *win, const char *text)
 {
     char *user = NULL, *host = NULL;
+    char *normalized = NULL;
+    gboolean explicit_target, had_ssh_prefix;
     int port = 0;
     hb_obj *h, **objs = NULL;
     size_t n = 0, i;
     hb_err pe;
     hb_vault *v = hb_store_vault(hb_store_default());
 
-    pe = hb_ssh_parse_target(text, &user, &host, &port);
+    normalized = g_strdup(text ? text : "");
+    g_strstrip(normalized);
+    had_ssh_prefix = g_str_has_prefix(normalized, "ssh ");
+    if (had_ssh_prefix) {
+        memmove(normalized, normalized + 4, strlen(normalized + 4) + 1);
+        g_strstrip(normalized);
+    }
+    explicit_target = strchr(normalized, '@') != NULL ||
+                      normalized[0] == '[' ||
+                      (strchr(normalized, ':') != NULL &&
+                       !strchr(normalized, '@')) ||
+                      had_ssh_prefix;
+    pe = hb_ssh_parse_target(normalized, &user, &host, &port);
     objs = hb_store_list(hb_store_default(), "host", &n);
     for (i = 0; i < n; i++) {
         const char *nm = hb_obj_get_str(objs[i], "name");
@@ -1459,7 +1565,7 @@ static void quick_connect(HbWindow *win, const char *text)
         const char *hu = hb_obj_get_str(objs[i], "user");
         int hp = (int)hb_obj_get_int(objs[i], "port", 22);
         gboolean hit = FALSE;
-        if (nm && !g_ascii_strcasecmp(nm, text))
+        if (!explicit_target && nm && !g_ascii_strcasecmp(nm, normalized))
             hit = TRUE;
         else if (pe == HB_OK && host && ad &&
                  !g_ascii_strcasecmp(ad, host) &&
@@ -1469,7 +1575,7 @@ static void quick_connect(HbWindow *win, const char *text)
         if (hit) {
             hb_host_connect_obj(win, hb_store_default(), objs[i]);
             hb_obj_list_free(objs, n);
-            g_free(user); g_free(host);
+            g_free(user); g_free(host); g_free(normalized);
             return;
         }
     }
@@ -1477,21 +1583,31 @@ static void quick_connect(HbWindow *win, const char *text)
 
     if (pe != HB_OK || !host || !*host) {
         hb_toast(GTK_WIDGET(win), _("格式：user@hostname[:port]"));
-        g_free(user); g_free(host);
+        g_free(user); g_free(host); g_free(normalized);
+        return;
+    }
+    if (!user || !*user) {
+        AskUser *ask = g_new0(AskUser, 1);
+        g_weak_ref_init(&ask->win, win); ask->vault = v; ask->host = g_strdup(host);
+        ask->port = port > 0 ? port : 22;
+        g_free(host); g_free(normalized);
+        hb_dialog_prompt(GTK_WIDGET(win), _("连接主机"), _("用户名"), NULL,
+                         quick_connect_user_done, ask);
+        g_free(user);
         return;
     }
     h = hb_obj_new("host");
     hb_obj_set_str(h, "name", host);
     hb_obj_set_str(h, "address", host);
-    hb_obj_set_str(h, "user", user && *user ? user : g_get_user_name());
+    hb_obj_set_str(h, "user", user);
     hb_obj_set_int(h, "port", port > 0 ? port : 22);
     hb_obj_set_str(h, "proto", "ssh");
     hb_obj_set_str(h, "os", "auto");
-    hb_obj_set_str(h, "auth", "auto");
+    hb_obj_set_str(h, "auth", "ask");
     hb_vault_put(v, h);
     hb_host_connect_obj(win, hb_store_default(), h);
     hb_obj_free(h);
-    g_free(user); g_free(host);
+    g_free(user); g_free(host); g_free(normalized);
 }
 
 static void on_quick_connect(GtkWidget *hv, const char *text, gpointer ud)
@@ -1513,7 +1629,40 @@ static void hb_application_activate(GApplication *app)
         return;
     }
 
+#ifndef NDEBUG
+    /* Capture-only skin injection. It is enabled solely by the explicit dev
+     * gate and writes only to the caller-provided isolated data directory. */
+    if (g_getenv("HARBOR_DATA_DIR") && *g_getenv("HARBOR_DATA_DIR") &&
+        !g_strcmp0(g_getenv("HARBOR_DEV_ACTIONS"), "1")) {
+        const char *capture_theme = g_getenv("HARBOR_CAPTURE_THEME");
+        static const char *const ids[] = { "harbor-light", "nordic-mist",
+            "warm-sand", "midnight-slate", "graphite-pro", "forest-night" };
+        for (guint i = 0; capture_theme && i < G_N_ELEMENTS(ids); i++) {
+            if (!g_strcmp0(capture_theme, ids[i])) {
+                hb_obj *settings = NULL;
+                hb_vault *vault = hb_store_vault(hb_store_default());
+                if (hb_vault_settings(vault, &settings) == HB_OK && settings) {
+                    hb_obj_set_str(settings, "app_theme", ids[i]);
+                    hb_obj_set_str(settings, "ui_theme", i >= 3 ? "dark" : "light");
+                    hb_vault_put(vault, settings);
+                    hb_obj_free(settings);
+                }
+                break;
+            }
+        }
+    }
+#endif
+
     win = hb_window_new(GTK_APPLICATION(app));
+#ifndef NDEBUG
+    if (!g_strcmp0(g_getenv("HARBOR_DEV_ACTIONS"), "1")) {
+        int width = 0, height = 0;
+        const char *size = g_getenv("HARBOR_CAPTURE_SIZE");
+        if (size && sscanf(size, "%dx%d", &width, &height) == 2 &&
+            width >= 640 && width <= 3840 && height >= 480 && height <= 2160)
+            gtk_window_set_default_size(GTK_WINDOW(win), width, height);
+    }
+#endif
 
     vp = hb_vault_page_new();
     hb_window_add_tab(win, "vault", _("保险库"), "server", vp, FALSE, FALSE);

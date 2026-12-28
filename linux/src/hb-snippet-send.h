@@ -12,13 +12,19 @@ G_BEGIN_DECLS
 gboolean hb_snippet_scope_match(const char *scope, const char *host_id,
                                 const char *group);
 
-/* 发送 snippet 到当前目标：活动 session page；活动页是 Broadcast 的
- * workspace → 确认后发到全部分屏。含 {{var}} 变量对话框（记住上次值、
- * 预填默认值）、run 字段追加回车、无终端时 toast「没有活动终端」。
- * Snippets 页 / palette / workspace 助手栏共用此入口。 */
+/* Allocated reference (g_free): canonical ID/explicit empty wins. Legacy
+ * snippet titles resolve only when unique; missing/ambiguous references stay
+ * intact for explicit selection. Never reinterpret UUID references as titles. */
+char *hb_snippet_startup_reference(const hb_obj *host, hb_vault *vault);
+
+/* Capture the active session or exact broadcast pane set before opening variables.
+ * Busy/unknown input and broadcast require explicit confirmation. Revalidate the
+ * live snippet, original target bindings and input snapshots before enqueueing;
+ * stale requests never follow changed focus or reconnect to a new session. */
 void hb_snippet_send(GtkWidget *win, HbStore *store, const char *snippet_id);
 
-/* 发送到指定 session（startup snippet）：变量对话框照常弹。 */
+/* Startup snippet: parent must be the session page owning sess. Captures that
+ * binding, independent of focus/broadcast; stale targets are never retargeted. */
 void hb_snippet_send_to_session(GtkWidget *parent, hb_session *sess,
                                 HbStore *store, const char *snippet_id);
 

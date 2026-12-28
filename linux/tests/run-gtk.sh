@@ -13,4 +13,4 @@ cat > "$root/bus.conf" <<'BUS'
   <policy context="default"><allow send_destination="*"/><allow receive_sender="*"/><allow own="*"/></policy>
 </busconfig>
 BUS
-xvfb-run -a dbus-run-session --config-file="$root/bus.conf" -- "$@"
+xvfb-run -a -s "-screen 0 1920x1080x24" dbus-run-session --config-file="$root/bus.conf" -- "$@"

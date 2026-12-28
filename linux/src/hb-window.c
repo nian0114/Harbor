@@ -12,6 +12,9 @@
 #include "hb-desktop-page.h"
 #include "hb-store.h"
 #include "hb-application.h"
+#include "hb-share-page.h"
+#include "hb-share.h"
+#include "hb-share-owner.h"
 
 #include <stdio.h>
 #include <glib/gi18n.h>
@@ -26,6 +29,8 @@ typedef struct HbTabRec {
     GtkWidget *main;        /* 选中按钮 */
     GtkWidget *title;       /* label inside main btn */
     GtkWidget *dot;
+    char      *dot_kind;    /* non-share state; sharing overrides inactive tabs */
+    GtkWidget *actions;
     GtkWidget *close_btn;
     gboolean   closable;
     gboolean   is_term;
@@ -47,6 +52,7 @@ struct _HbWindow {
     GtkWidget *vault_page;
     GList     *tabs;         /* HbTabRec* */
     HbTabRec  *active;
+    guint64    activation_serial;
 };
 
 G_DEFINE_TYPE(HbWindow, hb_window, ADW_TYPE_APPLICATION_WINDOW)
@@ -66,10 +72,47 @@ static HbTabRec *find_tab(HbWindow *win, const char *id)
     return NULL;
 }
 
+static void refresh_tab_dot(HbTabRec *t)
+{
+    gboolean shared = FALSE;
+    if (HB_IS_SESSION_PAGE(t->page)) {
+        HbTerminal *term = hb_session_page_terminal(HB_SESSION_PAGE(t->page));
+        shared = term && hb_share_owner_active(hb_terminal_get_session(term));
+    } else if (HB_IS_WORKSPACE(t->page)) {
+        shared = hb_workspace_is_shared(HB_WORKSPACE(t->page));
+    }
+    const char *dot = shared && t != t->win->active ? "share" : t->dot_kind;
+    static const char *classes[] = { "ok", "err", "share", "pending" };
+    for (guint i = 0; i < G_N_ELEMENTS(classes); i++)
+        if (g_strcmp0(classes[i], dot))
+            gtk_widget_remove_css_class(t->dot, classes[i]);
+    gtk_widget_set_visible(t->dot, dot != NULL);
+    if (dot) gtk_widget_add_css_class(t->dot, dot);
+}
+
+static void on_share_changed(HbShareService *service, const char *id, HbWindow *win)
+{
+    (void)service; (void)id;
+    for (GList *l = win->tabs; l; l = l->next)
+        refresh_tab_dot(l->data);
+}
+
 static void refresh_active(HbWindow *win)
 {
     for (GList *l = win->tabs; l; l = l->next) {
         HbTabRec *t = l->data;
+        HbSessionPage *session = HB_IS_SESSION_PAGE(t->page) ? HB_SESSION_PAGE(t->page) : NULL;
+        GtkWidget *actions[] = {session ? hb_session_page_watch_button(session) : NULL,
+                                session ? hb_session_page_share_button(session) : NULL};
+        for (guint i = 0; i < G_N_ELEMENTS(actions); i++) {
+            GtkWidget *action = actions[i];
+            if (action && gtk_widget_get_parent(action) != t->actions) {
+                GtkWidget *parent = gtk_widget_get_parent(action);
+                if (parent) gtk_box_remove(GTK_BOX(parent), action);
+                gtk_box_append(GTK_BOX(t->actions), action);
+            }
+        }
+        gtk_widget_set_visible(t->actions, (actions[0] || actions[1]) && t == win->active);
         if (t == win->active) {
             gtk_widget_add_css_class(t->box, "active");
             gtk_stack_set_visible_child_name(GTK_STACK(win->stack), t->id);
@@ -80,6 +123,7 @@ static void refresh_active(HbWindow *win)
         } else {
             gtk_widget_remove_css_class(t->box, "active");
         }
+        refresh_tab_dot(t);
     }
 }
 
@@ -126,6 +170,7 @@ static void free_tab_rec(HbTabRec *t)
     g_free(t->id);
     g_free(t->icon);
     g_free(t->host_id);
+    g_free(t->dot_kind);
     g_free(t->ws_title);
     g_free(t->ws_icon);
     g_free(t);
@@ -234,13 +279,10 @@ void hb_window_set_tab_dot(HbWindow *win, const char *id, const char *dot)
 {
     HbTabRec *t = find_tab(win, id);
     hb_app_note_sessions();          /* dot 变化大多意味着会话状态变化 */
-    static const char *cls[] = { "ok", "err", "share", "pending" };
-    int i;
     if (!t) return;
-    for (i = 0; i < 4; i++)
-        gtk_widget_remove_css_class(t->dot, cls[i]);
-    gtk_widget_set_visible(t->dot, dot != NULL);
-    if (dot) gtk_widget_add_css_class(t->dot, dot);
+    g_free(t->dot_kind);
+    t->dot_kind = g_strdup(dot);
+    refresh_tab_dot(t);
 }
 
 guint hb_window_set_watch_dot(HbWindow *win, const char *id,
@@ -322,6 +364,18 @@ const char *hb_window_active_tab_id(HbWindow *win)
     return win->active ? win->active->id : NULL;
 }
 
+guint64 hb_window_activation_serial(HbWindow *win)
+{
+    return win->activation_serial;
+}
+
+static void active_child_changed(GObject *stack, GParamSpec *pspec, gpointer ud)
+{
+    (void)stack; (void)pspec;
+    HbWindow *win = ud;
+    win->activation_serial++;
+}
+
 GtkWidget *hb_window_active_page(HbWindow *win)
 {
     return win->active ? win->active->page : NULL;
@@ -362,7 +416,7 @@ void hb_window_toast(HbWindow *win, const char *text)
     if (!win->toasts || !text)
         return;
     t = adw_toast_new(text);
-    adw_toast_set_timeout(t, 4);
+    adw_toast_set_timeout(t, 6);
     adw_toast_overlay_add_toast(ADW_TOAST_OVERLAY(win->toasts), t);
 }
 
@@ -380,22 +434,79 @@ void hb_window_toast_action(HbWindow *win, const char *text,
                             NULL, ud);
 }
 
+typedef struct {
+    GWeakRef window;
+    GCallback callback;
+    GDestroyNotify destroy;
+    gpointer data;
+    gboolean activated;
+    gboolean dismissed;
+    gboolean executing;
+} ToastAction;
+
+static void toast_action_release(ToastAction *action)
+{
+    if (action->executing) return;
+    GDestroyNotify destroy = action->destroy;
+    gpointer data = action->data;
+    action->destroy = NULL;
+    action->data = NULL;
+    if (destroy) destroy(data);
+}
+
+static void toast_action_free(gpointer data)
+{
+    ToastAction *action = data;
+    toast_action_release(action);
+    g_weak_ref_clear(&action->window);
+    g_free(action);
+}
+
+static void toast_action_dismissed(AdwToast *toast, ToastAction *action)
+{
+    (void)toast;
+    action->dismissed = TRUE;
+    action->callback = NULL;
+    toast_action_release(action);
+}
+
+static void toast_action_clicked(AdwToast *toast, ToastAction *action)
+{
+    if (action->activated || action->dismissed || !action->callback) return;
+    g_autoptr(HbWindow) win = g_weak_ref_get(&action->window);
+    if (!win || !gtk_widget_get_mapped(GTK_WIDGET(win))) return;
+    /* A callback can close the window or dismiss this toast. Keep the context
+     * alive and defer its destroy notification until that callback returns. */
+    g_autoptr(AdwToast) hold = g_object_ref(toast);
+    action->activated = TRUE;
+    action->executing = TRUE;
+    ((void (*)(gpointer))action->callback)(action->data);
+    action->executing = FALSE;
+    if (action->dismissed) toast_action_release(action);
+}
+
 void hb_window_toast_action2(HbWindow *win, const char *text,
                              const char *btn_label, int timeout,
                              GCallback cb, GDestroyNotify destroy,
                              gpointer ud)
 {
-    AdwToast *t;
-    if (!win->toasts || !text)
+    if (!win->toasts || !text) {
+        if (destroy) destroy(ud);
         return;
-    t = adw_toast_new(text);
+    }
+    AdwToast *t = adw_toast_new(text);
     adw_toast_set_button_label(t, btn_label);
-    adw_toast_set_timeout(t, timeout > 0 ? timeout : 9);
-    if (cb)
-        g_signal_connect_swapped(t, "button-clicked", cb, ud);
-    if (destroy)
-        g_signal_connect_swapped(t, "dismissed",
-                                 G_CALLBACK(destroy), ud);
+    /* Time-limited actions must not wait behind an earlier informational toast. */
+    adw_toast_set_priority(t, ADW_TOAST_PRIORITY_HIGH);
+    adw_toast_set_timeout(t, timeout > 0 ? MIN(timeout, 9) : 9);
+    ToastAction *action = g_new0(ToastAction, 1);
+    g_weak_ref_init(&action->window, win);
+    action->callback = cb;
+    action->destroy = destroy;
+    action->data = ud;
+    g_object_set_data_full(G_OBJECT(t), "harbor-toast-action", action, toast_action_free);
+    g_signal_connect(t, "button-clicked", G_CALLBACK(toast_action_clicked), action);
+    g_signal_connect(t, "dismissed", G_CALLBACK(toast_action_dismissed), action);
     adw_toast_overlay_add_toast(ADW_TOAST_OVERLAY(win->toasts), t);
 }
 
@@ -447,6 +558,9 @@ void hb_window_add_tab(HbWindow *win, const char *id, const char *title,
     gtk_button_set_child(GTK_BUTTON(t->main), btn_box);
     g_signal_connect(t->main, "clicked", G_CALLBACK(on_tab_click), t);
     gtk_box_append(GTK_BOX(t->box), t->main);
+    t->actions = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 2);
+    gtk_widget_add_css_class(t->actions, "hb-tab-actions");
+    gtk_box_append(GTK_BOX(t->box), t->actions);
 
     if (closable) {
         t->close_btn = gtk_button_new();
@@ -895,6 +1009,7 @@ static void hb_window_dispose(GObject *o)
     HbWindow *win = HB_WINDOW(o);
     g_list_free_full(win->tabs, (GDestroyNotify)free_tab_rec);
     win->tabs = NULL;
+    win->active = NULL;
     G_OBJECT_CLASS(hb_window_parent_class)->dispose(o);
 }
 
@@ -911,6 +1026,8 @@ static void hb_window_init(HbWindow *win)
 {
     GtkWidget *titlebar, *handle, *scroller, *side, *plus, *wctl;
 
+    g_signal_connect_object(hb_share_service_default(), "share-changed",
+                            G_CALLBACK(on_share_changed), win, 0);
     gtk_window_set_default_size(GTK_WINDOW(win), 1400, 870);
     gtk_widget_set_size_request(GTK_WIDGET(win), 960, 600);
 
@@ -923,6 +1040,8 @@ static void hb_window_init(HbWindow *win)
         gtk_window_handle_set_child(GTK_WINDOW_HANDLE(handle), titlebar);
         adw_toolbar_view_add_top_bar(ADW_TOOLBAR_VIEW(tv), handle);
         win->stack = gtk_stack_new();
+        g_signal_connect(win->stack, "notify::visible-child",
+                         G_CALLBACK(active_child_changed), win);
         gtk_widget_add_css_class(win->stack, "hb-content");
         gtk_stack_set_transition_type(GTK_STACK(win->stack),
                                       GTK_STACK_TRANSITION_TYPE_CROSSFADE);
@@ -965,8 +1084,8 @@ static void hb_window_init(HbWindow *win)
 
     hb_shortcuts_install(win);
 
-    g_signal_connect(hb_notify_default(), "changed",
-                     G_CALLBACK(on_notify_changed), win);
+    g_signal_connect_object(hb_notify_default(), "changed",
+                            G_CALLBACK(on_notify_changed), win, 0);
 
     /* FR-06：转发管理器拿到窗口（对话框父级 + 启动恢复 enabled 规则） */
     hb_forward_mgr_set_window(hb_forward_mgr_default(), win);
@@ -975,4 +1094,62 @@ static void hb_window_init(HbWindow *win)
 HbWindow *hb_window_new(GtkApplication *app)
 {
     return g_object_new(HB_TYPE_WINDOW, "application", app, NULL);
+}
+
+static void session_entry_free(gpointer data)
+{
+    HbSessionEntry *entry = data;
+    g_free(entry->id); g_free(entry->title);
+    g_free(entry->icon); g_free(entry->detail); g_free(entry);
+}
+
+static gboolean session_page_shared(GtkWidget *page)
+{
+    if (!HB_IS_SESSION_PAGE(page)) return FALSE;
+    HbTerminal *term = hb_session_page_terminal(HB_SESSION_PAGE(page));
+    hb_session *session = term ? hb_terminal_get_session(term) : NULL;
+    return hb_share_owner_active(session);
+}
+
+GPtrArray *hb_window_session_entries(HbWindow *win)
+{
+    GPtrArray *entries = g_ptr_array_new_with_free_func(session_entry_free);
+    for (GList *l = win->tabs; l; l = l->next) {
+        HbTabRec *tab = l->data;
+        GtkWidget *page = tab->page;
+        if (!tab->closable || !(HB_IS_SESSION_PAGE(page) ||
+            HB_IS_WORKSPACE(page) || HB_IS_DESKTOP_PAGE(page) || HB_IS_SHARE_PAGE(page)))
+            continue;
+        HbSessionEntry *entry = g_new0(HbSessionEntry, 1);
+        entry->id = g_strdup(tab->id);
+        entry->title = g_strdup(gtk_label_get_text(GTK_LABEL(tab->title)));
+        entry->icon = g_strdup(HB_IS_TERM_PAGE(page) ? "local" :
+            tab->icon ? tab->icon : "generic");
+        entry->page = page;
+        if (HB_IS_WORKSPACE(page)) {
+            GPtrArray *pages = hb_workspace_pages(HB_WORKSPACE(page));
+            entry->state = HB_SESSION_ENDED;
+            for (guint i = 0; i < pages->len; i++) {
+                GtkWidget *pane = g_ptr_array_index(pages, i);
+                HbSessionState state = hb_session_page_state(HB_SESSION_PAGE(pane));
+                entry->state = hb_workspace_combine_state(entry->state, state);
+                entry->shared |= session_page_shared(pane);
+            }
+            entry->detail = g_strdup_printf(_("%u 分屏 · %s · %s"), pages->len,
+                hb_workspace_is_broadcast(HB_WORKSPACE(page)) ? _("广播 开") : _("独立输入"),
+                hb_session_state_label(entry->state));
+            g_ptr_array_unref(pages);
+        } else if (HB_IS_SESSION_PAGE(page)) {
+            entry->state = hb_session_page_state(HB_SESSION_PAGE(page));
+            entry->shared = session_page_shared(page);
+        } else if (HB_IS_DESKTOP_PAGE(page)) {
+            entry->state = hb_desktop_page_state(HB_DESKTOP_PAGE(page));
+        } else {
+            entry->state = hb_share_page_state(HB_SHARE_PAGE(page));
+            entry->shared = entry->state != HB_SESSION_ENDED;
+        }
+        if (!entry->detail) entry->detail = g_strdup(hb_session_state_label(entry->state));
+        g_ptr_array_add(entries, entry);
+    }
+    return entries;
 }

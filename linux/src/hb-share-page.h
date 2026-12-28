@@ -3,6 +3,7 @@
 
 #include <adwaita.h>
 #include "hb-share.h"
+#include "hb-session-state.h"
 
 G_BEGIN_DECLS
 
@@ -23,6 +24,7 @@ char *hb_share_page_screen(GtkWidget *page);
 gboolean hb_share_page_ended(GtkWidget *page);
 const char *hb_share_page_end_label(GtkWidget *page);
 
+HbSessionState hb_share_page_state(HbSharePage *p);
 G_END_DECLS
 
 #endif

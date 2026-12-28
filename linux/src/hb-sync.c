@@ -4,11 +4,11 @@
  * - Argon2 派生（注册/登录/恢复/改密/轮换）经专用 GThreadPool 跑
  *   hb_sync_*_body —— 这些函数只做 crypto+JSON，不碰 vault；rotate/change
  *   只读 s->vk（op 串行保证期间无 set/clear）。
- * - VK + 登录 token 存 libsecret "dev.harbor.Harbor.Sync"（purpose+data_dir
- *   属性），不可用时退 data_dir/sync.key（0600）。日志绝不记录密钥。 */
+ * - VK + 登录 token 由本机 Vault DEK 加密保存，并通过平台服务写入系统密钥环。 */
 
 #include "harbor/client_policy.h"
 #include "harbor/platform.h"
+#include "hb-transport.h"
 #include "hb-sync.h"
 #include "hb-store.h"
 #include "hb-notify.h"
@@ -18,6 +18,8 @@
 #include "hb-linux-platform.h"
 #include <sodium.h>
 
+#include <sys/stat.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <unistd.h>
 #include <glib/gi18n.h>
@@ -30,6 +32,7 @@
 #define WS_CHECK_SEC   15      /* WS 存活检测周期 */
 #define WS_PING_SEC    15      /* 客户端 WS ping 间隔 */
 #define WS_SILENCE_SEC 75      /* 超过此时长无任何帧 → 判定半开 */
+#define DEFAULT_SERVER "http://127.0.0.1:8787"
 
 struct _HbSyncService {
     GObject       parent;
@@ -50,7 +53,9 @@ struct _HbSyncService {
     gboolean      has_vk;
     char         *token;
     char         *server_url;
+    char         *configured_server;
     gboolean      merge_pending;
+    gboolean      logout_wipe_pending;
     guint         gen;          /* 代次：登出递增，worker 结果防陈旧 */
 
     gboolean      busy;
@@ -133,6 +138,111 @@ static char *nfkc(const char *pw)
     return pw ? g_utf8_normalize(pw, -1, G_NORMALIZE_NFKC) : NULL;
 }
 
+/* This file is local configuration, never a synced Vault object or credential. */
+static char *server_config_path(HbSyncService *s)
+{
+    return g_build_filename(hb_store_data_dir(s->store), "sync-server.json", NULL);
+}
+
+static char *server_config_load(HbSyncService *s)
+{
+    g_autofree char *path = server_config_path(s);
+    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) return NULL;
+    struct stat st;
+    char data[8192];
+    gsize used = 0;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) ||
+        st.st_size <= 0 || st.st_size >= (off_t)sizeof data) {
+        close(fd);
+        return NULL;
+    }
+    while (used < sizeof data) {
+        ssize_t n = read(fd, data + used, sizeof data - used);
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0) { close(fd); return NULL; }
+        if (!n) break;
+        used += n;
+    }
+    close(fd);
+    if (!used || used == sizeof data) return NULL;
+    g_autoptr(JsonParser) parser = json_parser_new();
+    if (!json_parser_load_from_data(parser, data, used, NULL)) return NULL;
+    JsonNode *root = json_parser_get_root(parser);
+    if (!JSON_NODE_HOLDS_OBJECT(root)) return NULL;
+    JsonNode *value = json_object_get_member(json_node_get_object(root), "server");
+    if (!value || json_node_get_value_type(value) != G_TYPE_STRING) return NULL;
+    return hb_sync_check_server(json_node_get_string(value));
+}
+
+static gboolean server_config_save(HbSyncService *s, const char *url, GError **error)
+{
+    g_autofree char *path = server_config_path(s);
+    g_autoptr(JsonBuilder) builder = json_builder_new();
+    json_builder_begin_object(builder);
+    json_builder_set_member_name(builder, "server");
+    json_builder_add_string_value(builder, url);
+    json_builder_end_object(builder);
+    g_autoptr(JsonNode) root = json_builder_get_root(builder);
+    g_autofree char *data = json_to_string(root, FALSE);
+    return g_file_set_contents_full(path, data, -1,
+        G_FILE_SET_CONTENTS_CONSISTENT | G_FILE_SET_CONTENTS_DURABLE, 0600, error);
+}
+
+const char *hb_sync_service_configured_server(HbSyncService *s)
+{
+    if (s->server_url) return s->server_url;
+    return s->configured_server ? s->configured_server : DEFAULT_SERVER;
+}
+
+gboolean hb_sync_service_configure_server(HbSyncService *s, const char *url,
+                                          GError **error)
+{
+    if (s->state != HB_SYNC_SIGNED_OUT || s->op_count) {
+        g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_BUSY,
+            _("请先退出登录并等待账号操作结束，再更换同步服务器。"));
+        return FALSE;
+    }
+    g_autofree char *normalized = hb_sync_check_server(url);
+    if (!normalized) {
+        g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_INVALID_ARGUMENT,
+            _("服务器地址仅支持 https:// 或回环 http://"));
+        return FALSE;
+    }
+    if (!server_config_save(s, normalized, NULL)) {
+        g_set_error_literal(error, G_IO_ERROR, G_IO_ERROR_FAILED,
+            _("服务器地址保存失败，请重试。"));
+        return FALSE;
+    }
+    g_free(s->configured_server);
+    s->configured_server = g_steal_pointer(&normalized);
+    emit_changed(s);
+    return TRUE;
+}
+
+/* Preserve pre-configuration installations even if the keyring cannot unlock. */
+static void server_config_migrate(HbSyncService *s, const char *url)
+{
+    if (s->configured_server) return;
+    s->configured_server = hb_sync_check_server(url);
+    if (s->configured_server)
+        server_config_save(s, s->configured_server, NULL);
+}
+
+static gboolean auth_server_ready(HbSyncService *s, const char *url,
+                                  HbSyncOpCb cb, gpointer ud)
+{
+    g_autofree char *normalized = hb_sync_check_server(url);
+    gboolean ready = s->state == HB_SYNC_SIGNED_OUT && !s->op_count &&
+        normalized && !g_strcmp0(normalized, hb_sync_service_configured_server(s));
+    if (!ready && cb) {
+        HbSyncOpResult result = { .ok = FALSE, .code = "configuration",
+            .message = _("请先退出登录并保存服务器配置，等待账号操作结束后重试。") };
+        cb(s, &result, ud);
+    }
+    return ready;
+}
+
 /* ============================ 凭据存储 ============================ */
 
 static char *creds_path(HbSyncService *s)
@@ -141,45 +251,81 @@ static char *creds_path(HbSyncService *s)
 }
 
 /* 负载：b64(vk).<token> */
-static void creds_save(HbSyncService *s, const uint8_t vk[32],
-                       const char *token)
+static gboolean creds_save(HbSyncService *s, const uint8_t vk[32],
+                            const char *token)
 {
     char *b64 = g_base64_encode(vk, 32);
     char *payload = g_strdup_printf("%s.%s", b64, token);
-    g_autofree char *path = creds_path(s);
-    hb_err rc = hb_platform_credential_set(HB_SYNC_CREDENTIALS, hb_store_data_dir(s->store), payload);
-    if (rc == HB_OK) {
-        unlink(path);
-    } else if (rc == HB_ERR_UNSUPPORTED) {
-        if (!g_file_set_contents_full(path, payload, -1, G_FILE_SET_CONTENTS_CONSISTENT, 0600, NULL))
-            g_warning("sync.key write failed");
-    } else {
-        g_warning("Harbor sync credentials: %s", hb_strerror(rc));
+    /* The local encrypted copy is authoritative, including when keyring
+     * availability changes between logins. Never retain a stale local copy. */
+    gboolean ok = hb_vault_local_secret_set(hb_store_vault(s->store),
+        "sync-credentials", payload) == HB_OK;
+    if (ok) {
+        hb_platform_credential_set(HB_SYNC_CREDENTIALS, hb_store_data_dir(s->store), payload);
+        g_autofree char *path = creds_path(s);
+        if (unlink(path) != 0 && errno != ENOENT)
+            g_warning("Could not retire legacy sync credentials");
     }
     sodium_memzero(payload, strlen(payload));
     sodium_memzero(b64, strlen(b64));
     g_free(payload);
     g_free(b64);
+    return ok;
+}
+
+/* Legacy input is bounded and must be a private regular file owned by us. */
+static char *creds_read_legacy(const char *path)
+{
+    int fd = open(path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) return NULL;
+    struct stat st;
+    char *buf = NULL;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) ||
+        st.st_uid != getuid() || (st.st_mode & 0077) ||
+        st.st_size <= 0 || st.st_size > 65536) goto out;
+    size_t len = (size_t)st.st_size, offset = 0;
+    buf = g_malloc0(len + 1);
+    while (offset < len) {
+        ssize_t n = read(fd, buf + offset, len - offset);
+        if (n < 0 && errno == EINTR) continue;
+        if (n <= 0) goto invalid;
+        offset += (size_t)n;
+    }
+    char extra;
+    if (read(fd, &extra, 1) != 0 || strlen(buf) != len) goto invalid;
+    close(fd);
+    return buf;
+invalid:
+    sodium_memzero(buf, len);
+    g_clear_pointer(&buf, g_free);
+out:
+    close(fd);
+    return NULL;
 }
 
 static gboolean creds_load(HbSyncService *s, uint8_t vk[32],
                            char **token_out)
 {
+    *token_out = NULL;
+    sodium_memzero(vk, 32);
     char *payload = NULL;
-    hb_err rc = hb_platform_credential_get(HB_SYNC_CREDENTIALS, hb_store_data_dir(s->store), &payload);
-    if (rc != HB_OK && rc != HB_ERR_NOT_FOUND && rc != HB_ERR_UNSUPPORTED) return FALSE;
+    hb_vault *vault = hb_store_vault(s->store);
+    gboolean legacy = FALSE;
+    hb_err local = hb_vault_local_secret_get(vault, "sync-credentials", &payload);
+    if (local != HB_OK && local != HB_ERR_NOT_FOUND) return FALSE;
     {
-        gboolean from_secret = TRUE;
+        if (!payload) {
+            hb_err rc = hb_platform_credential_get(HB_SYNC_CREDENTIALS,
+                hb_store_data_dir(s->store), &payload);
+            if (rc != HB_OK && rc != HB_ERR_NOT_FOUND && rc != HB_ERR_UNSUPPORTED)
+                return FALSE;
+        }
         if (!payload) {
             g_autofree char *path = creds_path(s);
-            gsize n = 0;
-            if (g_file_get_contents(path, &payload, &n, NULL) &&
-                payload && *payload) {
+            payload = creds_read_legacy(path);
+            if (payload) {
                 g_strstrip(payload);
-                from_secret = FALSE;
-            } else {
-                g_free(payload);
-                payload = NULL;
+                legacy = TRUE;
             }
         }
         if (!payload)
@@ -190,18 +336,33 @@ static gboolean creds_load(HbSyncService *s, uint8_t vk[32],
             gsize vn = 0;
             guchar *raw = NULL;
             gboolean ok = FALSE;
-            if (dot) {
+            if (dot && dot - payload == 44) {
                 *dot = 0;
-                raw = g_base64_decode(payload, &vn);
+                raw = g_malloc0(32);
+                size_t decoded = 0;
+                if (sodium_base642bin(raw, 32, payload, 44, NULL, &decoded, NULL,
+                                     sodium_base64_VARIANT_ORIGINAL) == 0)
+                    vn = decoded;
                 if (raw && vn == 32 && dot[1]) {
-                    memcpy(vk, raw, 32);
-                    *token_out = g_strdup(dot + 1);
-                    ok = TRUE;
+                    *dot = '.';
+                    hb_err migrated = legacy
+                        ? hb_vault_local_secret_set(vault, "sync-credentials", payload)
+                        : HB_OK;
+                    if (migrated == HB_OK) {
+                        if (legacy) {
+                            g_autofree char *path = creds_path(s);
+                            if (unlink(path) != 0 && errno != ENOENT)
+                                g_warning("Could not retire legacy sync credentials");
+                        }
+                        memcpy(vk, raw, 32);
+                        *token_out = g_strdup(dot + 1);
+                        ok = TRUE;
+                    }
                 }
             }
-            if (raw) { sodium_memzero(raw, vn); g_free(raw); }
+            if (raw) { sodium_memzero(raw, 32); g_free(raw); }
             sodium_memzero(payload, plen);
-            if (from_secret)
+            if (!legacy)
                 hb_secret_free(payload);
             else
                 g_free(payload);
@@ -210,16 +371,27 @@ static gboolean creds_load(HbSyncService *s, uint8_t vk[32],
     }
 }
 
-static void creds_wipe(HbSyncService *s)
+static gboolean creds_wipe(HbSyncService *s)
 {
+    /* Keep an authenticated empty value as a logout tombstone. Deleting the
+     * local slot would allow a stale keyring/legacy copy to restore access.
+     * creds_load rejects the empty payload without consulting other stores. */
+    gboolean ok = hb_vault_local_secret_set(hb_store_vault(s->store),
+                                  "sync-credentials", "") == HB_OK;
     g_autofree char *path = creds_path(s);
     hb_err rc = hb_platform_credential_delete(HB_SYNC_CREDENTIALS, hb_store_data_dir(s->store));
     if (rc != HB_OK && rc != HB_ERR_NOT_FOUND && rc != HB_ERR_UNSUPPORTED)
         g_warning("Harbor sync credential removal: %s", hb_strerror(rc));
-    unlink(path);
+    if (unlink(path) != 0 && errno != ENOENT) ok = FALSE;
+    return ok;
 }
 
 /* ============================ HTTP ============================ */
+
+/* Internal completion status: callbacks must release their context without
+ * applying results or changing the replacement account/round's state. */
+#define HTTP_ACCOUNT_CHANGED G_MAXUINT
+#define HTTP_SECURITY_ERROR (G_MAXUINT - 1)
 
 typedef struct {
     HbSyncService *s;
@@ -228,13 +400,22 @@ typedef struct {
                JsonObject *obj, gpointer ud);
     gpointer     ud;
     gboolean     authed;
+    guint        generation;
+    GCancellable *round;    /* retained identity of a sync round, if any */
 } ReqCtx;
+
+static void req_free(ReqCtx *r)
+{
+    g_object_unref(r->msg);
+    g_clear_object(&r->round);
+    g_free(r);
+}
 
 static void req_done(GObject *src, GAsyncResult *res, gpointer ud)
 {
     ReqCtx *r = ud;
     HbSyncService *s = r->s;
-    GError *err = NULL;
+    g_autoptr(GError) err = NULL;
     GBytes *b;
     guint status;
     char *txt = NULL;
@@ -242,9 +423,28 @@ static void req_done(GObject *src, GAsyncResult *res, gpointer ud)
     const char *code = NULL;
 
     b = soup_session_send_and_read_finish(SOUP_SESSION(src), res, &err);
+    if (r->generation != s->gen ||
+        (r->round && (r->round != s->round_cancel ||
+                      g_cancellable_is_cancelled(r->round)))) {
+        g_clear_pointer(&b, g_bytes_unref);
+        r->cb(s, HTTP_ACCOUNT_CHANGED, NULL, NULL, r->ud);
+        req_free(r);
+        return;
+    }
+    const char *security_error = hb_transport_error(r->msg);
+    if (security_error) {
+        g_clear_pointer(&b, g_bytes_unref);
+        obj = json_object_new();
+        json_object_set_string_member(obj, "error", "transport_security");
+        json_object_set_string_member(obj, "message", security_error);
+        r->cb(s, HTTP_SECURITY_ERROR, NULL, obj, r->ud);
+        json_object_unref(obj);
+        req_free(r);
+        return;
+    }
     if (!b) {
         r->cb(s, 0, NULL, NULL, r->ud);
-        g_free(r);
+        req_free(r);
         return;
     }
     status = soup_message_get_status(r->msg);
@@ -277,23 +477,26 @@ static void req_done(GObject *src, GAsyncResult *res, gpointer ud)
             g_free(txt);
             sign_out_local(s, wipe, NULL);
             hb_notify_post("err", _("此设备已被吊销"),
-                           wipe ? _("账号已退出，本地数据已擦除") : _("账号已退出"),
+                           s->last_error ? s->last_error :
+                           (wipe ? _("账号已退出，本地数据已擦除") : _("账号已退出")),
                            NULL);
-            g_free(r);
+            r->cb(s, HTTP_ACCOUNT_CHANGED, NULL, NULL, r->ud);
+            req_free(r);
             return;
         }
         if (code && !strcmp(code, "unauthorized")) {
             json_object_unref(obj);
             g_free(txt);
             sign_out_local(s, FALSE, _("登录已失效，请重新登录"));
-            g_free(r);
+            r->cb(s, HTTP_ACCOUNT_CHANGED, NULL, NULL, r->ud);
+            req_free(r);
             return;
         }
     }
     r->cb(s, status, txt, obj, r->ud);
     if (obj) json_object_unref(obj);
     g_free(txt);
-    g_free(r);
+    req_free(r);
 }
 
 static void http(HbSyncService *s, const char *server, const char *method,
@@ -305,12 +508,19 @@ static void http(HbSyncService *s, const char *server, const char *method,
 {
     g_autofree char *url = NULL;
     SoupMessage *m;
-    if (!server || !*server)
+    if (!server || !*server) {
+        cb(s, 0, NULL, NULL, ud);
         return;
+    }
     url = g_strconcat(server, path, NULL);
     m = soup_message_new(method, url);
     ReqCtx *r;
-    if (s->token) {
+    if (!m) {
+        cb(s, 0, NULL, NULL, ud);
+        return;
+    }
+    GCancellable *secure_cancel = hb_transport_secure(m, hb_sync_service_data_dir(s), cancel);
+    if ((authed || !strcmp(path, "/v1/logout")) && s->token) {
         g_autofree char *a = g_strdup_printf("Bearer %s", s->token);
         soup_message_headers_append(soup_message_get_request_headers(m),
                                     "Authorization", a);
@@ -326,8 +536,11 @@ static void http(HbSyncService *s, const char *server, const char *method,
     r->cb = cb;
     r->ud = ud;
     r->authed = authed;
+    r->generation = s->gen;
+    if (cancel && cancel == s->round_cancel)
+        r->round = g_object_ref(cancel);
     soup_session_send_and_read_async(s->sess, m, G_PRIORITY_DEFAULT,
-                                     cancel, req_done, r);
+                                     secure_cancel, req_done, r);
 }
 
 static const char *jstr(JsonObject *o, const char *k)
@@ -387,9 +600,9 @@ static void op_result(OpCtx *o, gboolean ok, const char *code,
     HbSyncOpResult r = {
         .ok = ok, .code = code, .message = msg,
         .retry_after = retry_after,
-        .words = o->out_words,
+        .words = ok ? o->out_words : NULL,
     };
-    o->out_words = NULL;
+    if (ok) o->out_words = NULL;
     if (o->cb) o->cb(o->svc, &r, o->ud);
 }
 
@@ -497,6 +710,10 @@ static gboolean has_local_scope_data(HbSyncService *s)
         }
         if (list) hb_obj_list_free(list, n);
     }
+    hb_vault *vault = hb_store_vault(s->store);
+    if ((hb_sync_scope_get(s->sync, "history") && hb_vault_activity_has_data(vault, "history")) ||
+        (hb_sync_scope_get(s->sync, "logs") && hb_vault_activity_has_data(vault, "logs")))
+        return TRUE;
     return FALSE;
 }
 
@@ -508,6 +725,13 @@ static void finish_signin(OpCtx *o)
         op_end(o);
         return;
     }
+    if (!creds_save(s, o->vk_out, o->token)) {
+        op_result(o, FALSE, "storage", _("保存失败"), 0);
+        op_end(o);
+        return;
+    }
+    server_config_migrate(s, o->server);
+    s->logout_wipe_pending = FALSE;
     memcpy(ensure_vk(s), o->vk_out, 32);
     s->has_vk = TRUE;
     hb_sync_set_vk(s->sync, o->vk_out);
@@ -521,7 +745,6 @@ static void finish_signin(OpCtx *o)
     hb_sync_set_account(s->sync, o->account_id, o->email, s->server_url,
                         o->dev_id);
     s->totp_enabled = o->totp_enabled;
-    creds_save(s, s->vk, s->token);
     set_state(s, HB_SYNC_IDLE);
     need_merge = (o->kind == OP_LOGIN || o->kind == OP_RECOVER) &&
                  has_local_scope_data(s);
@@ -550,6 +773,10 @@ static void op_fail_from_resp(OpCtx *o, guint st, JsonObject *obj)
     const char *msg = jstr(obj, "message");
     int ra = 0;
     JsonNode *n;
+    if (st == HTTP_ACCOUNT_CHANGED) {
+        op_result(o, FALSE, "cancelled", _("已取消"), 0);
+        return;
+    }
     if (st == 0) {
         op_result(o, FALSE, "network", _("无法连接服务器"), 0);
         return;
@@ -641,10 +868,11 @@ void hb_sync_service_login(HbSyncService *s, const char *server,
                            const char *email, const char *password,
                            const char *totp, HbSyncOpCb cb, gpointer ud)
 {
+    if (!auth_server_ready(s, server, cb, ud)) return;
     OpCtx *o = op_new(s, OP_LOGIN, cb, ud);
     char *em = norm_email(email);
     char *body;
-    o->server = g_strdup(server);
+    o->server = g_strdup(hb_sync_service_configured_server(s));
     o->email = em;
     o->password = nfkc(password);
     o->totp = totp && *totp ? g_strdup(totp) : NULL;
@@ -694,9 +922,10 @@ void hb_sync_service_register(HbSyncService *s, const char *server,
                               const char *email, const char *password,
                               HbSyncOpCb cb, gpointer ud)
 {
+    if (!auth_server_ready(s, server, cb, ud)) return;
     OpCtx *o = op_new(s, OP_REGISTER, cb, ud);
     o->vk_out = sodium_malloc(32);
-    o->server = g_strdup(server);
+    o->server = g_strdup(hb_sync_service_configured_server(s));
     o->email = norm_email(email);
     o->password = nfkc(password);
     schedule_work(o, register_after_work);
@@ -759,10 +988,11 @@ void hb_sync_service_recover(HbSyncService *s, const char *server,
                              const char *new_password,
                              HbSyncOpCb cb, gpointer ud)
 {
+    if (!auth_server_ready(s, server, cb, ud)) return;
     OpCtx *o = op_new(s, OP_RECOVER, cb, ud);
     char *em = norm_email(email);
     char *body = NULL;
-    o->server = g_strdup(server);
+    o->server = g_strdup(hb_sync_service_configured_server(s));
     o->email = em;
     o->words_in = g_strdup(words);
     o->new_password = nfkc(new_password);
@@ -900,11 +1130,52 @@ typedef struct {
     gpointer   ud;
     char      *totp_secret, *totp_uri;
     GPtrArray *devices;
+    guint      generation;
 } SimpOp;
 
 static void device_free_pub(HbSyncDevice *d)
 {
     g_free(d->id); g_free(d->name); g_free(d->platform); g_free(d);
+}
+
+/* Validate the entire response before publishing any rows. Missing optional
+ * metadata is tolerated, but malformed data must not masquerade as an empty
+ * device list or leave partially decoded rows available for revocation. */
+static GPtrArray *devices_parse(JsonObject *obj)
+{
+    JsonNode *node = obj ? json_object_get_member(obj, "devices") : NULL;
+    if (!node || !JSON_NODE_HOLDS_ARRAY(node)) return NULL;
+    JsonArray *array = json_node_get_array(node);
+    g_autoptr(GPtrArray) devices = g_ptr_array_new_with_free_func((GDestroyNotify)device_free_pub);
+    g_autoptr(GHashTable) ids = g_hash_table_new(g_str_hash, g_str_equal);
+    static const struct { const char *name; GType type; } fields[] = {
+        { "name", G_TYPE_STRING }, { "platform", G_TYPE_STRING },
+        { "created", G_TYPE_INT64 }, { "last_seen", G_TYPE_INT64 },
+        { "current", G_TYPE_BOOLEAN },
+    };
+    for (guint i = 0; i < json_array_get_length(array); i++) {
+        node = json_array_get_element(array, i);
+        if (!node || !JSON_NODE_HOLDS_OBJECT(node)) return NULL;
+        JsonObject *row = json_node_get_object(node);
+        const char *id = jstr(row, "id");
+        if (!id || !*id || !g_hash_table_add(ids, (gpointer)id)) return NULL;
+        for (guint field = 0; field < G_N_ELEMENTS(fields); field++) {
+            JsonNode *value = json_object_get_member(row, fields[field].name);
+            if (value && json_node_get_value_type(value) != fields[field].type) return NULL;
+        }
+        HbSyncDevice *device = g_new0(HbSyncDevice, 1);
+        device->id = g_strdup(id);
+        device->name = g_strdup(jstr(row, "name"));
+        device->platform = g_strdup(jstr(row, "platform"));
+        node = json_object_get_member(row, "created");
+        if (node) device->created = json_node_get_int(node);
+        node = json_object_get_member(row, "last_seen");
+        if (node) device->last_seen = json_node_get_int(node);
+        node = json_object_get_member(row, "current");
+        if (node) device->current = json_node_get_boolean(node);
+        g_ptr_array_add(devices, device);
+    }
+    return g_steal_pointer(&devices);
 }
 
 static void simp_free(SimpOp *o)
@@ -913,11 +1184,8 @@ static void simp_free(SimpOp *o)
     g_free(o->device_id);
     if (o->totp_secret) wfree(&o->totp_secret);
     g_free(o->totp_uri);
-    if (o->devices) {
-        for (guint _i = 0; _i < o->devices->len; _i++)
-            device_free_pub(g_ptr_array_index(o->devices, _i));
-        g_ptr_array_free(o->devices, TRUE);
-    }
+    g_clear_pointer(&o->devices, g_ptr_array_unref);
+    g_object_unref(o->svc);
     g_free(o);
 }
 
@@ -929,8 +1197,6 @@ static void simp_end(SimpOp *o, gboolean ok, const char *code,
         .totp_secret = o->totp_secret, .totp_uri = o->totp_uri,
         .devices = o->devices,
     };
-    o->totp_secret = o->totp_uri = NULL;
-    o->devices = NULL;
     if (o->cb) o->cb(o->svc, &r, o->ud);
     o->svc->op_count--;
     emit_changed(o->svc);
@@ -942,6 +1208,10 @@ static void simp_done(HbSyncService *s, guint st, const char *body,
 {
     SimpOp *o = ud;
     (void)body;
+    if (st == HTTP_ACCOUNT_CHANGED || o->generation != s->gen) {
+        simp_end(o, FALSE, "cancelled", _("已取消"), 0);
+        return;
+    }
     if (st == 0) { simp_end(o, FALSE, "network", _("无法连接服务器"), 0); return; }
     if (o->what == 0 && st == 200) {
         o->totp_secret = g_strdup(jstr(obj, "secret"));
@@ -950,28 +1220,10 @@ static void simp_done(HbSyncService *s, guint st, const char *body,
         return;
     }
     if (o->what == 3 && st == 200) {
-        JsonNode *dn = obj ? json_object_get_member(obj, "devices") : NULL;
-        o->devices = g_ptr_array_new();
-        if (dn && JSON_NODE_HOLDS_ARRAY(dn)) {
-            JsonArray *arr = json_node_get_array(dn);
-            guint i, n = json_array_get_length(arr);
-            for (i = 0; i < n; i++) {
-                JsonObject *d = json_array_get_object_element(arr, i);
-                HbSyncDevice *dev = g_new0(HbSyncDevice, 1);
-                JsonNode *cn;
-                dev->id = g_strdup(jstr(d, "id"));
-                dev->name = g_strdup(jstr(d, "name"));
-                dev->platform = g_strdup(jstr(d, "platform"));
-                cn = json_object_get_member(d, "created");
-                if (cn) dev->created = json_node_get_int(cn);
-                cn = json_object_get_member(d, "last_seen");
-                if (cn) dev->last_seen = json_node_get_int(cn);
-                cn = json_object_get_member(d, "current");
-                if (cn && JSON_NODE_HOLDS_VALUE(cn) &&
-                    json_node_get_value_type(cn) == G_TYPE_BOOLEAN)
-                    dev->current = json_node_get_boolean(cn);
-                g_ptr_array_add(o->devices, dev);
-            }
+        o->devices = devices_parse(obj);
+        if (!o->devices) {
+            simp_end(o, FALSE, "server_error", _("服务器响应异常"), 0);
+            return;
         }
         simp_end(o, TRUE, NULL, NULL, 0);
         return;
@@ -1002,8 +1254,14 @@ static void simp_go(HbSyncService *s, SimpOp *o)
     char *path = NULL;
     const char *body = NULL;
     g_autofree char *owned_path = NULL, *owned_body = NULL;
+    o->svc = g_object_ref(s);
+    o->generation = s->gen;
     s->op_count++;
     emit_changed(s);
+    if (s->state == HB_SYNC_SIGNED_OUT || !s->token) {
+        simp_end(o, FALSE, "cancelled", _("已取消"), 0);
+        return;
+    }
     switch (o->what) {
     case 0: path = "/v1/totp/setup"; body = "{}"; break;
     case 1:
@@ -1129,7 +1387,7 @@ static void pull_done(HbSyncService *s, guint st, const char *body,
 {
     hb_sync_pull_stats ps;
     (void)ud; (void)obj;
-    if (s->state == HB_SYNC_SIGNED_OUT)
+    if (st == HTTP_ACCOUNT_CHANGED || s->state == HB_SYNC_SIGNED_OUT)
         return;
     if (st == 200 && hb_sync_apply_pull(s->sync, body, &ps) == HB_OK) {
         if (ps.more) {
@@ -1139,7 +1397,9 @@ static void pull_done(HbSyncService *s, guint st, const char *body,
         }
         return;
     }
-    if (st == 0) {
+    if (st == HTTP_SECURITY_ERROR) {
+        loop_offline(s, jstr(obj, "message"));
+    } else if (st == 0) {
         loop_offline(s, _("网络错误"));
     } else {
         loop_offline(s, _("服务器错误"));
@@ -1164,7 +1424,7 @@ static void push_done(HbSyncService *s, guint st, const char *body,
     hb_sync_push *p = ud;
     bool retry = FALSE;
     (void)obj;
-    if (s->state == HB_SYNC_SIGNED_OUT) {
+    if (st == HTTP_ACCOUNT_CHANGED || s->state == HB_SYNC_SIGNED_OUT) {
         hb_sync_push_free(p);
         return;
     }
@@ -1178,7 +1438,8 @@ static void push_done(HbSyncService *s, guint st, const char *body,
         return;
     }
     hb_sync_push_free(p);
-    if (st == 0) loop_offline(s, _("网络错误"));
+    if (st == HTTP_SECURITY_ERROR) loop_offline(s, jstr(obj, "message"));
+    else if (st == 0) loop_offline(s, _("网络错误"));
     else loop_offline(s, _("服务器错误"));
 }
 
@@ -1243,7 +1504,8 @@ static void ws_on_msg(SoupWebsocketConnection *c, gint type, GBytes *msg,
             gboolean wipe = push.wipe;
             sign_out_local(s, wipe, NULL);
             hb_notify_post("err", _("此设备已被吊销"),
-                           wipe ? _("账号已退出，本地数据已擦除") : _("账号已退出"),
+                           s->last_error ? s->last_error :
+                           (wipe ? _("账号已退出，本地数据已擦除") : _("账号已退出")),
                            NULL);
             return;
         }
@@ -1299,7 +1561,7 @@ static gboolean ws_check_cb(gpointer p)
     return G_SOURCE_CONTINUE;
 }
 
-typedef struct { HbSyncService *service; uint64_t ticket; } WsAttempt;
+typedef struct { HbSyncService *service; uint64_t ticket; guint generation; } WsAttempt;
 
 static void ws_cb(GObject *src, GAsyncResult *res, gpointer ud)
 {
@@ -1308,13 +1570,20 @@ static void ws_cb(GObject *src, GAsyncResult *res, gpointer ud)
     GError *err = NULL;
     SoupWebsocketConnection *c =
         soup_session_websocket_connect_finish(SOUP_SESSION(src), res, &err);
-    if (hb_request_finish(&s->ws_request, attempt->ticket, c ? HB_OK : HB_ERR_IO) == HB_ERR_CANCELLED) {
+    if (hb_request_finish(&s->ws_request, attempt->ticket, c ? HB_OK : HB_ERR_IO) == HB_ERR_CANCELLED ||
+        attempt->generation != s->gen || s->state == HB_SYNC_SIGNED_OUT) {
         if (c) soup_websocket_connection_close(c, 1000, NULL);
         g_clear_object(&c);
         g_clear_error(&err);
         return;
     }
     if (!c) {
+        const char *security_error = hb_transport_error(
+            soup_session_get_async_result_message(SOUP_SESSION(src), res));
+        if (security_error) {
+            g_free(s->last_error);
+            s->last_error = g_strdup(security_error);
+        }
         if (err) g_error_free(err);
         if (s->state != HB_SYNC_SIGNED_OUT)
             ws_schedule(s);
@@ -1358,6 +1627,8 @@ static void ws_connect(HbSyncService *s)
     url = ws_url(s);
     if (!url) return;
     m = soup_message_new(SOUP_METHOD_GET, url);
+    if (!m) return;
+    GCancellable *cancel = hb_transport_secure(m, hb_sync_service_data_dir(s), NULL);
     {
         g_autofree char *a = g_strdup_printf("Bearer %s", s->token);
         soup_message_headers_append(soup_message_get_request_headers(m),
@@ -1370,8 +1641,9 @@ static void ws_connect(HbSyncService *s)
         return;
     }
     attempt->service = g_object_ref(s);
+    attempt->generation = s->gen;
     soup_session_websocket_connect_async(s->sess, m, NULL, NULL,
-                                         G_PRIORITY_DEFAULT, NULL,
+                                         G_PRIORITY_DEFAULT, cancel,
                                          ws_cb, attempt);
     g_object_unref(m);
 }
@@ -1483,14 +1755,14 @@ static void sign_out_local(HbSyncService *s, gboolean wipe, const char *why)
     s->busy = FALSE;
     s->kick_pending = FALSE;
     s->merge_pending = FALSE;
-    if (wipe)
-        hb_sync_wipe(s->sync);
-    else
-        hb_sync_logout_local(s->sync);
+    wipe = wipe || (s->state == HB_SYNC_SIGNED_OUT && s->logout_wipe_pending);
+    hb_err wipe_error = wipe ? hb_sync_wipe(s->sync) : HB_OK;
+    s->logout_wipe_pending = wipe_error != HB_OK;
+    hb_err logout_error = hb_sync_logout_local(s->sync);
     wfree(&s->token);
     g_free(s->server_url);
     s->server_url = NULL;
-    creds_wipe(s);
+    gboolean credentials_cleared = creds_wipe(s);
     if (s->vk) {
         sodium_memzero(s->vk, 32);
         sodium_free(s->vk);
@@ -1501,7 +1773,11 @@ static void sign_out_local(HbSyncService *s, gboolean wipe, const char *why)
     s->totp_enabled = FALSE;
     hb_sync_clear_vk(s->sync);
     g_free(s->last_error);
-    s->last_error = g_strdup(why);
+    const char *cleanup_error = _("已停止同步，但本机退出信息保存或清理失败。请检查存储权限并重试；重启后可能恢复旧登录。");
+    gboolean failed = wipe_error != HB_OK || logout_error != HB_OK || !credentials_cleared;
+    s->last_error = failed
+        ? (why ? g_strdup_printf("%s\n%s", why, cleanup_error) : g_strdup(cleanup_error))
+        : g_strdup(why);
     set_state(s, HB_SYNC_SIGNED_OUT);
 }
 
@@ -1540,6 +1816,7 @@ static void try_resume(HbSyncService *s)
         g_free(aid); g_free(em); g_free(srv); g_free(dev);
         return;
     }
+    server_config_migrate(s, srv);
     if (creds_load(s, ensure_vk(s), &s->token)) {
         s->has_vk = TRUE;
         s->server_url = srv;
@@ -1560,6 +1837,7 @@ HbSyncService *hb_sync_service_default(void)
     if (!g_svc) {
         HbSyncService *s = g_object_new(HB_TYPE_SYNC_SERVICE, NULL);
         s->store = hb_store_default();
+        s->configured_server = server_config_load(s);
         s->sync = hb_sync_new(hb_store_vault(s->store));
         s->sess = soup_session_new_with_options("timeout", 30, NULL);
         s->pool = g_thread_pool_new(work_runner, NULL, HASH_THREADS, FALSE,
@@ -1577,6 +1855,7 @@ HbSyncService *hb_sync_service_default(void)
 }
 
 HbSyncState hb_sync_service_state(HbSyncService *s) { return s->state; }
+guint hb_sync_service_generation(HbSyncService *s) { return s->gen; }
 
 const char *hb_sync_service_status(HbSyncService *s)
 {
@@ -1607,6 +1886,11 @@ const char *hb_sync_service_email(HbSyncService *s)
 const char *hb_sync_service_server(HbSyncService *s)
 {
     return s->server_url;
+}
+
+const char *hb_sync_service_data_dir(HbSyncService *s)
+{
+    return s && s->store ? hb_store_data_dir(s->store) : NULL;
 }
 
 const char *hb_sync_service_last_error(HbSyncService *s)
@@ -1676,42 +1960,58 @@ void hb_sync_service_sync_now(HbSyncService *s)
     sync_kick(s);
 }
 
-void hb_sync_service_set_scope(HbSyncService *s, const char *scope,
-                               gboolean on)
+gboolean hb_sync_service_set_scope(HbSyncService *s, const char *scope,
+                                   gboolean on)
 {
-    if (hb_sync_scope_set(s->sync, scope, on) == HB_OK)
+    gboolean previous = hb_sync_scope_get(s->sync, scope);
+    if (hb_sync_scope_set(s->sync, scope, on) != HB_OK) return FALSE;
+    if (previous == !!on) return TRUE;
+    /* Enabling a scope resets the cursor. A pending pull/push belongs to the
+     * previous scope selection and must not advance or finish the new round. */
+    watchdog_disarm(s);
+    if (s->round_cancel) g_cancellable_cancel(s->round_cancel);
+    g_clear_object(&s->round_cancel);
+    s->busy = FALSE;
+    s->kick_pending = FALSE;
+    if (s->state == HB_SYNC_SIGNED_OUT || !s->has_vk || !s->token)
+        emit_changed(s);
+    else
         sync_kick(s);
+    return TRUE;
 }
 
 char *hb_sync_check_server(const char *url)
 {
     g_autofree char *t = g_strdup(url ? url : "");
-    g_autoptr(GError) err = NULL;
-    GUri *u;
-    const char *scheme, *host;
     g_strstrip(t);
-    if (!*t) return NULL;
-    u = g_uri_parse(t, G_URI_FLAGS_NONE, &err);
+    if (!*t || strlen(t) > 2000) return NULL;
+    /* Keep encoded path separators intact when rebuilding the base URL. */
+    g_autoptr(GUri) u = g_uri_parse(t, G_URI_FLAGS_ENCODED_PATH, NULL);
     if (!u) return NULL;
-    scheme = g_uri_get_scheme(u);
-    host = g_uri_get_host(u);
-    if (!scheme || !host || !*host) { g_uri_unref(u); return NULL; }
+    const char *scheme = g_uri_get_scheme(u);
+    const char *host = g_uri_get_host(u);
+    if (!scheme || !host || !*host || g_uri_get_userinfo(u) ||
+        g_uri_get_query(u) || g_uri_get_fragment(u)) return NULL;
     if ((strcmp(scheme, "http") && strcmp(scheme, "https")) ||
-        !hb_client_host_allowed(host, !strcmp(scheme, "https")) ||
-        g_uri_get_userinfo(u) || g_uri_get_query(u) || g_uri_get_fragment(u) ||
-        g_uri_get_port(u) == 0) {
-        g_uri_unref(u);
+        !hb_client_host_allowed(host, !strcmp(scheme, "https")) || g_uri_get_port(u) == 0)
         return NULL;
-    }
-    char *out = g_uri_to_string(u);
-    g_uri_unref(u);
-    gsize len = strlen(out);
-    while (len && out[len-1] == '/') out[--len] = 0;
-    return out;
+    g_autofree char *path = g_strdup(g_uri_get_path(u));
+    gsize n = strlen(path);
+    while (n && path[n - 1] == '/') path[--n] = 0;
+    return g_uri_join(G_URI_FLAGS_ENCODED_PATH, scheme, NULL, host,
+                      g_uri_get_port(u), path, NULL, NULL);
+}
+
+static void hb_sync_service_finalize(GObject *object)
+{
+    HbSyncService *s = HB_SYNC_SERVICE(object);
+    g_free(s->configured_server);
+    G_OBJECT_CLASS(hb_sync_service_parent_class)->finalize(object);
 }
 
 static void hb_sync_service_class_init(HbSyncServiceClass *klass)
 {
+    G_OBJECT_CLASS(klass)->finalize = hb_sync_service_finalize;
     sigs[SIG_CHANGED] = g_signal_new("changed", G_TYPE_FROM_CLASS(klass),
                                      G_SIGNAL_RUN_LAST, 0, NULL, NULL,
                                      NULL, G_TYPE_NONE, 0);

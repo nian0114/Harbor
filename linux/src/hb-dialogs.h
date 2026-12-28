@@ -14,6 +14,7 @@ G_BEGIN_DECLS
  */
 
 typedef void (*hb_dialog_bool_cb)(gboolean accepted, gpointer ud);
+typedef void (*hb_dialog_trust_cb)(int trust_mode, gpointer ud); /* 0 cancel, 1 session, 2 persist */
 typedef void (*hb_dialog_secret_cb)(const char *secret /*NULL=取消*/,
                                     gboolean remember, gpointer ud);
 
@@ -25,7 +26,7 @@ AdwDialog *hb_dialog_tofu(GtkWindow *parent,
                          const char *keytype,
                          const char *fingerprint,
                          const char *randomart,
-                         hb_dialog_bool_cb cb, gpointer ud);
+                         hb_dialog_trust_cb cb, gpointer ud);
 
 /* 主机密钥已变更：红色危险对话框；继续前必须勾选"我了解风险"。 */
 AdwDialog *hb_dialog_hostkey_changed(GtkWindow *parent,
@@ -41,6 +42,7 @@ AdwDialog *hb_dialog_password(GtkWindow *parent,
                               const char *prompt,
                               gboolean is_passphrase,
                               gboolean show_remember,
+                              gboolean allow_remember,
                               hb_dialog_secret_cb cb, gpointer ud);
 
 /* 通用模态骨架：header 标题+✕ / 滚动 body / 钉底 footer，同各内置对话框。

@@ -59,6 +59,7 @@ typedef struct {
     char    *name;
     char    *device;
     gboolean guest;
+    int      perm;              /* effective owner-side HB_SHARE_* grant */
 } hb_share_part;
 void        hb_share_part_free(hb_share_part *p);
 GList      *hb_share_service_participants(HbShareService *s,
@@ -97,23 +98,24 @@ void hb_share_service_list(HbShareService *s, hb_share_list_cb cb,
 
 /* ---- peer join ---- */
 
-/* HbSharePeerCtx 在 join 成功后经 "peer-joined" 信号交付；失败经
- * "peer-error"（text=展示消息）。viewer 页据事件驱动 UI。
- * 引擎事件经 "peer-event" 转发（peer, hb_share_event*）。 */
+/* Join completes once through cb, including cancellation. Validation errors
+ * may complete inline. Success hands off a live WebSocket, before the initial
+ * snapshot; the viewer must wait for HB_SH_EV_SNAPSHOT. The caller must release
+ * an undelivered or closed viewer with hb_share_service_release_peer. */
 typedef void (*hb_share_join_cb)(HbShareService *s, gpointer peer_ctx,
                                  const char *err, gpointer ud);
 
 /* member：share_id + GET /shares 的 meta_b64（引擎解出 K_out/title）。 */
 void hb_share_service_join_member(HbShareService *s, const char *share_id,
-                                  const char *meta_b64,
+                                  const char *meta_b64, GCancellable *cancel,
                                   hb_share_join_cb cb, gpointer ud);
 /* guest：完整 link + 6 位配对码。 */
 void hb_share_service_join_guest(HbShareService *s, const char *link,
-                                 const char *code,
+                                 const char *code, GCancellable *cancel,
                                  hb_share_join_cb cb, gpointer ud);
 
-/* peer ctx（不透明，经 hb_share_peer_ctx_* 访问）；离开/结束时由
- * 调用方 hb_share_peer_ctx_close + ctx_free，或服务自动清理。 */
+/* Opaque peer context. End closes transport and preserves the last frame;
+ * the viewer returns the context through hb_share_service_release_peer. */
 typedef struct hb_share_peer_ctx hb_share_peer_ctx;
 
 hb_share_peer *hb_share_peer_ctx_engine(hb_share_peer_ctx *c);

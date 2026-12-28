@@ -42,7 +42,10 @@ gboolean hb_workspace_close_host(HbWorkspace *w, const char *host_id);
  * 返回引用转移 full）；ws 随后可销毁 */
 GtkWidget *hb_workspace_take_last_page(HbWorkspace *w);
 
+/* Owned array of borrowed pages in creation order. */
+GPtrArray *hb_workspace_pages(HbWorkspace *w);
 guint      hb_workspace_pane_count(HbWorkspace *w);
+gboolean   hb_workspace_is_shared(HbWorkspace *w);
 /* 焦点 pane 的页 widget（HbSessionPage 实现），供 active_page 解析 */
 GtkWidget *hb_workspace_focused_page(HbWorkspace *w);
 /* session page → 焦点 pane 页；非 ws 原样返回（palette/feed/shortcut 解析用） */
@@ -51,6 +54,9 @@ GtkWidget *hb_workspace_resolve_page(GtkWidget *page);
 void     hb_workspace_toggle_focus_mode(HbWorkspace *w);
 gboolean hb_workspace_is_focus_mode(HbWorkspace *w);
 gboolean hb_workspace_is_broadcast(HbWorkspace *w);
+/* Invalidate delayed input on membership/broadcast or focus changes. */
+guint64 hb_workspace_input_generation(HbWorkspace *w);
+guint64 hb_workspace_focus_generation(HbWorkspace *w);
 /* 把 text 粘贴进所有存活 pane（run=TRUE 时各 pane 再补 Enter）。
  * 返回送达 pane 数。共享 snippet 发送流的 broadcast 路径用。 */
 guint    hb_workspace_paste_all(HbWorkspace *w, const char *text,

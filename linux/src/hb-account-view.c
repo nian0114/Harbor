@@ -1,8 +1,10 @@
 /* FR-11 账号与同步页：登录/注册/恢复 + 已登录账号面板（设备、范围、冲突、
  * TOTP、恢复码、改密、退出）。全部经 HbSyncService 异步操作。 */
 
+#include "hb-switch.h"
 #include "hb-account-view.h"
 #include "hb-sync.h"
+#include "hb-transport.h"
 #include "hb-icons.h"
 #include "hb-dialogs.h"
 
@@ -11,7 +13,7 @@
 #include <string.h>
 #include <glib/gi18n.h>
 
-#define DEFAULT_SERVER "http://127.0.0.1:8787"
+typedef enum { DEV_IDLE, DEV_LOADING, DEV_LOADED, DEV_FAILED } DevicePhase;
 
 struct _HbAccountView {
     GtkBox     parent;
@@ -21,9 +23,16 @@ struct _HbAccountView {
     HbSyncState built_for;   /* 已构建的形态 */
     gulong     svc_sig;
     /* 登录表单（signed_out 态保持） */
-    GtkWidget *srv_e, *em_e, *pw_e, *totp_row, *totp_e, *err_l;
+    GtkWidget *server_label, *em_e, *pw_e, *totp_row, *totp_e, *err_l, *cleanup_retry;
     GPtrArray *devices;      /* 最近一次拉到的设备列表 */
     guint      dev_src;
+    DevicePhase dev_phase;
+    char      *dev_error, *dev_account, *dev_server;
+    guint      dev_generation;
+    guint64    dev_request;
+    gboolean   dev_signed_in, disposed;
+    GtkWidget *scope_box, *scope_error;
+    gboolean   scope_save_failed;
 };
 
 G_DEFINE_TYPE(HbAccountView, hb_account_view, GTK_TYPE_BOX)
@@ -34,6 +43,8 @@ static void show_words_dialog(HbAccountView *v, const char *words);
 static void refresh_devices(HbAccountView *v);
 static gboolean refresh_devices_cb(gpointer p);
 static void dev_free_pub(HbSyncDevice *d);
+static void devices_reset(HbAccountView *v);
+static void devices_sync_identity(HbAccountView *v);
 
 /* ============================ 小构件 ============================ */
 
@@ -103,6 +114,174 @@ static GtkWidget *btn(const char *txt, const char *css)
 static void toastv(HbAccountView *v, const char *t)
 {
     hb_toast(GTK_WIDGET(v), t);
+}
+
+/* ============================ 本机服务器配置 ============================ */
+
+typedef struct {
+    HbSyncService *service;
+    AdwDialog *dialog;
+    GtkWidget *address, *error;
+} ServerEditor;
+
+static void server_editor_free(gpointer data)
+{
+    ServerEditor *editor = data;
+    g_object_unref(editor->service);
+    g_free(editor);
+}
+
+static void server_editor_close(GtkButton *button, gpointer data)
+{
+    (void)button;
+    adw_dialog_close(((ServerEditor *)data)->dialog);
+}
+
+static void server_editor_save(GtkButton *button, gpointer data)
+{
+    (void)button;
+    ServerEditor *editor = data;
+    g_autoptr(GError) error = NULL;
+    const char *address = gtk_editable_get_text(GTK_EDITABLE(editor->address));
+    if (!hb_sync_service_configure_server(editor->service, address, &error)) {
+        gtk_label_set_text(GTK_LABEL(editor->error), error->message);
+        gtk_widget_set_visible(editor->error, TRUE);
+        return;
+    }
+    adw_dialog_close(editor->dialog);
+}
+
+typedef struct {
+    AdwDialog *dialog;
+    char *directory, *server, *pin;
+    GtkWidget *error;
+} ServerCertificate;
+
+static void server_certificate_free(gpointer data)
+{
+    ServerCertificate *certificate = data;
+    g_free(certificate->directory);
+    g_free(certificate->server);
+    g_free(certificate->pin);
+    g_free(certificate);
+}
+
+static void server_certificate_close(GtkButton *button, gpointer data)
+{
+    (void)button;
+    adw_dialog_close(((ServerCertificate *)data)->dialog);
+}
+
+static void server_certificate_reset(GtkButton *button, gpointer data)
+{
+    (void)button;
+    ServerCertificate *certificate = data;
+    g_autoptr(GError) error = NULL;
+    if (!hb_transport_forget_pin(certificate->directory, certificate->server,
+                                 certificate->pin, &error)) {
+        gtk_label_set_text(GTK_LABEL(certificate->error), error->message);
+        gtk_widget_set_visible(certificate->error, TRUE);
+        return;
+    }
+    adw_dialog_close(certificate->dialog);
+}
+
+static void open_server_certificate(GtkButton *button, gpointer data)
+{
+    (void)button;
+    ServerEditor *editor = data;
+    ServerCertificate *certificate = g_new0(ServerCertificate, 1);
+    /* An uncommitted address draft must never select another origin's trust. */
+    certificate->server = g_strdup(hb_sync_service_configured_server(editor->service));
+    certificate->directory = g_strdup(hb_sync_service_data_dir(editor->service));
+    GtkWidget *body, *foot;
+    certificate->dialog = hb_modal_new(_("服务器证书"), &body, &foot);
+    g_object_set_data_full(G_OBJECT(certificate->dialog), "server-certificate",
+                           certificate, server_certificate_free);
+    GtkWidget *address = psub(certificate->server);
+    gtk_label_set_selectable(GTK_LABEL(address), TRUE);
+    gtk_label_set_wrap_mode(GTK_LABEL(address), PANGO_WRAP_WORD_CHAR);
+    gtk_box_append(GTK_BOX(body), address);
+    gboolean local_http = g_str_has_prefix(certificate->server, "http://");
+    g_autoptr(GError) error = NULL;
+    if (!local_http)
+        certificate->pin = hb_transport_pin(certificate->directory, certificate->server, &error);
+    GtkWidget *pin = psub(local_http
+        ? _("本地回环连接使用 HTTP，不保存证书锁定。")
+        : (certificate->pin ? certificate->pin
+           : _("首次通过系统校验的 TLS 连接会保存服务器公钥指纹。")));
+    gtk_label_set_selectable(GTK_LABEL(pin), TRUE);
+    gtk_label_set_wrap_mode(GTK_LABEL(pin), PANGO_WRAP_WORD_CHAR);
+    gtk_box_append(GTK_BOX(body), pin);
+    if (!local_http)
+        gtk_box_append(GTK_BOX(body), psub(_("更换服务器公钥前，请通过可信渠道核对新指纹。重新信任后仍须通过系统证书校验。")));
+    certificate->error = psub(error ? error->message : "");
+    gtk_widget_add_css_class(certificate->error, "hb-red");
+    gtk_widget_set_visible(certificate->error, error != NULL);
+    gtk_box_append(GTK_BOX(body), certificate->error);
+    GtkWidget *cancel = btn(_("完成"), NULL);
+    g_signal_connect(cancel, "clicked", G_CALLBACK(server_certificate_close), certificate);
+    gtk_box_append(GTK_BOX(foot), cancel);
+    if (certificate->pin && !error) {
+        gtk_button_set_label(GTK_BUTTON(cancel), _("取消"));
+        GtkWidget *reset = btn(_("重新信任"), "danger");
+        g_signal_connect(reset, "clicked", G_CALLBACK(server_certificate_reset), certificate);
+        gtk_box_append(GTK_BOX(foot), reset);
+    }
+    /* Enter and initial focus cannot implicitly approve a trust reset. */
+    adw_dialog_set_default_widget(certificate->dialog, cancel);
+    adw_dialog_set_focus(certificate->dialog, cancel);
+    adw_dialog_present(certificate->dialog, GTK_WIDGET(editor->dialog));
+}
+
+static void open_server_configuration(HbAccountView *v)
+{
+    GtkWidget *body, *foot;
+    ServerEditor *editor = g_new0(ServerEditor, 1);
+    editor->service = g_object_ref(v->svc);
+    editor->dialog = hb_modal_new(_("同步服务器"), &body, &foot);
+    g_object_set_data_full(G_OBJECT(editor->dialog), "server-editor", editor,
+                           server_editor_free);
+    gtk_box_append(GTK_BOX(body), field(_("服务器地址"), FALSE, &editor->address));
+    gtk_editable_set_text(GTK_EDITABLE(editor->address),
+                          hb_sync_service_configured_server(v->svc));
+    gboolean locked = hb_sync_service_state(v->svc) != HB_SYNC_SIGNED_OUT ||
+                      hb_sync_service_busy(v->svc);
+    gtk_editable_set_editable(GTK_EDITABLE(editor->address), !locked);
+    gtk_box_append(GTK_BOX(body), psub(locked
+        ? _("请先退出登录并等待账号操作结束，再更换同步服务器。")
+        : _("服务器地址单独保存在本机，保存后不会自动登录。")));
+    editor->error = psub("");
+    gtk_widget_add_css_class(editor->error, "hb-red");
+    gtk_widget_set_visible(editor->error, FALSE);
+    gtk_box_append(GTK_BOX(body), editor->error);
+    GtkWidget *certificate = btn(_("服务器证书"), NULL);
+    g_signal_connect(certificate, "clicked", G_CALLBACK(open_server_certificate), editor);
+    gtk_box_append(GTK_BOX(body), certificate);
+    GtkWidget *cancel = btn(_("取消"), NULL);
+    GtkWidget *save = btn(locked ? _("完成") : _("保存服务器"), "primary");
+    g_signal_connect(cancel, "clicked", G_CALLBACK(server_editor_close), editor);
+    g_signal_connect(save, "clicked", locked ? G_CALLBACK(server_editor_close)
+                                             : G_CALLBACK(server_editor_save), editor);
+    gtk_box_append(GTK_BOX(foot), cancel);
+    gtk_box_append(GTK_BOX(foot), save);
+    adw_dialog_present(editor->dialog, GTK_WIDGET(v));
+}
+
+static GtkWidget *server_configuration_row(HbAccountView *v)
+{
+    GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    v->server_label = psub(hb_sync_service_configured_server(v->svc));
+    gtk_label_set_selectable(GTK_LABEL(v->server_label), TRUE);
+    gtk_label_set_wrap_mode(GTK_LABEL(v->server_label), PANGO_WRAP_WORD_CHAR);
+    gtk_widget_set_hexpand(v->server_label, TRUE);
+    GtkWidget *configure = btn(_("配置服务器"), NULL);
+    gtk_widget_set_valign(configure, GTK_ALIGN_CENTER);
+    g_signal_connect_object(configure, "clicked",
+        G_CALLBACK(open_server_configuration), v, G_CONNECT_SWAPPED);
+    gtk_box_append(GTK_BOX(row), v->server_label);
+    gtk_box_append(GTK_BOX(row), configure);
+    return row;
 }
 
 /* ============================ words 网格 ============================ */
@@ -184,7 +363,7 @@ static void login_cb(HbSyncService *s, const HbSyncOpResult *r, gpointer ud)
 static void do_login(GtkButton *b, gpointer ud)
 {
     HbAccountView *v = ud;
-    const char *srv = gtk_editable_get_text(GTK_EDITABLE(v->srv_e));
+    const char *srv = hb_sync_service_configured_server(v->svc);
     const char *em = gtk_editable_get_text(GTK_EDITABLE(v->em_e));
     const char *pw = gtk_editable_get_text(GTK_EDITABLE(v->pw_e));
     const char *tp = gtk_editable_get_text(GTK_EDITABLE(v->totp_e));
@@ -316,7 +495,7 @@ static void reg_cancel(GtkButton *b, gpointer ud)
 
 static void open_register(HbAccountView *v)
 {
-    const char *srv = gtk_editable_get_text(GTK_EDITABLE(v->srv_e));
+    const char *srv = hb_sync_service_configured_server(v->svc);
     g_autofree char *nsrv = hb_sync_check_server(srv);
     GtkWidget *body, *foot, *row;
     RegCtx *r;
@@ -544,7 +723,7 @@ static void rec_cancel(GtkButton *b, gpointer ud)
 
 static void open_recover(HbAccountView *v)
 {
-    const char *srv = gtk_editable_get_text(GTK_EDITABLE(v->srv_e));
+    const char *srv = hb_sync_service_configured_server(v->svc);
     g_autofree char *nsrv = hb_sync_check_server(srv);
     GtkWidget *body, *foot, *row;
     RecCtx *r;
@@ -677,7 +856,7 @@ static void rot_pw_cb(const char *secret, gboolean remember, gpointer ud)
 static void open_rotate(HbAccountView *v)
 {
     hb_dialog_password(GTK_WINDOW(gtk_widget_get_root(GTK_WIDGET(v))),
-                       _("输入主密码以轮换恢复码"), FALSE, FALSE,
+                       _("输入主密码以轮换恢复码"), FALSE, FALSE, FALSE,
                        rot_pw_cb, v);
 }
 
@@ -832,60 +1011,137 @@ static void open_logout(HbAccountView *v)
     adw_dialog_present(o->dlg, GTK_WIDGET(v));
 }
 
+/* Device requests and confirmations are tied to the originating account. */
+static gboolean device_identity_matches(HbAccountView *v, guint generation,
+                                        const char *account, const char *server)
+{
+    return !v->disposed && hb_sync_service_state(v->svc) != HB_SYNC_SIGNED_OUT &&
+        generation == hb_sync_service_generation(v->svc) &&
+        !g_strcmp0(account, hb_sync_service_email(v->svc)) &&
+        !g_strcmp0(server, hb_sync_service_server(v->svc));
+}
+
+static gboolean device_can_revoke(HbAccountView *v, const char *id)
+{
+    if (!id || !*id || !v->devices) return FALSE;
+    for (guint i = 0; i < v->devices->len; i++) {
+        HbSyncDevice *device = g_ptr_array_index(v->devices, i);
+        if (!g_strcmp0(device->id, id)) return !device->current;
+    }
+    return FALSE;
+}
+
 /* 设备吊销：确认 + wipe 勾选 */
 typedef struct {
-    HbAccountView *v;
+    GWeakRef   view;
     AdwDialog *dlg;
-    char      *dev_id;
-    GtkWidget *wipe_cb;
-    gboolean   wipe;
+    char      *dev_id, *account, *server;
+    guint      generation;
+    GtkWidget *wipe_cb, *go, *error;
+    gboolean   pending, closed;
 } RevCtx;
+
+static void rev_free(gpointer data)
+{
+    RevCtx *r = data;
+    g_weak_ref_clear(&r->view);
+    g_free(r->dev_id);
+    g_free(r->account);
+    g_free(r->server);
+    g_free(r);
+}
+
+static void rev_closed(AdwDialog *dialog, gpointer data)
+{
+    (void)dialog;
+    ((RevCtx *)data)->closed = TRUE;
+}
+
+static void rev_done(HbSyncService *service, const HbSyncOpResult *result, gpointer data)
+{
+    (void)service;
+    AdwDialog *dialog = data;
+    RevCtx *r = g_object_get_data(G_OBJECT(dialog), "device-revoke");
+    g_autoptr(HbAccountView) v = g_weak_ref_get(&r->view);
+    r->pending = FALSE;
+    if (v && device_identity_matches(v, r->generation, r->account, r->server)) {
+        if (result->ok) {
+            /* Invalidate any list fetch started before the successful revoke. */
+            devices_reset(v);
+            refresh_devices(v);
+            if (!r->closed) adw_dialog_close(dialog);
+        } else if (!r->closed) {
+            gtk_label_set_text(GTK_LABEL(r->error), result->message ? result->message : _("操作失败"));
+            gtk_widget_set_visible(r->error, TRUE);
+            gtk_widget_set_sensitive(r->go, TRUE);
+            gtk_widget_set_sensitive(r->wipe_cb, TRUE);
+        }
+    } else if (!r->closed) {
+        adw_dialog_close(dialog);
+    }
+    g_object_unref(dialog);
+}
 
 static void rev_go(GtkButton *b, gpointer ud)
 {
-    RevCtx *r = ud;
     (void)b;
-    r->wipe = gtk_check_button_get_active(GTK_CHECK_BUTTON(r->wipe_cb));
-    hb_sync_service_revoke(r->v->svc, r->dev_id, r->wipe, NULL, NULL);
-    adw_dialog_close(r->dlg);
-    g_free(r->dev_id);
-    g_free(r);
-    refresh_devices(r->v);
+    RevCtx *r = ud;
+    g_autoptr(HbAccountView) v = g_weak_ref_get(&r->view);
+    if (r->pending || r->closed) return;
+    if (!v || !device_identity_matches(v, r->generation, r->account, r->server) ||
+        !device_can_revoke(v, r->dev_id)) {
+        adw_dialog_close(r->dlg);
+        return;
+    }
+    gboolean wipe = gtk_check_button_get_active(GTK_CHECK_BUTTON(r->wipe_cb));
+    r->pending = TRUE;
+    gtk_widget_set_sensitive(r->go, FALSE);
+    gtk_widget_set_sensitive(r->wipe_cb, FALSE);
+    gtk_widget_set_visible(r->error, FALSE);
+    hb_sync_service_revoke(v->svc, r->dev_id, wipe, rev_done, g_object_ref(r->dlg));
 }
 
 static void open_revoke(HbAccountView *v, const char *dev_id,
                         const char *name)
 {
+    if (v->disposed || hb_sync_service_state(v->svc) == HB_SYNC_SIGNED_OUT ||
+        !device_can_revoke(v, dev_id)) return;
     GtkWidget *body, *foot, *row;
     RevCtx *r = g_new0(RevCtx, 1);
-    char msg[256];
-    r->v = v;
+    g_weak_ref_init(&r->view, v);
     r->dev_id = g_strdup(dev_id);
+    r->generation = hb_sync_service_generation(v->svc);
+    r->account = g_strdup(hb_sync_service_email(v->svc));
+    r->server = g_strdup(hb_sync_service_server(v->svc));
     r->dlg = hb_modal_new(_("吊销设备"), &body, &foot);
-    snprintf(msg, sizeof msg, _("吊销设备「%s」？该设备将立即断开同步。"),
-             name ? name : dev_id);
+    g_object_set_data_full(G_OBJECT(r->dlg), "device-revoke", r, rev_free);
+    g_signal_connect(r->dlg, "closed", G_CALLBACK(rev_closed), r);
+    g_autofree char *msg = g_strdup_printf(_("吊销设备「%s」？该设备将立即断开同步。"),
+                                         name ? name : dev_id);
     gtk_box_append(GTK_BOX(body), psub(msg));
     r->wipe_cb = gtk_check_button_new_with_label(
         _("同时远程擦除该设备上的数据"));
     gtk_box_append(GTK_BOX(body), r->wipe_cb);
+    r->error = psub("");
+    gtk_widget_add_css_class(r->error, "hb-red");
+    gtk_widget_set_visible(r->error, FALSE);
+    gtk_box_append(GTK_BOX(body), r->error);
     row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-    {
-        GtkWidget *cb = btn(_("取消"), NULL);
-        GtkWidget *ob = btn(_("吊销"), "danger");
-        g_signal_connect_swapped(cb, "clicked",
-                                 G_CALLBACK(adw_dialog_close), r->dlg);
-        g_signal_connect(ob, "clicked", G_CALLBACK(rev_go), r);
-        gtk_box_append(GTK_BOX(row), cb);
-        gtk_box_append(GTK_BOX(row), ob);
-    }
+    GtkWidget *cancel = btn(_("取消"), NULL);
+    r->go = btn(_("吊销"), "danger");
+    g_signal_connect_swapped(cancel, "clicked", G_CALLBACK(adw_dialog_close), r->dlg);
+    g_signal_connect(r->go, "clicked", G_CALLBACK(rev_go), r);
+    gtk_box_append(GTK_BOX(row), cancel);
+    gtk_box_append(GTK_BOX(row), r->go);
     gtk_box_append(GTK_BOX(foot), row);
     adw_dialog_present(r->dlg, GTK_WIDGET(v));
 }
 
 static void on_revoke_btn(GtkButton *b, gpointer ud)
 {
-    (void)ud;
-    HbAccountView *v = g_object_get_data(G_OBJECT(b), "v");
+    HbAccountView *v = ud;
+    /* A retained row from an earlier render is no longer an active action. */
+    if (!gtk_widget_is_ancestor(GTK_WIDGET(b), GTK_WIDGET(v))) return;
     const char *id = g_object_get_data(G_OBJECT(b), "id");
     const char *name = g_object_get_data(G_OBJECT(b), "name");
     open_revoke(v, id, name);
@@ -893,37 +1149,85 @@ static void on_revoke_btn(GtkButton *b, gpointer ud)
 
 /* ============================ 设备列表 ============================ */
 
-static void devices_cb(HbSyncService *s, const HbSyncOpResult *r,
-                       gpointer ud)
+static void devices_reset(HbAccountView *v)
 {
-    HbAccountView *v = ud;
+    if (v->dev_src) { g_source_remove(v->dev_src); v->dev_src = 0; }
+    ++v->dev_request;
+    v->dev_phase = DEV_IDLE;
+    g_clear_pointer(&v->dev_error, g_free);
+    g_clear_pointer(&v->devices, g_ptr_array_unref);
+}
+
+static void devices_sync_identity(HbAccountView *v)
+{
+    gboolean in = hb_sync_service_state(v->svc) != HB_SYNC_SIGNED_OUT;
+    guint generation = hb_sync_service_generation(v->svc);
+    g_autofree char *account = in ? g_strdup(hb_sync_service_email(v->svc)) : NULL;
+    const char *server = in ? hb_sync_service_server(v->svc) : NULL;
+    if (v->dev_signed_in == in && v->dev_generation == generation &&
+        !g_strcmp0(v->dev_account, account) && !g_strcmp0(v->dev_server, server)) return;
+    devices_reset(v);
+    v->scope_save_failed = FALSE;
+    v->dev_signed_in = in;
+    v->dev_generation = generation;
+    g_free(v->dev_account);
+    v->dev_account = g_steal_pointer(&account);
+    g_free(v->dev_server);
+    v->dev_server = g_strdup(server);
+}
+
+typedef struct {
+    GWeakRef view;
+    guint64 request;
+} DeviceRequest;
+
+static void devices_cb(HbSyncService *s, const HbSyncOpResult *r, gpointer data)
+{
     (void)s;
+    DeviceRequest *request = data;
+    g_autoptr(HbAccountView) v = g_weak_ref_get(&request->view);
+    guint64 serial = request->request;
+    g_weak_ref_clear(&request->view);
+    g_free(request);
+    if (!v || v->disposed) return;
+    devices_sync_identity(v);
+    if (!v->dev_signed_in || serial != v->dev_request) return;
+    g_clear_pointer(&v->dev_error, g_free);
     if (r->ok && r->devices) {
-        guint i;
-        if (v->devices) {
-            for (i = 0; i < v->devices->len; i++)
-                dev_free_pub(g_ptr_array_index(v->devices, i));
-            g_ptr_array_free(v->devices, TRUE);
-        }
-        v->devices = g_ptr_array_new();
-        for (i = 0; i < r->devices->len; i++) {
+        g_clear_pointer(&v->devices, g_ptr_array_unref);
+        v->devices = g_ptr_array_new_with_free_func((GDestroyNotify)dev_free_pub);
+        for (guint i = 0; i < r->devices->len; i++) {
             HbSyncDevice *d = g_ptr_array_index(r->devices, i);
-            HbSyncDevice *c = g_new0(HbSyncDevice, 1);
-            c->id = g_strdup(d->id);
-            c->name = g_strdup(d->name);
-            c->platform = g_strdup(d->platform);
-            c->created = d->created;
-            c->last_seen = d->last_seen;
-            c->current = d->current;
-            g_ptr_array_add(v->devices, c);
+            HbSyncDevice *copy = g_new0(HbSyncDevice, 1);
+            copy->id = g_strdup(d->id);
+            copy->name = g_strdup(d->name);
+            copy->platform = g_strdup(d->platform);
+            copy->created = d->created;
+            copy->last_seen = d->last_seen;
+            copy->current = d->current;
+            g_ptr_array_add(v->devices, copy);
         }
+        v->dev_phase = DEV_LOADED;
+    } else {
+        v->dev_phase = DEV_FAILED;
+        v->dev_error = g_strdup(r->message ? r->message : _("设备列表加载失败，请重试"));
     }
     rebuild_in(v);
 }
 
-void refresh_devices(HbAccountView *v)
+static void refresh_devices(HbAccountView *v)
 {
-    hb_sync_service_devices(v->svc, devices_cb, v);
+    if (v->disposed) return;
+    devices_sync_identity(v);
+    if (!v->dev_signed_in || v->dev_phase == DEV_LOADING) return;
+    if (v->dev_src) { g_source_remove(v->dev_src); v->dev_src = 0; }
+    v->dev_phase = DEV_LOADING;
+    g_clear_pointer(&v->dev_error, g_free);
+    DeviceRequest *request = g_new0(DeviceRequest, 1);
+    g_weak_ref_init(&request->view, v);
+    request->request = ++v->dev_request;
+    rebuild_in(v);
+    hb_sync_service_devices(v->svc, devices_cb, request);
 }
 
 static void dev_free_pub(HbSyncDevice *d)
@@ -973,8 +1277,7 @@ static GtkWidget *device_row(HbAccountView *v, HbSyncDevice *d)
         g_object_set_data_full(G_OBJECT(b), "id", g_strdup(d->id), g_free);
         g_object_set_data_full(G_OBJECT(b), "name",
                                g_strdup(d->name), g_free);
-        g_object_set_data(G_OBJECT(b), "v", v);
-        g_signal_connect(b, "clicked", G_CALLBACK(on_revoke_btn), NULL);
+        g_signal_connect_object(b, "clicked", G_CALLBACK(on_revoke_btn), v, 0);
         gtk_widget_set_halign(b, GTK_ALIGN_END);
         gtk_widget_set_hexpand(b, TRUE);
         gtk_box_append(GTK_BOX(row), b);
@@ -1143,20 +1446,40 @@ static const struct { const char *scope, *label; } SCOPES_UI[] = {
     { "forwards", N_("端口转发规则") },
     { "known",    N_("已知主机") },
     { "settings", N_("外观与设置") },
+    { "history",  N_("Shell 历史（E2EE，默认关闭）") },
+    { "logs",     N_("连接日志（E2EE，默认关闭）") },
 };
 
 static void on_scope_switch(GObject *sw, GParamSpec *ps, gpointer ud)
 {
     HbAccountView *v = ud;
-    const char *scope = g_object_get_data(sw, "scope");
+    if (v->disposed || hb_sync_service_state(v->svc) == HB_SYNC_SIGNED_OUT ||
+        !gtk_widget_is_ancestor(GTK_WIDGET(sw), GTK_WIDGET(v))) return;
+    /* Saving can synchronously rebuild the account page through changed. */
+    g_autoptr(HbAccountView) keep = g_object_ref(v);
+    g_autofree char *scope = g_strdup(g_object_get_data(sw, "scope"));
     gboolean on = gtk_switch_get_active(GTK_SWITCH(sw));
+    gboolean focused = gtk_widget_has_focus(GTK_WIDGET(sw));
     (void)ps;
-    hb_sync_service_set_scope(v->svc, scope, on);
+    v->scope_save_failed = FALSE;
+    gtk_widget_set_visible(v->scope_error, FALSE);
+    if (!hb_sync_service_set_scope(v->svc, scope, on)) {
+        v->scope_save_failed = TRUE;
+        g_signal_handlers_block_by_func(sw, on_scope_switch, v);
+        gtk_switch_set_active(GTK_SWITCH(sw),
+            hb_sync_scope_get(hb_sync_service_sync(v->svc), scope));
+        g_signal_handlers_unblock_by_func(sw, on_scope_switch, v);
+        gtk_widget_set_visible(v->scope_error, TRUE);
+    } else if (focused && !v->disposed && v->scope_box) {
+        GtkWidget *current = g_object_get_data(G_OBJECT(v->scope_box), scope);
+        if (current) gtk_widget_grab_focus(current);
+    }
 }
 
 static GtkWidget *scope_panel(HbAccountView *v)
 {
     GtkWidget *p = panel();
+    v->scope_box = p;
     size_t i;
     gtk_box_append(GTK_BOX(p), h4(_("同步范围")));
     gtk_box_append(GTK_BOX(p),
@@ -1164,38 +1487,42 @@ static GtkWidget *scope_panel(HbAccountView *v)
     for (i = 0; i < G_N_ELEMENTS(SCOPES_UI); i++) {
         GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
         GtkWidget *l = gtk_label_new(_(SCOPES_UI[i].label));
-        GtkWidget *sw = gtk_switch_new();
+        GtkWidget *sw = hb_switch_new();
         gtk_widget_add_css_class(row, "acct-row");
         gtk_label_set_xalign(GTK_LABEL(l), 0);
+        gtk_label_set_wrap(GTK_LABEL(l), TRUE);
         gtk_widget_set_hexpand(l, TRUE);
+        gtk_widget_set_valign(sw, GTK_ALIGN_CENTER);
+        gtk_accessible_update_property(GTK_ACCESSIBLE(sw),
+            GTK_ACCESSIBLE_PROPERTY_LABEL, _(SCOPES_UI[i].label), -1);
         gtk_switch_set_active(GTK_SWITCH(sw),
             hb_sync_scope_get(hb_sync_service_sync(v->svc),
                               SCOPES_UI[i].scope));
         g_object_set_data_full(G_OBJECT(sw), "scope",
                                g_strdup(SCOPES_UI[i].scope), g_free);
-        g_signal_connect(sw, "notify::active",
-                         G_CALLBACK(on_scope_switch), v);
+        g_signal_connect_object(sw, "notify::active",
+                                G_CALLBACK(on_scope_switch), v, 0);
+        g_object_set_data(G_OBJECT(p), SCOPES_UI[i].scope, sw);
         gtk_box_append(GTK_BOX(row), l);
         gtk_box_append(GTK_BOX(row), sw);
         gtk_box_append(GTK_BOX(p), row);
     }
-    /* Shell History：暂不支持 */
-    {
-        GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
-        GtkWidget *l = gtk_label_new(_("Shell 历史（暂不支持）"));
-        GtkWidget *sw = gtk_switch_new();
-        gtk_widget_add_css_class(row, "acct-row");
-        gtk_label_set_xalign(GTK_LABEL(l), 0);
-        gtk_widget_set_hexpand(l, TRUE);
-        gtk_widget_set_sensitive(sw, FALSE);
-        gtk_box_append(GTK_BOX(row), l);
-        gtk_box_append(GTK_BOX(row), sw);
-        gtk_box_append(GTK_BOX(p), row);
-    }
+    v->scope_error = psub(_("同步范围未保存，请重试"));
+    gtk_widget_add_css_class(v->scope_error, "hb-red");
+    gtk_widget_set_visible(v->scope_error, v->scope_save_failed);
+    gtk_box_append(GTK_BOX(p), v->scope_error);
+    gtk_box_append(GTK_BOX(p), hint(_("历史与日志须单独开启同步；开启后上传已有记录。开启期间的手动删除会同步到其他设备，关闭后只影响本机；重新开启可能恢复云端记录。日志保留期清理仅影响本机。"), "amber"));
     return p;
 }
 
 /* ============================ 页面构建 ============================ */
+
+static void retry_signout(GtkButton *button, gpointer data)
+{
+    (void)button;
+    HbAccountView *v = data;
+    hb_sync_service_logout(v->svc, FALSE);
+}
 
 static GtkWidget *build_signed_out(HbAccountView *v)
 {
@@ -1208,8 +1535,7 @@ static GtkWidget *build_signed_out(HbAccountView *v)
     gtk_box_append(GTK_BOX(p), h4(_("登录 Harbor 账号")));
     gtk_box_append(GTK_BOX(p),
         psub(_("登录后从云端拉取密文并在本地解密，恢复全部保险库与同步。")));
-    gtk_box_append(GTK_BOX(p), field(_("服务器"), FALSE, &v->srv_e));
-    gtk_editable_set_text(GTK_EDITABLE(v->srv_e), DEFAULT_SERVER);
+    gtk_box_append(GTK_BOX(p), server_configuration_row(v));
     gtk_box_append(GTK_BOX(p), field(_("邮箱"), FALSE, &v->em_e));
     gtk_box_append(GTK_BOX(p), field(_("主密码"), TRUE, &v->pw_e));
     v->totp_row = field(_("TOTP 验证码"), FALSE, &v->totp_e);
@@ -1218,7 +1544,13 @@ static GtkWidget *build_signed_out(HbAccountView *v)
     v->err_l = gtk_label_new("");
     gtk_widget_add_css_class(v->err_l, "hb-red");
     gtk_label_set_xalign(GTK_LABEL(v->err_l), 0);
+    gtk_label_set_wrap(GTK_LABEL(v->err_l), TRUE);
     gtk_box_append(GTK_BOX(p), v->err_l);
+    show_err(v, hb_sync_service_last_error(v->svc));
+    v->cleanup_retry = btn(_("重试本机退出清理"), NULL);
+    g_signal_connect(v->cleanup_retry, "clicked", G_CALLBACK(retry_signout), v);
+    gtk_widget_set_visible(v->cleanup_retry, hb_sync_service_last_error(v->svc) != NULL);
+    gtk_box_append(GTK_BOX(p), v->cleanup_retry);
     row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 9);
     {
         GtkWidget *lb = btn(_("登录并同步"), "primary");
@@ -1288,6 +1620,7 @@ static GtkWidget *account_panel(HbAccountView *v)
     g_autofree char *sl = NULL;
     const char *em = hb_sync_service_email(v->svc);
     gtk_box_append(GTK_BOX(p), h4(_("账号")));
+    gtk_box_append(GTK_BOX(p), server_configuration_row(v));
     row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 11);
     {
         GtkWidget *av = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
@@ -1360,15 +1693,22 @@ static GtkWidget *account_panel(HbAccountView *v)
 static GtkWidget *devices_panel(HbAccountView *v)
 {
     GtkWidget *p = panel();
-    guint i;
     gtk_box_append(GTK_BOX(p), h4(_("已登录设备")));
-    if (!v->devices || !v->devices->len) {
+    if (v->dev_phase == DEV_IDLE || v->dev_phase == DEV_LOADING) {
         gtk_box_append(GTK_BOX(p), psub(_("正在获取设备列表…")));
-    } else {
-        for (i = 0; i < v->devices->len; i++) {
-            gtk_box_append(GTK_BOX(p),
-                device_row(v, g_ptr_array_index(v->devices, i)));
-        }
+    } else if (v->dev_phase == DEV_FAILED) {
+        GtkWidget *error = psub(v->dev_error ? v->dev_error : _("设备列表加载失败，请重试"));
+        gtk_widget_add_css_class(error, "hb-red");
+        gtk_box_append(GTK_BOX(p), error);
+        GtkWidget *retry = btn(_("重试"), NULL);
+        g_signal_connect_object(retry, "clicked", G_CALLBACK(refresh_devices), v, G_CONNECT_SWAPPED);
+        gtk_box_append(GTK_BOX(p), retry);
+    } else if (!v->devices || !v->devices->len) {
+        gtk_box_append(GTK_BOX(p), psub(_("暂无已登录设备")));
+    }
+    if (v->devices) {
+        for (guint i = 0; i < v->devices->len; i++)
+            gtk_box_append(GTK_BOX(p), device_row(v, g_ptr_array_index(v->devices, i)));
     }
     return p;
 }
@@ -1418,11 +1758,14 @@ static GtkWidget *build_signed_in(HbAccountView *v)
 
 static void rebuild_in(HbAccountView *v)
 {
+    if (v->disposed) return;
+    devices_sync_identity(v);
     GtkWidget *child;
     HbSyncState st = hb_sync_service_state(v->svc);
     gboolean in = st != HB_SYNC_SIGNED_OUT;
     if (v->built_for == st && !in)
         return;                     /* signed-out 表单保持输入 */
+    v->scope_box = v->scope_error = NULL;
     if (!in) {
         if (v->built_for == st) return;
         v->built_for = st;
@@ -1435,7 +1778,7 @@ static void rebuild_in(HbAccountView *v)
     while ((child = gtk_widget_get_first_child(v->content)))
         gtk_box_remove(GTK_BOX(v->content), child);
     gtk_box_append(GTK_BOX(v->content), build_signed_in(v));
-    if (!v->dev_src)
+    if (!v->dev_src && v->dev_phase == DEV_IDLE)
         v->dev_src = g_timeout_add(300, refresh_devices_cb, v);
 }
 
@@ -1450,15 +1793,23 @@ static gboolean refresh_devices_cb(gpointer p)
 static void on_svc_changed(HbSyncService *s, gpointer ud)
 {
     HbAccountView *v = ud;
-    (void)s;
+    if (v->disposed) return;
     rebuild_in(v);
+    gtk_label_set_text(GTK_LABEL(v->server_label), hb_sync_service_configured_server(s));
+    if (hb_sync_service_state(s) == HB_SYNC_SIGNED_OUT) {
+        show_err(v, hb_sync_service_last_error(s));
+        gtk_widget_set_visible(v->cleanup_retry, hb_sync_service_last_error(s) != NULL);
+    }
 }
 
 static void hb_account_view_dispose(GObject *o)
 {
     HbAccountView *v = HB_ACCOUNT_VIEW(o);
-    if (v->dev_src) g_source_remove(v->dev_src);
-    g_signal_handlers_disconnect_by_data(v->svc, v);
+    v->disposed = TRUE;
+    devices_reset(v);
+    g_clear_pointer(&v->dev_account, g_free);
+    g_clear_pointer(&v->dev_server, g_free);
+    if (v->svc) g_signal_handlers_disconnect_by_data(v->svc, v);
     G_OBJECT_CLASS(hb_account_view_parent_class)->dispose(o);
 }
 
@@ -1469,6 +1820,7 @@ static void hb_account_view_class_init(HbAccountViewClass *klass)
 
 static void hb_account_view_init(HbAccountView *v)
 {
+    v->built_for = (HbSyncState)-1;
     gtk_orientable_set_orientation(GTK_ORIENTABLE(v),
                                    GTK_ORIENTATION_VERTICAL);
 }

@@ -2,11 +2,13 @@
  * HbTerminal 预览，底部快捷键只读表（来自 hb-shortcuts 单一表）。
  * 控件即时应用：预览立即更新，settings 对象 ~150ms 防抖写回 vault，
  * 打开的终端页经 HbStore "changed" 自行重挂。 */
+#include "hb-switch.h"
 #include "hb-settings-view.h"
 #include "hb-store.h"
 #include "hb-icons.h"
 #include "hb-shortcuts.h"
 #include "hb-terminal.h"
+#include "hb-font.h"
 #include "hb-term-theme.h"
 #include "hb-application.h"
 #include <harbor/platform.h>
@@ -23,10 +25,15 @@
 
 /* 主题卡片顺序/标签；id 对应 hb-term-theme.c THEMES 表 */
 static const struct { const char *id, *label; } THEME_CARDS[] = {
-    { "harbor",    "Harbor Dark" },
-    { "ubuntu",    "Ubuntu"      },
-    { "solarized", "Solarized"   },
-    { "light",     "Paper Light" },
+    { "harbor",     N_("Harbor 柔雾") },
+    { "nord",       N_("Nord 极夜") },
+    { "catppuccin", N_("Catppuccin 摩卡") },
+    { "gruvbox",    N_("Gruvbox 暖棕") },
+    { "everforest", N_("Everforest 森雾") },
+    { "solarized",  N_("Solarized 暗青") },
+    { "paper-warm", N_("暖羊皮纸") },
+    { "light",      N_("晨雾浅灰") },
+    { "ubuntu",     N_("Ubuntu") }, /* legacy settings remain selectable */
 };
 #define N_THEMES (sizeof(THEME_CARDS) / sizeof(THEME_CARDS[0]))
 
@@ -57,6 +64,7 @@ struct _HbSettingsView {
     GtkWidget   *blink_sw, *osc52_sw;
     GtkWidget   *tray_sw, *login_sw;
     GtkWidget   *ui_dd;         /* 外观：浅色/深色/跟随系统 */
+    GtkWidget   *app_dd;        /* 六套应用皮肤 */
     GtkWidget   *lang_dd;       /* 语言：跟随系统/中文/English */
     GtkWidget   *lang_restart;  /* 语言变更后的重启提示行 */
     char        *lang_applied;  /* 本次会话实际生效的语言 */
@@ -169,6 +177,9 @@ static const char *cur_ui_theme(const HbSettingsView *v);
 static const char *cur_lang(const HbSettingsView *v);
 static void sc_refresh_all(HbSettingsView *v);
 
+static const char *const APP_THEME_IDS[] = { "harbor-light", "nordic-mist", "warm-sand",
+    "midnight-slate", "graphite-pro", "forest-night" };
+
 static gboolean save_cb(gpointer ud)
 {
     HbSettingsView *v = ud;
@@ -176,6 +187,8 @@ static gboolean save_cb(gpointer ud)
 
     v->save_src = 0;
     if (hb_vault_settings(hb_store_vault(v->store), &o) == HB_OK && o) {
+        guint skin = gtk_drop_down_get_selected(GTK_DROP_DOWN(v->app_dd));
+        guint mode = gtk_drop_down_get_selected(GTK_DROP_DOWN(v->ui_dd));
         hb_obj_set_str(o, "theme", cur_theme_id(v));
         hb_obj_set_int(o, "font_size",
             (int64_t)gtk_range_get_value(GTK_RANGE(v->font_scale)));
@@ -194,7 +207,12 @@ static gboolean save_cb(gpointer ud)
             gtk_switch_get_active(GTK_SWITCH(v->tray_sw)));
         hb_obj_set_bool(o, "start_at_login",
             gtk_switch_get_active(GTK_SWITCH(v->login_sw)));
-        hb_obj_set_str(o, "ui_theme", cur_ui_theme(v));
+        const char *ui_id = cur_ui_theme(v);
+        if (mode < 2 && skin < 6)
+            skin = skin % 3 + (mode == 1 ? 3 : 0);
+        hb_obj_set_str(o, "ui_theme", ui_id);
+        if (skin < G_N_ELEMENTS(APP_THEME_IDS))
+            hb_obj_set_str(o, "app_theme", APP_THEME_IDS[skin]);
         hb_obj_set_str(o, "language", cur_lang(v));
         hb_vault_put(hb_store_vault(v->store), o);
         hb_obj_free(o);
@@ -222,7 +240,31 @@ static void on_ui_dd(GtkDropDown *dd, GParamSpec *ps, gpointer ud)
 {
     HbSettingsView *v = ud;
     (void)dd; (void)ps;
+    if (v->updating) return;
+    guint skin = gtk_drop_down_get_selected(GTK_DROP_DOWN(v->app_dd));
+    guint mode = gtk_drop_down_get_selected(dd);
+    if (skin < 6 && mode < 2) {
+        v->updating = TRUE;
+        gtk_drop_down_set_selected(GTK_DROP_DOWN(v->app_dd), skin % 3 + (mode == 1 ? 3 : 0));
+        v->updating = FALSE;
+    }
+    g_clear_handle_id(&v->save_src, g_source_remove);
     save_cb(v);                      /* 先落库，apply_theme 读得到新值 */
+    hb_application_apply_theme();
+}
+
+static void on_app_dd(GtkDropDown *dd, GParamSpec *ps, gpointer ud)
+{
+    HbSettingsView *v = ud;
+    (void)ps;
+    if (v->updating) return;
+    guint skin = gtk_drop_down_get_selected(dd);
+    if (skin >= 6) return;
+    v->updating = TRUE;
+    gtk_drop_down_set_selected(GTK_DROP_DOWN(v->ui_dd), skin >= 3 ? 1 : 0);
+    v->updating = FALSE;
+    g_clear_handle_id(&v->save_src, g_source_remove);
+    save_cb(v);
     hb_application_apply_theme();
 }
 
@@ -265,6 +307,7 @@ static void on_lang_dd(GtkDropDown *dd, GParamSpec *ps, gpointer ud)
     (void)dd; (void)ps;
     if (v->updating)
         return;
+    g_clear_handle_id(&v->save_src, g_source_remove);
     save_cb(v);
     gtk_widget_set_visible(v->lang_restart,
         g_strcmp0(cur_lang(v), v->lang_applied) != 0);
@@ -418,7 +461,7 @@ static void refresh(HbSettingsView *v)
 {
     hb_obj *o = NULL;
     const char *theme = "harbor", *family = "Monospace";
-    const char *uit = "light";
+    const char *uit = "light", *app_theme = "harbor-light";
     double fs = 13, lh = 1.5;
     int sb = 10000;
     gboolean blink = TRUE, osc52 = FALSE;
@@ -437,9 +480,11 @@ static void refresh(HbSettingsView *v)
         ctt = hb_obj_get_bool(o, "close_to_tray", true);
         sal = hb_obj_get_bool(o, "start_at_login", false);
         uit = hb_obj_get_str(o, "ui_theme");
+        app_theme = hb_obj_get_str(o, "app_theme");
         lang = hb_obj_get_str(o, "language");
     }
     if (!uit || !*uit) uit = "light";
+    if (!app_theme || !*app_theme) app_theme = "harbor-light";
     lang = normalize_lang(lang);
     if (!theme || !*theme) theme = "harbor";
     if (!family || !*family) family = "Monospace";
@@ -460,28 +505,7 @@ static void refresh(HbSettingsView *v)
         g_snprintf(s, sizeof s, "%.1f", lh);
         gtk_label_set_label(GTK_LABEL(v->lh_lbl), s);
     }
-    {
-        GtkStringList *m = GTK_STRING_LIST(
-            gtk_drop_down_get_model(GTK_DROP_DOWN(v->family_dd)));
-        guint n = g_list_model_get_n_items(G_LIST_MODEL(m)), k;
-        for (k = 0; k < n; k++) {
-            if (!strcmp(gtk_string_list_get_string(m, k), family)) {
-                gtk_drop_down_set_selected(
-                    GTK_DROP_DOWN(v->family_dd), k);
-                break;
-            }
-        }
-        /* 字体已卸载 → 退回 Monospace */
-        if (k == n) {
-            for (k = 0; k < n; k++)
-                if (!strcmp(gtk_string_list_get_string(m, k),
-                            "Monospace")) {
-                    gtk_drop_down_set_selected(
-                        GTK_DROP_DOWN(v->family_dd), k);
-                    break;
-                }
-        }
-    }
+    hb_font_select_requested(GTK_DROP_DOWN(v->family_dd), family);
     for (i = 0; i < N_SB; i++)
         if (SB_CHOICES[i] == sb)
             gtk_drop_down_set_selected(GTK_DROP_DOWN(v->sb_dd),
@@ -490,6 +514,12 @@ static void refresh(HbSettingsView *v)
     gtk_switch_set_active(GTK_SWITCH(v->osc52_sw), osc52);
     gtk_switch_set_active(GTK_SWITCH(v->tray_sw), ctt);
     gtk_switch_set_active(GTK_SWITCH(v->login_sw), sal);
+    {
+        guint sel = 0;
+        for (i = 0; i < G_N_ELEMENTS(APP_THEME_IDS); i++)
+            if (!strcmp(APP_THEME_IDS[i], app_theme)) sel = (guint)i;
+        gtk_drop_down_set_selected(GTK_DROP_DOWN(v->app_dd), sel);
+    }
     {
         guint sel = 0;
         for (i = 0; i < G_N_ELEMENTS(UI_THEME_IDS); i++)
@@ -635,7 +665,7 @@ static GtkWidget *switch_row(const char *title, const char *sub,
     GtkWidget *row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
     GtkWidget *col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
     GtkWidget *t = gtk_label_new(title);
-    GtkWidget *sw = gtk_switch_new();
+    GtkWidget *sw = hb_switch_new();
 
     gtk_widget_add_css_class(row, "check-row");
     gtk_label_set_xalign(GTK_LABEL(t), 0);
@@ -1018,7 +1048,7 @@ static void hb_settings_view_init(HbSettingsView *v)
     gtk_grid_set_row_spacing(GTK_GRID(tgrid), 10);
     for (i = 0; i < N_THEMES; i++) {
         v->cards[i] = theme_card_new(THEME_CARDS[i].id,
-                                     THEME_CARDS[i].label, v);
+                                     _(THEME_CARDS[i].label), v);
         gtk_grid_attach(GTK_GRID(tgrid), v->cards[i],
                         (int)(i % 2), (int)(i / 2), 1, 1);
     }
@@ -1039,6 +1069,7 @@ static void hb_settings_view_init(HbSettingsView *v)
         pango_context_list_families(
             gtk_widget_get_pango_context(GTK_WIDGET(v)), &fams, &nf);
         gtk_string_list_append(m, "Monospace");
+        gtk_string_list_append(m, "system");
         for (k = 0; k < nf; k++) {
             const char *nm = pango_font_family_get_name(fams[k]);
             if (!pango_font_family_is_monospace(fams[k]) ||
@@ -1048,6 +1079,7 @@ static void hb_settings_view_init(HbSettingsView *v)
         }
         g_free(fams);
         v->family_dd = gtk_drop_down_new(G_LIST_MODEL(m), NULL);
+        hb_font_install_factory(GTK_DROP_DOWN(v->family_dd));
         /* gtk_drop_down_new 消耗 m 的引用：不可再 unref，否则
          * dd->model 悬空，拆卸时 sel/filter 链读到已释放对象 */
         g_signal_connect(v->family_dd, "notify::selected",
@@ -1137,7 +1169,7 @@ static void hb_settings_view_init(HbSettingsView *v)
         GtkWidget *t = gtk_label_new(_("自动补全"));
         GtkWidget *beta = gtk_label_new("BETA");
         GtkWidget *s = gtk_label_new(_("即将推出"));
-        GtkWidget *sw = gtk_switch_new();
+        GtkWidget *sw = hb_switch_new();
         gtk_label_set_xalign(GTK_LABEL(t), 0);
         gtk_box_append(GTK_BOX(trow), t);
         gtk_widget_add_css_class(beta, "beta");
@@ -1227,6 +1259,21 @@ static void hb_settings_view_init(HbSettingsView *v)
                          G_CALLBACK(on_ui_dd), v);
 
         row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+        t = gtk_label_new(_("软件外观主题"));
+        gtk_label_set_xalign(GTK_LABEL(t), 0);
+        gtk_widget_set_hexpand(t, TRUE);
+        gtk_box_append(GTK_BOX(row), t);
+        {
+            const char *labels[] = { _("Harbor 经典"), _("极地白霜"), _("暖砂纸韵"),
+                _("午夜深蓝"), _("石墨极客"), _("松林夜色"), NULL };
+            v->app_dd = gtk_drop_down_new_from_strings(labels);
+        }
+        gtk_box_append(GTK_BOX(row), v->app_dd);
+        gtk_widget_add_css_class(row, "check-row");
+        gtk_box_append(GTK_BOX(grp), row);
+        g_signal_connect(v->app_dd, "notify::selected", G_CALLBACK(on_app_dd), v);
+
+        row = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
         col = gtk_box_new(GTK_ORIENTATION_VERTICAL, 2);
         t = gtk_label_new(_("语言"));
         gtk_label_set_xalign(GTK_LABEL(t), 0);
@@ -1235,7 +1282,8 @@ static void hb_settings_view_init(HbSettingsView *v)
         gtk_widget_set_hexpand(col, TRUE);
         gtk_box_append(GTK_BOX(row), col);
         {
-            const char *lbls[] = { _("跟随系统"), "简体中文", "English", NULL };
+            /* Keep language names in their native spelling in every locale. */
+            const char *lbls[] = { _("跟随系统"), N_("简体中文"), "English", NULL };
             v->lang_dd = gtk_drop_down_new_from_strings(
                 (const char * const *)lbls);
         }

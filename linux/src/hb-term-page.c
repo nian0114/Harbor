@@ -30,7 +30,8 @@ struct _HbTermPage {
     GtkWidget   *st_sb;
     GtkWidget   *st_watch;
     GtkWidget   *watch_btn;
-    GtkWidget   *share_btn;
+    GtkWidget   *share_btn;      /* owned across header reparenting */
+    GtkWidget   *share_status;
     GtkWidget   *find_bar;
     GtkWidget   *toolbar;
     GtkWidget   *status_bar;
@@ -68,6 +69,7 @@ static hb_session *spawn_local(HbTermPage *p, hb_vt *reuse)
 
 static void set_status(HbTermPage *p, gboolean alive)
 {
+    gtk_widget_set_sensitive(p->share_btn, alive);
     gtk_label_set_label(GTK_LABEL(p->st_conn),
         alive ? _("● 已连接") : _("● 会话已结束"));
     if (alive) {
@@ -138,28 +140,15 @@ static void on_notify(HbTerminal *t, const char *title, const char *body,
 
 static void watch_refresh_ui(HbTermPage *p)
 {
-    char *t;
-    if (p->watch_on) {
-        t = hb_watch_signal_summary(p->watch_signals);
-        gtk_button_set_label(GTK_BUTTON(p->watch_btn), "");
-        {
-            GtkWidget *bx = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
-            gtk_box_append(GTK_BOX(bx), hb_icon_new("eye", 13));
-            gtk_box_append(GTK_BOX(bx), gtk_label_new(_("监控 开")));
-            gtk_button_set_child(GTK_BUTTON(p->watch_btn), bx);
-        }
-        gtk_widget_add_css_class(p->watch_btn, "on");
-    } else {
-        GtkWidget *bx = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 5);
-        gtk_box_append(GTK_BOX(bx), hb_icon_new("eye", 13));
-        gtk_box_append(GTK_BOX(bx), gtk_label_new(_("监控 关")));
-        gtk_button_set_child(GTK_BUTTON(p->watch_btn), bx);
-        gtk_widget_remove_css_class(p->watch_btn, "on");
-        t = NULL;
-    }
-    gtk_label_set_label(GTK_LABEL(p->st_watch),
-                        t ? t : _("监控: 关"));
-    g_free(t);
+    const char *label = p->watch_on ? _("监控 开") : _("监控 关");
+    g_autofree char *summary = p->watch_on ? hb_watch_signal_summary(p->watch_signals) : NULL;
+    if (p->watch_on) gtk_widget_add_css_class(p->watch_btn, "watch-on");
+    else gtk_widget_remove_css_class(p->watch_btn, "watch-on");
+    gtk_widget_set_tooltip_text(p->watch_btn, label);
+    gtk_accessible_update_property(GTK_ACCESSIBLE(p->watch_btn),
+        GTK_ACCESSIBLE_PROPERTY_LABEL, label, -1);
+    if (p->st_watch)
+        gtk_label_set_label(GTK_LABEL(p->st_watch), summary ? summary : _("监控: 关"));
 }
 
 static void watch_apply_session(HbTermPage *p)
@@ -206,7 +195,7 @@ static void on_share_btn(GtkButton *b, gpointer ud)
 {
     HbTermPage *p = ud;
     (void)b;
-    if (!p->sess) return;
+    if (p->dead || !hb_session_alive(p->sess)) return;
     hb_share_dialog_present(GTK_WIDGET(p), p->sess,
                             p->disp_title ? p->disp_title : _("本地"),
                             "localhost");
@@ -217,6 +206,7 @@ static void on_watch_btn(GtkButton *b, gpointer ud)
     HbTermPage *p = ud;
     HbWatchUiOps ops = {0};
     (void)b;
+    if (!gtk_widget_get_root(GTK_WIDGET(p))) return;
     ops.page = GTK_WIDGET(p);
     ops.store = p->store;
     ops.host_id = NULL;
@@ -264,7 +254,7 @@ static gboolean restart_local(HbTermPage *p)
     p->sess = ns;
     if (p->share_btn && p->win && p->tab_id)
         hb_share_owner_wire(GTK_WIDGET(p), p->sess, p->share_btn,
-                            GTK_WIDGET(p->win), p->tab_id);
+                            p->share_status, p->tab_id);
     p->dead = FALSE;
     hb_terminal_set_session(HB_TERMINAL(p->term), p->sess);
     watch_apply_session(p);       /* 监控状态随重启重挂 */
@@ -388,19 +378,23 @@ static GtkWidget *build_toolbar(HbTermPage *p)
                          G_CALLBACK(on_find_btn), p);
         gtk_box_append(GTK_BOX(bar), fb);
     }
-    p->watch_btn = gtk_button_new();
-    gtk_widget_add_css_class(p->watch_btn, "tbtn");
-    g_signal_connect(p->watch_btn, "clicked",
-                     G_CALLBACK(on_watch_btn), p);
-    gtk_box_append(GTK_BOX(bar), p->watch_btn);
+    p->watch_btn = g_object_ref_sink(gtk_button_new());
+    gtk_button_set_child(GTK_BUTTON(p->watch_btn), hb_icon_new("eye", 13));
+    gtk_widget_add_css_class(p->watch_btn, "hb-watch-action");
+    gtk_widget_set_valign(p->watch_btn, GTK_ALIGN_CENTER);
+    g_signal_connect_object(p->watch_btn, "clicked",
+                             G_CALLBACK(on_watch_btn), p, 0);
 
-    p->share_btn = gtk_button_new_with_label(_("共享"));
-    gtk_widget_add_css_class(p->share_btn, "tbtn");
-    gtk_widget_set_tooltip_text(p->share_btn,
-                                _("共享会话（端到端加密）"));
-    g_signal_connect(p->share_btn, "clicked",
-                     G_CALLBACK(on_share_btn), p);
-    gtk_box_append(GTK_BOX(bar), p->share_btn);
+    p->share_btn = g_object_ref_sink(gtk_button_new());
+    gtk_button_set_child(GTK_BUTTON(p->share_btn), hb_icon_new("broadcast", 13));
+    gtk_widget_add_css_class(p->share_btn, "hb-share-action");
+    gtk_widget_set_valign(p->share_btn, GTK_ALIGN_CENTER);
+    gtk_widget_set_tooltip_text(p->share_btn, _("共享 Console"));
+    gtk_accessible_update_property(GTK_ACCESSIBLE(p->share_btn),
+        GTK_ACCESSIBLE_PROPERTY_LABEL, _("共享 Console"), -1);
+    gtk_widget_set_sensitive(p->share_btn, FALSE);
+    g_signal_connect_object(p->share_btn, "clicked",
+                             G_CALLBACK(on_share_btn), p, 0);
 
     /* 分屏（workspace） */
     {
@@ -454,6 +448,11 @@ static GtkWidget *build_status(HbTermPage *p)
     gtk_widget_set_hexpand(sp, TRUE);
     gtk_box_append(GTK_BOX(bar), sp);
 
+    p->share_status = gtk_label_new(_("共享中"));
+    gtk_widget_add_css_class(p->share_status, "hb-share-status");
+    gtk_widget_set_visible(p->share_status, FALSE);
+    gtk_box_append(GTK_BOX(bar), p->share_status);
+
     p->st_watch = gtk_label_new(_("监控: 关"));
     gtk_widget_add_css_class(p->st_watch, "hb-term-muted");
     gtk_box_append(GTK_BOX(bar), p->st_watch);
@@ -484,6 +483,8 @@ static void hb_term_page_finalize(GObject *o)
 {
     HbTermPage *p = HB_TERM_PAGE(o);
     g_clear_object(&p->status_bar);
+    g_clear_object(&p->share_btn);
+    g_clear_object(&p->watch_btn);
     g_free(p->shell_base);
     g_free(p->disp_title);
     g_free(p->theme_id);
@@ -614,7 +615,7 @@ void hb_term_page_attach_tab(HbTermPage *p, GtkWidget *win,
     p->tab_id = g_strdup(tab_id);
     if (p->share_btn)
         hb_share_owner_wire(GTK_WIDGET(p), p->sess, p->share_btn,
-                            win, tab_id);
+                            p->share_status, tab_id);
 }
 
 void hb_term_page_feed_input(HbTermPage *p, const char *text)
@@ -669,6 +670,16 @@ static GtkWidget *sp_status_widget(HbSessionPage *sp)
     return HB_TERM_PAGE(sp)->status_bar;
 }
 
+static GtkWidget *sp_watch_button(HbSessionPage *sp)
+{
+    return HB_TERM_PAGE(sp)->watch_btn;
+}
+
+static GtkWidget *sp_share_button(HbSessionPage *sp)
+{
+    return HB_TERM_PAGE(sp)->share_btn;
+}
+
 static void sp_open_find(HbSessionPage *sp)
 {
     hb_term_page_find_open(HB_TERM_PAGE(sp));
@@ -713,6 +724,8 @@ static void hb_term_page_iface_init(HbSessionPageInterface *iface)
     iface->icon           = sp_icon;
     iface->set_compact    = sp_set_compact;
     iface->status_widget  = sp_status_widget;
+    iface->share_button   = sp_share_button;
+    iface->watch_button   = sp_watch_button;
     iface->open_find      = sp_open_find;
     iface->open_watch     = sp_open_watch;
     iface->is_dead        = sp_is_dead;

@@ -17,9 +17,14 @@ hb_ui_sources = files(
     'src/hb-linux-platform.c',
     'src/hb-window.c',
     'src/hb-icons.c',
+    'src/hb-switch.c',
+    'src/hb-form-editor.c',
+    'src/hb-form-row.c',
     'src/hb-store.c',
     'src/hb-dek.c',
     'src/hb-sync.c',
+    'src/hb-transport.c',
+    'src/hb-share-join.c',
     'src/hb-share.c',
     'src/hb-share-dialog.c',
     'src/hb-share-view.c',
@@ -49,6 +54,7 @@ hb_ui_sources = files(
     'src/hb-shortcuts.c',
     'src/hb-palette.c',
     'src/hb-session-page.c',
+    'src/hb-sessions-view.c',
     'src/hb-workspace.c',
     'src/hb-snippet-send.c',
     'src/hb-snippets-view.c',
@@ -68,6 +74,9 @@ hb_ui_args = [
     '-DHB_LOCALEDIR="' + hb_localedir + '"',
     '-DHB_PERSISTENT_DIR="' + get_option('prefix') / get_option('datadir') / 'harbor/PersistentHost' + '"',
 ]
+if have_fido2
+    hb_ui_args += '-DHAVE_FIDO2'
+endif
 hb_ui_deps = [gtk4_dep, adw_dep, secret_dep, soup_dep, jsonglib_dep, m_dep, harbor_core_dep]
 hb_ui = static_library('harbor-ui', hb_ui_sources, hb_res,
     include_directories: 'src',
@@ -113,6 +122,7 @@ if get_option('tests')
     test_agent_service = executable('test_linux_agent_service', 'tests/test_agent_service.c',
         link_whole: hb_ui, include_directories: 'src', c_args: hb_ui_args, dependencies: hb_ui_deps)
     gtk_runner = find_program('tests/run-gtk.sh')
+    subdir('tests')
     test('linux-agent-service', gtk_runner, args: [test_agent_service], timeout: 60)
     foreach name : ['platform']
         gtk_test = executable('test_linux_' + name, 'tests/test-' + name + '.c',

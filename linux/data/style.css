@@ -8,6 +8,9 @@
 @define-color hb_sidebar       #f7f9fb;
 @define-color hb_sidebar_act   @hb_xfer_fill;
 @define-color hb_card          #ffffff;
+@define-color hb_card_border   rgba(16,38,48,.05);
+@define-color hb_card_shadow   rgba(14,34,44,.05);
+@define-color hb_card_hover_shadow rgba(14,34,44,.09);
 @define-color hb_line          #dfe4ea;
 @define-color hb_text          #1c2333;
 @define-color hb_text_2        #5b6472;
@@ -15,8 +18,10 @@
 @define-color hb_btn           #e4e8ed;
 @define-color hb_btn_hover     #d8dde4;
 @define-color hb_blue          #2f7cf6;
+@define-color hb_token_accent_ring alpha(#2f7cf6,.16);
 @define-color hb_green         #22a06b;
 @define-color hb_red           #e5484d;
+@define-color hb_switch_on     #2f7cf6;
 @define-color hb_amber         #f0a13a;
 @define-color hb_ubuntu        #e95420;
 @define-color hb_term_bg       #0a0f1e;
@@ -138,6 +143,28 @@
 
 * { font-family: "Ubuntu", "Cantarell", "Noto Sans", "Noto Sans CJK SC", sans-serif;
     font-size: 14px; }
+
+/* One tactile blue switch shared by settings, host, watch, share and panes. */
+/* GtkSwitch allocates half of its content width to the thumb and moves it
+ * itself. 36x18 content + 1px padding gives a 38x20 track; a 1px thumb margin
+ * leaves a 16px circle at x=2/20. State-dependent margins change requisition. */
+switch.hb-switch {
+    min-width: 36px; min-height: 18px; padding: 1px;
+    border: none; border-radius: 10px;
+}
+switch.hb-switch:checked { background-color: @hb_switch_on; }
+switch.hb-switch slider {
+    min-width: 16px; min-height: 16px; margin: 1px;
+    padding: 0; border: none; border-radius: 8px;
+    transition: transform 140ms ease;
+}
+switch.hb-switch image { -gtk-icon-size: 16px; opacity: 0; }
+switch.hb-switch:hover { box-shadow: 0 0 0 3px alpha(@hb_switch_on, .12); }
+switch.hb-switch:active slider { transform: scale(.92); }
+switch.hb-switch:focus-visible { outline: 2px solid alpha(@hb_switch_on, .55);
+    outline-offset: 2px; }
+/* Reduced motion is supplied by on_gtk_animations_changed; GTK 4.14
+ * does not support CSS media queries. */
 
 window { background-color: @hb_content; }
 
@@ -311,14 +338,18 @@ button.hb-viewbtn.on { color: @hb_blue; background-color: @hb_btn; }
 .hb-section-title { font-size: 13px; font-weight: 700; color: @hb_text;
     margin: 10px 2px 10px; }
 
-.hb-host-card {
-    background-color: @hb_card; border-radius: 10px;
-    border: 1px solid transparent;
-    box-shadow: 0 1px 2px @hb_shadow;
-    padding: 13px 15px;
+/* Shared desktop card surface; each app skin supplies its shadow geometry. */
+.hb-host-card, button.hb-share-card {
+    background-color: @hb_card; background-image: none;
+    color: @hb_text; border-radius: 10px;
+    border: 1px solid @hb_card_border;
+    box-shadow: 0 1px 2px @hb_card_shadow;
 }
-.hb-host-card:hover { border-color: @hb_card_hover;
-    box-shadow: 0 4px 14px @hb_shadow_raised; }
+.hb-host-card:hover, button.hb-share-card:hover {
+    border-color: @hb_card_hover;
+    box-shadow: 0 6px 18px @hb_card_hover_shadow;
+}
+.hb-host-card { padding: 13px 15px; }
 .hb-h-name { font-weight: 600; font-size: 13.5px; color: @hb_text; }
 .hb-h-sub  { font-size: 12px; color: @hb_text_3; margin-top: 2px; }
 
@@ -344,7 +375,7 @@ listview > *:selected {
 .hb-os-avatar widget, .hb-os-avatar label { color: @hb_on_accent; }
 
 .mono-ico {
-    font-family: "Ubuntu Mono", "DejaVu Sans Mono", Menlo, monospace;
+    font-family: "Ubuntu Mono", "DejaVu Sans Mono", "JetBrains Mono", monospace;
     font-weight: 600; font-size: 12px; letter-spacing: -.5px;
 }
 .mono-ico.sm { font-size: 10px; }
@@ -356,7 +387,7 @@ listview > *:selected {
 .hb-term-status { padding: 5px 14px; }
 .hb-term-status label { font-size: 11.5px; }
 .hb-term-dead {
-    font-family: "Ubuntu Mono", "DejaVu Sans Mono", Menlo, monospace;
+    font-family: "Ubuntu Mono", "DejaVu Sans Mono", "JetBrains Mono", monospace;
     font-size: 12px; padding: 6px 14px; border-radius: 8px;
 }
 .hb-menu-item {
@@ -384,7 +415,7 @@ popover.menu modelbutton label { font-size: 13px; }
 popover.menu separator { background-color: @hb_line; min-height: 1px;
     margin: 5px 8px; }
 .hb-kbd {
-    font-family: "Ubuntu Mono", "DejaVu Sans Mono", Menlo, monospace;
+    font-family: "Ubuntu Mono", "DejaVu Sans Mono", "JetBrains Mono", monospace;
     font-size: 11px; color: @hb_text_3;
 }
 
@@ -413,7 +444,7 @@ button.hb-card-go:hover { background-color: @hb_blue; color: @hb_on_accent; }
 .pill.run .pill-dot  { background-color: @hb_pill_run_fg; }
 .pill.wait .pill-dot { background-color: @hb_pill_wait_fg; }
 .fingerprint-art { font-family: "Ubuntu Mono", "DejaVu Sans Mono",
-    Menlo, monospace; font-size: 11px; line-height: 1.15; }
+    "JetBrains Mono", monospace; font-size: 11px; line-height: 1.15; }
 .hb-table { background-color: @hb_card; border-radius: 10px;
     box-shadow: 0 1px 2px @hb_shadow; }
 .hb-table-head { background-color: @hb_table_head; border-bottom: 1px solid @hb_line;
@@ -426,7 +457,7 @@ button.hb-card-go:hover { background-color: @hb_blue; color: @hb_on_accent; }
 .hb-table-row label:not(.pill):not(.pill-txt) { font-size: 13px; padding: 11px 0; }
 .hb-table-row .hb-tag { padding: 2px 7px; }
 .hb-table-row .hb-c0 { padding: 11px 0; }
-.mono { font-family: "Ubuntu Mono", "DejaVu Sans Mono", Menlo, monospace;
+.mono { font-family: "Ubuntu Mono", "DejaVu Sans Mono", "JetBrains Mono", monospace;
     font-size: 12.5px; }
 
 /* ---------- empty / misc ---------- */
@@ -470,15 +501,17 @@ button.hb-card-go:hover { background-color: @hb_blue; color: @hb_on_accent; }
 
 .progress-track { min-width: 430px; margin-top: 14px; margin-bottom: 8px; }
 .progress-track .node {
-    min-width: 22px; min-height: 22px; border-radius: 11px;
+    min-width: 28px; min-height: 28px; border-radius: 14px;
     background-color: @hb_blue; color: @hb_on_accent;
 }
 .progress-track .node.pending { background-color: @hb_pending; }
 .progress-track .node.done    { background-color: @hb_blue; }
+.progress-track .node.failed  { background-color: @hb_red; }
 .progress-track .node.spin { animation: hb-pulse 1s infinite; }
 @keyframes hb-pulse { 50% { opacity: .45; } }
 .progress-track .bar { min-height: 3px; background-color: @hb_blue; }
 .progress-track .bar.pending { background-color: @hb_pending; }
+.progress-track .bar.failed { background-color: @hb_red; }
 
 .connect-log {
     background-color: @hb_subtle; border-radius: 10px;
@@ -520,16 +553,40 @@ button.hb-card-go:hover { background-color: @hb_blue; color: @hb_on_accent; }
     background-color: @hb_subtle; border: 1px solid @hb_line;
     border-radius: 9px; padding: 10px 13px;
 }
-.codebox label { font-family: "Ubuntu Mono", "DejaVu Sans Mono", Menlo,
+.codebox label { font-family: "Ubuntu Mono", "DejaVu Sans Mono", "JetBrains Mono",
     monospace; font-size: 12.5px; }
 
+.hb-form-editor {
+    background-color: @hb_kbd_bg; border: 1px solid @hb_line;
+    border-radius: 8px; padding: 0;
+}
+/* Adwaita's 40px thumb + 14px trough margins otherwise stretches two rows. */
+.hb-form-editor scrollbar.vertical slider { min-height: 24px; }
+.hb-form-editor .hb-form-placeholder {
+    font-size: 13px; font-weight: 400; color: @hb_text_3;
+}
+.hb-form-editor:focus-within {
+    border-color: @hb_blue; box-shadow: 0 0 0 3px @hb_token_accent_ring;
+}
+.hb-form-editor textview, .hb-form-editor textview text {
+    background: transparent; color: @hb_text; font-size: 13px; font-weight: 400;
+}
+
 .fingerprint-art {
-    font-family: "Ubuntu Mono", "DejaVu Sans Mono", Menlo, monospace;
+    font-family: "Ubuntu Mono", "DejaVu Sans Mono", "JetBrains Mono", monospace;
     font-size: 11px; background-color: @hb_subtle; border-radius: 9px;
     padding: 12px; color: @hb_text_2;
 }
 
 .check-row { font-size: 13px; }
+
+.hb-watch-dialog .watch-switch-title { font-size: 13px; font-weight: 400; }
+.hb-watch-dialog .watch-primary .watch-switch-title { font-weight: 700; }
+.hb-watch-dialog .watch-switch-detail { font-size: 11.5px; color: @hb_text_3; }
+.hb-watch-dialog .watch-signals > .check-row { padding: 7px 0; border-bottom: 1px solid @hb_line; }
+.hb-watch-dialog .watch-signals > .check-row:last-child { border-bottom: none; }
+.hb-watch-dialog .watch-advanced { border: 1px solid @hb_line; border-radius: 8px; padding: 10px; }
+.hb-watch-dialog .watch-advanced > title { color: @hb_text_2; }
 
 button.hb-btn-small {
     padding: 4px 10px; font-size: 12px; border-radius: 7px;
@@ -569,7 +626,7 @@ button.theme-card.on .tc-check { opacity: 1; }
     border-radius: 8px; padding: 10px 11px; min-height: 52px;
 }
 .theme-prev label {
-    font-family: "Ubuntu Mono", "DejaVu Sans Mono", Menlo, monospace;
+    font-family: "Ubuntu Mono", "DejaVu Sans Mono", "JetBrains Mono", monospace;
     font-size: 10.5px;
 }
 .tc-name { font-size: 12px; font-weight: 600; color: @hb_text;
@@ -579,7 +636,7 @@ button.theme-card.on .tc-check { opacity: 1; }
 .slider-row { margin-top: 14px; }
 .sl-title { font-size: 12.5px; font-weight: 600; color: @hb_text_2; }
 .sl-val {
-    font-family: "Ubuntu Mono", "DejaVu Sans Mono", Menlo, monospace;
+    font-family: "Ubuntu Mono", "DejaVu Sans Mono", "JetBrains Mono", monospace;
     font-size: 12px; color: @accent_bg_color; font-weight: 600;
 }
 .beta {
@@ -629,6 +686,7 @@ button.hb-iconbtn:hover { background-color: @hb_btn; }
 button.hb-iconbtn.del:hover { color: @hb_red; background-color: @hb_danger_bg; }
 button.hb-iconbtn.bm { color: @hb_text_3; }
 .hb-form-label { font-size: 12px; color: @hb_text_2; }
+.hb-snippet-editor .hb-form-label { font-weight: 600; }
 .hb-modal-msg { font-size: 14px; margin-bottom: 6px; }
 .hb-link {
     padding: 0; border: none; background: none;
@@ -922,9 +980,7 @@ button.hb-iconbtn.saved { color: @hb_amber; }
 .hb-share-code { font-family: monospace; font-size: 15px; letter-spacing: 1px; }
 .hb-share-sec { font-size: 12px; font-weight: 600; color: @hb_text_3;
     margin-top: 6px; }
-button.hb-share-card { background-color: @hb_card; border: 1px solid @hb_line;
-    border-radius: 10px; padding: 10px 14px; }
-button.hb-share-card:hover { border-color: @hb_card_hover; }
+button.hb-share-card { padding: 10px 14px; }
 .hb-share-card-title { font-weight: 600; font-size: 13px; }
 .hb-share-card-sub { font-size: 11px; color: @hb_text_3; }
 .hb-share-banner { background-color: @hb_share_banner_bg; border-bottom: 1px solid @hb_share_banner_line;
@@ -945,6 +1001,7 @@ scrollbar > range > trough {
     min-width: 9px; min-height: 9px; padding: 0;
 }
 scrollbar > range > trough > slider {
+    margin: 0; /* Reset Adwaita overlay margins for our narrower thumb. */
     min-width: 9px; min-height: 9px; border-radius: 5px;
     border: 2px solid transparent; background-clip: content-box;
     background-color: @hb_scroll_thumb;
@@ -966,3 +1023,61 @@ switch > slider {
 switch:checked { background-color: @hb_blue; }
 switch.green:checked { background-color: @hb_green; }
 switch:disabled { opacity: .45; }
+.tbtn.on { background-color: @hb_green_pill_bg; color: @hb_green_pill_fg; }
+
+.hb-session-card {
+  background-color: @hb_card;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  padding: 13px 15px;
+  min-width: 268px;
+  min-height: 38px;
+  box-shadow: 0 1px 2px @hb_shadow;
+}
+.hb-session-card:hover { border-color: @hb_card_hover; }
+#sessions-grid > flowboxchild { padding: 0; }
+button.hb-session-open {
+  padding: 0; margin: 0; min-height: 0; min-width: 0;
+  background: none; border: none; box-shadow: none;
+}
+button.hb-session-close {
+  padding: 0; margin: 0; min-width: 26px; min-height: 26px;
+  border: none;
+}
+.hb-session-card .hb-h-sub { margin-top: 0; }
+.hb-session-shared { font-size: 10px; color: @hb_green; }
+
+/* FR-12/13: page-owned actions follow the terminal between tab and pane. */
+button.hb-share-action, button.hb-watch-action {
+    min-width: 22px; min-height: 22px; padding: 0;
+    background: none; border: none; box-shadow: none;
+    border-radius: 5px; color: inherit; opacity: 0;
+}
+.hb-tab-actions { margin-right: 6px; }
+.hb-tab:hover button.hb-share-action,
+.hb-tab:focus-within button.hb-share-action,
+.pane-head:hover button.hb-share-action,
+.pane-head:focus-within button.hb-share-action,
+.hb-tab:hover button.hb-watch-action,
+.hb-tab:focus-within button.hb-watch-action,
+.pane:hover button.hb-watch-action,
+.pane-head:focus-within button.hb-watch-action {
+    opacity: 1;
+}
+button.hb-share-action:hover, button.hb-watch-action:hover { background-color: @hb_od_active; }
+button.hb-watch-action.watch-on {
+    color: @hb_green_pill_fg;
+    background-color: @hb_green_pill_bg;
+}
+button.hb-share-action.share-on {
+    color: @hb_dot_share;
+    background-color: alpha(@hb_dot_share, .16);
+}
+.hb-share-status { color: @hb_dot_share; }
+
+.hb-share-participant {
+    padding: 9px 0;
+    border-bottom: 1px solid @hb_row_line;
+    font-size: 13px;
+}
+.hb-share-participant:last-child { border-bottom: none; }

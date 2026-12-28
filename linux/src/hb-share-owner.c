@@ -2,48 +2,62 @@
 
 #include "hb-share-owner.h"
 #include "hb-share.h"
-#include "hb-window.h"
 #include "hb-notify.h"
-#include "hb-sync.h"
 
 #include <string.h>
 #include <glib/gi18n.h>
 
 typedef struct {
     hb_session *sess;            /* borrowed */
+    GtkWidget  *page;
     GtkWidget  *btn;
-    GtkWidget  *win;             /* HbWindow borrowed */
+    GtkWidget  *status;          /* page-owned status label */
     char       *tab_id;
-    gulong      s1, s2;
+    gulong      s1, s2, destroy_id;
 } ShareWire;
+
+gboolean hb_share_owner_active(hb_session *sess)
+{
+    HbShareService *s = hb_share_service_default();
+    const char *sid = sess ? hb_share_service_share_for_session(s, sess) : NULL;
+    return sid && !hb_share_service_starting(s, sid);
+}
 
 static void wire_refresh(ShareWire *w)
 {
     HbShareService *s = hb_share_service_default();
     const char *sid = hb_share_service_share_for_session(s, w->sess);
-    gboolean on = sid != NULL;
-    gtk_button_set_label(GTK_BUTTON(w->btn),
-                         on ? _("共享中") : _("共享"));
+    gboolean on = sid && !hb_share_service_starting(s, sid);
     if (on)
-        gtk_widget_add_css_class(w->btn, "on");
+        gtk_widget_add_css_class(w->btn, "share-on");
     else
-        gtk_widget_remove_css_class(w->btn, "on");
-    if (w->win && w->tab_id)
-        hb_window_set_tab_dot(HB_WINDOW(w->win), w->tab_id,
-                              on ? "share" : NULL);
-    if (on && w->tab_id)
+        gtk_widget_remove_css_class(w->btn, "share-on");
+    gtk_accessible_update_property(GTK_ACCESSIBLE(w->btn),
+        GTK_ACCESSIBLE_PROPERTY_LABEL, on ? _("共享中") : _("共享 Console"), -1);
+    gtk_widget_set_visible(w->status, on);
+    if (sid && w->tab_id)
         hb_share_service_bind_tab(s, sid, w->tab_id);
 }
 
-static void on_changed(HbShareService *s, const char *sid,
-                       ShareWire *w)
+static void on_changed(HbShareService *s, const char *sid, ShareWire *w)
 {
-    const char *my;
-    (void)sid;
-    my = hb_share_service_share_for_session(s, w->sess);
-    /* 全局 changed 都可能影响本 session（start/stop/mode） */
-    (void)my;
+    (void)s; (void)sid;
     wire_refresh(w);
+}
+
+static gboolean participant_can_input(HbShareService *s, const char *sid, guint pid)
+{
+    gboolean input = FALSE;
+    GList *parts = hb_share_service_participants(s, sid);
+    for (GList *it = parts; it; it = it->next) {
+        hb_share_part *part = it->data;
+        if (part->id == pid) {
+            input = !part->guest && part->perm == HB_SHARE_COLLAB;
+            break;
+        }
+    }
+    g_list_free_full(parts, (GDestroyNotify)hb_share_part_free);
+    return input;
 }
 
 static void on_owner_event(HbShareService *s, const char *sid,
@@ -53,7 +67,7 @@ static void on_owner_event(HbShareService *s, const char *sid,
 {
     const char *my;
     char *title, *body;
-    (void)pid; (void)text;
+    (void)text;
     my = hb_share_service_share_for_session(s, w->sess);
     if (!my || !sid || strcmp(sid, my)) return;
     switch (type) {
@@ -63,7 +77,7 @@ static void on_owner_event(HbShareService *s, const char *sid,
             device && *device ? device :
             (name && *name ? name : "guest"));
         body = g_strdup_printf(_("正在%s"),
-            hb_share_service_mode(s, my) == HB_SHARE_COLLAB
+            type == HB_SH_EV_JOINED && participant_can_input(s, my, pid)
                 ? _("协作") : _("观看"));
         hb_notify_post("share", title, body, w->tab_id);
         g_free(title); g_free(body);
@@ -83,43 +97,36 @@ static void on_owner_event(HbShareService *s, const char *sid,
 static void wire_free(gpointer p)
 {
     ShareWire *w = p;
+    if (w->destroy_id && g_signal_handler_is_connected(w->page, w->destroy_id))
+        g_signal_handler_disconnect(w->page, w->destroy_id);
     g_signal_handler_disconnect(hb_share_service_default(), w->s1);
     g_signal_handler_disconnect(hb_share_service_default(), w->s2);
-    if (w->win && w->tab_id)
-        hb_window_set_tab_dot(HB_WINDOW(w->win), w->tab_id, NULL);
     g_free(w->tab_id);
     g_free(w);
 }
 
 static void on_page_destroy(GtkWidget *page, gpointer ud)
-{ (void)page; wire_free(ud); }
+{ (void)ud; g_object_set_data(G_OBJECT(page), "hb-share-wire", NULL); }
 
 void hb_share_owner_wire(GtkWidget *page, hb_session *sess,
                          GtkWidget *share_btn,
-                         GtkWidget *win, const char *tab_id)
+                         GtkWidget *share_status, const char *tab_id)
 {
     ShareWire *w;
-    if (!page || !sess || !share_btn) return;
-    /* 旧 wire（sess 变更时）清掉 */
-    {
-        gpointer old = g_object_get_data(G_OBJECT(page),
-                                         "hb-share-wire");
-        if (old) {
-            g_object_set_data(G_OBJECT(page), "hb-share-wire", NULL);
-            wire_free(old);
-        }
-    }
+    if (!page || !sess || !share_btn || !share_status) return;
+    g_object_set_data(G_OBJECT(page), "hb-share-wire", NULL);
     w = g_new0(ShareWire, 1);
+    w->page = page;
     w->sess = sess;
     w->btn = share_btn;
-    w->win = win;
+    w->status = share_status;
     w->tab_id = g_strdup(tab_id);
     w->s1 = g_signal_connect(hb_share_service_default(),
         "share-changed", G_CALLBACK(on_changed), w);
     w->s2 = g_signal_connect(hb_share_service_default(),
         "owner-event", G_CALLBACK(on_owner_event), w);
-    g_object_set_data(G_OBJECT(page), "hb-share-wire", w);
-    g_signal_connect(page, "destroy",
+    g_object_set_data_full(G_OBJECT(page), "hb-share-wire", w, wire_free);
+    w->destroy_id = g_signal_connect(page, "destroy",
                      G_CALLBACK(on_page_destroy), w);
     wire_refresh(w);
 }
