@@ -794,6 +794,76 @@ static int owner_pake_fails(hb_share_owner *o)
     return n;
 }
 
+/* No participant may send a binary frame before a valid relay hello. */
+static void peer_control(hb_share_peer *p, const char *json)
+{
+    hb_share_peer_incoming(p, (const uint8_t *)json, strlen(json), true);
+}
+
+static void peer_no_frame(hb_share_peer *p)
+{
+    hb_share_frame f;
+    bool got = hb_share_peer_next_frame(p, &f);
+    CHECK(!got);
+    if (got) hb_share_frame_clear(&f);
+}
+
+static void t_peer_hello(void)
+{
+    uint8_t vk[32] = {7};
+    hb_share_owner *o = hb_share_owner_new("hello-test", vk, HB_SHARE_COLLAB);
+    char *link = hb_share_owner_link(o, "http://127.0.0.1:8787");
+    char *meta = hb_share_owner_meta(o, "fixture", "local", "owner");
+    const char *invalid[] = {
+        "{\"t\":\"hello\"}", "{\"t\":\"hello\",\"id\":0}",
+        "{\"t\":\"hello\",\"id\":1}", "{\"t\":\"hello\",\"id\":-2}",
+        "{\"t\":\"hello\",\"id\":2.5}", "{\"t\":\"hello\",\"id\":4294967296}",
+        "{\"t\":\"hello\",\"id\":\"2\"}", "{\"t\":\"hello\",\"id\":true}"
+    };
+    for (int guest = 0; guest <= 1; guest++) {
+        for (int ended = 0; ended <= 1; ended++) {
+            hb_err e;
+            hb_share_peer *p = guest ? hb_share_peer_new_guest(link, hb_share_owner_code(o), &e) :
+                hb_share_peer_new_member("hello-test", vk, meta, "device", "member", &e);
+            CHECK(p != NULL && e == HB_OK);
+            if (!p) continue;
+            CHECK_EQ_INT(hb_share_peer_self_id(p), 0);
+            peer_no_frame(p);
+            for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; i++) {
+                peer_control(p, invalid[i]);
+                CHECK_EQ_INT(hb_share_peer_self_id(p), 0);
+                peer_no_frame(p);
+            }
+            if (ended) peer_control(p, "{\"t\":\"ended\",\"reason\":\"stopped\"}");
+            peer_control(p, "{\"t\":\"hello\",\"id\":42}");
+            if (ended) {
+                CHECK_EQ_INT(hb_share_peer_self_id(p), 0);
+                peer_no_frame(p);
+            } else {
+                hb_share_frame f;
+                bool got = hb_share_peer_next_frame(p, &f);
+                CHECK(got);
+                CHECK_EQ_INT(hb_share_peer_self_id(p), 42);
+                if (got) {
+                    CHECK(!f.is_text);
+                    CHECK_EQ_INT(f.data[0], guest ? HB_FR_PAKE1 : HB_FR_JOIN);
+                    const uint8_t header[] = {0,0,0,1, 0,0,0,42, 0,0,0,0,0,0,0,1};
+                    CHECK(f.len >= HB_FR_HDRLEN && !memcmp(f.data + 1, header, sizeof header));
+                    if (guest) CHECK_EQ_INT(f.len, HB_FR_HDRLEN + 48);
+                    hb_share_frame_clear(&f);
+                }
+                peer_no_frame(p);
+                peer_control(p, "{\"t\":\"hello\",\"id\":42}");
+                peer_control(p, "{\"t\":\"hello\",\"id\":43}");
+                CHECK_EQ_INT(hb_share_peer_self_id(p), 42);
+                peer_no_frame(p);
+            }
+            hb_share_peer_free(p);
+        }
+    }
+    free(meta); free(link); hb_share_owner_free(o);
+}
+
 static void t_pake_failures(void)
 {
     uint8_t vk[32];
@@ -1273,6 +1343,7 @@ int main(void)
     t_vt_snapshot();
     t_snapshot_wrapped_scrollback_boundary();
     t_owner_relay();
+    t_peer_hello();
     t_pake_failures();
     t_e2e();
     t_run_on_thread();

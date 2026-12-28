@@ -1516,9 +1516,10 @@ struct hb_share_peer {
 
     /* guest CPace */
     hb_cpace *pk;
+    uint8_t   nonce_g[16];     /* retained until relay hello starts PAKE */
     uint8_t  *isk;             /* sodium 64 */
     uint8_t  *k_pake;          /* sodium 32：PAKE3 已发、等 KEY */
-    int       pg;              /* 1 pake1 已发 / 2 pake3 已发 / 3 完成 */
+    int       pg;              /* 0 等 hello / 1 pake1 已发 / 2 pake3 已发 / 3 完成 */
 
     outq      q;
 };
@@ -1648,7 +1649,6 @@ hb_share_peer *hb_share_peer_new_guest(const char *link, const char *code,
     const char *id0, *id1, *q0, *h0, *s0;
     size_t idl;
     char sid[80];
-    uint8_t nonce_g[16];
     size_t nl = 0;
 
     if (err) *err = HB_ERR_INVALID;
@@ -1697,22 +1697,15 @@ hb_share_peer *hb_share_peer_new_guest(const char *link, const char *code,
         p->server_url = xstrndup((const char *)sv, nl);
         free(sv);
     }
-    randombytes_buf(nonce_g, 16);
-    p->pk = hb__cpace_new(p->share_id, nonce_g, code, lsec, NULL);
+    randombytes_buf(p->nonce_g, sizeof p->nonce_g);
+    p->pk = hb__cpace_new(p->share_id, p->nonce_g, code, lsec, NULL);
     sodium_memzero(lsec, 16);
     if (!p->pk || !p->share_id || !p->server_url) {
         hb_share_peer_free(p);
         return NULL;
     }
+    /* The first frame needs the relay-assigned sender ID. */
     p->member = false;
-    p->pg = 1;
-    /* PAKE1 = nonce_g || Ya（明文） */
-    {
-        uint8_t pl[48];
-        memcpy(pl, nonce_g, 16);
-        memcpy(pl + 16, p->pk->Y, 32);
-        peer_send(p, HB_FR_PAKE1, NULL, pl, 48);
-    }
     if (err) *err = HB_OK;
     return p;
 }
@@ -1890,7 +1883,7 @@ static void peer_frame(hb_share_peer *p, const uint8_t *data, size_t n)
     if (from != 1)                 /* Relay 只转发 owner→participant */
         return;
     pthread_mutex_lock(&p->mu);
-    if (p->ended) {
+    if (p->ended || !p->self_id) {
         pthread_mutex_unlock(&p->mu);
         return;
     }
@@ -2077,9 +2070,17 @@ static void peer_text_in(hb_share_peer *p, const char *data, size_t n)
         return;
     t = json_str(j, "t");
     pthread_mutex_lock(&p->mu);
-    if (t && !strcmp(t, "hello")) {
-        p->self_id = (uint32_t)json_int(j, "id", 0);
-        if (p->want_join && p->self_id) {
+    if (t && !strcmp(t, "hello") && !p->ended && !p->self_id) {
+        cJSON *id = cJSON_GetObjectItemCaseSensitive(j, "id");
+        if (!cJSON_IsNumber(id) || !(id->valuedouble >= 2 &&
+            id->valuedouble <= UINT32_MAX) ||
+            id->valuedouble != (uint32_t)id->valuedouble) {
+            pthread_mutex_unlock(&p->mu);
+            cJSON_Delete(j);
+            return;
+        }
+        p->self_id = (uint32_t)id->valuedouble;
+        if (p->want_join) {
             cJSON *jj = cJSON_CreateObject();
             char *txt;
             p->want_join = false;
@@ -2094,6 +2095,12 @@ static void peer_text_in(hb_share_peer *p, const char *data, size_t n)
                           (const uint8_t *)txt, strlen(txt));
                 free(txt);
             }
+        } else if (!p->member && p->pk && p->pg == 0) {
+            uint8_t pl[48];
+            memcpy(pl, p->nonce_g, 16);
+            memcpy(pl + 16, p->pk->Y, 32);
+            p->pg = 1;
+            peer_send(p, HB_FR_PAKE1, NULL, pl, sizeof pl);
         }
     } else if (t && !strcmp(t, "ended")) {
         const char *r = json_str(j, "reason");
