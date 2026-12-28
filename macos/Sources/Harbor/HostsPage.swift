@@ -2066,7 +2066,7 @@ extension HostsPage {
         bar.frame = NSRect(x:max(14,(bounds.width-min(size.width,bounds.width-28))/2),y:16,width:max(1,min(size.width,bounds.width-28)),height:size.height)
         tint.frame = bar.bounds
         scroll.frame = bar.bounds; scroll.autoresizingMask = [.width,.height]
-        ViewEntrance.show(bar,duration:0.2,offset:8,scale:0.98,key:"hosts-batch-entry")
+        ViewEntrance.show(bar,duration:0.2,offset:10,scale:0.97,key:"hosts-batch-entry")
     }
     private func layoutBatchBar() {
         guard let bar = batchBar, let scroll = bar.subviews.compactMap({ $0 as? NSScrollView }).first,
