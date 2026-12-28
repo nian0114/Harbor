@@ -65,9 +65,9 @@ int main(void)
     CHECK(write(fd, data, sizeof(data)) == sizeof(data));
     CHECK(hb_sf_flush(fd, 1700000000, 1700000001) == 0);
     CHECK(close(fd) == 0);
-    CHECK(hb_sf_rename(part, path) == 0);
+    CHECK(hb_sf_rename(part, path, -1) == 0);
     free(part);
-    FILE *f = hb_sf_fopen(path);
+    FILE *f = hb_sf_fopen(path, 0);
     char readback[32];
     CHECK(f && fread(readback, 1, sizeof(readback), f) == sizeof(data));
     CHECK(!memcmp(readback, data, sizeof(data)) && fclose(f) == 0);
@@ -92,10 +92,10 @@ int main(void)
     CHECK(held != INVALID_HANDLE_VALUE);
     fd = hb_sf_part(path, &part, 0644);
     CHECK(fd >= 0 && write(fd, "replacement", 11) == 11 && close(fd) == 0);
-    CHECK(hb_sf_rename(part, path) < 0);
+    CHECK(hb_sf_rename(part, path, -1) < 0);
     CHECK(hb_sf_lstat(path, &st) == 0 && st.size == sizeof(data));
     CHECK(CloseHandle(held));
-    CHECK(hb_sf_rename(part, path) == 0);
+    CHECK(hb_sf_rename(part, path, -1) == 0);
     CHECK(hb_sf_lstat(path, &st) == 0 && st.size == 11);
     free(part);
 
@@ -120,7 +120,7 @@ int main(void)
     CHECK(!hb_sf_local_path("bad\xff"));
     CHECK(!hb_sf_local_path("//?/C:/test"));
     CHECK(!hb_sf_local_path("//./C:/test"));
-    CHECK(!hb_sf_fopen("//./NUL"));
+    CHECK(!hb_sf_fopen("//./NUL", 0));
 
     snprintf(link, sizeof(link), "%s/junction", root);
     wchar_t *wlink = wide(link);

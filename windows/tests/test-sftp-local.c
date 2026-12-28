@@ -33,7 +33,7 @@ static int put(const char *path, const char *bytes, size_t length)
     if (fd < 0) return 0;
     int ok = _write(fd, bytes, (unsigned)length) == (int)length && hb_sf_flush(fd, 1700000000, 1700000000) == 0;
     if (_close(fd) < 0) ok = 0;
-    if (ok) ok = hb_sf_rename(part, path) == 0;
+    if (ok) ok = hb_sf_rename(part, path, -1) == 0;
     if (!ok) hb_sf_unlink(part);
     free(part);
     return ok;
@@ -41,7 +41,7 @@ static int put(const char *path, const char *bytes, size_t length)
 static int contents(const char *path, const char *data, size_t length)
 {
     char bytes[256];
-    FILE *f = hb_sf_fopen(path);
+    FILE *f = hb_sf_fopen(path, 0);
     if (!f || length > sizeof(bytes)) { if (f) fclose(f); return 0; }
     int ok = fread(bytes, 1, sizeof(bytes), f) == length && !memcmp(bytes, data, length);
     fclose(f); return ok;
@@ -112,7 +112,7 @@ int main(void)
     CHECK(big);
     int fd = hb_sf_part(big, &part, 0644);
     CHECK(fd >= 0 && _chsize_s(fd, 128ULL * 1024 * 1024) == 0);
-    CHECK(_close(fd) == 0 && hb_sf_rename(part, big) == 0);
+    CHECK(_close(fd) == 0 && hb_sf_rename(part, big, -1) == 0);
     free(part);
     hb_win_file_job *copy = hb_win_file_start(HB_FILE_COPY, big, output, HB_SFTP_OVERWRITE);
     CHECK(copy);

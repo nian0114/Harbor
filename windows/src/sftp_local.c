@@ -165,7 +165,7 @@ static int copy_tree(hb_win_file_job *j, const char *from, const char *to, int d
             if (n == 10000) { free(target); errno = EEXIST; return -1; }
         } else if (dst.link || dst.directory) { free(target); errno = EACCES; return -1; }
     } else if (errno != ENOENT) { free(target); return -1; }
-    FILE *input = hb_sf_fopen(from);
+    FILE *input = hb_sf_fopen(from, 0);
     if (!input) { free(target); return -1; }
     char *part = NULL;
     int fd = hb_sf_part(target, &part, st.mode), rc = fd < 0 ? -1 : 0;
@@ -185,7 +185,7 @@ static int copy_tree(hb_win_file_job *j, const char *from, const char *to, int d
     if (cancelled(j)) rc = -1;
     if (rc == 0) rc = hb_sf_flush(fd, st.mtime, st.mtime);
     if (fd >= 0 && _close(fd) < 0) rc = -1;
-    if (rc == 0) rc = hb_sf_rename(part, target);
+    if (rc == 0) rc = hb_sf_rename(part, target, -1);
     if (part) { if (rc < 0) hb_sf_unlink(part); free(part); }
     if (rc == 0) {
         free(j->result.path); j->result.path = _strdup(target);

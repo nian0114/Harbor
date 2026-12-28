@@ -53,7 +53,7 @@ static int result(hb_session *s, uint32_t req, hb_sftp_status expected)
 
 static int digest(const char *path, unsigned char out[32])
 {
-    FILE *f = hb_sf_fopen(path);
+    FILE *f = hb_sf_fopen(path, 0);
     if (!f) return 0;
     crypto_hash_sha256_state hash;
     crypto_hash_sha256_init(&hash);
@@ -145,7 +145,7 @@ static int exercise(hb_session *s, const char *local, const char *remote)
     const int blocks = 2048; /* 128 MiB keeps cancellation inside active I/O. */
     for (int i = 0; i < blocks; ++i) CHECK(write(fd, data, sizeof(data)) == sizeof(data));
     CHECK(hb_sf_flush(fd, 1700000000, 1700000001) == 0 && close(fd) == 0);
-    CHECK(hb_sf_rename(part, src) == 0);
+    CHECK(hb_sf_rename(part, src, -1) == 0);
     free(part);
     CHECK(result(s, hb_sftp_upload(s, src, rfile, HB_SFTP_OVERWRITE), HB_SFTP_OK));
     CHECK(result(s, hb_sftp_download(s, rfile, dst, HB_SFTP_OVERWRITE), HB_SFTP_OK));
@@ -175,7 +175,7 @@ static int exercise(hb_session *s, const char *local, const char *remote)
     CHECK(result(s, hb_sftp_stat(s, rfile), HB_SFTP_ERR_NOENT));
     CHECK(result(s, hb_sftp_rename(s, other, rfile, false), HB_SFTP_OK));
 
-    CHECK(hb_sf_rename(dst, child) == 0);
+    CHECK(hb_sf_rename(dst, child, -1) == 0);
     snprintf(other, sizeof(other), "%s/tree", remote);
     CHECK(result(s, hb_sftp_upload(s, tree, other, HB_SFTP_OVERWRITE), HB_SFTP_OK));
     snprintf(tree, sizeof(tree), "%s/copied", local);
