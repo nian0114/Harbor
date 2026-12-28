@@ -252,7 +252,12 @@ failed:
     set_error(error);
     return -1;
 #else
-    return hb__socketpair(AF_UNIX, SOCK_STREAM | HB_SOCK_NONBLOCK | HB_SOCK_CLOEXEC, 0, pair);
+    if (hb__socketpair(AF_UNIX, SOCK_STREAM | HB_SOCK_NONBLOCK | HB_SOCK_CLOEXEC, 0, pair) < 0) {
+        /* The Darwin shim may have already closed both sockets after creation. */
+        pair[0] = pair[1] = HB_SOCKET_INVALID;
+        return -1;
+    }
+    return 0;
 #endif
 }
 
