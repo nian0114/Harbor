@@ -6,8 +6,10 @@
 #include <errno.h>
 #ifdef _WIN32
 #include <windows.h>
+_Static_assert(_Generic((hb_session_handle)0, intptr_t: 1, default: 0), "WinSock handle width");
 #else
 #include <unistd.h>
+_Static_assert(_Generic((hb_session_handle)0, int: 1, default: 0), "POSIX fd ABI");
 #endif
 #define CHECK(c) do {if (!(c)) {fprintf(stderr, "line %d: %s\n", __LINE__, #c); exit(1);}} while(0)
 typedef struct { hb_socket socket; int prompt; size_t buffered, delivered; } fixture;

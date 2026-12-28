@@ -649,7 +649,18 @@ static void test_search_unicode(void)
     CHECK_EQ_INT(n, 1);
     if (n) { CHECK_EQ_INT(m[0].col, 3); CHECK_EQ_INT(m[0].len, 4); }
     free(m);
+    hb_vt_search_snapshot *snapshot = hb_vt_search_snapshot_new(v, NULL);
+    hb_vt_reset_for_reuse(v);
     hb_vt_free(v);
+    n = hb_vt_search_snapshot_find(snapshot, "文 a\xcc\x81Z", false, &m);
+    CHECK_EQ_INT(n, 1);
+    if (n) {
+        CHECK_EQ_INT(m[0].row, -1);
+        CHECK_EQ_INT(m[0].col, 3);
+        CHECK_EQ_INT(m[0].len, 5);
+    }
+    free(m);
+    hb_vt_search_snapshot_free(snapshot);
 }
 
 static void test_osc_events(void)
