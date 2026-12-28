@@ -807,6 +807,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         for (id, h) in heads {
             h.layer?.backgroundColor = (transparent ? t.bg.color.withAlphaComponent(allTerms.first?.backgroundOpacity ?? 1) : NSColor.clear).cgColor
             (pages[id] as? WorkspacePickerTab)?.applyTheme(t)
+            (h as? WorkspacePaneHeader)?.applyActionBackground(t.bg.color)
             broadcastBadges[id]?.applyTheme(t)
             guard let hb = headBtns[id] else { continue }
             hb.watch.applyTheme(t); hb.share.applyTheme(t)
