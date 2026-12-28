@@ -195,8 +195,9 @@ final class SessionCard: FocusVisibleButton, TactileTarget {
         border.lineWidth = 1; border.stroke()
         let tile = osTile(entry.icon)
         tile.bg.color.setFill()
-        NSBezierPath(roundedRect: NSRect(x: 16, y: 14, width: 38, height: 38), xRadius: 10, yRadius: 10).fill()
-        hbIcon(tile.icon, size: 22, tint: .white).draw(in: NSRect(x: 24, y: 22, width: 22, height: 22),
+        let avatar = NSRect(x: 16, y: 14, width: 38, height: 38)
+        NSBezierPath(roundedRect: avatar, xRadius: 10, yRadius: 10).fill()
+        hbIcon(tile.icon, size: 20, tint: .white).draw(in: avatar.insetBy(dx: 9, dy: 9),
             from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         if !entry.shared {
             entry.state.color.color.setFill()
