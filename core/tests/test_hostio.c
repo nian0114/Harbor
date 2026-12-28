@@ -518,12 +518,58 @@ static void test_json_roundtrip(void)
     rm_tmp();
 }
 
+static void test_config_file_encoding(void)
+{
+    mk_tmp();
+    char cfg[300], child[300];
+    snprintf(cfg, sizeof cfg, "%s/config", tmpdir);
+    snprintf(child, sizeof child, "%s/child", tmpdir);
+    write_file(cfg, "\xef\xbb\xbfInclude child\nHost target\n HostName example.test\n");
+    write_file(child, "\xef\xbb\xbfHost *\n User fixture\n");
+    hb_sshcfg config = {0};
+    CHECK_EQ_INT(hb_sshcfg_parse_file(cfg, &config), HB_OK);
+    CHECK_EQ_INT(config.n, 1);
+    CHECK_EQ_INT(config.nwarn, 0);
+    if (config.n) CHECK_EQ_STR(config.hosts[0].user, "fixture");
+    hb_sshcfg_free(&config);
+    const char invalid[] = "Host valid\n\0Host truncated\n";
+    FILE *f = fopen(child, "wb");
+    CHECK(f != NULL);
+    if (f) {
+        CHECK_EQ_INT(fwrite(invalid, 1, sizeof invalid - 1, f), sizeof invalid - 1);
+        CHECK_EQ_INT(fclose(f), 0);
+        CHECK_EQ_INT(hb_sshcfg_parse_file(cfg, &config), HB_ERR_INVALID);
+        CHECK_EQ_INT(config.n, 0);
+        hb_sshcfg_free(&config);
+        CHECK_EQ_INT(hb_sshcfg_parse_file(child, &config), HB_ERR_INVALID);
+        CHECK_EQ_INT(config.n, 0);
+        hb_sshcfg_free(&config);
+    }
+    rm_tmp();
+}
+
 static void certificate_file_config(void)
 {
     hb_sshcfg cfg={0};
     CHECK_EQ_INT(hb_sshcfg_parse_string("Host cert\n HostName example.com\n User alice\n IdentityFile /tmp/id\n CertificateFile /tmp/id-cert.pub\n","/tmp",&cfg),HB_OK);
     CHECK_EQ_INT(cfg.n,1);CHECK_EQ_INT(cfg.nwarn,0);
     if(cfg.n)CHECK(cfg.hosts[0].certificate_file && !strcmp(cfg.hosts[0].certificate_file,"/tmp/id-cert.pub"));
+    mk_tmp();
+    hb_vault *v = open_v();
+    hb_import_result result = {0};
+    CHECK_EQ_INT(hb_hosts_import_sshcfg(v, &cfg, &result), HB_OK);
+    CHECK_EQ_INT(result.created, 1);
+    hb_obj *host = find_host(v, "cert");
+    CHECK(host != NULL);
+    if (host) {
+        CHECK_EQ_STR(hb_obj_get_str(host, "auth"), "cert");
+        CHECK_EQ_STR(hb_obj_get_str(host, "identity_file"), "/tmp/id");
+        CHECK_EQ_STR(hb_obj_get_str(host, "certificate_file"), "/tmp/id-cert.pub");
+        hb_obj_free(host);
+    }
+    hb_import_result_free(&result);
+    hb_vault_close(v);
+    rm_tmp();
     hb_sshcfg_free(&cfg);
 }
 
@@ -536,6 +582,8 @@ int main(void)
     test_import_50();
     test_reimport_skip();
     test_json_roundtrip();
+    certificate_file_config();
+    test_config_file_encoding();
     fprintf(stderr, "test_hostio: %d checks, %d failures\n",
             hb_t_checks, hb_t_failures);
     TEST_RETURN();

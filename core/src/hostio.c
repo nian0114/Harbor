@@ -10,7 +10,9 @@
 #include "cJSON.h"
 
 #include <ctype.h>
+#ifndef _WIN32
 #include <pwd.h>
+#endif
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -51,18 +53,15 @@ static void r_id(hb_import_result *r, const char *id)
     if (r->created_ids[r->ncreated]) r->ncreated++;
 }
 
-void hb_import_result_free(hb_import_result *r)
-{
-    if (!r) return;
-    hb_strfreev(r->warnings, r->nwarn);
-    hb_strfreev(r->created_ids, r->ncreated);
-    memset(r, 0, sizeof *r);
-}
-
 static const char *local_user(void)
 {
+#ifdef _WIN32
+    const char *name = getenv("USERNAME");
+    if (name && *name) return name;
+#else
     struct passwd *pw = getpwuid(getuid());
     if (pw && pw->pw_name) return pw->pw_name;
+#endif
     {
         const char *u = getenv("USER");
         if (u && *u) return u;

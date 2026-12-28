@@ -21,9 +21,13 @@
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
+#ifdef _WIN32
+#include "sshcfg_win.h"
+#else
 #include <fnmatch.h>
 #include <glob.h>
 #include <pwd.h>
+#endif
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -58,6 +62,7 @@ typedef struct {
     int    in_match;
     char **warn; size_t nwarn, wcap;
     char  *base_dir;
+    char *home, *user;
     bool missing_home;
     int    depth;
 } parser;
@@ -196,6 +201,7 @@ static void ent_push(blk *b, kn_t kn, const char *val,
 
 /* ------------------------------ 展开 ------------------------------ */
 
+#ifndef _WIN32
 static const char *home_dir(void)
 {
     const char *h = hb_platform_path("home");
@@ -219,6 +225,8 @@ static const char *local_user(void)
     return "user";
 }
 
+#endif
+
 /* "~/x" / "~" → HOME；"~u/x" → getpwnam(u)->pw_dir；其余原样 + 警告。 */
 static char *tilde_expand(parser *p, const char *s,
                           const char *file, int line)
@@ -226,8 +234,12 @@ static char *tilde_expand(parser *p, const char *s,
     const char *h;
     if (s[0] != '~')
         return xstrdup(s);
-    if (s[1] == '/' || s[1] == '\0') {
-        h = home_dir();
+    if (s[1] == '/' || s[1] == '\0'
+#ifdef _WIN32
+        || s[1] == '\\'
+#endif
+    ) {
+        h = p->home;
         if (!h && hb_platform_registered()) { p->missing_home = true; return NULL; }
         if (!h) return xstrdup(s);
         {
@@ -238,6 +250,10 @@ static char *tilde_expand(parser *p, const char *s,
             return r;
         }
     }
+#ifdef _WIN32
+    warnf(p, file, line, HB_TR("~user 形式无法展开，已保留原文"));
+    return xstrdup(s);
+#else
     {
         const char *sl = strchr(s, '/');
         char *un = sl ? xstrndup(s + 1, (size_t)(sl - s - 1)) : xstrdup(s + 1);
@@ -255,6 +271,7 @@ static char *tilde_expand(parser *p, const char *s,
             return r;
         }
     }
+#endif
 }
 
 /* %d HOME、%u 本地用户、%h 有效主机名、%r 远端用户（缺省=本地）、%% → %；
@@ -262,8 +279,8 @@ static char *tilde_expand(parser *p, const char *s,
 static char *expand_tokens(parser *p, const char *s, const char *hostname,
                            const char *ruser, const char *file, int line)
 {
-    const char *home = home_dir();
-    const char *lu = local_user();
+    const char *home = p->home;
+    const char *lu = p->user ? p->user : "user";
     size_t cap = strlen(s) + 64, n = 0;
     char *out = malloc(cap), *w;
     const char *q;
@@ -448,7 +465,11 @@ static hb_err parse_file_into(parser *p, const char *path)
               MAX_INCLUDE_DEPTH);
         return HB_OK;
     }
-    fd = open(path, O_RDONLY);
+#ifdef _WIN32
+    fd = hb_cfg_win_open(path);
+#else
+    fd = open(path, O_RDONLY | O_NONBLOCK);
+#endif
     if (fd < 0) {
         warnf(p, path, 0, HB_TR("无法读取 %s：%s"), path, strerror(errno));
         return HB_OK;             /* 单个 Include 失败不致命 */
@@ -480,7 +501,9 @@ static hb_err parse_file_into(parser *p, const char *path)
     close(fd);
     text[off] = '\0';
     p->depth++;
-    e = parse_text(p, path, text);
+    const char *start = text;
+    if (off >= 3 && !memcmp(text, "\xef\xbb\xbf", 3)) start += 3;
+    e = memchr(text, 0, off) ? HB_ERR_INVALID : parse_text(p, path, start);
     p->depth--;
     free(text);
     return e;
@@ -495,15 +518,30 @@ static hb_err parse_include(parser *p, char **args, size_t nargs,
         char *ex = tilde_expand(p, args[i], file, line);
         const char *full = ex;
         char *joined = NULL;
+#ifndef _WIN32
         glob_t g;
         size_t gi;
+#endif
         if (!ex) continue;
-        if (ex[0] != '/' && p->base_dir) {
+        int absolute = ex[0] == '/';
+#ifdef _WIN32
+        absolute = absolute || ex[0] == '\\' ||
+            (isalpha((unsigned char)ex[0]) && ex[1] == ':');
+#endif
+        if (!absolute && p->base_dir) {
             size_t n = strlen(p->base_dir) + strlen(ex) + 2;
             joined = malloc(n);
             if (joined) snprintf(joined, n, "%s/%s", p->base_dir, ex);
             full = joined ? joined : ex;
         }
+#ifdef _WIN32
+        char **paths = NULL; size_t count = 0;
+        hb_err error = hb_cfg_win_glob(full, &paths, &count);
+        for (size_t j = 0; error == HB_OK && j < count; ++j)
+            error = parse_file_into(p, paths[j]);
+        hb_strfreev(paths, count);
+        if (error != HB_OK) { free(joined); free(ex); return error; }
+#else
         memset(&g, 0, sizeof g);
         if (glob(full, 0, NULL, &g) == 0) {
             for (gi = 0; gi < g.gl_pathc; gi++) {
@@ -513,6 +551,7 @@ static hb_err parse_include(parser *p, char **args, size_t nargs,
         }
         /* 无匹配静默 */
         globfree(&g);
+#endif
         free(joined);
         free(ex);
     }
@@ -539,14 +578,22 @@ static int blk_applies(const blk *b, const char *alias)
     if (!la) return 0;
     for (i = 0; b->pos && b->pos[i]; i++) {
         char *lp = ci_lower(b->pos[i]);
+#ifdef _WIN32
+        int m = lp && hb_cfg_win_match(lp, la);
+#else
         int m = lp && fnmatch(lp, la, 0) == 0;
+#endif
         free(lp);
         if (m) { pos_hit = 1; break; }
     }
     if (!pos_hit) { free(la); return 0; }
     for (i = 0; b->neg && b->neg[i]; i++) {
         char *lp = ci_lower(b->neg[i]);
+#ifdef _WIN32
+        int m = lp && hb_cfg_win_match(lp, la);
+#else
         int m = lp && fnmatch(lp, la, 0) == 0;
+#endif
         free(lp);
         if (m) { free(la); return 0; }
     }
@@ -723,6 +770,16 @@ static void parser_init(parser *p, const char *base_dir)
     static const char *star[] = { "*", NULL };
     memset(p, 0, sizeof *p);
     p->cur = -1;
+#ifdef _WIN32
+    const char *home = hb_platform_path("home");
+    if (hb_platform_registered()) p->home = home ? xstrdup(home) : NULL;
+    else p->home = hb_cfg_win_home();
+    p->user = hb_cfg_win_user();
+#else
+    const char *home = home_dir();
+    p->home = home ? xstrdup(home) : NULL;
+    p->user = xstrdup(local_user());
+#endif
     p->base_dir = base_dir ? xstrdup(base_dir) : NULL;
     {
         blk *g = blk_new(p, star, NULL, NULL, 0, 1);
@@ -761,6 +818,7 @@ hb_err hb_sshcfg_parse_string(const char *text, const char *base_dir,
         free(p.blocks);
         hb_strfreev(p.warn, p.nwarn);
         free(p.base_dir);
+        free(p.home); free(p.user);
     }
     return e;
 }
@@ -774,11 +832,17 @@ hb_err hb_sshcfg_parse_file(const char *path, hb_sshcfg *out)
     hb_err e;
 
     if (!path || !out) return HB_ERR_INVALID;
+    memset(out, 0, sizeof(*out));
+#ifdef _WIN32
+    f = hb_cfg_win_fopen(path);
+#else
     f = fopen(path, "rb");
+#endif
     if (!f) return HB_ERR_IO;
-    fseek(f, 0, SEEK_END);
-    len = ftell(f);
-    fseek(f, 0, SEEK_SET);
+    if (fseek(f, 0, SEEK_END) != 0 || (len = ftell(f)) < 0 ||
+        len > 1024 * 1024 || fseek(f, 0, SEEK_SET) != 0) {
+        fclose(f); return HB_ERR_IO;
+    }
     text = malloc((size_t)len + 1);
     if (!text) { fclose(f); return HB_ERR_NOMEM; }
     if (fread(text, 1, (size_t)len, f) != (size_t)len && len > 0) {
@@ -789,8 +853,15 @@ hb_err hb_sshcfg_parse_file(const char *path, hb_sshcfg *out)
     fclose(f);
     /* base_dir = 文件所在目录 */
     sl = strrchr(path, '/');
+#ifdef _WIN32
+    const char *backslash = strrchr(path, '\\');
+    if (backslash && (!sl || backslash > sl)) sl = backslash;
+#endif
     dir = sl ? xstrndup(path, (size_t)(sl - path)) : xstrdup(".");
-    e = hb_sshcfg_parse_string(text, dir, out);
+    if (!dir) { free(text); return HB_ERR_NOMEM; }
+    const char *start = text;
+    if (len >= 3 && !memcmp(text, "\xef\xbb\xbf", 3)) start += 3;
+    e = memchr(text, 0, (size_t)len) ? HB_ERR_INVALID : hb_sshcfg_parse_string(start, dir, out);
     free(dir);
     free(text);
     return e;
