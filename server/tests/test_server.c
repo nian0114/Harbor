@@ -337,7 +337,7 @@ static void start_server(void)
     g_base = g_strdup_printf("http://127.0.0.1:%d", port);
     listen_a = g_strdup_printf("127.0.0.1:%d", port);
     env = g_environ_setenv(g_get_environ(), "HARBOR_SERVER_TEST_LOCK_MS",
-                           "200", TRUE);
+                           "60000", TRUE);
     env = g_environ_setenv(env, "HARBOR_SERVER_TEST_IP_LIMIT", "10000",
                            TRUE);
     env = g_environ_setenv(env, "G_MESSAGES_DEBUG", "", TRUE);
@@ -616,6 +616,44 @@ static void t_cas(void)
     acct_free(&b);
 }
 
+/* Inspect the real lock written by HTTP authentication. Expiry is controlled
+ * in this disposable database so scheduler delays cannot consume a 200ms lock. */
+static void check_account_lock(const char *email, bool locked, bool expire)
+{
+    sqlite3 *db = NULL;
+    sqlite3_stmt *st = NULL;
+    g_autofree char *path = g_build_filename(g_dir, "harbor-server.db", NULL);
+    int rc = sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE, NULL);
+    CHECK_EQ_INT(rc, SQLITE_OK);
+    if (rc != SQLITE_OK) goto out;
+    sqlite3_busy_timeout(db, 5000);
+    rc = sqlite3_prepare_v2(db,
+        "SELECT fail_count,locked_until FROM accounts WHERE email=?", -1, &st, NULL);
+    CHECK_EQ_INT(rc, SQLITE_OK);
+    if (rc != SQLITE_OK) goto out;
+    sqlite3_bind_text(st, 1, email, -1, SQLITE_TRANSIENT);
+    rc = sqlite3_step(st);
+    CHECK_EQ_INT(rc, SQLITE_ROW);
+    if (rc == SQLITE_ROW) {
+        CHECK_EQ_INT(sqlite3_column_int(st, 0), locked ? 5 : 0);
+        if (locked) CHECK(sqlite3_column_int64(st, 1) > g_get_real_time() / 1000);
+        else CHECK_EQ_INT(sqlite3_column_int64(st, 1), 0);
+    }
+    sqlite3_finalize(st); st = NULL;
+    if (expire) {
+        rc = sqlite3_prepare_v2(db,
+            "UPDATE accounts SET locked_until=1 WHERE email=?", -1, &st, NULL);
+        CHECK_EQ_INT(rc, SQLITE_OK);
+        if (rc != SQLITE_OK) goto out;
+        sqlite3_bind_text(st, 1, email, -1, SQLITE_TRANSIENT);
+        CHECK_EQ_INT(sqlite3_step(st), SQLITE_DONE);
+        CHECK_EQ_INT(sqlite3_changes(db), 1);
+    }
+out:
+    sqlite3_finalize(st);
+    sqlite3_close(db);
+}
+
 /* 3. 错误 auth_key 不泄露数据；5 次失败锁定；锁内正确密码也 429 */
 static void t_lockout(void)
 {
@@ -650,11 +688,12 @@ static void t_lockout(void)
         CHECK_EQ_STR(jerr(r.obj), "rate_limited");
         CHECK(jint(r.obj, "retry_after", 0) >= 1);
         resp_free(&r);
-        /* 锁 200ms 后 → 成功且清零 */
-        msleep(260);
+        /* Expire the verified lock without sleeping; success resets failures. */
+        check_account_lock(a.email, true, true);
         r = do_login(&a, NULL);
         CHECK_EQ_INT(r.status, 200);
         resp_free(&r);
+        check_account_lock(a.email, false, false);
     }
     acct_free(&a);
 }
@@ -1287,6 +1326,7 @@ static void t_recovery_rotate(void)
         CHECK_EQ_INT(r.status, 401);
         resp_free(&r);
     }
+    check_account_lock(l.email, true, false);
     r = rotate_req(&l, l.auth_key, l.rc_auth);
     CHECK_EQ_INT(r.status, 429);
     CHECK_EQ_STR(jstr(r.obj, "error"), "rate_limited");
