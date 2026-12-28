@@ -123,6 +123,7 @@ static char *fs_get(fserver *fs, const char *path)
             cJSON_AddStringToObject(o, "type", fs->o[i].type);
             cJSON_AddNumberToObject(o, "seq", (double)fs->o[i].seq);
             cJSON_AddStringToObject(o, "blob", b64);
+free(b64);
             cJSON_AddNumberToObject(o, "updated_at", (double)fs->o[i].updated_at);
             cJSON_AddItemToArray(arr, o);
             since = fs->o[i].seq;
