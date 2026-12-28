@@ -1,7 +1,7 @@
 import Foundation
 import CoreGraphics
 
-/// The prototype's SVG fragment subset: paths, rounded rectangles and circles.
+/// The prototype's SVG fragment subset: paths, rounded rectangles, circles and ellipses.
 /// Endpoint arcs use cubic segments of at most 90 degrees; control reflection
 /// follows the preceding segment's command family, including implicit repeats.
 public struct IconPath {
@@ -38,8 +38,12 @@ public struct IconPath {
             let ry = max(0, number("ry", rx))
             p.addRoundedRect(in: CGRect(x: number("x"), y: number("y"), width: w, height: h),
                              cornerWidth: min(rx, w/2), cornerHeight: min(ry, h/2))
-        } else if tag.hasPrefix("circle"), let r = attr("r").flatMap(Double.init), r > 0 {
-            p.addEllipse(in: CGRect(x: number("cx")-r, y: number("cy")-r, width: 2*r, height: 2*r))
+        } else if tag.hasPrefix("circle") || tag.hasPrefix("ellipse") {
+            let circle = tag.hasPrefix("circle")
+            let rx = number(circle ? "r" : "rx"), ry = circle ? rx : number("ry")
+            let cx = number("cx"), cy = number("cy")
+            guard cx.isFinite, cy.isFinite, rx.isFinite, ry.isFinite, rx > 0, ry > 0 else { return }
+            p.addEllipse(in: CGRect(x: cx-rx, y: cy-ry, width: 2*rx, height: 2*ry))
         } else if tag.hasPrefix("path"), let d = attr("d") {
             Self.parseD(d, into: p)
         } else { return }
