@@ -11195,3 +11195,9 @@ msgstr "Upload to the remote folder via linked SSH"
 
 msgid "松手后通过桌面主机的 SFTP 通道上传"
 msgstr "Drop to upload via SFTP on the desktop host."
+
+msgid "配置"
+msgstr "Configure"
+
+msgid "切换窗口"
+msgstr "Switch window"

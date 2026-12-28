@@ -667,6 +667,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     }
     private var remoteAppFailure: String?
     private var remoteAppPanel: NSView?
+    private weak var railSwitcher: RailSwitcherBar?
     private var remoteAppStatusField: NSTextField?
     private var remoteAppLaunchButton: TBtn?
     private(set) var remoteAppLauncher: RemoteAppLauncher?
@@ -2092,6 +2093,10 @@ extension DesktopTab {
         resolutionButton.dropdownOpen = activeRemoteMenuButton === resolutionButton
         clipboardButton.dropdownOpen = activeRemoteMenuButton === clipboardButton
         viewButton.dropdownOpen = activeRemoteMenuButton === viewButton
+        if let button = railSwitcher?.viewButton {
+            button.dropdownOpen = activeRemoteMenuButton === button
+            button.mode = activeRemoteMenuButton === button ? .menuOpen : .plain
+        }
         refreshResolutionTitle()
         resolutionButton.mode = activeRemoteMenuButton === resolutionButton ? .menuOpen : .plain
         clipboardButton.setContent(L("转发"),icon:"clipboard"); clipboardButton.mode = activeRemoteMenuButton === clipboardButton ? .menuOpen : .plain
@@ -2314,7 +2319,12 @@ extension DesktopTab {
     @objc private func openResolutionMenu(_ sender:TBtn) { showRemoteMenu(.display,anchor:sender) }
     @objc private func openColorMenu(_ sender:TBtn) { showRemoteMenu(.color,anchor:sender) }
     @objc private func openClipboardMenu(_ sender:TBtn) { showRemoteMenu(.forwarding,anchor:sender) }
-    @objc private func openViewMenu(_ sender:TBtn) { showRemoteMenu(.view,anchor:sender) }
+    @objc private func openViewMenu(_ sender:TBtn) {
+        if let railSwitcher,railSwitcher.showingPanel,sender === railSwitcher.viewButton {
+            guard !dead,settingsModal == nil else { return }
+            VMenu.close(); railSwitcher.showPanelMenu(remoteMenuEntries(.view))
+        } else { showRemoteMenu(.view,anchor:sender) }
+    }
     private func showRemoteMenu(_ kind:RemoteMenuKind,anchor:TBtn) {
         guard !dead, settingsModal == nil, let window = anchor.window else { return }
         if activeRemoteMenuButton === anchor, VMenu.isOpen(in:window) { VMenu.close(); return }
@@ -2559,25 +2569,33 @@ extension DesktopTab {
         NSLayoutConstraint.activate([panel.leadingAnchor.constraint(equalTo:canvasWrap.leadingAnchor),panel.trailingAnchor.constraint(equalTo:canvasWrap.trailingAnchor),panel.topAnchor.constraint(equalTo:canvasWrap.topAnchor),panel.bottomAnchor.constraint(equalTo:canvasWrap.bottomAnchor)])
         let stack = NSStackView(); stack.orientation = .vertical; stack.alignment = .centerX; stack.spacing = 16
         stack.translatesAutoresizingMaskIntoConstraints = false; panel.addSubview(stack)
-        stack.addArrangedSubview(vWrappedLabel(String(format:L("RAIL · %@"),hname),font:.systemFont(ofSize:18,weight:.semibold),token:"text"))
+        let switcher = RailSwitcherBar(frame:.zero)
+        switcher.translatesAutoresizingMaskIntoConstraints = false; panel.addSubview(switcher); railSwitcher = switcher
+        switcher.viewButton.target = self; switcher.viewButton.action = #selector(openViewMenu(_:))
+        switcher.configureButton.target = self; switcher.configureButton.action = #selector(configureRemoteAppAction)
+        switcher.exitButton.target = self; switcher.exitButton.action = #selector(exitRemoteAppAction)
+        NSLayoutConstraint.activate([switcher.topAnchor.constraint(equalTo:panel.topAnchor,constant:12),
+            switcher.leadingAnchor.constraint(equalTo:panel.leadingAnchor),switcher.trailingAnchor.constraint(equalTo:panel.trailingAnchor),
+            switcher.heightAnchor.constraint(equalToConstant:38)])
         let status = vWrappedLabel("",font:.systemFont(ofSize:12),token:"text2"); status.alignment = .center
         status.setAccessibilityIdentifier("remote-app-status"); stack.addArrangedSubview(status); remoteAppStatusField = status
         let launch = TBtn(L("打开应用…"),icon:"plus",sm:true); launch.target = self; launch.action = #selector(openRemoteApp)
         launch.setAccessibilityIdentifier("remote-app-add"); stack.addArrangedSubview(launch); remoteAppLaunchButton = launch
         let apps = TBtn(L("应用窗口"),icon:"extWin",sm:true); apps.target = self; apps.action = #selector(showRemoteAppWindows(_:))
         apps.setAccessibilityIdentifier("remote-app-windows"); stack.addArrangedSubview(apps)
-        let configure = TBtn(L("配置应用…"),icon:"sliders",sm:true); configure.target = self; configure.action = #selector(configureRemoteAppAction)
-        stack.addArrangedSubview(configure)
         let policy = TBtn(L("RAIL 白名单引导…"),icon:"shield",sm:true); policy.target = self; policy.action = #selector(showRemoteAppPolicy)
         stack.addArrangedSubview(policy)
-        let exit = TBtn(L("退出融合"),icon:"x",sm:true); exit.target = self; exit.action = #selector(exitRemoteAppAction); stack.addArrangedSubview(exit)
         NSLayoutConstraint.activate([stack.centerXAnchor.constraint(equalTo:panel.centerXAnchor),stack.centerYAnchor.constraint(equalTo:panel.centerYAnchor),stack.leadingAnchor.constraint(greaterThanOrEqualTo:panel.leadingAnchor,constant:24),stack.trailingAnchor.constraint(lessThanOrEqualTo:panel.trailingAnchor,constant:-24),status.widthAnchor.constraint(lessThanOrEqualToConstant:480)])
         remoteAppPanel = panel; scroll.isHidden = true; frameSurface.isHidden = true
         refreshRemoteAppStatus()
     }
-    @objc private func configureRemoteAppAction() { configureRemoteApp() }
+    @objc private func configureRemoteAppAction() {
+        if railSwitcher?.showingPanel == true { view.window?.makeKeyAndOrderFront(nil) }
+        configureRemoteApp()
+    }
     @objc private func openRemoteApp() {
         guard !dead, remoteAppModal == nil, settingsModal == nil else { return }
+        if railSwitcher?.showingPanel == true { view.window?.makeKeyAndOrderFront(nil) }
         remoteAppLauncher?.present(in:view.window)
     }
     private func remoteAppOpenMenuEntry() -> VMenuEntry {
@@ -2590,7 +2608,9 @@ extension DesktopTab {
         VMenu.show(anchor:sender,entries:items.isEmpty ? [VMenuEntry(L("等待远端应用窗口…"),header:true)] : items,style:.remote)
     }
     func receiveRemoteAppStatus(_ event: hb_rd_event) {
-        guard remoteAppActive else { return }
+        // Surface frames are already consumed by RemoteAppWindows. Never rebuild
+        // session controls or enumerate the window list on a video frame.
+        guard remoteAppActive,event.code != Int32(HB_RD_RAIL_WINDOW_FRAME.rawValue) else { return }
         if event.id != 0, event.code == Int32(HB_RD_RAIL_APP_STARTED.rawValue) || event.code == Int32(HB_RD_RAIL_EXEC_FAILED.rawValue) {
             if let launcher = remoteAppLauncher, launcher.pendingID == event.id {
                 launcher.receive(event)
@@ -2627,6 +2647,7 @@ extension DesktopTab {
         refreshRemoteAppStatus()
     }
     private func refreshRemoteAppStatus() {
+        railSwitcher?.update(host:hname,windows:remoteAppWindows,viewOnly:viewOnly)
         let count = remoteAppWindows?.entries.count ?? 0
         remoteAppStatusField?.stringValue = [remoteAppStatus,remoteAppLauncher?.status,String(format:L("%d 个远端窗口"),count)].compactMap { $0 }.joined(separator:"\n")
         remoteAppLaunchButton?.isEnabled = remoteAppLauncher?.canLaunch == true

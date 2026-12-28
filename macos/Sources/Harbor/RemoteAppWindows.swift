@@ -331,6 +331,26 @@ final class RemoteAppWindows {
         }
         return nil
     }
+    // Stable order keeps the pointer over the same pill when the server changes Z order.
+    func switcherItems() -> [RailSwitcherBar.Item] {
+        guard !invalidated else { return [] }
+        return entries.sorted { $0.key < $1.key }.compactMap { id,entry in
+            let state = entry.state
+            guard canActivateFromDock(id,state) else { return nil }
+            return RailSwitcherBar.Item(id:id,generation:entry.generation,
+                title:state.title.isEmpty ? L("未命名窗口") : String(state.title.prefix(100)),
+                icon:entry.icon?.image,minimized:!state.isShown,active:active == id && state.isShown)
+        }
+    }
+    @discardableResult func selectFromSwitcher(_ item:RailSwitcherBar.Item) -> UInt32? {
+        guard !invalidated,let entry = entries[item.id],entry.generation == item.generation,
+              canActivateFromDock(item.id,entry.state) else { return nil }
+        // Only minimize a foreground window. A stale active ID after returning to
+        // the workbench must still bring the existing native window forward.
+        if active == item.id,entry.state.isShown,(!present || entry.window.isKeyWindow),
+           requestMode(item.id,generation:item.generation,control:.minimize) { return nil }
+        return focus(item.id,generation:item.generation)
+    }
     func dockEntries(host: String) -> [DockMenuController.Entry] {
         guard !invalidated else { return [] }
         return entries.sorted { $0.key < $1.key }.compactMap { id,entry in
