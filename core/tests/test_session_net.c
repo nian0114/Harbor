@@ -4,6 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <errno.h>
+#include <pthread.h>
 #ifdef _WIN32
 #include <windows.h>
 _Static_assert(_Generic((hb_session_handle)0, intptr_t: 1, default: 0), "WinSock handle width");
@@ -255,6 +256,38 @@ static void expect_wire(hb_socket peer, const char *expected)
     CHECK(hb_net_wait(&watch, 1, 20) == 0);
 }
 
+typedef struct {
+    hb_session *session;
+    hb_input_snapshot approval;
+    const char *payload;
+    bool accepted;
+} contender;
+
+static void *submit_once(void *arg)
+{
+    contender *c = arg;
+    c->accepted = hb_session_write_guarded(c->session, c->approval,
+                                            c->payload, strlen(c->payload));
+    return NULL;
+}
+
+static void test_shared_approval(void)
+{
+    hb_socket pair[2];
+    hb_session *s = create(pair, 0);
+    CHECK(wait_event(s, HB_SESS_EV_CONNECTED));
+    hb_input_snapshot approval = hb_session_input_state(s);
+    contender attempts[] = {{s, approval, "first", false}, {s, approval, "second", false}};
+    pthread_t threads[2];
+    for (int i = 0; i < 2; i++)
+        CHECK(pthread_create(&threads[i], NULL, submit_once, &attempts[i]) == 0);
+    for (int i = 0; i < 2; i++) CHECK(pthread_join(threads[i], NULL) == 0);
+    CHECK(attempts[0].accepted != attempts[1].accepted);
+    expect_wire(pair[1], attempts[0].accepted ? "first" : "second");
+    hb_session_free(s);
+    hb_net_close(pair[1]);
+}
+
 static void expect_history(hb_session *s, const char *expected)
 {
     int count = 0;
@@ -359,6 +392,7 @@ static void test_guarded_paste_history(void)
 int main(void) {
  CHECK(hb_core_init()==0);
  test_guarded_input();
+ test_shared_approval();
  test_guarded_paste_history();
  test_typed_batch();
  test_buffered_exit(0);
