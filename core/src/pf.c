@@ -1257,9 +1257,10 @@ static void dn_flush(pfeng *e, pfconn *c, int *prog)
 
 static void conn_pump(pfeng *e, pfconn *c, int *prog)
 {
-    /* fd → up（channel 已死/EOF 时上行无意义，停读让客户端收完下行） */
+    /* SSH EOF closes only channel -> socket. The socket -> channel direction
+     * must remain open for responses, especially after a Remote client FIN. */
     if (c->fd >= 0 && !c->cli_eof && c->up_len < PF_BUF && c->ch &&
-        !c->ch_dead && !c->ch_eof) {
+        !c->ch_dead) {
         ssize_t n = recv(c->fd, c->up + c->up_len, PF_BUF - c->up_len, 0);
         if (n > 0) {
             c->up_len += (size_t)n;
@@ -1328,12 +1329,12 @@ static void conn_pump(pfeng *e, pfconn *c, int *prog)
     dn_flush(e, c, prog);
 }
 
-/* 两个方向都终结 → 可回收。channel 一死/EOF，上行即无意义（残存 up 丢弃）；
- * 下行排空 + SHUT_WR 后整连收工。 */
+/* Reclaim only after both directions finish. Peer EOF alone must not discard
+ * the response still coming from the local socket. A dead channel is fatal. */
 static bool conn_done(pfconn *c)
 {
     bool up_done, dn_done;
-    if (!c->ch || c->ch_dead || c->ch_eof)
+    if (!c->ch || c->ch_dead)
         up_done = true;
     else
         up_done = (c->cli_eof || c->fd < 0) && c->up_len == 0 &&
@@ -1433,7 +1434,7 @@ static void conns_teardown(pfeng *e, bool graceful)
         for (;;) {
             bool pend = false;
             for (c = e->conns; c; c = c->next)
-                if (c->ch && !c->ch_dead && !c->ch_eof) {
+                if (c->ch && !c->ch_dead) {
                     int rc = libssh2_channel_close(c->ch);
                     if (rc == LIBSSH2_ERROR_EAGAIN)
                         pend = true;
@@ -1655,7 +1656,7 @@ int hb__pf_run(void *ctx, hb_session *s)
                         ev |= POLLIN;
                     if (c->st == CS_UP && !c->cli_eof &&
                         c->up_len < PF_BUF && c->ch &&
-                        !c->ch_dead && !c->ch_eof)
+                        !c->ch_dead)
                         ev |= POLLIN;
                     if (c->dn_len > 0 && !c->cli_shut)
                         ev |= POLLOUT;

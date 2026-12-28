@@ -586,7 +586,7 @@ out:
 }
 
 /* 3. 半关闭：客户端发完 SHUT_WR → 服务端读到 EOF 回复 → 客户端收全 + EOF */
-static void t_halfclose(void)
+static void t_halfclose(hb_pf_kind kind)
 {
     hcsrv hs;
     hb_pf_rule r;
@@ -600,7 +600,7 @@ static void t_halfclose(void)
     CHECK(hc_start(&hs, "pong-payload-0123456789") == 0);
     drv_init(&d);
     memset(&r, 0, sizeof r);
-    r.kind = HB_PF_LOCAL;
+    r.kind = kind;
     r.bind_addr = "127.0.0.1";
     r.bind_port = 0;
     r.dest_addr = "127.0.0.1";
@@ -608,6 +608,7 @@ static void t_halfclose(void)
     o = base_opts();
     s = fwd_conn(&d, &o, &r, &bp);
     CHECK(s != NULL);
+    if (kind == HB_PF_REMOTE) bp = d.listen_port;
     if (!s || bp <= 0)
         goto out;
 
@@ -1582,7 +1583,8 @@ int main(void)
     printf("  t_local_jump done\n");
     t_throughput();
     printf("  t_throughput done\n");
-    t_halfclose();
+    t_halfclose(HB_PF_LOCAL);
+    t_halfclose(HB_PF_REMOTE);
     printf("  t_halfclose done\n");
     t_dynamic();
     printf("  t_dynamic done\n");
