@@ -748,6 +748,27 @@ bool hb_session_next_event(hb_session *s, hb_sess_event *out)
     return true;
 }
 
+#ifdef _WIN32
+/* The disk writer uses POSIX-only open flags and fsync. Report its absence
+ * before accepting a request on the Windows transport-only build. */
+hb_err hb_session_record_start(hb_session *s, const char *path, uint64_t limit)
+{
+    (void)s; (void)path; (void)limit;
+    return HB_ERR_UNSUPPORTED;
+}
+void hb_session_record_stop(hb_session *s) { (void)s; }
+bool hb_session_recording(hb_session *s) { (void)s; return false; }
+static void record_finish(hb_session *s, int code) { (void)s; (void)code; }
+static void record_control(hb_session *s) { (void)s; }
+void hb__session_record_resize(hb_session *s, int rows, int cols)
+{
+    (void)s; (void)rows; (void)cols;
+}
+static void record_output(hb_session *s, const char *bytes, size_t length)
+{
+    (void)s; (void)bytes; (void)length;
+}
+#else
 /* Recording owns an independent output consumer; the FR-12 sharing tap is
  * never replaced. Snapshot/start, output and resize boundaries are serialized
  * on the terminal worker; disk I/O/compression runs on its own bounded thread. */
@@ -814,6 +835,12 @@ bool hb_session_recording(hb_session *s)
 {
     if(!s)return false;pthread_mutex_lock(&s->mu);bool active=s->record_requested;pthread_mutex_unlock(&s->mu);return active;
 }
+
+static void record_output(hb_session *s, const char *bytes, size_t length)
+{
+    if (s->recording) hb__record_output(s->recording, bytes, length);
+}
+#endif
 
 /* ------------------------------ vt → session 桥 ------------------------------ */
 
@@ -1006,7 +1033,7 @@ void hb__session_output(hb_session *s,const char *bytes,size_t length,bool repla
     s->replaying=replay;
     if(replay)hb_vt_feed(s->vt,bytes,length);
     else {
-        if(s->recording)hb__record_output(s->recording,bytes,length);
+        record_output(s, bytes, length);
         hb_session_tap_fn tap;void *ud;
         pthread_mutex_lock(&s->mu);tap=s->tap;ud=s->tap_ud;pthread_mutex_unlock(&s->mu);
         if(tap)tap(s,bytes,length,ud);
@@ -1222,7 +1249,7 @@ static void *sess_thread(void *arg)
                 break;
             }
             if (len) {
-                if(s->recording)hb__record_output(s->recording,buf,len);
+                record_output(s, buf, len);
                 hb_session_tap_fn tf;
                 void *td;
                 pthread_mutex_lock(&s->mu);
