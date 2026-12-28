@@ -496,6 +496,7 @@ typedef struct {
     uint8_t tap[1 << 20];
     size_t  tap_len;
     int     drop_delta;        /* >0：丢弃接下来 N 个 DELTA 帧（发给 member） */
+    int     req_count, snapshot_count;
     int     drop_to_id;        /* 只对特定 conn 丢 */
 } relay;
 
@@ -631,6 +632,7 @@ static void relay_pump(hb_share_owner *own, relay *r)
         } else {
             relay_route_from_owner(r, f.data, f.len);
         }
+        if (!f.is_text && f.data[0] == HB_FR_SNAPSHOT) r->snapshot_count++;
         hb_share_frame_clear(&f);
     }
     /* 参与者出站：from/to 改写后一律给 owner */
@@ -640,6 +642,7 @@ static void relay_pump(hb_share_owner *own, relay *r)
             continue;
         while (hb_share_peer_next_frame(c->eng, &f)) {
             if (!f.is_text) {
+                if (f.data[0] == HB_FR_SNAP_REQ) r->req_count++;
                 /* Relay 改写 from=conn id, to=1 */
                 f.data[1] = 0; f.data[2] = 0;
                 f.data[3] = 0; f.data[4] = 1;
@@ -968,6 +971,11 @@ static int has_str(void *ud)
     return screen_has(c->v, c->s);
 }
 
+static int delta_dropped(void *ud)
+{
+    return ((relay *)ud)->drop_delta == 0;
+}
+
 static int peer_synced(void *ud)
 {
     struct { hb_share_peer *p; hb_vt *ov; } *c = ud;
@@ -1213,24 +1221,35 @@ static void t_e2e(void)
     }
 
     /* 强制丢一个 DELTA → member 断档 → SNAP_REQ → 重同步 */
+    int req_before = r.req_count, snap_before = r.snapshot_count;
     r.drop_delta = 1;
     r.drop_to_id = mid;
-    const char *gap_command = "printf 'GAPMARKER'; sleep 0.1; printf 'TAILMARKER\n'\n";
-    hb_share_peer_input(m, gap_command, strlen(gap_command));
+    hb_share_peer_input(m, "echo GAPMARKER\n", strlen("echo GAPMARKER\n"));
     {
         hb_vt *ov = hb_session_vt(sess);
         struct { hb_share_peer *p; hb_vt *ov; } cm = { m, ov };
         hc.v = ov;
-        hc.s = "TAILMARKER";
+        hc.s = "GAPMARKER";
+        CHECK(wait_for(o, &r, sess, has_str, &hc, 8000));
+        CHECK(wait_for(o, &r, sess, delta_dropped, &r, 8000));
+        /* PTY may combine echo and output in one read. A later dseq must
+         * expose the drop before recovery can be requested (protocol 5).
+         * After this command, recovery must work without further output. */
+        CHECK_EQ_INT(hb_share_peer_input(m, "echo AFTERGAP\n",
+                                        strlen("echo AFTERGAP\n")), HB_OK);
+        hc.s = "AFTERGAP";
         CHECK(wait_for(o, &r, sess, has_str, &hc, 8000));
         /* member 屏幕最终因 SNAP_REQ → SNAPSHOT 重同步；
          * 新快照也搬运 scrollback → 用完整 vt_equal 核对 */
         /* Recovery must not depend on later terminal output or the 10s
          * broadcast. A request within the 2s rate window stays scheduled. */
         int synced = wait_for(o, &r, sess, peer_synced, &cm, 3500);
+        if (!synced) fprintf(stderr, "recovery: requests=%d snapshots=%d remaining_drop=%d\n", r.req_count-req_before, r.snapshot_count-snap_before, r.drop_delta);
         if (!synced)
             vt_equal(hb_share_peer_vt(m), ov, 1);
         CHECK(synced);
+        CHECK(r.req_count > req_before);
+        CHECK(r.snapshot_count > snap_before);
     }
 
     /* 降级 → member 输入此后被拒 */
