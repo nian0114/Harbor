@@ -66,6 +66,11 @@ typedef struct {
     bool               noninteractive;
 } hb_ssh_opts;
 
+/* Opaque SHA-256 identity of the ordered actual jumps + target (host, port,
+ * user). Credentials/labels are excluded. NULL on invalid input/allocation
+ * failure; free() the result. Used to invalidate offline input after edits. */
+char *hb_ssh_input_identity(const hb_ssh_opts *opts);
+
 /* 深拷贝 opts（密钥/密码进 sodium 锁定内存，认证后即擦除）。 */
 hb_session *hb_session_new_ssh(const hb_ssh_opts *opts,
                                int rows, int cols, int scrollback_lines);
