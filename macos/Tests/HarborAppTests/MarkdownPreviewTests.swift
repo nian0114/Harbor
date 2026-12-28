@@ -117,7 +117,17 @@ final class MarkdownPreviewTests:AppControllerTestCase {
     func testPillAndDrawerDoNotMutateTerminalOrStealFocusAndRawCodeCopyAreExact() throws {
         let source = "# Native preview\n\n- item\n\n| Left | Right |\n| --- | --- |\n| one | two |\n\n```swift\nlet x = 1\n  print(x)\n```\n"
         window.makeFirstResponder(leaf.term)
+        // Wait for the shell to finish startup and block on input. Otherwise
+        // its initial prompt can arrive between the two terminal snapshots.
+        let session = try XCTUnwrap(leaf.session?.sess)
+        let command = "printf 'preview-%s\\n' ready; read reply\n"
+        hb_session_write(session,command,command.utf8.count)
+        let deadline = Date(timeIntervalSinceNow:5)
+        while try !terminalText().contains("preview-ready"), Date() < deadline {
+            RunLoop.main.run(until:Date(timeIntervalSinceNow:0.02))
+        }
         let before = try terminalText()
+        XCTAssertTrue(before.contains("preview-ready"))
         leaf.markdown.offer(source)
         XCTAssertNotNil(leaf.markdown.pill); XCTAssertTrue(window.firstResponder === leaf.term)
         leaf.markdown.open(); window.content.layoutSubtreeIfNeeded()
