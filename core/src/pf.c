@@ -13,20 +13,21 @@
 
 #include "harbor/pf.h"
 #include "ssh_priv.h"
-#include "sockutil.h"
 
+#ifndef _WIN32
 #include <arpa/inet.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <libssh2.h>
 #include <netdb.h>
 #include <poll.h>
+#include <sys/socket.h>
+#include <sys/types.h>
+#endif
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
-#include <sys/types.h>
 #include <unistd.h>
 #ifdef __APPLE__
 #include <sys/event.h>
@@ -44,6 +45,49 @@
 #define PF_OPEN_MS   30000         /* channel 打开死线 */
 #define PF_TX_MS     8000          /* 出站包挂起死线：超时判链路死 */
 
+#ifdef _WIN32
+#define PF_ADDR_IN_USE WSAEADDRINUSE
+#define POLLRDHUP 0
+/* Windows pollfd has a pointer-width fd. select in net.c also reports failed
+ * connects on older Win10 builds where WSAPoll can miss them. */
+static int pf_poll(struct pollfd *fds, int count, int timeout)
+{
+    hb_net_watch watches[2 + 8 + PF_MAX_CONN];
+    for (int i = 0; i < count; ++i) {
+        watches[i] = (hb_net_watch){fds[i].fd, 0, 0};
+        if (fds[i].events & POLLIN) watches[i].events |= HB_NET_READ;
+        if (fds[i].events & POLLOUT) watches[i].events |= HB_NET_WRITE;
+        fds[i].revents = 0;
+    }
+    int result = hb_net_wait(watches, (size_t)count, timeout);
+    for (int i = 0; i < count; ++i) {
+        if (watches[i].ready & HB_NET_READ) fds[i].revents |= POLLIN;
+        if (watches[i].ready & HB_NET_WRITE) fds[i].revents |= POLLOUT;
+        if (watches[i].ready & HB_NET_ERROR) fds[i].revents |= POLLERR;
+    }
+    return result;
+}
+#else
+#define PF_ADDR_IN_USE EADDRINUSE
+#endif
+
+static bool pf_socket_pending(void)
+{
+    int error = hb_net_error();
+    return hb_net_would_block(error) || hb_net_interrupted(error);
+}
+
+static const char *pf_socket_message(int error)
+{
+#ifdef _WIN32
+    static _Thread_local char message[256];
+    snprintf(message, sizeof message, "WinSock error %d", error);
+    return message;
+#else
+    return strerror(error);
+#endif
+}
+
 /* conn 状态 */
 #define CS_S5_GREET   0    /* SOCKS：等 VER/NMETHODS */
 #define CS_S5_REQ     1    /* SOCKS：等 CONNECT 请求 */
@@ -54,7 +98,7 @@
 
 typedef struct pfconn {
     struct pfconn *next, *qnext;
-    int      fd;               /* 客户端/本地目的 socket；-1 无 */
+    hb_socket fd;               /* 客户端/本地目的 socket；-1 无 */
     LIBSSH2_CHANNEL *ch;       /* NULL = 尚未打通 */
     int      st;
     char     dhost[280];       /* direct-tcpip 目标（EAGAIN 需同参重试） */
@@ -115,7 +159,7 @@ typedef struct pfeng {
     int         dest_port;
     int         bound_port;    /* local/dyn: 实绑端口；remote: 服务器端口 */
 
-    int         lfds[8];       /* local/dynamic 监听器 */
+    hb_socket   lfds[8];       /* local/dynamic 监听器 */
     int         nlfds;
     LIBSSH2_LISTENER *lst;     /* remote 服务端监听句柄 */
     LIBSSH2_CHANNEL *drain;    /* local/dyn：闲置 session channel，
@@ -399,9 +443,9 @@ static void conn_remove(pfeng *e, pfconn *c)
         if (e->txop != TX_NONE)
             e->txop = TX_ORPHAN;
     }
-    if (c->fd >= 0) {
-        close(c->fd);
-        c->fd = -1;
+    if (c->fd != HB_SOCKET_INVALID) {
+        hb_net_close(c->fd);
+        c->fd = HB_SOCKET_INVALID;
     }
     e->active--;
     free(c);
@@ -415,12 +459,12 @@ static void conn_kill(pfeng *e, pfconn *c)
     c->dead = 1;
 }
 
-static pfconn *conn_add(pfeng *e, int fd)
+static pfconn *conn_add(pfeng *e, hb_socket fd)
 {
     pfconn *c = calloc(1, sizeof *c);
     if (!c) {
-        if (fd >= 0)
-            close(fd);
+        if (fd != HB_SOCKET_INVALID)
+            hb_net_close(fd);
         return NULL;
     }
     c->fd = fd;
@@ -526,37 +570,46 @@ static struct addrinfo *resolve_numeric(const char *addr, int port)
     hints.ai_socktype = SOCK_STREAM;
     hints.ai_flags = AI_NUMERICHOST | AI_NUMERICSERV;
     snprintf(ps, sizeof ps, "%d", port);
-    if (getaddrinfo(addr, ps, &hints, &res) != 0)
+    if (hb_net_init() < 0 || getaddrinfo(addr, ps, &hints, &res) != 0)
         return NULL;
     return res;
 }
 
 /* 与真监听器完全相同的 socket 选项（probe 复用）。 */
-static int mk_listener_fd(const struct addrinfo *ai)
+static hb_socket mk_listener_fd(const struct addrinfo *ai)
 {
-    int fd, one = 1;
-    fd = hb__socket(ai->ai_family,
-                    ai->ai_socktype | HB_SOCK_NONBLOCK | HB_SOCK_CLOEXEC,
-                    ai->ai_protocol);
-    if (fd < 0)
-        return -1;
-    setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+    hb_socket fd = hb_net_open(ai->ai_family, ai->ai_socktype, ai->ai_protocol);
+    if (fd == HB_SOCKET_INVALID)
+        return HB_SOCKET_INVALID;
+    int one = 1;
+#ifdef _WIN32
+    /* SO_REUSEADDR on Windows allows stealing another process's listener. */
+    int rc = setsockopt(fd, SOL_SOCKET, SO_EXCLUSIVEADDRUSE, (const char *)&one, sizeof one);
+#else
+    int rc = setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof one);
+#endif
+    if (rc != 0) {
+        hb_net_close(fd);
+        return HB_SOCKET_INVALID;
+    }
     return fd;
 }
 
 static void bind_fail_msg(char **err, const char *addr, int port, int e2)
 {
-    if (e2 == EADDRINUSE)
-        set_err(err, HB_TR("%s:%d 已被占用（%s）"), addr, port, strerror(e2));
+    if (e2 == PF_ADDR_IN_USE)
+        set_err(err, HB_TR("%s:%d 已被占用（%s）"), addr, port, pf_socket_message(e2));
+#ifndef _WIN32
     else if (e2 == EACCES && port > 0 && port < 1024)
         set_err(err, HB_TR("权限不足：绑定 1024 以下端口需要 root"));
+#endif
     else
-        set_err(err, HB_TR("绑定 %s:%d 失败（%s）"), addr, port, strerror(e2));
+        set_err(err, HB_TR("绑定 %s:%d 失败（%s）"), addr, port, pf_socket_message(e2));
 }
 
 /* 绑定全部解析结果；port==0 时首个成功绑定的端口被其余沿用。
  * 失败关闭全部并填 *err。返回 fd 数或 -1。 */
-static int bind_listeners(const char *addr, int port, int *fds, int maxfds,
+static int bind_listeners(const char *addr, int port, hb_socket *fds, int maxfds,
                           int *bound_out, char **err)
 {
     struct addrinfo *res, *ai;
@@ -570,8 +623,8 @@ static int bind_listeners(const char *addr, int port, int *fds, int maxfds,
     for (ai = res; ai && n < maxfds; ai = ai->ai_next) {
         struct sockaddr_storage ss;
         socklen_t sl = ai->ai_addrlen;
-        int fd = mk_listener_fd(ai);
-        if (fd < 0)
+        hb_socket fd = mk_listener_fd(ai);
+        if (fd == HB_SOCKET_INVALID)
             continue;
         memcpy(&ss, ai->ai_addr, sl);
         if (ss.ss_family == AF_INET)
@@ -579,8 +632,8 @@ static int bind_listeners(const char *addr, int port, int *fds, int maxfds,
         else if (ss.ss_family == AF_INET6)
             ((struct sockaddr_in6 *)&ss)->sin6_port = htons((uint16_t)real);
         if (bind(fd, (struct sockaddr *)&ss, sl) != 0) {
-            int e2 = errno;
-            close(fd);
+            int e2 = hb_net_error();
+            hb_net_close(fd);
             bind_fail_msg(err, addr, real ? real : port, e2);
             goto fail;
         }
@@ -595,9 +648,9 @@ static int bind_listeners(const char *addr, int port, int *fds, int maxfds,
             }
         }
         if (listen(fd, PF_BACKLOG) != 0) {
-            int e2 = errno;
-            close(fd);
-            set_err(err, HB_TR("监听 %s:%d 失败（%s）"), addr, real, strerror(e2));
+            int e2 = hb_net_error();
+            hb_net_close(fd);
+            set_err(err, HB_TR("监听 %s:%d 失败（%s）"), addr, real, pf_socket_message(e2));
             goto fail;
         }
         fds[n++] = fd;
@@ -611,7 +664,7 @@ static int bind_listeners(const char *addr, int port, int *fds, int maxfds,
     return n;
 fail:
     while (n > 0)
-        close(fds[--n]);
+        hb_net_close(fds[--n]);
     freeaddrinfo(res);
     return -1;
 }
@@ -636,18 +689,18 @@ hb_err hb_pf_probe_bind(const char *addr, int port, char **err)
         return HB_ERR_INVALID;
     }
     for (ai = res; ai; ai = ai->ai_next) {
-        int fd = mk_listener_fd(ai);
-        if (fd < 0)
+        hb_socket fd = mk_listener_fd(ai);
+        if (fd == HB_SOCKET_INVALID)
             continue;
         if (bind(fd, ai->ai_addr, ai->ai_addrlen) != 0) {
-            int e2 = errno;
-            close(fd);
+            int e2 = hb_net_error();
+            hb_net_close(fd);
             bind_fail_msg(err, na, port, e2);
             freeaddrinfo(res);
             free(na);
-            return e2 == EADDRINUSE ? HB_ERR_EXISTS : HB_ERR_IO;
+            return e2 == PF_ADDR_IN_USE ? HB_ERR_EXISTS : HB_ERR_IO;
         }
-        close(fd);
+        hb_net_close(fd);
     }
     freeaddrinfo(res);
     free(na);
@@ -663,14 +716,14 @@ static void eng_free(pfeng *e)
     if (!e)
         return;
     for (i = 0; i < e->nlfds; i++)
-        if (e->lfds[i] >= 0)
-            close(e->lfds[i]);
+        if (e->lfds[i] != HB_SOCKET_INVALID)
+            hb_net_close(e->lfds[i]);
     while ((c = e->conns) != NULL) {
         e->conns = c->next;
         if (c->ch)
             libssh2_channel_free(c->ch);
-        if (c->fd >= 0)
-            close(c->fd);
+        if (c->fd != HB_SOCKET_INVALID)
+            hb_net_close(c->fd);
         free(c);
     }
     while (e->dying) {
@@ -868,15 +921,14 @@ int hb__pf_connect(void *eng, hb_ssh *h, hop *hp, int64_t dl)
 static int s5_step(pfeng *e, pfconn *c, int *prog)
 {
     if (c->hlen < sizeof c->hs) {
-        ssize_t n = recv(c->fd, c->hs + c->hlen, sizeof c->hs - c->hlen, 0);
+        intptr_t n = hb_net_recv(c->fd, c->hs + c->hlen, sizeof c->hs - c->hlen);
         if (n > 0) {
             c->hlen += (size_t)n;
             (*prog)++;
         } else if (n == 0) {
             conn_kill(e, c);
             return 0;
-        } else if (errno != EAGAIN && errno != EWOULDBLOCK &&
-                   errno != EINTR) {
+        } else if (!pf_socket_pending()) {
             conn_kill(e, c);
             return 0;
         }
@@ -1107,15 +1159,14 @@ static void accept_step(pfeng *e, int *prog)
         while (guard < 64) {
             struct sockaddr_storage ss;
             socklen_t sl = sizeof ss;
-            int fd = hb__accept4(e->lfds[i], (struct sockaddr *)&ss, &sl,
-                                 HB_SOCK_NONBLOCK | HB_SOCK_CLOEXEC);
+            hb_socket fd = hb_net_accept(e->lfds[i], (struct sockaddr *)&ss, &sl);
             pfconn *c;
-            if (fd < 0)
+            if (fd == HB_SOCKET_INVALID)
                 break;
             (*prog)++;
             ++guard;
             if (e->active >= PF_MAX_CONN) {
-                close(fd);
+                hb_net_close(fd);
                 if (!e->cap_warned) {
                     e->cap_warned = true;
                     warnf(e, HB_TR("并发连接数已达上限 %d，新连接已丢弃"),
@@ -1155,7 +1206,7 @@ static void accept_step(pfeng *e, int *prog)
                     }
                     continue;
                 }
-                c = conn_add(e, -1);
+                c = conn_add(e, HB_SOCKET_INVALID);
                 if (!c) {
                     push_dying(e, ch);
                     continue;
@@ -1183,47 +1234,48 @@ static void accept_step(pfeng *e, int *prog)
 /* remote：本地 connect 推进。0 在连，1 已连上（CS_UP）。 */
 static void lconn_step(pfeng *e, pfconn *c, int *prog)
 {
-    int rc, ce;
-    if (c->fd < 0) {
+    int ce = 0;
+    if (c->fd == HB_SOCKET_INVALID) {
         if (!c->ai) {
             warnf(e, HB_TR("无法连接目标 %s:%d（本地）：无可用地址"),
                   e->dest_addr, e->dest_port);
             conn_kill(e, c);
             return;
         }
-        c->fd = hb__socket(c->ai->ai_family,
-                           c->ai->ai_socktype | HB_SOCK_NONBLOCK |
-                               HB_SOCK_CLOEXEC,
-                           c->ai->ai_protocol);
-        if (c->fd < 0) {
+        c->fd = hb_net_open(c->ai->ai_family, c->ai->ai_socktype, c->ai->ai_protocol);
+        if (c->fd == HB_SOCKET_INVALID) {
             c->ai = c->ai->ai_next;
             return;
         }
         c->hs_dl = hb_now_ms() + 10000;
         (*prog)++;
+        int rc = hb_net_connect(c->fd, c->ai->ai_addr, c->ai->ai_addrlen);
+        if (rc == 0) { c->st = CS_UP; return; }
+        if (rc < 0) ce = hb_net_error();
     }
-    rc = connect(c->fd, c->ai->ai_addr, c->ai->ai_addrlen);
-    if (rc == 0 || errno == EISCONN) {
-        c->st = CS_UP;
-        (*prog)++;
-        return;
-    }
-    if (errno == EALREADY || errno == EINPROGRESS) {
-        if (hb_now_ms() > c->hs_dl) {
-            warnf(e, HB_TR("连接目标 %s:%d（本地）超时"), e->dest_addr, e->dest_port);
-            conn_kill(e, c);
+    if (!ce) {
+        hb_net_watch watch = {c->fd, HB_NET_WRITE, 0};
+        int ready = hb_net_wait(&watch, 1, 0);
+        if (ready < 0) ce = hb_net_error();
+        else if (ready > 0) {
+            ce = hb_net_connect_error(c->fd);
+            if (!ce) { c->st = CS_UP; (*prog)++; return; }
+        } else {
+            if (hb_now_ms() > c->hs_dl) {
+                warnf(e, HB_TR("连接目标 %s:%d（本地）超时"), e->dest_addr, e->dest_port);
+                conn_kill(e, c);
+            }
+            return;
         }
-        return;
     }
     /* 失败 → 下一个地址 */
-    ce = errno;
-    close(c->fd);
-    c->fd = -1;
+    hb_net_close(c->fd);
+    c->fd = HB_SOCKET_INVALID;
     c->ai = c->ai->ai_next;
     (*prog)++;
     if (!c->ai) {
         warnf(e, HB_TR("无法连接目标 %s:%d（本地）：%s"),
-              e->dest_addr, e->dest_port, strerror(ce));
+              e->dest_addr, e->dest_port, pf_socket_message(ce));
         conn_kill(e, c);
         e->dest_bad = true;          /* 触发下次接受前再解析 */
     }
@@ -1232,23 +1284,22 @@ static void lconn_step(pfeng *e, pfconn *c, int *prog)
 /* dn → fd 排空 + 下行耗尽后半关闭。握手期应答也走这条路。 */
 static void dn_flush(pfeng *e, pfconn *c, int *prog)
 {
-    if (c->fd >= 0 && c->dn_len) {
-        ssize_t n = send(c->fd, c->dn, c->dn_len, HB_MSG_NOSIGNAL);
+    if (c->fd != HB_SOCKET_INVALID && c->dn_len) {
+        intptr_t n = hb_net_send(c->fd, c->dn, c->dn_len);
         if (n > 0) {
             memmove(c->dn, c->dn + n, c->dn_len - (size_t)n);
             c->dn_len -= (size_t)n;
             (*prog)++;
-        } else if (n < 0 && errno != EAGAIN && errno != EWOULDBLOCK &&
-                   errno != EINTR) {
+        } else if (n < 0 && !pf_socket_pending()) {
             conn_kill(e, c);
             return;
         }
     }
     /* 下行耗尽（ch_eof/ch_dead 标志）→ 半关闭客户端写方向。
      * 条件不含 !c->ch：握手期无 channel 的连接还要继续收请求。 */
-    if (c->fd >= 0 && !c->cli_shut &&
+    if (c->fd != HB_SOCKET_INVALID && !c->cli_shut &&
         (c->ch_eof || c->ch_dead) && c->dn_len == 0) {
-        shutdown(c->fd, SHUT_WR);
+        hb_net_shutdown_write(c->fd);
         c->cli_shut = 1;
         (*prog)++;
     }
@@ -1258,17 +1309,16 @@ static void conn_pump(pfeng *e, pfconn *c, int *prog)
 {
     /* SSH EOF closes only channel -> socket. The socket -> channel direction
      * must remain open for responses, especially after a Remote client FIN. */
-    if (c->fd >= 0 && !c->cli_eof && c->up_len < PF_BUF && c->ch &&
+    if (c->fd != HB_SOCKET_INVALID && !c->cli_eof && c->up_len < PF_BUF && c->ch &&
         !c->ch_dead) {
-        ssize_t n = recv(c->fd, c->up + c->up_len, PF_BUF - c->up_len, 0);
+        intptr_t n = hb_net_recv(c->fd, c->up + c->up_len, PF_BUF - c->up_len);
         if (n > 0) {
             c->up_len += (size_t)n;
             (*prog)++;
         } else if (n == 0) {
             c->cli_eof = 1;
             (*prog)++;
-        } else if (errno != EAGAIN && errno != EWOULDBLOCK &&
-                   errno != EINTR) {
+        } else if (!pf_socket_pending()) {
             c->cli_eof = 1;          /* 读错误按 EOF：先冲完已收数据 */
             (*prog)++;
         }
@@ -1336,10 +1386,10 @@ static bool conn_done(pfconn *c)
     if (!c->ch || c->ch_dead)
         up_done = true;
     else
-        up_done = (c->cli_eof || c->fd < 0) && c->up_len == 0 &&
+        up_done = (c->cli_eof || c->fd == HB_SOCKET_INVALID) && c->up_len == 0 &&
                   c->eof_sent;
     dn_done = (!c->ch || c->ch_eof || c->ch_dead) &&
-              c->dn_len == 0 && (c->cli_shut || c->fd < 0);
+              c->dn_len == 0 && (c->cli_shut || c->fd == HB_SOCKET_INVALID);
     return up_done && dn_done;
 }
 
@@ -1409,9 +1459,9 @@ static void close_listeners(pfeng *e)
 {
     int i;
     for (i = 0; i < e->nlfds; i++) {
-        if (e->lfds[i] >= 0) {
-            close(e->lfds[i]);
-            e->lfds[i] = -1;
+        if (e->lfds[i] != HB_SOCKET_INVALID) {
+            hb_net_close(e->lfds[i]);
+            e->lfds[i] = HB_SOCKET_INVALID;
         }
     }
     /* remote listener：cancel 也是出站包，挂起别人的包时等下轮。 */
@@ -1452,7 +1502,7 @@ static void conns_teardown(pfeng *e, bool graceful)
         e->drain = NULL;
     }
     while (e->conns)
-        conn_remove(e, e->conns);    /* channel 进 dying + close(fd) */
+        conn_remove(e, e->conns);    /* channel 进 dying + hb_net_close(fd) */
     while (e->dying) {               /* 收尾直释，绕过门控 */
         pfzombie *d = e->dying;
         e->dying = d->next;
@@ -1467,7 +1517,7 @@ int hb__pf_run(void *ctx, hb_session *s)
 {
     hb_ssh *h = ctx;
     pfeng *e = h->pf_eng;
-    int cmd_fd = hb__session_cmd_fd(s);
+    hb_socket cmd_fd = hb__session_cmd_fd(s);
     int sweep_capped = 0;
     char junk[64];
 
@@ -1645,7 +1695,7 @@ int hb__pf_run(void *ctx, hb_session *s)
             for (c = e->conns; c &&
                  nf < (int)(sizeof pf / sizeof pf[0]); c = c->next) {
                 short ev = 0;
-                if (c->dead || c->fd < 0)
+                if (c->dead || c->fd == HB_SOCKET_INVALID)
                     continue;
                 if (c->st == CS_CONNECTING) {
                     ev = POLLOUT;
@@ -1676,9 +1726,16 @@ int hb__pf_run(void *ctx, hb_session *s)
              * cmd 管道、keepalive 先得到服务 */
             if (sweep_capped)
                 tmo = 0;
+#ifdef _WIN32
+            /* WinSock has no RDHUP; bounded peeks detect idle FIN even when
+             * no channel consumes the readable transport. */
+            if (tmo < 0 || tmo > 100) tmo = 100;
+            n = pf_poll(pf, nf, tmo);
+#else
             n = poll(pf, nf, tmo);
+#endif
             if (n < 0) {
-                if (errno == EINTR)
+                if (hb_net_interrupted(hb_net_error()))
                     continue;
                 e->conn_dead = true;
                 continue;
@@ -1691,7 +1748,11 @@ int hb__pf_run(void *ctx, hb_session *s)
             }
             if (pf[0].revents & POLLIN) {
                 ssize_t nr;
+#ifdef _WIN32
+                while ((nr = hb_net_recv(cmd_fd, junk, sizeof junk)) > 0)
+#else
                 while ((nr = read(cmd_fd, junk, sizeof junk)) > 0)
+#endif
                     ;
             }
 #ifdef __APPLE__
@@ -1736,6 +1797,14 @@ int hb__pf_run(void *ctx, hb_session *s)
                 h->disconnected = true;
             }
 #else
+#ifdef _WIN32
+            char peek;
+            int pn = recv(e->hp->sock, &peek, 1, MSG_PEEK);
+            if (pn == 0 || (pn < 0 && !pf_socket_pending())) {
+                e->conn_dead = true;
+                h->disconnected = true;
+            }
+#endif
             if (pf[1].revents & POLLIN)
                 h->ka_last_in = hb_now_ms();
             if (pf[1].revents &
