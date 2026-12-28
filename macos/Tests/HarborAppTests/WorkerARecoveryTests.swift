@@ -45,4 +45,45 @@ final class WorkerARecoveryTests: XCTestCase {
         }
         XCTAssertEqual([recovered,ignored,connected],[1,1,1])
     }
+
+    private final class TestWindow: NSWindow {
+        var presented = false
+        override var isVisible: Bool { presented }
+    }
+    func testOnlyFirstVisibleCrashEntersAndReducedMotionConsumesEntrance() throws {
+        let saved = ViewEntrance.devReduceMotion
+        defer { ViewEntrance.devReduceMotion = saved }
+        let window = TestWindow(contentRect:NSRect(x:0,y:0,width:640,height:140),styleMask:.borderless,backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        func mount(_ bar:SessionRecoveryBar) {
+            window.contentView!.addSubview(bar)
+            bar.frame = NSRect(x:0,y:0,width:640,height:bar.intrinsicContentSize.height)
+            bar.enterIfVisible()
+        }
+        let crash = SessionRecoveryBar(message:"3",recover:{},ignore:{})
+        mount(crash)
+        let layer = try XCTUnwrap(crash.layer)
+        XCTAssertNil(layer.animation(forKey:"harbor-entrance"))
+        window.presented = true
+        crash.enterIfVisible()
+        if !ViewEntrance.reduceMotion {
+            let group = try XCTUnwrap(layer.animation(forKey:"harbor-entrance") as? CAAnimationGroup)
+            XCTAssertEqual(group.duration,0.2)
+            let animations = try XCTUnwrap(group.animations as? [CABasicAnimation])
+            XCTAssertEqual(animations.first { $0.keyPath == "opacity" }?.fromValue as? Int,0)
+            let movement = try XCTUnwrap(animations.first { $0.keyPath == "transform" }?.fromValue as? NSValue)
+            XCTAssertEqual(movement.caTransform3DValue.m42,-8)
+        }
+        ViewEntrance.cancel(in:crash)
+        crash.updateMessage("2"); crash.enterIfVisible()
+        XCTAssertNil(layer.animation(forKey:"harbor-entrance"))
+        let pending = SessionRecoveryBar.pending(message:"Waiting",count:2) {}
+        mount(pending); XCTAssertNil(pending.layer?.animation(forKey:"harbor-entrance"))
+        ViewEntrance.devReduceMotion = true
+        let reduced = SessionRecoveryBar(message:"1",recover:{},ignore:{})
+        mount(reduced); XCTAssertNil(reduced.layer?.animation(forKey:"harbor-entrance"))
+        ViewEntrance.devReduceMotion = false; reduced.enterIfVisible()
+        XCTAssertNil(reduced.layer?.animation(forKey:"harbor-entrance"))
+    }
 }

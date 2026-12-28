@@ -186,9 +186,9 @@ final class SessionRecoveryCoordinator {
         let waiting=app.mainWindows.map { ($0,SessionRestoration.pendingLeaves(in:$0)) }
         let state=pending.flatMap { $0.tabs.map { $0.id.uuidString } }.joined(separator:",")+"/"+waiting.map { $0.0.sessionLayoutID.uuidString+":"+$0.1.map { $0.wsLeafId.uuidString }.joined(separator:",") }.joined(separator:";")
         guard state != bannerState else { return }; bannerState=state
-        app.mainWindows.forEach { $0.setRecoveryBanner(nil) }
         guard pendingTabCount > 0,let window = app.mainWindows.first else {
-            for (window,leaves) in waiting where !leaves.isEmpty {
+            for (window,leaves) in waiting {
+                guard !leaves.isEmpty else { window.setRecoveryBanner(nil); continue }
                 let message = leaves.count == 1 ? L("1 个恢复会话待连接") : String(format:L("%d 个恢复会话待连接"),leaves.count)
                 let banner = SessionRecoveryBar.pending(message:message, count:leaves.count) { [weak self,weak window] in
                     guard let window else { return }
@@ -201,15 +201,18 @@ final class SessionRecoveryCoordinator {
         }
         let message = pendingTabCount == 1 ? L("Harbor 上次异常退出 · 是否恢复之前的 1 个标签页与分屏布局？")
             : String(format:L("Harbor 上次异常退出 · 是否恢复之前的 %d 个标签页与分屏布局？"),pendingTabCount)
-        window.setRecoveryBanner(SessionRecoveryBar(message:message,
+        for (other,_) in waiting where other !== window { other.setRecoveryBanner(nil) }
+        window.showCrashRecovery(message:message,
             recover:{ [weak self] in self?.recover() },
-            ignore:{ [weak self] in self?.ignore() }))
+            ignore:{ [weak self] in self?.ignore() })
     }
 }
 
 final class SessionRecoveryBar: TabNoticeBar {
     enum Kind { case crash, pending }
     let kind: Kind
+    private let label = NSTextField(labelWithString:"")
+    private var hasEntered = false
     private let primary: TBtn
     private let performPrimary: () -> Void
     private let ignore: (() -> Void)?
@@ -237,8 +240,7 @@ final class SessionRecoveryBar: TabNoticeBar {
         wantsLayer = true
         let line = NSView()
         line.wantsLayer = true
-        let label = NSTextField(labelWithString:message)
-        label.toolTip = message
+        updateMessage(message)
         let icon: NSView
         switch kind {
         case .crash:
@@ -278,6 +280,15 @@ final class SessionRecoveryBar: TabNoticeBar {
         installRow(message:label, icon:icon, trailing:actions, line:line, style:kind == .crash ? .crashWarning : .standard)
     }
     required init?(coder:NSCoder) { nil }
+    func updateMessage(_ message:String) {
+        label.stringValue = message
+        label.toolTip = message
+    }
+    func enterIfVisible() {
+        guard kind == .crash, !hasEntered, window?.isVisible == true, !isHiddenOrHasHiddenAncestor else { return }
+        hasEntered = true
+        ViewEntrance.show(self,duration:0.2,offset:8,fromOpacity:0)
+    }
     @objc private func runPrimary() { performPrimary() }
     @objc private func runIgnore() { ignore?() }
 }
