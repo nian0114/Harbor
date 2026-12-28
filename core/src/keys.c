@@ -1,3 +1,4 @@
+#include "session_priv.h"
 #include "harbor/platform.h"
 #include "harbor/keys.h"
 #include "harbor/ssh.h"
@@ -553,7 +554,7 @@ static hb_err inspect_openssh(const unsigned char *data, size_t len,
                         free(out->public_line);
                         out->public_line = nl;
                     }
-                    out->comment = strndup((const char *)cm, cml);
+                    out->comment = hb__strndup((const char *)cm, cml);
                 }
             }
         }

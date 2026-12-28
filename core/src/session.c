@@ -162,19 +162,6 @@ void hb_sess_event_clear(hb_sess_event *ev)
     ev->watch = NULL;
 }
 
-static char *xstrndup(const char *s, size_t n)
-{
-    char *p;
-    if (!s)
-        return NULL;
-    p = malloc(n + 1);
-    if (p) {
-        memcpy(p, s, n);
-        p[n] = 0;
-    }
-    return p;
-}
-
 void hb__session_emit_ex(hb_session *s, hb_sess_ev_type type, char mark,
                          int code, const char *text, const char *text2,
                          const char *extra)
@@ -202,9 +189,9 @@ void hb__session_emit_ex(hb_session *s, hb_sess_ev_type type, char mark,
     n->ev.type = type;
     n->ev.mark = mark;
     n->ev.code = code;
-    n->ev.text = text ? xstrndup(text, strlen(text)) : NULL;
-    n->ev.text2 = text2 ? xstrndup(text2, strlen(text2)) : NULL;
-    n->ev.extra = extra ? xstrndup(extra, strlen(extra)) : NULL;
+    n->ev.text = text ? strdup(text) : NULL;
+    n->ev.text2 = text2 ? strdup(text2) : NULL;
+    n->ev.extra = extra ? strdup(extra) : NULL;
     n->ev.ts_ms = hb_now_ms();
 
     if (type == HB_SESS_EV_OUTPUT)
@@ -447,10 +434,10 @@ static void emit_watch_hit(hb_session *s, const hb_watch_hit *hit)
     cp = calloc(1, sizeof *cp);
     if (!n || !cp) { free(n); free(cp); return; }
     *cp = *hit;
-    cp->rule    = hit->rule    ? xstrndup(hit->rule, strlen(hit->rule))       : NULL;
-    cp->line    = hit->line    ? xstrndup(hit->line, strlen(hit->line))       : NULL;
-    cp->command = hit->command ? xstrndup(hit->command, strlen(hit->command)) : NULL;
-    cp->title   = hit->title   ? xstrndup(hit->title, strlen(hit->title))     : NULL;
+    cp->rule    = hit->rule    ? strdup(hit->rule)    : NULL;
+    cp->line    = hit->line    ? strdup(hit->line)    : NULL;
+    cp->command = hit->command ? strdup(hit->command) : NULL;
+    cp->title   = hit->title   ? strdup(hit->title)   : NULL;
     n->ev.type = HB_SESS_EV_WATCH;
     n->ev.watch = cp;
     n->ev.ts_ms = hb_now_ms();

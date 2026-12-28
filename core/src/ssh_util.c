@@ -1,10 +1,10 @@
+#include "session_priv.h"
 #include "harbor/ssh.h"
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
 #include <openssl/evp.h>
 #include <sodium.h>
-#define xstrdup strdup
 
 static char *b64_encode(const unsigned char *bin, size_t len, bool strip_pad)
 {
@@ -144,7 +144,7 @@ hb_err hb_ssh_parse_target(const char *s, char **user, char **host, int *port)
     if (at) {
         if (at == s || !at[1])
             return HB_ERR_INVALID;
-        *user = strndup(s, (size_t)(at - s));
+        *user = hb__strndup(s, (size_t)(at - s));
         h = at + 1;
     }
     if (*h == '[') {
@@ -152,7 +152,7 @@ hb_err hb_ssh_parse_target(const char *s, char **user, char **host, int *port)
         const char *rest;
         if (!cb)
             goto bad;
-        hp = strndup(h + 1, (size_t)(cb - h - 1));
+        hp = hb__strndup(h + 1, (size_t)(cb - h - 1));
         rest = cb + 1;
         if (*rest == ':') {
             p = strtol(rest + 1, &endp, 10);
@@ -163,11 +163,11 @@ hb_err hb_ssh_parse_target(const char *s, char **user, char **host, int *port)
     } else {
         const char *c1 = strchr(h, ':');
         if (!c1) {
-            hp = xstrdup(h);
+            hp = strdup(h);
         } else if (strchr(c1 + 1, ':')) {
-            hp = xstrdup(h);   /* 裸 IPv6，无端口 */
+            hp = strdup(h);   /* 裸 IPv6，无端口 */
         } else {
-            hp = strndup(h, (size_t)(c1 - h));
+            hp = hb__strndup(h, (size_t)(c1 - h));
             p = strtol(c1 + 1, &endp, 10);
             if (*endp || endp == c1 + 1)
                 goto bad;

@@ -366,7 +366,7 @@ static char *dir_name(const char *p)
         return strdup(".");
     if (sl == p)
         return strdup("/");
-    return strndup(p, (size_t)(sl - p));
+    return hb__strndup(p, (size_t)(sl - p));
 }
 
 static const char *base_name(const char *p)
@@ -442,7 +442,7 @@ static void fill_entry(hb_sftp_entry *en, const char *name, size_t nlen,
                        const LIBSSH2_SFTP_ATTRIBUTES *a, const char *ln)
 {
     memset(en, 0, sizeof *en);
-    en->name = strndup(name, nlen);
+    en->name = hb__strndup(name, nlen);
     if (a->flags & LIBSSH2_SFTP_ATTR_SIZE)
         en->size = a->filesize;
     if (a->flags & LIBSSH2_SFTP_ATTR_ACMODTIME)
@@ -962,7 +962,7 @@ static int step_realpath(eng *e, sfreq *r)
     if (e->ctl.rc < 0)
         return req_fail(e, r);
     free(r->dpath);
-    r->dpath = strndup(e->ctl.nbuf, (size_t)e->ctl.rc);
+    r->dpath = hb__strndup(e->ctl.nbuf, (size_t)e->ctl.rc);
     return req_done(e, r, HB_SFTP_OK, NULL);
 }
 
@@ -1121,7 +1121,7 @@ static int step_list(eng *e, sfreq *r)
         if (e->ctl.rc > 0) {
             free(r->ents[i].link_target);
             r->ents[i].link_target =
-                strndup(e->ctl.nbuf, (size_t)e->ctl.rc);
+                hb__strndup(e->ctl.nbuf, (size_t)e->ctl.rc);
         }
         free(r->pend_child);
         r->pend_child = NULL;

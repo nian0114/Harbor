@@ -1,3 +1,4 @@
+#include "session_priv.h"
 #include "harbor/vt.h"
 
 #include <pthread.h>
@@ -410,7 +411,7 @@ static void osc_link(hb_vt *v, const char *s, size_t len)
         if (!entries) return;
         v->links = entries; v->links_cap = capacity;
     }
-    char *copy = strndup(uri, n);
+    char *copy = hb__strndup(uri, n);
     if (!copy) return;
     v->links[v->nlinks++] = copy; v->links_bytes += n;
     v->current_link = (uint32_t)v->nlinks;
@@ -440,7 +441,7 @@ static void osc_dispatch(hb_vt *v, int cmd, const char *s, size_t len)
         /* "9;text" → NOTIFY(text=NULL,text2=text)；忽略 ConEmu "9;4;..." 进度 */
         if (len > 2 && s[0] == '4' && s[1] == ';')
             return;
-        str = strndup(s, len);
+        str = hb__strndup(s, len);
         if (str) {
             emit(v, HB_VT_EV_NOTIFY, 0, 0, NULL, str);
             free(str);
@@ -449,7 +450,7 @@ static void osc_dispatch(hb_vt *v, int cmd, const char *s, size_t len)
     }
     case 777: {
         /* "777;notify;title;body" */
-        str = strndup(s, len);
+        str = hb__strndup(s, len);
         if (str) {
             if (strncmp(str, "notify;", 7) == 0) {
                 char *body = strchr(str + 7, ';');
@@ -465,7 +466,7 @@ static void osc_dispatch(hb_vt *v, int cmd, const char *s, size_t len)
         return;
     }
     case 7: {
-        str = strndup(s, len);
+        str = hb__strndup(s, len);
         if (str) {
             emit(v, HB_VT_EV_CWD, 0, 0, str, NULL);
             free(str);
@@ -997,7 +998,7 @@ static int cb_settermprop(VTermProp prop, VTermValue *val, void *user)
         v->tbuf[v->tlen] = 0;
         if (val->string.final) {
             free(v->title);
-            v->title = strndup(v->tbuf, v->tlen);
+            v->title = hb__strndup(v->tbuf, v->tlen);
             emit(v, HB_VT_EV_TITLE, 0, 0, v->title, NULL);
         }
         return 1;
