@@ -23,6 +23,8 @@ hb_ui_sources = files(
     'src/hb-store.c',
     'src/hb-dek.c',
     'src/hb-sync.c',
+    'src/hb-transport.c',
+    'src/hb-share-join.c',
     'src/hb-share.c',
     'src/hb-share-dialog.c',
     'src/hb-share-view.c',

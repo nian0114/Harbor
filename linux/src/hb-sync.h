@@ -22,9 +22,17 @@ typedef enum {
 HbSyncService *hb_sync_service_default(void);
 
 HbSyncState  hb_sync_service_state(HbSyncService *s);
+/* Invalidates UI requests and confirmations when an account session ends. */
+guint        hb_sync_service_generation(HbSyncService *s);
 const char  *hb_sync_service_status(HbSyncService *s);    /* 状态行 */
 const char  *hb_sync_service_email(HbSyncService *s);     /* 未登录 NULL */
 const char  *hb_sync_service_server(HbSyncService *s);
+/* Local trust storage, shared by sync and relay; never part of account sync. */
+const char  *hb_sync_service_data_dir(HbSyncService *s);
+/* Device-local selection, retained independently of credentials and logout. */
+const char  *hb_sync_service_configured_server(HbSyncService *s);
+gboolean     hb_sync_service_configure_server(HbSyncService *s, const char *url,
+                                             GError **error);
 const char  *hb_sync_service_last_error(HbSyncService *s);
 gint64       hb_sync_service_last_sync(HbSyncService *s); /* unix 秒，0=从未 */
 gsize        hb_sync_service_conflicts(HbSyncService *s);
@@ -51,9 +59,9 @@ typedef struct {
     int         retry_after;  /* rate_limited 秒 */
     char       *words;        /* register/rotate：24 词（调用方 g_free） */
     gboolean    need_merge;   /* login/recover：本地有范围内数据，询问合并 */
-    char       *totp_secret;  /* totp/setup */
+    char       *totp_secret;  /* totp/setup; borrowed until callback returns */
     char       *totp_uri;
-    GPtrArray  *devices;      /* devices() 返回 HbSyncDevice* */
+    GPtrArray  *devices;      /* borrowed HbSyncDevice*, valid during callback */
 } HbSyncOpResult;
 
 typedef struct {
@@ -102,8 +110,9 @@ void hb_sync_service_revoke(HbSyncService *s, const char *device_id,
 
 /* 立即同步一轮 + 调整 scope（并触发同步） */
 void hb_sync_service_sync_now(HbSyncService *s);
-void hb_sync_service_set_scope(HbSyncService *s, const char *scope,
-                               gboolean on);
+/* FALSE means the preference was not saved; the old scope remains in effect. */
+gboolean hb_sync_service_set_scope(HbSyncService *s, const char *scope,
+                                   gboolean on);
 
 G_END_DECLS
 

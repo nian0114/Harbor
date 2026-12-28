@@ -289,7 +289,7 @@ static void on_dev_share_join(GSimpleAction *a, GVariant *p, gpointer ud)
         dev_share_member_list(GTK_APPLICATION(ud), f[1]);
     } else if (f[0] && f[1] && f[2] && !strcmp(f[0], "guest")) {
         hb_share_service_join_guest(hb_share_service_default(),
-                                    f[1], f[2], dev_join_cb, ud);
+                                    f[1], f[2], NULL, dev_join_cb, ud);
     }
     g_strfreev(f);
 }
@@ -434,7 +434,7 @@ static void member_list_cb(HbShareService *s, GList *items,
             if (!strcmp(i->share_id, jc->sid)) {
                 hb_share_service_join_member(
                     hb_share_service_default(), i->share_id,
-                    i->meta_b64, dev_join_cb, jc->app);
+                    i->meta_b64, NULL, dev_join_cb, jc->app);
                 g_free(jc->sid); g_free(jc);
                 return;
             }
@@ -522,6 +522,15 @@ static void on_dev_sync_auth(GSimpleAction *a, GVariant *param, gpointer ud)
     {
         guint _n = g_strv_length(f);
 #define DEV_F(i) ((i) < _n ? f[i] : NULL)
+    if ((!strcmp(op, "login") || !strcmp(op, "register") || !strcmp(op, "recover")) && DEV_F(1)) {
+        GError *error = NULL;
+        if (!hb_sync_service_configure_server(s, f[1], &error)) {
+            g_printerr("sync-auth configuration: %s\n", error->message);
+            g_clear_error(&error);
+            g_strfreev(f);
+            return;
+        }
+    }
     if (!strcmp(op, "login") && DEV_F(3))
         hb_sync_service_login(s, f[1], f[2], f[3], DEV_F(4),
                               dev_auth_cb, NULL);
