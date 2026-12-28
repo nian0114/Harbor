@@ -12,6 +12,7 @@
 #include "harbor/vt.h"
 #include "harbor/vault.h"
 #include "harbor/knownhosts.h"
+#include "harbor/offline_input.h"
 
 #include <errno.h>
 #include <fcntl.h>
@@ -434,6 +435,12 @@ static bool drv_run(hb_session *s, drv *d, int timeout_ms)
         while (hb_session_next_event(s, &ev))
             drv_take(d, s, &ev);
     }
+    if (!d->exited)
+        fprintf(stderr, "SSH EXIT timeout (%dms): connected=%d stages=%d/%d "
+                "hostkeys=%d prompts=%d osinfo=%d error=%d (%s; %s)\n",
+                timeout_ms, d->connected, d->stages_j, d->stages_t,
+                d->hk_n, d->prompt_n, d->osinfo_n, d->err_code,
+                d->err_text, d->err_text2);
     return d->exited;
 }
 
@@ -1436,6 +1443,160 @@ static void test_interactive(void)
     hb_session_free(s);
 }
 
+/* A dedicated relay lets the test drop an authenticated connection without
+ * stopping sshd, changing its key, or affecting any other fixture session. */
+static pid_t recovery_relay(int listener)
+{
+    pid_t child = fork();
+    if (child != 0) return child;
+    int client = accept(listener, NULL, NULL);
+    close(listener);
+    int server = socket(AF_INET, SOCK_STREAM, 0);
+    struct sockaddr_in addr = { .sin_family = AF_INET,
+        .sin_port = htons((uint16_t)fix_port),
+        .sin_addr.s_addr = htonl(INADDR_LOOPBACK) };
+    if (client < 0 || server < 0 || connect(server, (void *)&addr, sizeof addr))
+        _exit(1);
+    struct pollfd fds[] = {{.fd=client, .events=POLLIN}, {.fd=server, .events=POLLIN}};
+    char buffer[16384];
+    for (;;) {
+        int ready = poll(fds, 2, -1);
+        if (ready < 0 && errno == EINTR) continue;
+        if (ready < 0) _exit(1);
+        for (int i=0; i<2; i++) {
+            if (!(fds[i].revents & (POLLIN | POLLHUP | POLLERR))) continue;
+            ssize_t n = read(fds[i].fd, buffer, sizeof buffer);
+            if (n <= 0) _exit(0);
+            size_t sent = 0;
+            while (sent < (size_t)n) {
+                ssize_t out = write(fds[1-i].fd, buffer+sent, (size_t)n-sent);
+                if (out < 0 && errno == EINTR) continue;
+                if (out <= 0) _exit(1);
+                sent += (size_t)out;
+            }
+        }
+    }
+}
+
+static void recovery_drop(pid_t *relay)
+{
+    if (*relay <= 0) return;
+    kill(*relay, SIGKILL);
+    while (waitpid(*relay, NULL, 0) < 0 && errno == EINTR) {}
+    *relay = -1;
+}
+
+/* Real sshd recovery: use a fresh remote PTY/shell and the retained VT. Remote
+ * file effects and round-trip barriers distinguish delivery from screen echo. */
+static void test_offline_reconnect(void)
+{
+    hb_session *session = NULL;
+    hb_vt *retained = NULL;
+    hb_offline_input *queue = NULL;
+    char *identity = NULL, *next_identity = NULL;
+    pid_t relay = -1;
+    int listener = socket(AF_INET, SOCK_STREAM, 0);
+    CHECK(listener >= 0);
+    if (listener < 0) return;
+    struct sockaddr_in addr = { .sin_family=AF_INET,
+        .sin_addr.s_addr=htonl(INADDR_LOOPBACK) };
+    socklen_t addrlen = sizeof addr;
+    if (bind(listener, (void *)&addr, sizeof addr) ||
+        listen(listener, 2) || getsockname(listener, (void *)&addr, &addrlen)) {
+        CHECK(false); goto out;
+    }
+    hb_ssh_opts opts = base_opts();
+    opts.target.port = ntohs(addr.sin_port);
+    char known[1200], result[4200], command[4800];
+    snprintf(known, sizeof known, "[127.0.0.1]:%d %s", opts.target.port,
+             strchr(fix_khline, ' ')+1);
+    const char *known_lines[] = {known};
+    opts.known_lines = known_lines; opts.nknown = 1;
+    snprintf(result, sizeof result, "%s/recovery-delivered", fix_dir);
+    snprintf(command, sizeof command,
+        "stty -echo; printf 'RECOVERY-OLD-READY\\n'; n=0; "
+        "while IFS= read -r line; do printf '%%s\\n' \"$line\" >> '%s'; "
+        "n=$((n+1)); printf 'RECOVERY-OLD-ACK-%%s\\n' \"$n\"; done", result);
+    opts.command = command;
+    identity = hb_ssh_input_identity(&opts);
+    CHECK(identity != NULL);
+    CHECK_EQ_INT(hb_core_init(), 0);
+    queue = hb_offline_input_new();
+    CHECK(queue != NULL);
+    if (!queue || !identity) goto out;
+    CHECK(hb_offline_input_bind(queue, identity));
+    relay = recovery_relay(listener);
+    CHECK(relay > 0); if (relay <= 0) goto out;
+    drv events; drv_init(&events);
+    session = hb_session_new_ssh(&opts, 24, 100, 200);
+    CHECK(session != NULL); if (!session) goto out;
+    bool ready = wait_screen(session, &events, "RECOVERY-OLD-READY", 8000);
+    CHECK(ready); if (!ready) goto out;
+    hb_session_write(session, "before-drop\n", 12);
+    CHECK(wait_screen(session, &events, "RECOVERY-OLD-ACK-1", 5000));
+    recovery_drop(&relay);
+    bool exited = drv_run(session, &events, 5000);
+    CHECK(exited); if (!exited) goto out;
+    CHECK_EQ_INT(events.err_code, HB_SSH_ERR_DISCONNECTED);
+    CHECK(!hb_session_alive(session));
+    retained = hb_session_steal_vt(session);
+    CHECK(retained != NULL);
+    hb_session_free(session); session = NULL;
+
+    hb_input_event input[] = {
+        {.kind=HB_INPUT_EVENT_PASTE, .bytes="recovered-once", .len=14},
+        {.kind=HB_INPUT_EVENT_KEY, .key=HB_KEY_ENTER}
+    };
+    for (size_t i=0; i<sizeof input/sizeof *input; i++)
+        CHECK(hb_offline_input_append_event(queue, &input[i]));
+    uint64_t revision = hb_offline_input_revision(queue);
+    snprintf(command, sizeof command,
+        "stty -echo; printf 'RECOVERY-NEW-READY\\n'; n=0; "
+        "while IFS= read -r line; do printf '%%s\\n' \"$line\" >> '%s'; "
+        "n=$((n+1)); printf 'RECOVERY-NEW-ACK-%%s\\n' \"$n\"; done", result);
+    opts.reuse_vt = retained;
+    next_identity = hb_ssh_input_identity(&opts);
+    CHECK_EQ_STR(identity, next_identity);
+    CHECK(hb_offline_input_bind(queue, next_identity));
+    CHECK_EQ_INT(hb_offline_input_revision(queue), revision);
+    relay = recovery_relay(listener);
+    CHECK(relay > 0); if (relay <= 0) goto out;
+    drv_init(&events);
+    session = hb_session_new_ssh(&opts, 24, 100, 200);
+    CHECK(session != NULL); if (!session) goto out;
+    CHECK(hb_session_vt(session) == retained);
+    retained = NULL;
+    ready = wait_screen(session, &events, "RECOVERY-NEW-READY", 8000);
+    CHECK(ready); if (!ready) goto out;
+    CHECK_EQ_INT(events.connected, 1);
+    /* Wait for a remote round trip, not a timing-only absence assertion. */
+    hb_session_write(session, "barrier\n", 8);
+    CHECK(wait_screen(session, &events, "RECOVERY-NEW-ACK-1", 5000));
+    CHECK_EQ_STR(slurp(result), "before-drop\nbarrier\n");
+    CHECK_EQ_INT(hb_offline_input_revision(queue), revision);
+    CHECK_EQ_INT(hb_offline_input_size(queue), 22);
+    hb_input_snapshot confirmed = hb_session_input_state(session);
+    CHECK(hb_offline_input_replay(queue, identity, revision, session, confirmed));
+    CHECK(wait_screen(session, &events, "RECOVERY-NEW-ACK-2", 5000));
+    CHECK_EQ_STR(slurp(result), "before-drop\nbarrier\nrecovered-once\n");
+    CHECK_EQ_INT(hb_offline_input_size(queue), 0);
+    CHECK(!hb_offline_input_replay(queue, identity, revision, session, confirmed));
+    CHECK(hb_offline_input_append(queue, "discarded\n", 10));
+    hb_offline_input_clear(queue);
+    CHECK(!hb_offline_input_replay(queue, identity,
+          hb_offline_input_revision(queue), session, hb_session_input_state(session)));
+    hb_session_write(session, "final-barrier\n", 14);
+    CHECK(wait_screen(session, &events, "RECOVERY-NEW-ACK-3", 5000));
+    CHECK_EQ_STR(slurp(result), "before-drop\nbarrier\nrecovered-once\nfinal-barrier\n");
+out:
+    recovery_drop(&relay);
+    if (session) hb_session_free(session);
+    if (retained) hb_vt_free(retained);
+    hb_offline_input_free(queue);
+    free(identity); free(next_identity);
+    close(listener);
+}
+
 /* 10a. 不可达目标 + 200ms 内 close → 迅速结束（CANCELLED 或 UNREACHABLE） */
 static void test_cancel_connect(void)
 {
@@ -1760,9 +1921,21 @@ static void test_parse_target(void)
 
 /* ------------------------------ main ------------------------------ */
 
-int main(void)
+int main(int argc, char **argv)
 {
+    bool osinfo_only = argc == 2 && !strcmp(argv[1], "--osinfo");
+    if (argc != 1 && !osinfo_only) {
+        fprintf(stderr, "usage: %s [--osinfo]\n", argv[0]);
+        return 2;
+    }
     fixture_setup();
+    if (osinfo_only) {
+        test_osinfo();
+        fixture_teardown();
+        fprintf(stderr, "test_ssh (osinfo): %d checks, %d failures\n",
+                hb_t_checks, hb_t_failures);
+        TEST_RETURN();
+    }
     test_parse_target();        /* 不依赖 sshd 的先跑 */
     test_tofu();
     test_known_match();
@@ -1790,6 +1963,7 @@ int main(void)
     test_osinfo();
     test_interactive();
     test_paste_dup();
+    test_offline_reconnect();
     test_cancel_connect();
     test_cancel_during_hostkey();
     test_keepalive();
