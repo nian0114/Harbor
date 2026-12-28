@@ -122,6 +122,7 @@ if get_option('tests')
     test_agent_service = executable('test_linux_agent_service', 'tests/test_agent_service.c',
         link_whole: hb_ui, include_directories: 'src', c_args: hb_ui_args, dependencies: hb_ui_deps)
     gtk_runner = find_program('tests/run-gtk.sh')
+    subdir('tests')
     test('linux-agent-service', gtk_runner, args: [test_agent_service], timeout: 60)
     foreach name : ['platform']
         gtk_test = executable('test_linux_' + name, 'tests/test-' + name + '.c',
