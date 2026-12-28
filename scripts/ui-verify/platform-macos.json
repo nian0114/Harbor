@@ -33,6 +33,22 @@
       "macos/Sources/Harbor/Collaboration*.swift"
     ]
   },
+  "component_token_bindings": {
+    ".work-canvas": {
+      "work-amber": "workAmber",
+      "work-amber-soft": "workAmberSoft",
+      "work-amber-border": "workAmberBorder",
+      "work-violet": "workViolet",
+      "work-violet-soft": "workVioletSoft",
+      "work-violet-border": "workVioletBorder",
+      "work-cobalt": "workCobalt",
+      "work-return-0": "workReturn0",
+      "work-return-1": "workReturn1",
+      "work-return-2": "workReturn2",
+      "work-return-3": "workReturn3",
+      "work-return-4": "workReturn4"
+    }
+  },
   "component_palette_source": "macos/Sources/HarborKit/Theme.swift",
   "dev_driver": "scripts/dev-mac.sh",
   "capture_tool": [

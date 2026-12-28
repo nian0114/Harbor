@@ -12,6 +12,37 @@ final class AppThemeTests:XCTestCase {
         }
         XCTAssertEqual(AppTheme.for("future-skin").id,"harbor-light")
     }
+    func testWorkCanvasRolesAcrossAllSixSkins() {
+        let mode = Theme.mode, id = Theme.appThemeID
+        defer { Theme.mode = mode; Theme.appThemeID = id }
+        let palette: [(String, Theme.RGBA, Theme.RGBA)] = [
+            ("workAmber", .init(0xc27610), .init(0xf3b55a)),
+            ("workAmberSoft", .init(0xd98a2b, 0.12), .init(0xf3b55a, 0.16)),
+            ("workAmberBorder", .init(0xd98a2b, 0.34), .init(0xf3b55a, 0.38)),
+            ("workViolet", .init(0x6c52d3), .init(0xa996ff)),
+            ("workVioletSoft", .init(0x6c52d3, 0.11), .init(0xa996ff, 0.16)),
+            ("workVioletBorder", .init(0x6c52d3, 0.30), .init(0xa996ff, 0.36)),
+            ("workCobalt", .init(0x2b6de0), .init(0x78aefb)),
+            ("workReturn0", .init(0xc8770e), .init(0xf3b254)),
+            ("workReturn1", .init(0x7c4dcc), .init(0xba96ff)),
+            ("workReturn2", .init(0xc93e72), .init(0xf27aa6)),
+            ("workReturn3", .init(0x28855b), .init(0x6cd69e)),
+            ("workReturn4", .init(0x2d68c4), .init(0x7ab4ff)),
+        ]
+        for skin in AppTheme.all {
+            Theme.appThemeID = skin.id
+            Theme.mode = skin.isDark ? .dark : .light
+            let values = [Theme.workAmber, Theme.workAmberSoft, Theme.workAmberBorder,
+                          Theme.workViolet, Theme.workVioletSoft, Theme.workVioletBorder, Theme.workCobalt,
+                          Theme.workReturn0, Theme.workReturn1, Theme.workReturn2, Theme.workReturn3, Theme.workReturn4]
+            for (i, entry) in palette.enumerated() {
+                let (role, light, dark) = entry
+                let expected = skin.isDark ? dark : light
+                XCTAssertEqual(skin.color(role), expected, "\(skin.id).\(role)")
+                XCTAssertEqual(values[i], expected, "\(skin.id).\(role)")
+            }
+        }
+    }
     func testSystemPairsAndGlobalTokensDoNotChangeTheTerminalPalette() {
         let mode=Theme.mode,id=Theme.appThemeID
         defer { Theme.mode=mode;Theme.appThemeID=id }

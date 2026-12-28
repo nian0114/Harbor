@@ -321,6 +321,18 @@ public static let light: [String: RGBA] = [
     public static var accentColor: RGBA { c("accentColor") }
     public static var accentFgColor: RGBA { c("accentFgColor") }
     public static var amber: RGBA { c("amber") }
+    public static var workAmber: RGBA { c("workAmber") }
+    public static var workAmberSoft: RGBA { c("workAmberSoft") }
+    public static var workAmberBorder: RGBA { c("workAmberBorder") }
+    public static var workViolet: RGBA { c("workViolet") }
+    public static var workVioletSoft: RGBA { c("workVioletSoft") }
+    public static var workVioletBorder: RGBA { c("workVioletBorder") }
+    public static var workCobalt: RGBA { c("workCobalt") }
+    public static var workReturn0: RGBA { c("workReturn0") }
+    public static var workReturn1: RGBA { c("workReturn1") }
+    public static var workReturn2: RGBA { c("workReturn2") }
+    public static var workReturn3: RGBA { c("workReturn3") }
+    public static var workReturn4: RGBA { c("workReturn4") }
     public static var avatarLocal: RGBA { c("avatarLocal") }
     public static var avatarRdp: RGBA { c("avatarRdp") }
     public static var avatarVnc: RGBA { c("avatarVnc") }

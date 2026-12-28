@@ -60,6 +60,7 @@ def extract(root, config):
         if not body:
             raise ValueError(f'No component sources for {scope}')
         uses[scope] = set(re.findall(r'(?:Theme\.(?:c|color|dyn)\(|color:\s*)"([\w-]+)"', body))
+        uses[scope].update(roles.keys() & set(re.findall(r'\bTheme\.(\w+)\b', body)))
         if scope == '.work-canvas':
             # Read role names from the actual node and return drawing paths. No inferred soft/border colors.
             tone = re.search(r'func tone\(.*?\{([^}]+)\}', body)

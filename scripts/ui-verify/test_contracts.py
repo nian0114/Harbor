@@ -46,6 +46,16 @@ class Contracts(unittest.TestCase):
         with self.assertRaises(ValueError):
             c.scoped_colors(self.css.replace('--work-cobalt: #78aefb;', ''), '.work-canvas')
 
+    def test_canvas_catalog_bindings_match_css_for_every_skin(self):
+        scope = '.work-canvas'
+        bindings = self.config['component_token_bindings'][scope]
+        self.assertEqual(bindings.keys(), c.WORK_COLORS)
+        for theme, colors in c.scoped_colors(self.css, scope).items():
+            for key, role in bindings.items():
+                with self.subTest(theme=theme, role=role):
+                    self.assertEqual(self.data['roles'][role], key)
+                    self.assertEqual(self.data['component'][theme][role], colors[key])
+
     def test_svg(self):
         icons = copy.deepcopy(self.data)
         icons['icons']['server'] = '<path d="M3 3" fill="currentColor" stroke="none"/>'
