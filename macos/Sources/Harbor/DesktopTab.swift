@@ -47,6 +47,8 @@ class RdCanvasView: ScopedToolTipView {
     var onModifiersChanged: ((NSEvent.ModifierFlags) -> Void)?
     var onEscape: (() -> Bool)?
     var onFilesHover: (() -> Bool)?
+    var vncDropZone: ((URL) -> FileDropZone)?
+    private var dropPreview: FileDropPreview?
     var onFilesDrop: (([URL])->Bool)?
     private var localEscape = false
     private var lastPos = NSPoint.zero
@@ -111,7 +113,7 @@ class RdCanvasView: ScopedToolTipView {
         needsDisplay = true
         onPresentationChange?()
     }
-    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); needsDisplay = true; onBackingScaleChange?() }
+    override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window == nil { endFileDrag() }; needsDisplay = true; onBackingScaleChange?() }
     override func viewDidChangeBackingProperties() { super.viewDidChangeBackingProperties(); needsDisplay = true; onBackingScaleChange?() }
 
     /// 当前绘制矩形（几何同源 RdKit）。
@@ -167,7 +169,7 @@ class RdCanvasView: ScopedToolTipView {
         onPresentationChange?()
     }
     func detach() {
-        sess = nil
+        endFileDrag(); sess = nil
         pendingFrame = false; pendingDamage = .null
     }
     private func allocBuf(w: Int, h: Int) {
@@ -447,14 +449,40 @@ class RdCanvasView: ScopedToolTipView {
             addCursorRect(bounds, cursor: .arrow)
         }
     }
+    private func draggedFiles(_ sender:NSDraggingInfo) -> [URL]? {
+        guard sender.draggingSourceOperationMask.contains(.copy),
+              let urls = TerminalFileDrop.urls(from:sender.draggingPasteboard),onFilesHover?() == true else { return nil }
+        return urls
+    }
+    private func endFileDrag() { dropPreview?.dismiss(); dropPreview = nil }
     override func draggingEntered(_ sender:NSDraggingInfo) -> NSDragOperation {
-        guard sender.draggingSourceOperationMask.contains(.copy),TerminalFileDrop.urls(from:sender.draggingPasteboard) != nil,onFilesHover?() == true else { return [] }
+        guard let urls = draggedFiles(sender),let first = urls.first else { endFileDrag(); return [] }
+        let preview = dropPreview ?? FileDropPreview(identifier:"desktop-file-drop-overlay")
+        dropPreview = preview
+        // Keep the preview visible when an original-size desktop scrolls off screen.
+        let host = (enclosingScrollView as? RdViewportScrollView)?.superview ?? self
+        if let vncDropZone {
+            let zone = vncDropZone(first)
+            preview.show(in:host,urls:urls,detail:zone.warning ? "VNC" : "VNC · SFTP",zone:zone)
+        } else {
+            let limited = urls.count > 64
+            let zone = FileDropZone(icon:limited ? "info" : "win",title:L("发送到远端文件剪贴板"),
+                target:"MS-RDPECLIP → " + first.lastPathComponent,
+                hint:limited ? L("一次最多发送 64 项（包含文件夹及子项）") : L("就绪后，在远端目标文件夹按 Ctrl+V 粘贴"),warning:limited)
+            preview.show(in:host,urls:urls,detail:"RDP · L1",zone:zone)
+        }
         return .copy
     }
     override func draggingUpdated(_ sender:NSDraggingInfo) -> NSDragOperation { draggingEntered(sender) }
-    override func prepareForDragOperation(_ sender:NSDraggingInfo) -> Bool { draggingEntered(sender) == .copy }
+    override func draggingExited(_ sender:NSDraggingInfo?) { endFileDrag() }
+    override func draggingEnded(_ sender:NSDraggingInfo) { endFileDrag() }
+    override func concludeDragOperation(_ sender:NSDraggingInfo?) { endFileDrag() }
+    override func prepareForDragOperation(_ sender:NSDraggingInfo) -> Bool {
+        guard draggedFiles(sender) != nil else { endFileDrag(); return false }; return true
+    }
     override func performDragOperation(_ sender:NSDraggingInfo) -> Bool {
-        guard draggingEntered(sender) == .copy,let urls = TerminalFileDrop.urls(from:sender.draggingPasteboard) else { return false }
+        endFileDrag()
+        guard let urls = draggedFiles(sender) else { return false }
         return onFilesDrop?(urls) ?? false
     }
     deinit { if let b = buf { free(b) } }
@@ -701,8 +729,7 @@ final class DesktopTab: TermTab, ConnDelegate {
     }
     func showDesktopFiles() { fileTransfers.showDrawer() }
     override func dismissOverlays() { super.dismissOverlays(); fileTransfers.hideDrawer(restoreFocus:false) }
-    private func showFileTransferUnavailable() {
-        let modal = HModal(title:L("VNC 文件传输"),width:460)
+    private func fileTransferWarning() -> String {
         let text:String
         if !useTunnel { text = L("VNC 协议不支持原生文件传输，为此主机绑定 SSH 通道即可开启拖拽传文件") }
         else if let viaId,let via = Vault.shared.get(viaId) {
@@ -711,7 +738,11 @@ final class DesktopTab: TermTab, ConnDelegate {
                 ? L("文件传输需要连接桌面主机自身的 SSH；请在该 SSH 主机内配置跳板链，避免文件被送到跳板机。")
                 : L("请先建立此桌面的 SSH 通道，再传输远端文件。")
         } else { text = L("请先建立此桌面的 SSH 通道，再传输远端文件。") }
-        modal.addBody(vWrappedLabel(text,font:.systemFont(ofSize:13),token:"text"))
+        return text
+    }
+    private func showFileTransferUnavailable() {
+        let modal = HModal(title:L("VNC 文件传输"),width:460)
+        modal.addBody(vWrappedLabel(fileTransferWarning(),font:.systemFont(ofSize:13),token:"text"))
         modal.addFootBtn(L("取消"),accept:false)
         modal.addFootBtn(L("编辑主机"),style:.primary,onClick:{ [weak self,weak modal] in
             modal?.dismiss(false,afterDismiss:{ [weak self] in
@@ -1765,8 +1796,13 @@ final class DesktopTab: TermTab, ConnDelegate {
         }
         canvas.onInput = { [weak self] i in self?.onCanvasInput(i) }
         canvas.onFilesHover = { [weak self] in
-            guard let self,self.connected,!self.viewOnly else { return false }
-            return self.proto == "vnc" || self.remoteSettings.clipboard.sends
+            guard let self,self.connected,!self.dead,!self.viewOnly else { return false }
+            return self.proto == "vnc" || (self.proto == "rdp" && self.rd != nil && self.remoteSettings.clipboard.sends)
+        }
+        if proto == "vnc" {
+            canvas.vncDropZone = { [weak self] first in
+                DesktopFileTransferController.preview(first,context:self?.fileTransferContext(),warning:self?.fileTransferWarning() ?? "")
+            }
         }
         canvas.onFilesDrop = { [weak self] urls in self?.dropDesktopFiles(urls) ?? false }
         canvas.onMove = { [weak self] _ in self?.maybeSendClipboard() }

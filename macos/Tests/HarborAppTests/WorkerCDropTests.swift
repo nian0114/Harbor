@@ -90,3 +90,29 @@ extension WorkerCDropTests {
         }
     }
 }
+
+extension WorkerCDropTests {
+    func testDesktopPreviewReflectsRouteAndRechecksPermissionAtRelease() throws {
+        let canvas = RdCanvasView(frame:NSRect(x:0,y:0,width:560,height:320),composited:false)
+        let drag = Drag(urls:[URL(fileURLWithPath:"/tmp/report.pdf")])
+        var allowed = true, drops = 0
+        canvas.onFilesHover = { allowed }
+        canvas.onFilesDrop = { _ in drops += 1; return true }
+        XCTAssertEqual(canvas.draggingEntered(drag),.copy)
+        let preview = try XCTUnwrap(canvas.subviews.compactMap { $0 as? FileDropPreview }.first)
+        XCTAssertTrue(fields(preview).contains { $0.contains("Ctrl+V") })
+        XCTAssertTrue(fields(preview).contains("MS-RDPECLIP → report.pdf"))
+        allowed = false; XCTAssertFalse(canvas.performDragOperation(drag)); XCTAssertNil(preview.superview)
+        allowed = true
+        var route:DesktopFileTransferController.Context?
+        canvas.vncDropZone = { DesktopFileTransferController.preview($0,context:route,warning:"SSH required") }
+        XCTAssertEqual(canvas.draggingEntered(drag),.copy)
+        XCTAssertTrue(fields(canvas).contains("SSH required")); XCTAssertEqual(drops,0)
+        route = .init(target:.init(hostID:"target",quickTarget:nil,endpoint:"verified"),directory:"~/Incoming")
+        XCTAssertEqual(canvas.draggingUpdated(drag),.copy)
+        XCTAssertTrue(fields(canvas).contains("SFTP → ~/Incoming/report.pdf"))
+        XCTAssertFalse(fields(canvas).contains("SSH required")); XCTAssertEqual(drops,0)
+        canvas.draggingExited(drag); XCTAssertFalse(canvas.subviews.contains { $0 is FileDropPreview })
+        XCTAssertTrue(canvas.performDragOperation(drag)); XCTAssertEqual(drops,1)
+    }
+}

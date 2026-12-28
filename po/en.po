@@ -11180,3 +11180,18 @@ msgstr "No upload. Hold ⌥ to insert the full local path."
 
 msgid "SSH 双区落点"
 msgstr "SSH drop zones"
+
+msgid "发送到远端文件剪贴板"
+msgstr "Send to the remote clipboard"
+
+msgid "就绪后，在远端目标文件夹按 Ctrl+V 粘贴"
+msgstr "Once ready, press Ctrl+V in the destination folder on the remote desktop."
+
+msgid "VNC 文件传输需要关联 SSH"
+msgstr "VNC file transfers require a linked SSH host"
+
+msgid "通过关联 SSH 上传到远端目录"
+msgstr "Upload to the remote folder via linked SSH"
+
+msgid "松手后通过桌面主机的 SFTP 通道上传"
+msgstr "Drop to upload via SFTP on the desktop host."

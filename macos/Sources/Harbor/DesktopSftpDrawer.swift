@@ -96,6 +96,14 @@ final class DesktopSftpDrawer:NSView {
 
 final class DesktopFileTransferController {
     struct Context { let target:SessionUploadJob.Target,directory:String }
+    static func preview(_ file:URL,context:Context?,warning:@autoclosure () -> String) -> FileDropZone {
+        guard let context else {
+            return FileDropZone(icon:"info",title:L("VNC 文件传输需要关联 SSH"),target:"",hint:warning(),warning:true)
+        }
+        return FileDropZone(icon:"lock",title:L("通过关联 SSH 上传到远端目录"),
+            target:"SFTP → " + SftpKit.pathJoin(context.directory,file.lastPathComponent),
+            hint:L("松手后通过桌面主机的 SFTP 通道上传"))
+    }
     private let surface:()->NSView?
     private let context:()->Context?
     private let unavailable:()->Void
