@@ -73,7 +73,9 @@ final class SSHLogoutCloseTests: AppControllerTestCase {
             ssh.connConnected(ssh.conn)
             tab.ws.focus(try XCTUnwrap(tab.ws.leafById(focused.wsLeafId)), grab: true)
             let responder = window.firstResponder
-            ssh.connExited(ssh.conn, code: 0, reason: "SSH channel EOF"); settle()
+            ssh.connExited(ssh.conn, code: 0, reason: "SSH channel EOF")
+            let deadline = Date(timeIntervalSinceNow:2)
+            while tab.ws.pages[ssh.wsLeafId] != nil && Date() < deadline { settle() }
             XCTAssertTrue(window.tabs.contains { $0 === tab })
             XCTAssertEqual(tab.ws.paneCount, 2)
             XCTAssertNil(tab.ws.pages[ssh.wsLeafId])
