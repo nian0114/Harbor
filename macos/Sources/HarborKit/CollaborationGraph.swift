@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 
 /// Design metadata shared by the native canvas and the execution engine.
 /// Positions never imply dependencies. Secrets and terminal output are absent.
@@ -71,8 +72,10 @@ public struct CollaborationGraph: Codable, Equatable {
         public init(id:UUID = UUID(),name:String,kind:WorkKind = .execution,position:Point = .init()) {
             self.id=id; self.name=name; self.kind=kind; self.position=position
         }
-        public var designWidth:Double { kind == .discussion ? 320 : 280 }
-        public var designHeight:Double { kind == .discussion ? 382 : kind == .review ? 210 : 180 }
+        // Keep the symbol at the existing (160,112) offset in saved diagrams.
+        package var designOffset:Point { kind == .discussion ? .init(x:8,y:-2) : .init() }
+        public var designWidth:Double { kind == .discussion ? 304 : 196 }
+        public var designHeight:Double { kind == .discussion ? 382 : kind == .review ? 156 : 124 }
     }
     public struct Edge: Codable, Equatable, Hashable {
         public var from:UUID,to:UUID
@@ -215,15 +218,52 @@ public struct CollaborationGraph: Codable, Equatable {
     public mutating func arrange() throws {
         let order = try topologicalOrder()
         try transaction { graph in
-            var levels:[UUID:Int] = [:],offsets:[Int:Double] = [:]
+            var levels:[UUID:Int] = [:], widths:[Int:Double] = [:]
             for id in order {
-                let level = (graph.upstream(id).compactMap { levels[$0] }.max().map { $0+1 }) ?? 0
-                let y=offsets[level,default:0]; levels[id] = level
-                if let i = graph.works.firstIndex(where:{ $0.id == id }) {
-                    graph.works[i].position = .init(x:Double(level)*340,y:y)
-                    offsets[level]=y+graph.works[i].designHeight+28
+                let level = (graph.upstream(id).compactMap { levels[$0] }.max() ?? -1) + 1
+                levels[id] = level
+                if let work = graph.work(id) {
+                    widths[level] = max(widths[level,default:0],work.designWidth + (work.kind == .discussion ? 92 : 70))
                 }
             }
+            var left = 0.0
+            for level in widths.keys.sorted() {
+                let width = widths[level]!
+                var y = 0.0
+                for id in order where levels[id] == level {
+                    guard let i = graph.works.firstIndex(where:{ $0.id == id }) else { continue }
+                    let work = graph.works[i]
+                    let x = left + (width-work.designWidth)/2
+                    graph.works[i].position = .init(x:x-work.designOffset.x,y:y-work.designOffset.y)
+                    y += work.designHeight + (work.kind == .discussion ? 48 : 28)
+                }
+                left += width
+            }
+        }
+    }
+}
+
+extension CollaborationReturns {
+    /// Adapt the bottom-exit router to side ports. Keep each real endpoint in
+    /// the group so drawing, hit testing and reconnect handles share a path.
+    package static func sidePortLayout(_ nodes:[Node]) -> [Group] {
+        var ports:[UUID:CGPoint] = [:]
+        let exits = nodes.map { node -> Node in
+            guard node.target != nil else { return node }
+            let p=node.outgoing
+            ports[node.id]=p
+            let gap=nodes.filter { $0.id != node.id && $0.rect.minX >= p.x &&
+                $0.rect.maxY >= p.y && $0.rect.minY <= node.rect.maxY+20 }
+                .map { $0.rect.minX-p.x }.min() ?? 100
+            let exit=CGPoint(x:p.x+min(24,gap/2),y:p.y)
+            return Node(id:node.id,rect:node.rect,outgoing:exit,incoming:node.incoming,target:node.target)
+        }
+        return layout(exits).map { group in
+            var branches=group.branches
+            for (source,path) in group.branches {
+                if let port=ports[source] { branches[source]=CollaborationRouter.compact([port]+path) }
+            }
+            return Group(target:group.target,branches:branches,inlet:group.inlet,trunk:group.trunk,lane:group.lane)
         }
     }
 }
