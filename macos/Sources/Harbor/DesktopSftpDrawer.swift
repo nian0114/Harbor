@@ -104,7 +104,7 @@ final class DesktopFileTransferController {
     private var escapeMonitor:Any?
     private(set) var drawer:DesktopSftpDrawer?
     private(set) var job:SessionUploadJob?
-    private var pill:NSView?,label:NSTextField?,bar:NSProgressIndicator?,cancel:HBtn?
+    private var pill:DropTransferPill?
     init(surface:@escaping ()->NSView?,context:@escaping ()->Context?,unavailable:@escaping ()->Void,saveDirectory:@escaping (String)->Bool,restoreFocus:@escaping ()->Void = {}) {
         self.restoreFocus = restoreFocus
         self.surface = surface; self.context = context; self.unavailable = unavailable; self.saveDirectory = saveDirectory
@@ -115,35 +115,20 @@ final class DesktopFileTransferController {
         job?.dispose(); pill?.removeFromSuperview()
         let job = SessionUploadJob(target:context.target,urls:urls,directory:context.directory,window:surface.window)
         self.job = job
-        let label = vWrappedLabel("",font:.systemFont(ofSize:11.5),token:"text")
-        label.maximumNumberOfLines = 2
-        let cancel = HBtn(L("取消"),style:.gray,sm:true)
-        cancel.onTap = { [weak self] in
+        let pill = DropTransferPill(in:surface)
+        pill.button.onTap = { [weak self] in
             if self?.job?.finished == true { self?.pill?.removeFromSuperview(); self?.pill = nil }
             else { self?.job?.cancel() }
         }
-        let row = NSStackView(views:[label,NSView(),cancel]); row.spacing = 8
-        let bar = NSProgressIndicator(); bar.style = .bar; bar.isIndeterminate = true; bar.startAnimation(nil)
-        let pill = NSStackView(views:[row,bar]); pill.orientation = .vertical; pill.alignment = .leading; pill.spacing = 6
-        pill.edgeInsets = .init(top:10,left:12,bottom:10,right:12); pill.wantsLayer = true; pill.layer?.hbBg = "subtle"; pill.layer?.cornerRadius = 10
-        pill.setAccessibilityIdentifier("session-transfer-progress"); pill.translatesAutoresizingMaskIntoConstraints = false; surface.addSubview(pill)
-        NSLayoutConstraint.activate([pill.leadingAnchor.constraint(equalTo:surface.leadingAnchor,constant:12),pill.trailingAnchor.constraint(equalTo:surface.trailingAnchor,constant:-12),pill.bottomAnchor.constraint(equalTo:surface.bottomAnchor,constant:-12),row.widthAnchor.constraint(equalTo:pill.widthAnchor,constant:-24),bar.widthAnchor.constraint(equalTo:row.widthAnchor),bar.heightAnchor.constraint(equalToConstant:4)])
-        self.pill = pill; self.label = label; self.bar = bar; self.cancel = cancel
+        self.pill = pill
         job.onChange = { [weak self] in self?.refresh() }; job.start(); return true
     }
     private func refresh() {
         guard let job else { return }
-        if job.finished {
-            if let drawer, drawer.target.hostID == job.target.hostID,
-               drawer.target.endpoint == job.target.endpoint, !job.paths.isEmpty {
-                drawer.browser.panes[1].refreshAfterTransfer()
-            }
-            bar?.stopAnimation(nil); bar?.isIndeterminate = false; bar?.doubleValue = job.state == .done ? 100 : 0
-            label?.stringValue = job.state == .done ? String(format:L("已上传 %d 项至 %@"),job.paths.count,job.resolvedDirectory ?? "~") : job.state == .cancelled ? L("上传已取消") : (job.error ?? L("文件传输失败"))
-            cancel?.titleText = L("关闭")
-        } else {
-            label?.stringValue = job.state == .connecting ? L("正在连接文件传输…") : String(format:L("正在上传至 %@ · %@"),job.resolvedDirectory ?? "~",ByteCountFormatter.string(fromByteCount:Int64(clamping:job.done),countStyle:.file))
-            if job.total > 0 { bar?.isIndeterminate = false; bar?.doubleValue = Double(job.done)/Double(job.total)*100 }
+        pill?.update(upload:job)
+        if job.finished,let drawer,drawer.target.hostID == job.target.hostID,
+           drawer.target.endpoint == job.target.endpoint,!job.paths.isEmpty {
+            drawer.browser.panes[1].refreshAfterTransfer()
         }
     }
     func showDrawer() {
@@ -184,7 +169,6 @@ final class DesktopFileTransferController {
         hideDrawer(restoreFocus:false)
         job?.dispose(); job = nil; pill?.removeFromSuperview(); pill = nil
         drawer?.dispose(); drawer?.removeFromSuperview(); drawer = nil
-        label = nil; bar = nil; cancel = nil
     }
     deinit { invalidate() }
 }

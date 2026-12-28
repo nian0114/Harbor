@@ -9,7 +9,7 @@ final class RdpClipboardFiles {
     private let surface:()->NSView?
     private let submit:([URL],RdSession)->UInt64,cancelTransfer:(UInt64,RdSession)->Void
     private weak var session:RdSession?
-    private var timeout:Timer?,pill:NSView?,label:NSTextField?,progress:TransferProgressView?,button:HBtn?
+    private var timeout:Timer?,pill:DropTransferPill?,progress:TransferProgressView?
     private var count=0,names="",error="",cancelRequested=false,timedOut=false
     private(set) var id:UInt64?,state:State = .preparing,done:UInt64=0,total:UInt64=0
     private var pasteboardVersion:Int?
@@ -97,18 +97,12 @@ final class RdpClipboardFiles {
     }
     private func install() {
         pill?.removeFromSuperview();guard let surface=surface() else { return }
-        let label=vWrappedLabel("",font:.systemFont(ofSize:12),token:"text")
-        label.setAccessibilityIdentifier("rdp-files-status");label.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
-        let button=HBtn(L("取消"),style:.gray,sm:true);button.setAccessibilityIdentifier("rdp-files-cancel")
-        button.onTap={ [weak self] in guard let self else { return };if self.finished { self.removePill() } else { self.cancel() } }
-        let row=NSStackView(views:[label,button]);row.spacing=8
-        let progress=TransferProgressView(frame:.zero),stack=NSStackView(views:[row,progress]);stack.orientation = .vertical;stack.alignment = .leading;stack.spacing=6
-        row.translatesAutoresizingMaskIntoConstraints=false;progress.translatesAutoresizingMaskIntoConstraints=false
-        stack.edgeInsets = .init(top:10,left:12,bottom:10,right:12);stack.wantsLayer=true;stack.layer?.hbBg="subtle";stack.layer?.cornerRadius=10
-        stack.setAccessibilityIdentifier("rdp-files-progress");stack.translatesAutoresizingMaskIntoConstraints=false;surface.addSubview(stack)
-        NSLayoutConstraint.activate([stack.leadingAnchor.constraint(equalTo:surface.leadingAnchor,constant:12),stack.trailingAnchor.constraint(equalTo:surface.trailingAnchor,constant:-12),stack.bottomAnchor.constraint(equalTo:surface.bottomAnchor,constant:-12),
-            row.widthAnchor.constraint(equalTo:stack.widthAnchor,constant:-24),progress.widthAnchor.constraint(equalTo:row.widthAnchor),progress.heightAnchor.constraint(equalToConstant:4)])
-        pill=stack;self.label=label;self.progress=progress;self.button=button
+        let progress = TransferProgressView(frame:.zero)
+        let pill = DropTransferPill(in:surface,progress:progress,identifier:"rdp-files-progress")
+        pill.label.setAccessibilityIdentifier("rdp-files-status")
+        pill.button.setAccessibilityIdentifier("rdp-files-cancel")
+        pill.button.onTap = { [weak self] in guard let self else { return };if self.finished { self.removePill() } else { self.cancel() } }
+        self.pill = pill; self.progress = progress
     }
     private func refresh() {
         let status:String,color:String
@@ -122,10 +116,11 @@ final class RdpClipboardFiles {
         case .cancelled:status=L("文件传输已取消");color="cancelled"
         case .failed:status=error;color="red"
         }
-        label?.stringValue=status;label?.toolTip=names;button?.titleText=finished ? L("关闭") : L("取消");button?.isEnabled=state != .cancelling
+        pill?.setStatus(color); pill?.label.stringValue = status; pill?.label.toolTip = names
+        pill?.button.titleText = finished ? L("关闭") : L("取消"); pill?.button.isEnabled = state != .cancelling
         progress?.update(percent:state == .provided ? 100 : total>0 ? min(100,Double(done)/Double(total)*100) : 0,color:color)
     }
-    private func removePill() { pill?.removeFromSuperview();pill=nil;label=nil;progress=nil;button=nil }
+    private func removePill() { pill?.removeFromSuperview();pill=nil;progress=nil }
     func invalidate() {
         timeout?.invalidate();timeout=nil
         if let id,let session { (receiving ? receiveCancel : cancelTransfer)?(id,session) };session=nil;id=nil;receiveCancel=nil;receiving=false;pasteboardVersion=nil;removePill()

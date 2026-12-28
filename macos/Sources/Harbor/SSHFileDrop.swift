@@ -32,10 +32,8 @@ final class SSHFileDropController {
     private var overlay:FileDropPreview?
     private var config = FileDropConfiguration()
     private(set) var job:SessionUploadJob?
-    private(set) var progressPill:NSView?
-    private var progressLabel:NSTextField?
-    private var progress:NSProgressIndicator?
-    private var cancelButton:HBtn?,insertButton:HBtn?
+    private(set) var progressPill:DropTransferPill?
+    private var insertButton:HBtn?
     private var inputIdentity:UUID?
     private var inputGeneration:UInt64?
     private var handledCompletion = false
@@ -73,40 +71,23 @@ final class SSHFileDropController {
         job.onChange = { [weak self] in self?.refresh() }; job.start(); return true
     }
     private func installProgress(in view:NSView) {
-        let label = vWrappedLabel("",font:.systemFont(ofSize:11.5),token:"text")
-        label.maximumNumberOfLines = 2; label.lineBreakMode = .byTruncatingMiddle
-        let progress = NSProgressIndicator(); progress.style = .bar; progress.isIndeterminate = true; progress.startAnimation(nil)
-        let cancel = HBtn(L("取消"),style:.gray,sm:true)
-        cancel.onTap = { [weak self] in
+        let insert = HBtn(L("插入远端路径"),style:.primary,sm:true); insert.isHidden = true
+        insert.onTap = { [weak self] in self?.insertPaths(automatic:false) }
+        insert.setAccessibilityIdentifier("ssh-upload-insert-paths")
+        let pill = DropTransferPill(in:view,extraAction:insert)
+        pill.button.setAccessibilityIdentifier("ssh-upload-cancel")
+        pill.button.onTap = { [weak self] in
             guard let self else { return }
             if self.job?.finished == true { self.clearProgress() } else { self.job?.cancel() }
         }
-        let insert = HBtn(L("插入远端路径"),style:.primary,sm:true); insert.isHidden = true
-        insert.onTap = { [weak self] in self?.insertPaths(automatic:false) }
-        insert.setAccessibilityIdentifier("ssh-upload-insert-paths"); cancel.setAccessibilityIdentifier("ssh-upload-cancel")
-        let row = NSStackView(views:[label,insert,cancel]); row.spacing = 8
-        let stack = NSStackView(views:[row,progress]); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 6
-        stack.edgeInsets = .init(top:10,left:12,bottom:10,right:12); stack.wantsLayer = true; stack.layer?.hbBg = "subtle"; stack.layer?.cornerRadius = 10
-        stack.setAccessibilityIdentifier("session-transfer-progress"); stack.translatesAutoresizingMaskIntoConstraints = false; view.addSubview(stack)
-        NSLayoutConstraint.activate([stack.leadingAnchor.constraint(equalTo:view.leadingAnchor,constant:12),stack.trailingAnchor.constraint(equalTo:view.trailingAnchor,constant:-12),stack.bottomAnchor.constraint(equalTo:view.bottomAnchor,constant:-12),
-            row.widthAnchor.constraint(equalTo:stack.widthAnchor,constant:-24),progress.widthAnchor.constraint(equalTo:row.widthAnchor),progress.heightAnchor.constraint(equalToConstant:4)])
-        progressPill = stack; progressLabel = label; self.progress = progress; cancelButton = cancel; insertButton = insert
+        progressPill = pill; insertButton = insert
     }
     private func refresh() {
         guard let job else { return }
-        if job.finished {
-            progress?.stopAnimation(nil); progress?.isIndeterminate = false; progress?.doubleValue = job.state == .done ? 100 : 0
-            progressLabel?.stringValue = job.state == .done ? String(format:L("已上传 %d 项至 %@"),job.paths.count,job.resolvedDirectory ?? "~") : job.state == .cancelled ? L("上传已取消") : (job.error ?? L("文件传输失败"))
-            cancelButton?.titleText = L("关闭"); insertButton?.isHidden = job.paths.isEmpty
-            if !handledCompletion {
-                handledCompletion = true
-                if job.state == .done { insertPaths(automatic:true) }
-            }
-        } else {
-            let bytes = ByteCountFormatter.string(fromByteCount:Int64(clamping:job.done),countStyle:.file)
-            progressLabel?.stringValue = job.state == .connecting ? L("正在连接文件传输…") : String(format:L("正在上传至 %@ · %@"),job.resolvedDirectory ?? "~",bytes)
-            if job.total > 0 { progress?.isIndeterminate = false; progress?.doubleValue = Double(job.done)/Double(job.total)*100 }
-        }
+        progressPill?.update(upload:job)
+        guard job.finished,!handledCompletion else { return }
+        handledCompletion = true; insertButton?.isHidden = job.paths.isEmpty
+        if job.state == .done { insertPaths(automatic:true) }
     }
     func insertPaths(automatic:Bool) {
         guard let leaf,let job,!job.paths.isEmpty,leaf.session?.inputIdentity == inputIdentity,
@@ -129,7 +110,7 @@ final class SSHFileDropController {
     }
     private func clearProgress() {
         job?.dispose(); job = nil; progressPill?.removeFromSuperview(); progressPill = nil
-        progressLabel = nil; progress = nil; cancelButton = nil; insertButton = nil
+        insertButton = nil
     }
     func invalidate() { exit(); clearProgress() }
     deinit { invalidate() }
