@@ -266,7 +266,7 @@ private final class ShareGrid: NSView {
     }
 }
 
-private final class ShareCard: FocusVisibleButton {
+final class ShareCard: FocusVisibleButton {
     private let tile = NSView()
     private let name: NSTextField
     private let detail: NSTextField
@@ -297,8 +297,10 @@ private final class ShareCard: FocusVisibleButton {
         tile.wantsLayer = true
         tile.layer?.cornerRadius = 10
         tile.layer?.hbBg = local ? "ubuntu" : "avatarLocal"
-        let icon = NSImageView(image: hbIcon(local ? "broadcast" : "phone", size: 18, tint: .white))
-        icon.frame = NSRect(x: 10, y: 10, width: 18, height: 18)
+        let size: CGFloat = local ? 20 : 18
+        let inset = (38 - size) / 2
+        let icon = NSImageView(image: hbIcon(local ? "broadcast" : "phone", size: size, tint: .white))
+        icon.frame = NSRect(x: inset, y: inset, width: size, height: size)
         tile.addSubview(icon)
         addSubview(tile)
         name.font = .systemFont(ofSize: 13.5, weight: .semibold)
@@ -323,16 +325,17 @@ private final class ShareCard: FocusVisibleButton {
 
     override func layout() {
         super.layout()
-        tile.frame = NSRect(x: 15, y: 14, width: 38, height: 38)
-        let textWidth = max(0, bounds.width - 80)
-        let badgeWidth = (badge?.frame.width ?? 0) + (badge == nil ? 0 : 7)
+        tile.frame = NSRect(x: 16, y: 14, width: 38, height: 38)
+        let textX = tile.frame.maxX + 12
+        let textWidth = max(0, bounds.width - textX - 16)
+        let badgeWidth = (badge?.intrinsicContentSize.width ?? 0) + (badge == nil ? 0 : 7)
         let nameWidth = min(name.intrinsicContentSize.width, max(0, textWidth - badgeWidth))
-        name.frame = NSRect(x: 65, y: 34, width: nameWidth, height: 18)
+        name.frame = NSRect(x: textX, y: 34, width: nameWidth, height: 18)
         if let badge {
             badge.frame.size=badge.intrinsicContentSize
             badge.frame.origin=NSPoint(x:name.frame.maxX+7,y:name.frame.midY-badge.frame.height/2)
         }
-        detail.frame = NSRect(x: 65, y: 15, width: textWidth, height: 16)
+        detail.frame = NSRect(x: textX, y: 15, width: textWidth, height: 16)
         vUpdateSurfaceShadow(self, radius: 10)
     }
 
