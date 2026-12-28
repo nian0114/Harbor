@@ -1104,7 +1104,7 @@ static void accept_step(pfeng *e, int *prog)
 
     /* local/dynamic 本地监听 */
     for (i = 0; i < e->nlfds && guard < 64; i++) {
-        for (;;) {
+        while (guard < 64) {
             struct sockaddr_storage ss;
             socklen_t sl = sizeof ss;
             int fd = hb__accept4(e->lfds[i], (struct sockaddr *)&ss, &sl,
@@ -1113,8 +1113,7 @@ static void accept_step(pfeng *e, int *prog)
             if (fd < 0)
                 break;
             (*prog)++;
-            if (++guard >= 64)
-                break;
+            ++guard;
             if (e->active >= PF_MAX_CONN) {
                 close(fd);
                 if (!e->cap_warned) {
