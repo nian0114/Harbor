@@ -1777,11 +1777,3 @@ int hb__pf_run(void *ctx, hb_session *s)
 }
 
 /* ------------------------------ 公共对象 ------------------------------ */
-
-void hb_pf_status_free(hb_pf_status *st)
-{
-    if (!st)
-        return;
-    free(st->message);
-    free(st);
-}

@@ -511,17 +511,6 @@ static void entry_clear(hb_sftp_entry *en, size_t n)
     free(en);
 }
 
-void hb_sftp_result_free(hb_sftp_result *r)
-{
-    if (!r)
-        return;
-    free(r->message);
-    if (r->data) { sodium_memzero(r->data,r->data_len); free(r->data); }
-    free(r->path);free(r->partial_path);
-    entry_clear(r->entries, r->n);
-    free(r);
-}
-
 /* ============================ 状态映射 ============================ */
 
 static const char *status_msg(hb_sftp_status st)
