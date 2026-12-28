@@ -234,7 +234,14 @@ final class TerminalMarkdownPreview {
         drawer.onPinChanged = { [weak window] pinned in window?.markdownPinned = pinned }
         drawer.onClose = { [weak self] in self?.close() }
         drawer.translatesAutoresizingMaskIntoConstraints = false; window.content.addSubview(drawer)
-        NSLayoutConstraint.activate([drawer.trailingAnchor.constraint(equalTo:window.content.trailingAnchor),drawer.topAnchor.constraint(equalTo:window.content.topAnchor),drawer.bottomAnchor.constraint(equalTo:window.content.bottomAnchor),drawer.widthAnchor.constraint(equalTo:window.content.widthAnchor,multiplier:0.54).withPriority(750),drawer.widthAnchor.constraint(lessThanOrEqualToConstant:500)])
+        // The preferred proportion must yield to the window's own size at the 500pt cap.
+        NSLayoutConstraint.activate([
+            drawer.trailingAnchor.constraint(equalTo:window.content.trailingAnchor),
+            drawer.topAnchor.constraint(equalTo:window.content.topAnchor),
+            drawer.bottomAnchor.constraint(equalTo:window.content.bottomAnchor),
+            drawer.widthAnchor.constraint(equalTo:window.content.widthAnchor,multiplier:0.54).withPriority(490),
+            drawer.widthAnchor.constraint(lessThanOrEqualToConstant:500)
+        ])
         monitor = NSEvent.addLocalMonitorForEvents(matching:[.leftMouseDown,.rightMouseDown,.keyDown]) { [weak self,weak window] event in
             guard let self,let window,event.window === window,window.attachedSheet == nil,let drawer = self.drawer else { return event }
             if event.type == .keyDown,event.keyCode == 53 { self.close(); return nil }
