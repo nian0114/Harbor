@@ -81,5 +81,16 @@
     "Native NSPopUpButton chevron geometry and placeholder gray tint",
     "CoreText vs Blink font hinting, kerning, and sub-pixel antialiasing",
     "PRD-approved macOS additions (Sessions sidebar row, Snippet scope/variable switch, Forward dual save actions, Logs Saved/90d/JSON controls)"
-  ]
+  ],
+  "linux_platform_tolerances": {
+    "reference_font_stack": ["Noto Sans", "Noto Sans CJK SC", "DejaVu Sans Mono", "JetBrains Mono"],
+    "font_policy": "Use system fontconfig/Pango fallback and natural line boxes. Do not hardcode PingFang, Menlo, SF, or fixed pixel line heights.",
+    "allowed_raster_differences": [
+      "Pango/Cairo glyph hinting, kerning, and subpixel rasterization relative to Chromium/CoreText.",
+      "GTK client-side/native titlebar controls and compositor-owned window shadows/corners."
+    ],
+    "never_waive": [
+      "Layout displacement, clipping, missing controls, incorrect text, incorrect state, hit-target mismatch, focus/accessibility failure, protocol/security behavior, or X11/Wayland difference."
+    ]
+  }
 }

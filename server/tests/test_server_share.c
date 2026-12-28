@@ -1504,7 +1504,14 @@ static void t_backpressure(void)
             soup_websocket_connection_send_binary(ow->conn, _pd, bn);
         }
         g_bytes_unref(f);
-        pump(5);
+        /* Keep the control consumer drained: fixed delays can make it a
+         * second slow consumer under parallel load, allowing valid drops. */
+        int64_t deadline = now_ms() + 2000;
+        while (m2->bins->len < (guint)i + 1 && now_ms() < deadline)
+            pump(1);
+        CHECK_EQ_INT(m2->bins->len, i + 1);
+        if (m2->bins->len != (guint)i + 1)
+            break;
     }
     /* 慢 member 的服务端队列此时应已触发 DELTA 丢弃；发 SNAPSHOT */
     f = mk_frame(0x01, 0, 1, 999, "BP-SNAPSHOT-MARK", 16);
