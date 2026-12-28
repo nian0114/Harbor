@@ -466,12 +466,23 @@ final class TabStrip: NSView {
         })
         return result
     }
+    private func shortcutLabel(_ id:String) -> String? {
+        ShortcutKit.shared.rows.first { $0.id == id && !$0.key.isEmpty }
+            .map { ShortcutTable.label(key:$0.key,mods:$0.mods) }
+    }
     func backgroundContextEntries() -> [VMenuEntry] {
         guard let owner = window as? MainWindow else { return [] }
-        let shortcut = ShortcutKit.shared.rows.first { $0.id == "reopen-tab" && !$0.key.isEmpty }
-            .map { ShortcutTable.label(key:$0.key,mods:$0.mods) }
-        return [VMenuEntry(L("重新打开关闭的标签页"),enabled:owner.closedSessionStack.count > 0,
-            icon:"refresh",shortcut:shortcut,validate:{ [weak owner] in (owner?.closedSessionStack.count ?? 0) > 0 }) { [weak owner] in owner?.reopenClosedTab() }]
+        return backgroundContextEntries(stack:owner.closedSessionStack) { [weak owner] in owner?.reopenClosedTab() }
+    }
+    func backgroundContextEntries(stack:ClosedSessionStack, reopen:@escaping () -> Void) -> [VMenuEntry] {
+        let tab = stack.latest?.tab
+        let title = [tab?.customTitle, tab?.title].compactMap { $0?.trimmingCharacters(in:.whitespacesAndNewlines) }
+            .first { !$0.isEmpty }
+        let label = title.map { String(format:L("重新打开「%@」"),$0) } ?? L("重新打开上次关闭的标签页")
+        return [VMenuEntry(label,enabled:tab != nil,icon:"refresh",shortcut:shortcutLabel("reopen-tab"),
+                           validate:{ [weak stack, id = tab?.id] in id != nil && stack?.latest?.tab.id == id },fire:reopen),
+                .separator,
+                VMenuEntry(L("新建标签页"),icon:"plus",shortcut:shortcutLabel("new-local")) { [weak self] in self?.newTab() }]
     }
     override func rightMouseDown(with event:NSEvent) {
         guard renamingID == nil else { return }

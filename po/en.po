@@ -11158,3 +11158,10 @@ msgstr "Submitted, but assignment update failed. Check the terminal."
 #, c-format
 msgid "关闭“%s”将结束该标签页中的会话。"
 msgstr "Closing “%s” will end the sessions in this tab."
+
+# --- ui-mac/a-chrome ---
+msgid "重新打开「%@」"
+msgstr "Reopen “%@”"
+
+msgid "重新打开上次关闭的标签页"
+msgstr "Reopen Last Closed Tab"

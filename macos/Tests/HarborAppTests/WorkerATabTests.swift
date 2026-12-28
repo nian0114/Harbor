@@ -42,4 +42,26 @@ final class WorkerATabTests: XCTestCase {
         try click(cell(tab)); XCTAssertEqual(strip.renamingID,tab.id)
         XCTAssertTrue(strip.cancelRename()); XCTAssertFalse(strip.isTrackingTabDrag)
     }
+
+    func testBackgroundMenuUsesLatestVisibleTitleAndCurrentCommands() throws {
+        let strip = TabStrip(frame:.zero), stack = ClosedSessionStack()
+        var created = 0, reopened = 0
+        strip.onNew = { created += 1 }
+        func entries() -> [VMenuEntry] { strip.backgroundContextEntries(stack:stack) { reopened += 1 } }
+        let empty = entries()
+        XCTAssertEqual(empty.count,3); XCTAssertFalse(empty[0].enabled); XCTAssertTrue(empty[1].sep)
+        XCTAssertEqual(empty[2].icon,"plus"); XCTAssertEqual(empty[2].shortcut,"⌘T")
+        empty[2].fire?(); XCTAssertEqual(created,1)
+        func push(_ title:String, custom:String? = nil) throws {
+            let tab = SessionLayout.Tab(kind:.rdp,title:title,customTitle:custom,hostID:"host")
+            try stack.push(.init(windowID:UUID(),index:2,tab:tab))
+        }
+        try push("First"); try push("Automatic",custom:"Custom")
+        let top = entries()[0]
+        XCTAssertTrue(top.title.contains("Custom")); XCTAssertFalse(top.title.contains("Automatic"))
+        XCTAssertTrue(top.validate?() == true); XCTAssertEqual(top.icon,"refresh")
+        top.fire?(); XCTAssertEqual(reopened,1)
+        stack.consumeLatest(); XCTAssertTrue(top.validate?() == false)
+        XCTAssertTrue(entries()[0].title.contains("First"))
+    }
 }

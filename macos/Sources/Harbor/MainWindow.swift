@@ -664,6 +664,12 @@ final class MainWindow: NSWindow, NSWindowDelegate {
             let onBell = hit === bell || hit?.isDescendant(of:bell) == true
             if !inside && !onBell { closeNotifs(panel,restoreFocus:false) }
         }
+        // TabStrip passes whitespace through to the chrome for native window dragging.
+        if event.type == .rightMouseDown, let windowChrome, attachedSheet == nil,
+           WindowOverlay.hit(in:self,at:event.locationInWindow) === windowChrome {
+            strip.rightMouseDown(with:event)
+            return
+        }
         if event.type == .leftMouseDown {
             if hasWorkspaceDragFeedback { cancelDocking() }
             dockCancelled = false
