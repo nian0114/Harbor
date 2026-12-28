@@ -1521,7 +1521,7 @@ static int xfer_step(eng *e, sfreq *r)
                                  strerror(errno));
             if(r->resume_token&&!S_ISREG(st.mode))return xfer_fail(e,r,HB_SFTP_ERR_OTHER,HB_TR("断点续传仅支持普通文件"));
             if (st.link)
-                return xfer_fail(e, r, HB_SFTP_ERR_LOCAL, HB_TR("不支持传输本地符号链接"));
+                return xfer_fail(e, r, HB_SFTP_ERR_LOCAL, HB_TR("请检查目录、符号链接和重名文件"));
             if (st.directory) {
                 x->walking = true;
                 emit_prog(e, r, 1);
@@ -1892,7 +1892,7 @@ static int xfer_step(eng *e, sfreq *r)
     case X_OPEN_L:
         if(r->resume_token&&!x->part){x->part=resume_part(r,x);if(!x->part)return xfer_fail(e,r,HB_SFTP_ERR_OTHER,HB_TR("内存不足"));xfer_set_path(r);}
         if (!up && !hb_sf_local_name(base_name(x->fin)))
-            return xfer_fail(e, r, HB_SFTP_ERR_LOCAL, HB_TR("目标文件名不受本地文件系统支持"));
+            return xfer_fail(e, r, HB_SFTP_ERR_LOCAL, HB_TR("无法解析目标路径"));
         if (up) {
             x->lf = hb_sf_fopen(x->files[x->fi].lp, r->resume_token != NULL);
             if (!x->lf)
