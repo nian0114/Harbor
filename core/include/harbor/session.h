@@ -94,7 +94,12 @@ hb_session *hb_session_new_local(const hb_pty_opts *opts, int scrollback_lines);
 hb_session *hb_session_new_local_vt(const hb_pty_opts *opts, hb_vt *reuse,
                                     int scrollback_lines);
 
-int   hb_session_event_fd(hb_session *s);
+#ifdef _WIN32
+typedef intptr_t hb_session_handle; /* native WinSock event-channel handle */
+#else
+typedef int hb_session_handle; /* POSIX descriptor, unchanged ABI */
+#endif
+hb_session_handle hb_session_event_fd(hb_session *s);
 bool  hb_session_next_event(hb_session *s, hb_sess_event *out);
 
 hb_vt *hb_session_vt(hb_session *s);
