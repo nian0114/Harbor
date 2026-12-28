@@ -642,6 +642,7 @@ static LRESULT CALLBACK host_form_proc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp
             }
             if (mode > 0) {
                 hb_obj_set_str(o, "auth", mode == 1 ? "ask" : "key");
+                hb_obj_set_str(o, "cred_id", NULL);
                 hb_obj_set_str(o, "identity_file", mode == 2 ? path : NULL);
                 hb_obj_set_str(o, "key_id", mode == 3 ? hb_obj_id(f->keys[key_index]) : NULL);
                 hb_obj_set_str(o, "certificate_file", NULL);
@@ -1229,7 +1230,7 @@ static BOOL host_prepare_hop(hb_win_app *a, hb_obj *host, hb_ssh_hop *hop,
             hop->identity_file = hb_obj_get_str(host, "identity_file");
             hop->certificate_file = hb_obj_get_str(host, "certificate_file");
         }
-        c->password = hb_vault_get_secret(a->store.vault, id, "password");
+        c->password = hb_vault_get_host_password(a->store.vault, id);
         hop->password = c->password;
     }
     return TRUE;

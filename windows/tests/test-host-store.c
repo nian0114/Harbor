@@ -95,6 +95,22 @@ int main(void)
     REQUIRE(hb_vault_set_secret(v, id, "password", "old-password") == HB_OK);
     REQUIRE(hb_vault_set_secret(v, id, "unrelated", "retain-me") == HB_OK);
 
+    /* Imported hosts may have both a legacy password and a shared credential.
+     * Keeping the existing auth must preserve the reference, even when stale. */
+    hb_obj *cred = hb_obj_new("cred");
+    REQUIRE(cred);
+    hb_obj_set_str(cred, "name", "shared");
+    REQUIRE(hb_vault_create_credential(v, cred, "shared-password") == HB_OK);
+    hb_obj_set_str(host, "cred_id", hb_obj_id(cred));
+    REQUIRE(hb_win_host_save(v, host, false) == HB_WIN_HOST_SAVED);
+    char *password = hb_vault_get_host_password(v, id);
+    REQUIRE(password && !strcmp(password, "shared-password"));
+    hb_secret_free(password);
+    REQUIRE(hb_vault_delete(v, hb_obj_id(cred)) == HB_OK);
+    REQUIRE(!hb_vault_get_host_password(v, id));
+    hb_obj_free(cred);
+    hb_obj_set_str(host, "cred_id", NULL);
+
     /* Resolve exactly the selected ID from current metadata, never from the
      * editor's cached list or another object type. */
     hb_obj *resolved = NULL;
