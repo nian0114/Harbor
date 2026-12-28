@@ -62,7 +62,7 @@ static void save_failure(gconstpointer data)
     GtkWidget *editor = find_type(GTK_WIDGET(dlg), GTK_TYPE_TEXT_VIEW);
     GtkTextBuffer *buffer = gtk_text_view_get_buffer(GTK_TEXT_VIEW(editor));
     gtk_editable_set_text(GTK_EDITABLE(title), "Draft");
-    const char *draft = "  中文\t{{value}}\n\nnext  ";
+    const char *draft = N_("  中文\t{{value}}\n\nnext  ");
     gtk_text_buffer_set_text(buffer, draft, -1);
     GtkTextIter a, b;
     gtk_text_buffer_get_iter_at_offset(buffer, &a, 2);

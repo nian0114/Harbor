@@ -123,13 +123,13 @@ static void labels(void)
 static void visible_search(void)
 {
     reset();
-    hb_obj *h = host("Production 数据库");
+    hb_obj *h = host(N_("Production 数据库"));
     g_autofree char *scope = g_strconcat("host:", hb_obj_id(h), NULL);
     hb_obj *a = snippet("Restart service", "sudo systemctl restart {{unit}}", scope);
     hb_obj *b = snippet("Prune", "docker system prune", "group:Ops");
     hb_obj *c = snippet("Inspect", "uname -a", "global");
     HbSnippetsView *v; GtkWidget *win = window(&v);
-    const char *host_queries[] = {"production", "数据库", _("主机:"), "restart", "{{unit}}", scope,
+    const char *host_queries[] = {"production", N_("数据库"), _("主机:"), "restart", "{{unit}}", scope,
                                   " \tPRODUCTION\n ", "\xe3\x80\x80PRODUCTION\xc2\xa0"};
     for (guint i = 0; i < G_N_ELEMENTS(host_queries); i++) {
         query(v, host_queries[i]); g_assert_cmpuint(cards(v), ==, 1); g_assert_nonnull(card(v, a));

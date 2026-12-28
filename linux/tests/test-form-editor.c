@@ -1,5 +1,6 @@
 #include "hb-form-editor.h"
 #include <adwaita.h>
+#include <glib/gi18n.h>
 #include <string.h>
 
 static void settle(void)
@@ -65,14 +66,14 @@ static void editor_contract(gconstpointer data)
         g_assert_cmpfloat_with_epsilon(second.x - first.x, i * step, 1.0);
     }
 
-    const char *original = "  中文 draft\t{{value}}\n\nend  ";
+    const char *original = N_("  中文 draft\t{{value}}\n\nend  ");
     gtk_text_buffer_set_text(buffer, original, -1);
     gtk_text_buffer_begin_user_action(buffer);
     gtk_text_buffer_get_end_iter(buffer, &iter);
-    gtk_text_buffer_insert(buffer, &iter, "\n追加 additional\ttext", -1);
+    gtk_text_buffer_insert(buffer, &iter, N_("\n追加 additional\ttext"), -1);
     gtk_text_buffer_end_user_action(buffer);
     g_autofree char *edited = contents(buffer);
-    g_assert_cmpstr(edited, ==, "  中文 draft\t{{value}}\n\nend  \n追加 additional\ttext");
+    g_assert_cmpstr(edited, ==, N_("  中文 draft\t{{value}}\n\nend  \n追加 additional\ttext"));
     g_assert_true(gtk_widget_activate_action(editor, "text.undo", NULL));
     g_autofree char *undone = contents(buffer);
     g_assert_cmpstr(undone, ==, original);
@@ -138,7 +139,7 @@ static void placeholder_contract(void)
     g_assert_false(gtk_text_buffer_get_can_undo(buffer));
     g_autofree char *empty = contents(buffer);
     g_assert_cmpstr(empty, ==, "");
-    g_signal_emit_by_name(editor, "preedit-changed", "中");
+    g_signal_emit_by_name(editor, "preedit-changed", N_("中"));
     g_assert_false(gtk_widget_get_visible(label));
     g_assert_cmpint(gtk_text_buffer_get_char_count(buffer), ==, 0);
     g_signal_emit_by_name(editor, "preedit-changed", "");
@@ -146,7 +147,7 @@ static void placeholder_contract(void)
     GtkTextIter end;
     gtk_text_buffer_get_end_iter(buffer, &end);
     gtk_text_buffer_begin_user_action(buffer);
-    gtk_text_buffer_insert(buffer, &end, "中文\t{{value}}", -1);
+    gtk_text_buffer_insert(buffer, &end, N_("中文\t{{value}}"), -1);
     gtk_text_buffer_end_user_action(buffer);
     g_assert_false(gtk_widget_get_visible(label));
     gtk_text_buffer_undo(buffer);
@@ -154,7 +155,7 @@ static void placeholder_contract(void)
     gtk_text_buffer_redo(buffer);
     g_assert_false(gtk_widget_get_visible(label));
     g_autofree char *typed = contents(buffer);
-    g_assert_cmpstr(typed, ==, "中文\t{{value}}");
+    g_assert_cmpstr(typed, ==, N_("中文\t{{value}}"));
     gtk_text_buffer_set_text(buffer, "", -1);
     gtk_window_set_default_size(GTK_WINDOW(win), 180, 100); settle();
     graphene_rect_t hint;

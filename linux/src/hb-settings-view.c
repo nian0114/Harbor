@@ -1282,7 +1282,8 @@ static void hb_settings_view_init(HbSettingsView *v)
         gtk_widget_set_hexpand(col, TRUE);
         gtk_box_append(GTK_BOX(row), col);
         {
-            const char *lbls[] = { _("跟随系统"), "简体中文", "English", NULL };
+            /* Keep language names in their native spelling in every locale. */
+            const char *lbls[] = { _("跟随系统"), N_("简体中文"), "English", NULL };
             v->lang_dd = gtk_drop_down_new_from_strings(
                 (const char * const *)lbls);
         }

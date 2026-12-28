@@ -98,7 +98,7 @@ static void dispose(Fixture *f)
 static void invalid(void)
 {
     Fixture f = fixture();
-    const char *codes[] = {"", "12345", "1234567", "12a456", "１２３４５６"};
+    const char *codes[] = {"", "12345", "1234567", "12a456", N_("１２３４５６")};
     for (guint i=0; i<G_N_ELEMENTS(codes); i++) {
         gtk_editable_set_text(GTK_EDITABLE(f.form->code), codes[i]); submit(&f);
         g_assert_true(gtk_widget_get_visible(f.form->error));
