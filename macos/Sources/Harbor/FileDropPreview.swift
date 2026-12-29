@@ -74,8 +74,11 @@ final class FileDropPreview: NSView {
         let width = max(0,bounds.width-32)
         header.frame = NSRect(x:16,y:16,width:width,height:32)
         file.frame = NSRect(x:12,y:9,width:14,height:14)
-        let available = max(0,width-54), metaWidth = min(available*0.65,ceil(meta.intrinsicContentSize.width))
-        let nameWidth = min(available-metaWidth,ceil(name.intrinsicContentSize.width))
+        let available = max(0,width-54)
+        let fullName = singleLineFrameWidth(name), fullMeta = singleLineFrameWidth(meta)
+        // Reserve room for the filename only when both labels cannot fit.
+        let metaWidth = min(fullMeta, max(available-fullName, floor(available*0.65)))
+        let nameWidth = min(available-metaWidth,fullName)
         name.frame = NSRect(x:34,y:7,width:nameWidth,height:18)
         meta.frame = NSRect(x:name.frame.maxX+8,y:7,width:metaWidth,height:18)
         // Measure the divider in the same full-width coordinate space as action(relativeX:option:).
@@ -139,7 +142,7 @@ private final class DropZoneView: NSView {
         border.path = CGPath(roundedRect:bounds.insetBy(dx:1,dy:1),cornerWidth:11,cornerHeight:11,transform:nil)
         CATransaction.commit()
         let width = max(0,bounds.width-(bounds.width < 200 ? 16 : 40))
-        let targetWidth = min(width,ceil(target.intrinsicContentSize.width)+20)
+        let targetWidth = min(width,singleLineFrameWidth(target)+20)
         let hintWidth = min(320,width)
         let hintHeight = ceil(hint.cell?.cellSize(forBounds:NSRect(x:0,y:0,width:hintWidth,height:90)).height ?? 0)
         box.isHidden = target.stringValue.isEmpty
