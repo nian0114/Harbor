@@ -5,9 +5,9 @@ import HarborKit
 /// and controls inside the current pane even when the workspace splits.
 final class DropTransferPill: NSView {
     let label = VWrappingLabel(wrappingLabelWithString:"")
-    let button = HBtn(L("取消"),style:.gray,sm:true)
+    let button = TBtn(L("取消"),sm:true)
     private let progress: NSView
-    init(in host:NSView, progress:NSView = NSProgressIndicator(), extraAction:HBtn? = nil,
+    init(in host:NSView, progress:NSView = NSProgressIndicator(), extraAction:TBtn? = nil,
          identifier:String = "session-transfer-progress") {
         self.progress = progress
         super.init(frame:.zero)
@@ -66,7 +66,7 @@ final class DropTransferPill: NSView {
             setStatus(job.state == .done ? "green" : job.state == .cancelled ? "cancelled" : "red")
             label.stringValue = job.state == .done ? String(format:L("已上传 %d 项至 %@"),job.paths.count,job.resolvedDirectory ?? "~")
                 : job.state == .cancelled ? L("上传已取消") : (job.error ?? L("文件传输失败"))
-            button.titleText = L("关闭")
+            button.setContent(L("关闭"))
         } else {
             let bytes = ByteCountFormatter.string(fromByteCount:Int64(clamping:job.done),countStyle:.file)
             label.stringValue = job.state == .connecting ? L("正在连接文件传输…") : String(format:L("正在上传至 %@ · %@"),job.resolvedDirectory ?? "~",bytes)
