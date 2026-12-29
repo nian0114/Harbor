@@ -462,7 +462,6 @@ final class ConnCtl {
         o.detect_os = mode == .shell
         o.command_hints = mode == .shell && v.settingsBool("autocomplete",false)
         o.noninteractive=unattended
-        o.reuse_vt = reuseVt
         o.mode = mode == .sftp ? HB_SSH_MODE_SFTP :
                  mode == .forward ? HB_SSH_MODE_FORWARD : HB_SSH_MODE_SHELL
         if mode == .forward {
@@ -493,6 +492,7 @@ final class ConnCtl {
         }
         let scrollback=Int32(Vault.shared.setting("scrollback") ?? "10000") ?? 10000
         let s:Session
+        o.reuse_vt = reuseVt
         if persistentEnabled {
             func copy(_ value:String) -> UnsafePointer<CChar> {
                 let pointer=strdup(value)!;allocs.append(pointer);return UnsafePointer(pointer)
@@ -508,6 +508,9 @@ final class ConnCtl {
                 o.persistent=pointer;return Session(sshOpts:&o,rows:rows,cols:cols,scrollback:scrollback)
             }
         } else { s=Session(sshOpts:&o,rows:rows,cols:cols,scrollback:scrollback) }
+        // A successful constructor takes ownership. A later quick start frees
+        // that session before creating its replacement.
+        if s.sess != nil { reuseVt = nil }
         sess = s
         // onEvent 由 delegate（SSHTab）设置：先 handleEvent，再终端事件
         delegate?.connSession(self, s)
@@ -927,6 +930,7 @@ final class ConnCtl {
         // dispose 对齐：销毁时仍开着的日志行收尾（tab 关闭/退出）
         logFinish(wasConnected ? "ok" : "cancelled", nil)
         sess?.free_(); sess = nil
+        if let reuseVt { hb_vt_free(reuseVt); self.reuseVt = nil }
     }
 
     deinit { join(); if let quickPassword { hb_secret_free(quickPassword) } }
