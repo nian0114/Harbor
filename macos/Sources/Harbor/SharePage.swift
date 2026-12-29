@@ -336,13 +336,13 @@ final class ShareCard: FocusVisibleButton, TactileTarget, PointerHoverAppearance
         let textX = tile.frame.maxX + 12
         let textWidth = max(0, bounds.width - textX - 16)
         let badgeWidth = (badge?.intrinsicContentSize.width ?? 0) + (badge == nil ? 0 : 7)
-        let nameWidth = min(name.intrinsicContentSize.width, max(0, textWidth - badgeWidth))
-        name.frame = NSRect(x: textX, y: 34, width: nameWidth, height: 18)
+        let nameWidth = min(singleLineFrameWidth(name), max(0, textWidth - badgeWidth))
+        name.frame = NSRect(x: textX, y: 14, width: nameWidth, height: 18)
         if let badge {
             badge.frame.size=badge.intrinsicContentSize
             badge.frame.origin=NSPoint(x:name.frame.maxX+7,y:name.frame.midY-badge.frame.height/2)
         }
-        detail.frame = NSRect(x: textX, y: 15, width: textWidth, height: 16)
+        detail.frame = NSRect(x: textX, y: 35, width: textWidth, height: 16)
         vUpdateSurfaceShadow(self, radius: 10)
     }
 
