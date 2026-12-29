@@ -71,6 +71,11 @@ final class SftpConnectionPage: NSScrollView {
     }
     override func layout() {
         super.layout()
+        layoutPage()
+        // An autohiding legacy scroller can change the clip width after the document grows.
+        if content.frame.width != max(1,contentSize.width) { layoutPage() }
+    }
+    private func layoutPage() {
         // Only the action row is capped. The log wraps at the pane edges.
         let width = max(1, contentSize.width), column = min(430, width), x = (width - column) / 2
         header.frame = NSRect(x: 0, y: 0, width: width, height: 42)
