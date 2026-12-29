@@ -213,7 +213,7 @@ final class SessionRecoveryBar: TabNoticeBar {
     let kind: Kind
     private let label = NSTextField(labelWithString:"")
     private var hasEntered = false
-    private let primary: TBtn
+    private let primary: FocusVisibleButton
     private let performPrimary: () -> Void
     private let ignore: (() -> Void)?
 
@@ -233,7 +233,10 @@ final class SessionRecoveryBar: TabNoticeBar {
 
     private init(kind:Kind, message:String, primaryTitle:String, action:@escaping () -> Void, ignore:(() -> Void)? = nil) {
         self.kind = kind
-        primary = TBtn(primaryTitle)
+        switch kind {
+        case .crash: primary = HBtn(primaryTitle,style:.primary,sm:true,icon:"refresh")
+        case .pending: primary = TBtn(primaryTitle)
+        }
         performPrimary = action
         self.ignore = ignore
         super.init(frame:.zero)
@@ -273,7 +276,9 @@ final class SessionRecoveryBar: TabNoticeBar {
         primary.action = #selector(runPrimary)
         var actions = [primary]
         if ignore != nil {
-            let dismiss = TBtn(L("忽略"), target:self, action:#selector(runIgnore))
+            let dismiss = HBtn(L("忽略"),style:.gray,sm:true)
+            dismiss.target = self
+            dismiss.action = #selector(runIgnore)
             dismiss.setAccessibilityIdentifier("session-recovery-ignore")
             actions.append(dismiss)
         }

@@ -94,7 +94,7 @@ final class SessionRecoveryTests: AppControllerTestCase {
         let terminal=try XCTUnwrap(app.win.tabs[app.win.selTab].term)
         let ignore=try XCTUnwrap(descendants(app.win.contentView!).first {
             $0.accessibilityIdentifier()=="session-recovery-ignore"
-        } as? TBtn)
+        } as? HBtn)
         XCTAssertTrue(app.win.makeFirstResponder(ignore))
         XCTAssertTrue(app.win.firstResponder === ignore)
         ignore.performClick(nil)
@@ -110,7 +110,7 @@ final class SessionRecoveryTests: AppControllerTestCase {
         Lang.apply(locale,bundle:try XCTUnwrap(Bundle(url:root.appendingPathComponent("Harbor.app"))))
         let state=layout(),recovery=try start(state)
         let banner=try XCTUnwrap(descendants(app.win.contentView!).first { $0.accessibilityIdentifier()=="session-recovery-banner" })
-        let buttons=descendants(banner).compactMap { $0 as? TBtn }
+        let buttons=descendants(banner).compactMap { $0 as? HBtn }
         if locale=="en" {
             let message=try XCTUnwrap(descendants(banner).compactMap { $0 as? NSTextField }.first)
             XCTAssertTrue(message.stringValue.contains("previous tab and its split layout"))
@@ -122,7 +122,8 @@ final class SessionRecoveryTests: AppControllerTestCase {
                 XCTAssertTrue(banner.bounds.contains(rect),name)
                 XCTAssertGreaterThanOrEqual(rect.width,button.intrinsicContentSize.width,name)
                 XCTAssertEqual(button.contentFont.pointSize,12,name)
-                XCTAssertEqual(rect.height+13,banner.bounds.height,name)
+                XCTAssertEqual(rect.height,button.paddedContentSize.height,accuracy:0.5,name)
+                XCTAssertEqual(rect.midY,banner.bounds.midY-0.5,accuracy:0.5,name)
                 let center=button.convert(NSPoint(x:button.bounds.midX,y:button.bounds.midY),to:banner.superview)
                 XCTAssertTrue(banner.hitTest(center)?.isDescendant(of:button) == true,name)
             }
