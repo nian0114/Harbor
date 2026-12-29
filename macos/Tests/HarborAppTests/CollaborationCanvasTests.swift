@@ -365,7 +365,16 @@ final class CollaborationCanvasTests:AppControllerTestCase {
         XCTAssertEqual(design.board.snapshot.engine.graph.work(id)?.name,"Keep this work")
         let scroll:NSScrollView=try find("collaboration-inspector-scroll",in:design.view)
         XCTAssertTrue(scroll.verticalScroller is CollaborationScroller)
-        XCTAssertLessThanOrEqual(design.canvas.frame.maxX,scroll.superview!.frame.minX+1)
+        let inspector = try XCTUnwrap(scroll.superview)
+        let width = design.view.bounds.width
+        XCTAssertEqual(inspector.frame.maxX,width,accuracy:1)
+        if width <= 1080 {
+            XCTAssertEqual(design.canvas.frame.width,width,accuracy:1)
+            XCTAssertEqual(inspector.frame.width,min(360,width),accuracy:1)
+        } else {
+            XCTAssertEqual(design.canvas.frame.maxX,inspector.frame.minX,accuracy:1)
+            XCTAssertEqual(inspector.frame.width,376,accuracy:1)
+        }
         try press("collaboration-inspector-close",design)
         XCTAssertNil(design.canvas.selectedWork)
         design.canvas.select(id); pump(); XCTAssertNotNil(try find("collaboration-work-name",in:design.view,as:NSTextField.self))
