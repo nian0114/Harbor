@@ -46,7 +46,7 @@ final class WorkerAConnectionTests: XCTestCase {
         }
         page.append(String(repeating:"diagnostic ",count:120),error:true); page.layoutSubtreeIfNeeded()
         XCTAssertGreaterThan(card.frame.height,200)
-        page.setLogsHidden(true); page.layoutSubtreeIfNeeded(); XCTAssertEqual(page.actions.frame.minY,96)
+        page.setLogsHidden(true); page.layoutSubtreeIfNeeded(); XCTAssertEqual(page.actions.frame.minY,60)
         page.reset(); XCTAssertTrue(page.lines.isEmpty)
     }
 }

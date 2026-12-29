@@ -37,7 +37,7 @@ final class CollaborationWorkspace:NSObject {
     lazy var drawer=CollaborationBoardDrawer(board:board)
     let canvas:CollaborationCanvas
     private var editors:[Graph.Scenario:CollaborationEditor]
-    private let scenes=NSSegmentedControl(labels:Graph.Scenario.allCases.map(\.localizedTitle),trackingMode:.selectOne,target:nil,action:nil)
+    private let scenes=ModalSegmentedControl(Graph.Scenario.allCases.map(\.localizedTitle),sizing:.content)
     private let goal=NSTextField(),inspector=NSStackView(),inspectorBody=CollaborationInspectorStack(),inspectorTitle=NSTextField(labelWithString:"")
     private let inspectorScroll=NSScrollView()
     private let members=NSStackView(),poolScroll=CollaborationMemberPool()
@@ -138,12 +138,15 @@ final class CollaborationWorkspace:NSObject {
             label.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
             label.widthAnchor.constraint(equalTo:heading.widthAnchor).isActive=true
         }
+        heading.setContentHuggingPriority(.defaultLow,for:.horizontal)
         heading.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
         heading.setAccessibilityIdentifier("collaboration-heading")
-        scenes.target=self; scenes.action=#selector(sceneChanged); scenes.controlSize = .small; scenes.setAccessibilityIdentifier("collaboration-scenes")
+        scenes.target=self; scenes.action=#selector(sceneChanged); scenes.setAccessibilityIdentifier("collaboration-scenes")
         terminalButton.setAccessibilityIdentifier("collaboration-terminal"); terminalButton.onTap={ [weak self] in self?.showTerminal() }
         terminalButton.constrainToContent()
-        let top=NSStackView(views:[heading,NSView(),scenes,terminalButton]); top.spacing=6
+        scenes.setContentHuggingPriority(.required,for:.horizontal)
+        scenes.setContentCompressionResistancePriority(.defaultHigh,for:.horizontal)
+        let top=NSStackView(views:[heading,scenes,terminalButton]); top.spacing=6
         goal.target=self; goal.action=#selector(goalChanged); goal.setAccessibilityIdentifier("collaboration-goal")
         goalDelegate=CollaborationEditDelegate { [weak self] value in self?.change { $0.goal=value } }; goal.delegate=goalDelegate
         let goalBox=formField(goal,placeholder:L("输入协作目标与约束"))
@@ -239,19 +242,19 @@ final class CollaborationWorkspace:NSObject {
         catch { if redo { editor.undo() } else { editor.redo() }; feedback() }
     }
     @objc private func sceneChanged() {
-        let scene=Graph.Scenario.allCases[scenes.selectedSegment]
+        let scene=Graph.Scenario.allCases[scenes.selectedIndex]
         do {
             guard canvas.finishInlineEditing() else { throw CollaborationError.invalidGraph }
             guard board.snapshot.engine.runs.values.allSatisfy({ $0.tickets.isEmpty }) else { throw CollaborationError.invalidGraph }
             let next=try editors[scene] ?? CollaborationEditor(Graph.preset(scene,id:editor.graph.id,label:{ $0.localizedTitle },prompt:{ $0.defaultPrompt },goal:{ $0.defaultGoal }))
             try board.updateGraph(next.graph); editors[editor.graph.scenario]=editor; editor=next; editors[scene]=next; canvas.editor=next
             selectedWork=nil; selectedMember=nil; synchronizeLocalRuntime(); refresh(); fitAfterLayout()
-        } catch { scenes.selectedSegment=Graph.Scenario.allCases.firstIndex(of:editor.graph.scenario) ?? 0; feedback() }
+        } catch { scenes.selectedIndex=Graph.Scenario.allCases.firstIndex(of:editor.graph.scenario) ?? 0; feedback() }
     }
     @objc private func goalChanged() { let value=goal.stringValue; change { $0.goal=value } }
     private func refresh() {
         canvas.reconcileSelection()
-        goal.stringValue=editor.graph.goal; scenes.selectedSegment=Graph.Scenario.allCases.firstIndex(of:editor.graph.scenario) ?? 0
+        goal.stringValue=editor.graph.goal; scenes.selectedIndex=Graph.Scenario.allCases.firstIndex(of:editor.graph.scenario) ?? 0
         for child in members.arrangedSubviews { members.removeArrangedSubview(child); child.removeFromSuperview() }
         for member in editor.graph.members {
             let chip=CollaborationMemberChip(name:member.name,channel:editor.graph.id,member:member.id,bound:member.binding != nil)

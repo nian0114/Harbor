@@ -154,14 +154,16 @@ final class CollaborationCanvas:NSView,NSTextFieldDelegate {
     private func meetingPort(_ work:Graph.Work,incoming:Bool,rework:Bool) -> CGPoint {
         let ring=meetingRing(work),r=Self.rect(work),x=incoming ? r.minX : r.maxX
         let seats=avatars(work).map { $0.1 }
-        let offsets:[CGFloat] = rework ? [24,48,72,96] : [0,-24,-48,-72,-96]
+        // The third seat can block every lower candidate through +96.
+        // Keep looking below its label, clear of the card at +166.
+        let offsets:[CGFloat] = rework ? [24,48,72,96,120] : [0,-24,-48,-72,-96]
         for offset in offsets {
             let p=CGPoint(x:x,y:ring.midY+offset)
             if !seats.contains(where:{ rect in
-                rect.insetBy(dx:-10,dy:-14).contains(p) || seatName(rect).insetBy(dx:-8,dy:-8).contains(p)
+                rect.insetBy(dx:-10,dy:-14).contains(p) || seatName(rect).insetBy(dx:-10,dy:-10).contains(p)
             }) { return p }
         }
-        return .init(x:x,y:ring.midY+(rework ? 96 : -96))
+        return .init(x:x,y:ring.midY+(rework ? 144 : -120))
     }
     func port(_ work:Graph.Work,rework:Bool) -> CGPoint {
         if work.kind == .discussion { return meetingPort(work,incoming:false,rework:rework) }

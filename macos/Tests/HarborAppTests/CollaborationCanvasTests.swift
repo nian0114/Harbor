@@ -94,8 +94,8 @@ final class CollaborationCanvasTests:AppControllerTestCase {
     }
     private func press(_ id:String,_ design:CollaborationWorkspace) throws { let button:NSButton=try find(id,in:design.view); button.performClick(nil); pump() }
     private func scene(_ index:Int,_ design:CollaborationWorkspace) throws {
-        let picker:NSSegmentedControl=try find("collaboration-scenes",in:design.view)
-        picker.selectedSegment=index; _=picker.sendAction(picker.action,to:picker.target); pump()
+        let picker:ModalSegmentedControl=try find("collaboration-scenes",in:design.view)
+        picker.selectedIndex=index; _=picker.sendAction(picker.action,to:picker.target); pump()
     }
     private func center(_ rect:CGRect) -> CGPoint { .init(x:rect.midX,y:rect.midY) }
     private func mouse(_ canvas:CollaborationCanvas,_ type:NSEvent.EventType,_ point:CGPoint,flags:NSEvent.ModifierFlags = []) throws {
@@ -675,19 +675,19 @@ final class CollaborationCanvasTests:AppControllerTestCase {
     }
     func testScenarioSwitchFinishesRoundEditInOriginalGraph() throws {
         let (_,design)=try design(),canvas=design.canvas
-        let scenes:NSSegmentedControl=try find("collaboration-scenes",in:design.view)
-        let original=scenes.selectedSegment
+        let scenes:ModalSegmentedControl=try find("collaboration-scenes",in:design.view)
+        let original=scenes.selectedIndex
         let work=try XCTUnwrap(design.editor.graph.works.first)
         canvas.fit()
         try mouse(canvas,.leftMouseDown,canvas.viewport.screen(.init(x:canvas.body(work).minX+178,y:canvas.body(work).minY+63)))
         let field:NSTextField=try find("collaboration-inline-edit",in:canvas)
         let input=try XCTUnwrap(field.currentEditor() as? NSTextView)
         input.insertText("5",replacementRange:NSRange(location:0,length:input.string.utf16.count))
-        scenes.selectedSegment=(original+1)%scenes.segmentCount
+        scenes.selectedIndex=(original+1)%CollaborationGraph.Scenario.allCases.count
         XCTAssertTrue(scenes.sendAction(scenes.action,to:scenes.target))
-        XCTAssertNotEqual(scenes.selectedSegment,original)
+        XCTAssertNotEqual(scenes.selectedIndex,original)
         XCTAssertNil(field.superview)
-        scenes.selectedSegment=original
+        scenes.selectedIndex=original
         XCTAssertTrue(scenes.sendAction(scenes.action,to:scenes.target))
         XCTAssertEqual(design.editor.graph.work(work.id)?.roundLimit,5)
         XCTAssertEqual(design.board.snapshot.engine.graph,design.editor.graph)

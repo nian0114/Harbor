@@ -58,6 +58,35 @@ final class WorkerCDropTests: XCTestCase {
 }
 
 extension WorkerCDropTests {
+    func testWidePreviewFitsSummaryAndTargetAfterResizing() throws {
+        let host = NSView(frame:NSRect(x:0,y:0,width:1400,height:480))
+        let preview = FileDropPreview(identifier:"preview")
+        let url = URL(fileURLWithPath:"/tmp/release.txt")
+        let zone = FileDropZone(icon:"file",title:"Upload",target:"Example:~/projects/release.txt",hint:"Drop")
+        for route in ["Local", "SSH", "RDP", "VNC"] {
+            let detail = route + String(repeating:" transfer",count:22)
+            preview.show(in:host,urls:[url],detail:detail,zone:zone,alternate:route == "SSH" ? zone : nil)
+            let header = try XCTUnwrap(preview.subviews.first { $0.accessibilityIdentifier() == "file-drop-summary" })
+            let labels = header.subviews.compactMap { $0 as? NSTextField }
+            XCTAssertEqual(labels.count,2)
+            let grid = try XCTUnwrap(preview.subviews.first { $0.accessibilityIdentifier() == "preview" })
+            let targets = grid.subviews.flatMap { $0.subviews }.flatMap { $0.subviews }.compactMap { $0 as? NSTextField }
+            XCTAssertEqual(targets.count,route == "SSH" ? 2 : 1)
+            for width:CGFloat in [300,1400] {
+                host.frame.size.width = width
+                host.layoutSubtreeIfNeeded()
+                for field in labels + targets {
+                    let parent = try XCTUnwrap(field.superview)
+                    XCTAssertTrue(parent.bounds.contains(field.frame),route)
+                    if width == 1400 {
+                        XCTAssertGreaterThanOrEqual(field.alignmentRect(forFrame:field.frame).width,
+                                                    ceil(field.attributedStringValue.size().width),route)
+                    }
+                }
+            }
+        }
+    }
+
     func testSSHDividerAndInsertPreviewUseReleasePolicy() throws {
         let file = URL(fileURLWithPath:"/tmp/a ' b.txt")
         let host = NSView(frame:NSRect(x:0,y:0,width:900,height:400))

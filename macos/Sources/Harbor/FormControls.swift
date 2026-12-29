@@ -122,6 +122,15 @@ func layoutFormLabel(_ label: NSTextField, x: CGFloat, y: CGFloat, width: CGFloa
     return height
 }
 
+// A label's intrinsic width describes its alignment rect. Manual frames also
+// need the cell's side bearings and room for fractional glyph advances.
+func singleLineFrameWidth(_ field: NSTextField) -> CGFloat {
+    let size = field.intrinsicContentSize
+    let width = max(size.width, field.attributedStringValue.size().width)
+    let line = NSRect(x: 0, y: 0, width: ceil(width), height: size.height)
+    return ceil(field.frame(forAlignmentRect: line).width) + 1
+}
+
 /// A tall borderless NSTextField draws its single line at the top, rather than
 /// centering it. Center its native line height, keeping AppKit's field editor
 /// and alignment-rect side bearings intact (including fractional point sizes).

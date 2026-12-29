@@ -20,6 +20,10 @@ final class WorkerARecoveryTests: XCTestCase {
             try XCTUnwrap(bar.subviews.compactMap { $0 as? NSStackView }.first)
         }
         let warning = try row(crash), waiting = try row(pending)
+        let actions = warning.arrangedSubviews.compactMap { $0 as? HBtn }
+        XCTAssertEqual(actions.map { $0.style },[.primary,.gray])
+        XCTAssertEqual(actions.first?.icon,"refresh")
+        XCTAssertTrue(waiting.arrangedSubviews.last is TBtn)
         let tile = try XCTUnwrap(warning.arrangedSubviews.first)
         XCTAssertEqual(tile.frame.size,NSSize(width:24,height:24))
         XCTAssertEqual(warning.frame.minX,16); XCTAssertEqual(waiting.frame.minX,14)
@@ -36,12 +40,14 @@ final class WorkerARecoveryTests: XCTestCase {
                     XCTAssertEqual(Double(component),x*(1-amount)+y*amount,accuracy:0.0001,skin.id)
                 }
             }
+            XCTAssertEqual(actions.first?.layer?.backgroundColor,Theme.blue.color.cgColor,skin.id)
+            XCTAssertEqual(actions.last?.layer?.backgroundColor,Theme.btn.color.cgColor,skin.id)
             XCTAssertEqual(label.textColor,Theme.text.color)
             XCTAssertEqual(tile.layer?.backgroundColor,Theme.amber.withAlpha(0.22).color.cgColor)
             XCTAssertNotEqual(pending.layer?.backgroundColor,crash.layer?.backgroundColor)
         }
         for row in [warning,waiting] {
-            for button in row.arrangedSubviews.compactMap({ $0 as? TBtn }) { button.performClick(nil) }
+            for button in row.arrangedSubviews.compactMap({ $0 as? NSButton }) { button.performClick(nil) }
         }
         XCTAssertEqual([recovered,ignored,connected],[1,1,1])
     }

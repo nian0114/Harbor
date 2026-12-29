@@ -525,7 +525,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     private func buildConn() {
         connView.wantsLayer = true
         connView.layer?.hbBg = "content"
-        // head：os tile + name + sub + 隐藏日志（居中 max 430）
+        // Only the actions are limited to 430pt.
         let head = connView.header
         head.setAccessibilityIdentifier("sftp-conn-head-\(side)")
         connView.setAccessibilityIdentifier("sftp-conn-scroll-\(side)")
@@ -762,7 +762,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         let head = connHead[0]
         head.subviews.filter { $0 !== hideLogBtn }
             .forEach { $0.removeFromSuperview() }
-        let tile = Palette.osTileView(osKey, size: 38)
+        let tile = Palette.osTileView(osKey, size: 42)
         tile.translatesAutoresizingMaskIntoConstraints = false
         head.addSubview(tile)
         let col = NSStackView()

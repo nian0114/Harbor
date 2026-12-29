@@ -33,7 +33,7 @@ final class SSHFileDropController {
     private var config = FileDropConfiguration()
     private(set) var job:SessionUploadJob?
     private(set) var progressPill:DropTransferPill?
-    private var insertButton:HBtn?
+    private var insertButton:TBtn?
     private var inputIdentity:UUID?
     private var inputGeneration:UInt64?
     private var handledCompletion = false
@@ -71,7 +71,7 @@ final class SSHFileDropController {
         job.onChange = { [weak self] in self?.refresh() }; job.start(); return true
     }
     private func installProgress(in view:NSView) {
-        let insert = HBtn(L("插入远端路径"),style:.primary,sm:true); insert.isHidden = true
+        let insert = TBtn(L("插入远端路径"),sm:true); insert.isHidden = true
         insert.onTap = { [weak self] in self?.insertPaths(automatic:false) }
         insert.setAccessibilityIdentifier("ssh-upload-insert-paths")
         let pill = DropTransferPill(in:view,extraAction:insert)

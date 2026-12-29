@@ -5,12 +5,27 @@ import XCTest
 @testable import Harbor
 
 final class WorkerCTransferTests: XCTestCase {
+    func testTransferActionsStayDarkWhenAppSkinChanges() {
+        let mode = Theme.mode, theme = Theme.appThemeID
+        defer { Theme.mode = mode; Theme.appThemeID = theme; Theme.reapply() }
+        let host = NSView(frame:NSRect(x:0,y:0,width:480,height:300))
+        let insert = TBtn(L("插入远端路径"),sm:true)
+        let pill = DropTransferPill(in:host,extraAction:insert)
+        let palette = TermTheme.for("harbor")
+        for skin in AppTheme.all {
+            Theme.appThemeID = skin.id; Theme.mode = skin.isDark ? .dark : .light; Theme.reapply()
+            for action in [pill.button,insert] {
+                XCTAssertEqual(action.layer?.backgroundColor,palette.line.color.cgColor,skin.id)
+                XCTAssertEqual(action.displayedColors.last,palette.title.color,skin.id)
+            }
+        }
+    }
     func testPillTracksContentWidthAndKeepsActionsReachable() {
         _ = NSApplication.shared
         let window = NSWindow(contentRect:NSRect(x:0,y:0,width:900,height:400),styleMask:.borderless,backing:.buffered,defer:false)
         window.isReleasedWhenClosed = false; defer { window.close() }
         let host = window.contentView!
-        let insert = HBtn(L("插入远端路径"),style:.primary,sm:true)
+        let insert = TBtn(L("插入远端路径"),sm:true)
         let pill = DropTransferPill(in:host,extraAction:insert)
         pill.label.stringValue = String(repeating:"long remote directory / ",count:10)
         XCTAssertEqual(pill.layer?.cornerRadius,11)
@@ -46,6 +61,7 @@ final class WorkerCTransferTests: XCTestCase {
         event.code = Int32(HB_RD_FILE_PROGRESS.rawValue); event.done = 60; transfer.receive(event,from:session)
         XCTAssertEqual(bar.fraction,0.6); XCTAssertTrue(bar.gradientVisible)
         event.code = Int32(HB_RD_FILE_SENT.rawValue); event.done = 100; transfer.receive(event,from:session)
+        XCTAssertEqual(pill.button.titleText,L("关闭"))
         XCTAssertEqual(bar.fraction,1); XCTAssertFalse(bar.gradientVisible); XCTAssertNotEqual(pill.layer?.borderColor,initial)
         XCTAssertEqual(pill.label.stringValue,L("文件内容已发送，落盘结果请在远端确认"))
         pill.button.onTap?(); XCTAssertNil(pill.superview); XCTAssertTrue(cancelled.isEmpty)

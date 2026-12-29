@@ -117,7 +117,9 @@ final class RdpClipboardFiles {
         case .failed:status=error;color="red"
         }
         pill?.setStatus(color); pill?.label.stringValue = status; pill?.label.toolTip = names
-        pill?.button.titleText = finished ? L("关闭") : L("取消"); pill?.button.isEnabled = state != .cancelling
+        let title = finished ? L("关闭") : L("取消")
+        if pill?.button.titleText != title { pill?.button.setContent(title) }
+        pill?.button.isEnabled = state != .cancelling
         progress?.update(percent:state == .provided ? 100 : total>0 ? min(100,Double(done)/Double(total)*100) : 0,color:color)
     }
     private func removePill() { pill?.removeFromSuperview();pill=nil;progress=nil }

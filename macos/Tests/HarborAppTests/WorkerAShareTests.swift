@@ -13,6 +13,23 @@ final class WorkerAShareTests: XCTestCase {
         XCTAssertEqual(card.subviews.compactMap { ($0 as? NSTextField)?.frame.minX },[66,66])
     }
 
+    func testShareCardKeepsShortTitleAndBadgeAboveDetail() throws {
+        let card = ShareCard(title:"Local",subtitle:"Shared",badge:"Read",local:true,aid:"test") {}
+        card.frame = NSRect(x:0,y:0,width:310,height:66)
+        card.layoutSubtreeIfNeeded()
+        let fields = card.subviews.compactMap { $0 as? NSTextField }
+        let name = try XCTUnwrap(fields.first { $0.stringValue == "Local" })
+        let detail = try XCTUnwrap(fields.first { $0.stringValue == "Shared" })
+        let badge = try XCTUnwrap(fields.first { $0.stringValue == "Read" })
+        XCTAssertTrue(card.isFlipped)
+        XCTAssertLessThan(name.frame.minY,detail.frame.minY)
+        XCTAssertLessThanOrEqual(name.frame.maxY,detail.frame.minY)
+        XCTAssertEqual(name.frame.midY,badge.frame.midY,accuracy:0.5)
+        XCTAssertEqual(badge.frame.minX-name.frame.maxX,7)
+        XCTAssertGreaterThanOrEqual(name.alignmentRect(forFrame:name.frame).width,
+                                    ceil(name.attributedStringValue.size().width))
+    }
+
     private final class TestWindow: NSWindow {
         override var isVisible: Bool { true }
     }
