@@ -123,7 +123,9 @@ final class SessionRecoveryTests: AppControllerTestCase {
                 XCTAssertGreaterThanOrEqual(rect.width,button.intrinsicContentSize.width,name)
                 XCTAssertEqual(button.contentFont.pointSize,12,name)
                 XCTAssertEqual(rect.height,button.paddedContentSize.height,accuracy:0.5,name)
-                XCTAssertEqual(rect.midY,banner.bounds.midY-0.5,accuracy:0.5,name)
+                // The bottom separator occupies one point in the unflipped banner.
+                let content = banner.bounds.divided(atDistance:1,from:.minYEdge).remainder
+                XCTAssertEqual(rect.midY,content.midY,accuracy:0.5,name)
                 let center=button.convert(NSPoint(x:button.bounds.midX,y:button.bounds.midY),to:banner.superview)
                 XCTAssertTrue(banner.hitTest(center)?.isDescendant(of:button) == true,name)
             }
