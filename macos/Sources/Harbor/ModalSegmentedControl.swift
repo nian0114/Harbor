@@ -1,12 +1,15 @@
 import AppKit
 import HarborKit
 
-/// Theme-aware permission choices; native buttons retain keyboard/AX actions.
+/// Theme-aware single selection; native buttons retain keyboard/AX actions.
 final class ModalSegmentedControl: NSControl {
+    enum Sizing { case equal, content }
+    private let sizing: Sizing
     private var buttons: [Choice] = []
     var selectedIndex = 0 { didSet { refresh() } }
     override var isEnabled: Bool { didSet { refresh() } }
-    init(_ titles: [String]) {
+    init(_ titles: [String], sizing: Sizing = .equal) {
+        self.sizing = sizing
         super.init(frame: .zero)
         wantsLayer = true; layer?.cornerRadius = 9; layer?.hbBg = "surface-3"
         font = .systemFont(ofSize: 12.5, weight: .semibold)
@@ -25,12 +28,23 @@ final class ModalSegmentedControl: NSControl {
         refresh()
     }
     required init?(coder: NSCoder) { nil }
-    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: 38) }
+    private var contentWidths: [CGFloat] {
+        buttons.map { ceil(($0.titleText as NSString).size(withAttributes: [.font: Choice.labelFont]).width) + 24 }
+    }
+    override var intrinsicContentSize: NSSize {
+        let width = sizing == .content ? contentWidths.reduce(0,+) + 6 + CGFloat(max(0,buttons.count-1))*2 : NSView.noIntrinsicMetric
+        return NSSize(width: width, height: 38)
+    }
     override func layout() {
         super.layout()
-        let width = max(0, (bounds.width-6-CGFloat(max(0, buttons.count-1))*4)/CGFloat(max(1, buttons.count)))
-        for (index, button) in buttons.enumerated() {
-            button.frame = NSRect(x: 3+CGFloat(index)*(width+4), y: 3, width: width, height: 32)
+        let gap: CGFloat = sizing == .content ? 2 : 4
+        let widths = sizing == .content ? contentWidths : Array(repeating: CGFloat(1), count: buttons.count)
+        let available = max(0, bounds.width-6-CGFloat(max(0,buttons.count-1))*gap)
+        let scale = available / max(1,widths.reduce(0,+))
+        var x: CGFloat = 3
+        for (button, width) in zip(buttons,widths) {
+            button.frame = NSRect(x: x, y: 3, width: width*scale, height: 32)
+            x = button.frame.maxX + gap
         }
     }
     private func refresh() {
@@ -40,6 +54,7 @@ final class ModalSegmentedControl: NSControl {
         }
     }
     private final class Choice: HBtn {
+        static let labelFont = NSFont.systemFont(ofSize: 12.5, weight: .semibold)
         var selected = false { didSet { if oldValue != selected { refreshColors(animated: true) } } }
         private var choiceHovered = false
         private var themeSignature = ""
@@ -78,7 +93,7 @@ final class ModalSegmentedControl: NSControl {
             let paragraph = NSMutableParagraphStyle(); paragraph.alignment = .center
             paragraph.lineBreakMode = .byTruncatingTail
             (titleText as NSString).draw(in: NSRect(x: 5, y: (bounds.height-18)/2, width: max(0, bounds.width-10), height: 18),
-                withAttributes: [.font: NSFont.systemFont(ofSize: 12.5, weight: .semibold),
+                withAttributes: [.font: Self.labelFont,
                     .foregroundColor: colors[1], .paragraphStyle: paragraph])
         }
     }

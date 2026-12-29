@@ -36,11 +36,21 @@ final class WorkerEShellTests: XCTestCase {
             let labels=heading.arrangedSubviews.compactMap { $0 as? NSTextField }
             XCTAssertEqual(labels.compactMap { $0.font?.pointSize },[14.5,11])
             XCTAssertTrue(labels.allSatisfy { $0.maximumNumberOfLines == 1 && $0.lineBreakMode == .byTruncatingTail })
+            let scenes:ModalSegmentedControl=try find(tab.view,"collaboration-scenes")
+            let buttons=scenes.subviews.compactMap { $0 as? HBtn }
+            XCTAssertEqual(buttons.map { $0.titleText },CollaborationGraph.Scenario.allCases.map(\.localizedTitle))
+            XCTAssertEqual(scenes.layer?.backgroundColor,Theme.color("surface-3").cgColor)
+            XCTAssertTrue(buttons.allSatisfy { $0.style == .ghost })
             let chip:CollaborationMemberChip=try find(tab.view,"collaboration-member-"+design.editor.graph.members[0].id.uuidString)
             chip.performClick(nil)
             let inspector:NSStackView=try find(tab.view,"collaboration-inspector")
             for width:CGFloat in [1081,1080,900,1240] {
                 tab.view.frame.size.width=width; tab.ws.layoutNow()
+                for label in labels {
+                    XCTAssertGreaterThanOrEqual(label.alignmentRect(forFrame:label.frame).width,
+                                                ceil(label.attributedStringValue.size().width))
+                }
+                XCTAssertGreaterThanOrEqual(scenes.frame.width,scenes.intrinsicContentSize.width)
                 XCTAssertFalse(inspector.isHidden)
                 XCTAssertEqual(inspector.frame.width,width<=1080 ? 360 : 376,accuracy:1)
                 XCTAssertEqual(design.canvas.frame.width,width<=1080 ? width : width-376,accuracy:1)
@@ -61,7 +71,7 @@ final class WorkerEShellTests: XCTestCase {
             let title=try XCTUnwrap(heading.arrangedSubviews.first as? NSTextField)
             let long=String(repeating:"Plan the work ",count:30)
             title.stringValue=long
-            let scenes:NSSegmentedControl=try find(tab.view,"collaboration-scenes")
+            let scenes:ModalSegmentedControl=try find(tab.view,"collaboration-scenes")
             let pool=try XCTUnwrap(tab.view.findPage(CollaborationMemberPool.self))
             let roster=try XCTUnwrap(pool.superview as? NSStackView)
             XCTAssertEqual(roster.spacing,14); XCTAssertEqual(roster.edgeInsets.left,18); XCTAssertEqual(roster.edgeInsets.top,8)

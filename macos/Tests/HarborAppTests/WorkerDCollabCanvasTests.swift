@@ -74,6 +74,8 @@ final class WorkerDCollabCanvasTests:XCTestCase {
                     let port=canvas.port(work,rework:rework)
                     XCTAssertFalse(rect.insetBy(dx:-9,dy:-9).contains(port))
                     XCTAssertFalse(canvas.closeRect(rect).contains(port))
+                    let clearance=CGRect(x:port.x-10,y:port.y-10,width:20,height:20)
+                    XCTAssertFalse(canvas.seatName(rect).intersects(clearance),"seats: \(count)")
                 }
             }
         }
