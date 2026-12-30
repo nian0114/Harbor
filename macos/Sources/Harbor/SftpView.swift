@@ -961,7 +961,7 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         table.doubleAction = #selector(rowActivated)
         table.target = self
         table.setAccessibilityIdentifier("sftp-table-\(side)")
-        table.registerForDraggedTypes([.string, .fileURL])
+        table.registerForDraggedTypes([SftpFilePromise.pathType, .fileURL])
         table.setDraggingSourceOperationMask(.copy, forLocal: false)
         table.setDraggingSourceOperationMask(.copy, forLocal: true)
         scr.documentView = table
@@ -1585,26 +1585,19 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
         applyShown()
     }
 
-    // drag source：选中项名写入 "hbsftp|side\nnames"；本地 pane
-    // 同时给 fileURL（可拖给 Finder）。
+    // AppKit requests one writer per dragged row.
     func tableView(_ t: NSTableView, pasteboardWriterForRow row: Int)
         -> NSPasteboardWriting? {
         guard row < shown.count else { return nil }
         let e = shown[row]
-        let item = NSPasteboardItem()
         if isLocal {
+            let item = NSPasteboardItem()
             item.setString(URL(fileURLWithPath: e.path).absoluteString,
                            forType: .fileURL)
+            return item
         }
-        let names = (table.selectedRowIndexes.contains(row)
-                     ? selItems() : [e]).map { $0.name }
-        let payload = "hbsftp|\(side)\n" + names.joined(separator: "\n")
-        if !isLocal, !e.name.isEmpty, ![".",".."].contains(e.name), !e.name.contains("/") {
-            return SftpFilePromise(pane:self,entry:e,payload:payload)
-        }
-        item.setString(payload,
-                       forType: .string)
-        return item
+        guard !e.name.isEmpty, ![".",".."].contains(e.name), !e.name.contains("/") else { return nil }
+        return SftpFilePromise(pane:self,entry:e)
     }
     // drop：对侧 pane 文本串 → 传输；fileURL → 从 Finder 上传。
     func tableView(_ t: NSTableView, validateDrop info: NSDraggingInfo,
@@ -2516,6 +2509,15 @@ final class SftpView: NSView {
             toast(L("请先在对侧栏选择主机")); return false
         }
         let pb = info.draggingPasteboard
+        if pb.types?.contains(SftpFilePromise.pathType) == true {
+            guard let source = info.draggingSource as? NSTableView,
+                  let sp = panes.first(where: { $0.table === source }),
+                  sp.state == .browse, !sp.isLocal,
+                  let items = pb.pasteboardItems,
+                  let entries = SftpFilePromise.entries(from: items, shown: sp.shown) else { return false }
+            xferEnqueue(sp: sp, items: entries, dp: dp)
+            return true
+        }
         // Finder fileURL → 源按 local 处理（同 linux on_drop）
         if let urls = pb.readObjects(forClasses: [NSURL.self],
             options: [.urlReadingFileURLsOnly: true]) as? [URL],
@@ -2530,26 +2532,6 @@ final class SftpView: NSView {
                                isDir: isD, isLink: false)
             }
             let sp = panes.first { $0.isLocal && $0.state == .browse }
-            xferEnqueue(sp: sp, items: entries, dp: dp)
-            return true
-        }
-        // 内联文本 "hbsftp|side\nnames" → 对侧传输
-        if let s = pb.string(forType: .string),
-           s.hasPrefix("hbsftp|") {
-            let head = s.dropFirst(7).prefix(while: { $0 != "\n" })
-            guard let sside = Int(head), sside >= 0, sside <= 1 else {
-                return false
-            }
-            let sp = panes[sside]
-            let names = s.split(separator: "\n").dropFirst()
-                .map(String.init)
-            let wanted=Set(names)
-            let byName=Dictionary(sp.shown.filter { wanted.contains($0.name) }.map { ($0.name,$0) },
-                                  uniquingKeysWith:{ first,_ in first })
-            let entries = names.map { name in
-                byName[name] ?? FsEntry(name:name,
-                    path:SftpKit.pathJoin(sp.cwd ?? "/",name),size:0,mtime:0,mode:0,isDir:false,isLink:false)
-            }
             xferEnqueue(sp: sp, items: entries, dp: dp)
             return true
         }

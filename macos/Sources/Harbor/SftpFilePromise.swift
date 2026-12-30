@@ -6,20 +6,34 @@ import UniformTypeIdentifiers
 final class SftpFilePromise: NSFilePromiseProvider {
     private var request: Request?
     override init() { super.init() }
-    convenience init(pane:SftpPane, entry:FsEntry, payload:String) {
+    static let pathType = NSPasteboard.PasteboardType("com.harbor.sftp-path")
+    convenience init(pane:SftpPane, entry:FsEntry) {
         self.init()
         let request = Request(pane:pane,entry:entry)
         self.request = request
         fileType = entry.isDir ? UTType.folder.identifier : UTType.data.identifier
         delegate = request
-        userInfo = payload
+        userInfo = entry.path
     }
     required init?(coder:NSCoder) { nil }
     override func writableTypes(for pasteboard:NSPasteboard) -> [NSPasteboard.PasteboardType] {
-        super.writableTypes(for:pasteboard) + [.string]
+        super.writableTypes(for:pasteboard) + [Self.pathType]
     }
     override func pasteboardPropertyList(forType type:NSPasteboard.PasteboardType) -> Any? {
-        type == .string ? userInfo : super.pasteboardPropertyList(forType:type)
+        type == Self.pathType ? userInfo : super.pasteboardPropertyList(forType:type)
+    }
+
+    static func entries(from items: [NSPasteboardItem], shown: [FsEntry]) -> [FsEntry]? {
+        guard !items.isEmpty else { return nil }
+        var available = Dictionary(shown.map { (Data($0.path.utf8), $0) },
+                                   uniquingKeysWith: { first, _ in first })
+        var entries: [FsEntry] = []
+        for item in items {
+            guard let path = item.string(forType: pathType),
+                  let entry = available.removeValue(forKey: Data(path.utf8)) else { return nil }
+            entries.append(entry)
+        }
+        return entries
     }
 
     private final class Request:NSObject,NSFilePromiseProviderDelegate {
