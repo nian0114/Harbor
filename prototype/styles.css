@@ -918,6 +918,10 @@ body.host-selecting, body.host-selecting * { user-select: none !important; curso
 }
 .ssh-notice > span { flex: 1 1 180px; }
 .ssh-notice.offline { background: #fdf3e3; color: #895609; }
+.ssh-notice.failed { background: #fdebec; color: #b3373b; }
+body:is([data-app-theme="harbor-dark"],[data-app-theme="midnight"],[data-app-theme="nord-dark"]) .ssh-notice.failed {
+  background: #3d2628; color: #e08084;
+}
 body:is([data-app-theme="harbor-dark"],[data-app-theme="midnight"],[data-app-theme="nord-dark"]) .ssh-notice {
   background: #234034; color: #63cf9e;
 }

@@ -2015,6 +2015,10 @@ function recoveryHTML(sess) {
   if (!state || sess.ended) return "";
   const button = (action, label, attrs = "") => `<button type="button" class="btn sm" ${attrs} onclick="event.stopPropagation();A.recoveryAction('${sess.id}','${action}')">${label}</button>`;
   const count = state.count ? `已缓冲 ${state.count} 项输入` : "";
+  if (state.failed) return `<div class="ssh-notice failed" role="alert">
+    <span>主机不可达或超时 · 检查网络或稍后重试。</span>
+    ${button("retry","重新连接")}${button("details","技术详情")}
+    ${button("close",I("x","sm"),'aria-label="关闭" title="关闭"')}</div>`;
   if (state.folded) return `<div class="ssh-notice folded">${button("expand",count)}</div>`;
   return `<div class="ssh-notice ${state.connected ? "" : "offline"}" role="status">
     <span>${state.connected ? "标准 SSH 已重连到新 Shell。" : "连接已断开，输入仅保存在本机。"} ${count}</span>
@@ -4034,6 +4038,7 @@ window.A = {
     const s = findSess(sid);
     showMenu(ev.clientX,ev.clientY,[
       ["断线 · 有缓冲", () => updateRecovery(s,{connected:false,count:2})],
+      ["重连失败 · 超时", () => updateRecovery(s,{failed:true,connected:false,count:sshNotices.get(s)?.count || 0})],
       ["重连 · 有缓冲", () => updateRecovery(s,{connected:true,count:2})],
       ["重连 · 无缓冲", () => updateRecovery(s,{connected:true,count:0})]
     ]);
@@ -4041,6 +4046,14 @@ window.A = {
   recoveryAction(sid,action) {
     const s = findSess(sid), state = sshNotices.get(s);
     if (!state) return;
+    if (state.failed) {
+      if (action === "details") modal(`<div class="modal"><div class="modal-head"><h3>技术详情</h3></div>
+        <div class="modal-body">主机不可达或超时。检查网络或稍后重试。<code>SSH connection timed out (ETIMEDOUT)</code></div>
+        <div class="modal-foot"><button class="btn" onclick="closeModal()">完成</button></div></div>`);
+      if (action === "retry") updateRecovery(s,{connected:true,count:state.count});
+      if (action === "close") updateRecovery(s,state.count ? {connected:false,count:state.count} : null);
+      return;
+    }
     if (action === "help") return modal(`<div class="modal"><div class="modal-body">标准 SSH 重连后新建 Shell，历史输出不代表原进程仍在运行。缓冲输入不会自动发送。</div><div class="modal-foot"><button class="btn" onclick="closeModal()">完成</button></div></div>`);
     if (action === "send") {
       if (!state.connected || !state.count) return;
