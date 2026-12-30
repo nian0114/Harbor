@@ -495,7 +495,12 @@ final class SSHTab: TermTab, ConnDelegate {
         term?.offlineInput = { [weak self] event in
             guard let self else { return }
             self.offlineBuffer.append(event)
-            self.recoveryBanner?.update(connected: self.recoveryConnected && self.session?.alive == true, buffer: self.offlineBuffer)
+            let connected = self.recoveryConnected && self.session?.alive == true
+            if let banner = self.recoveryBanner {
+                banner.update(connected: connected, buffer: self.offlineBuffer)
+            } else {
+                self.showRecoveryBanner(connected: connected)
+            }
         }
         showRecoveryBanner(connected: false)
     }
@@ -503,6 +508,24 @@ final class SSHTab: TermTab, ConnDelegate {
         statusBar?.removeFromSuperview()
         let banner = SSHRecoveryBanner();banner.persistent=conn.persistentEnabled
         recoveryBanner = banner
+        banner.onClose = { [weak self, weak banner] in
+            guard let self, let banner, self.statusBar === banner else { return }
+            banner.removeFromSuperview()
+            self.terminalTop?.constant = 0
+            self.recoveryBanner = nil
+            self.statusBar = nil
+            guard !self.offlineBuffer.entries.isEmpty else { return }
+            let button = HBtn(String(format:L("已缓冲 %d 项输入"), self.offlineBuffer.entries.count), sm:true)
+            button.target = self
+            button.action = #selector(self.expandRecovery(_:))
+            button.constrainToContent()
+            self.view.addSubview(button)
+            NSLayoutConstraint.activate([
+                button.trailingAnchor.constraint(equalTo:self.view.trailingAnchor,constant:-8),
+                button.topAnchor.constraint(equalTo:self.view.topAnchor,constant:4)
+            ])
+            self.statusBar = button
+        }
         banner.onSend = { [weak self] in self?.sendBufferedInput() }
         banner.onDiscard = { [weak self] in
             guard let self else { return }
@@ -520,6 +543,10 @@ final class SSHTab: TermTab, ConnDelegate {
         banner.pin(to:view)
         terminalTop?.constant = banner.intrinsicContentSize.height
         statusBar = banner; banner.update(connected: connected, buffer: offlineBuffer)
+    }
+    @objc private func expandRecovery(_ sender:NSButton) {
+        guard statusBar === sender else { return }
+        showRecoveryBanner(connected: recoveryConnected && session?.alive == true)
     }
     private func sendBufferedInput() {
         guard recoveryConnected, let session, session.alive, let window = view.window ?? conn.window else { return }
