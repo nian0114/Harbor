@@ -65,6 +65,7 @@ typedef enum {
     HB_SESS_EV_PERSISTENT, /* text=session ID; code=1 attached, 2 replay complete */
     HB_SESS_EV_COMMAND_HINTS,   /* text: bounded newline-separated PATH names; never terminal input. */
     HB_SESS_EV_ENDPOINT, /* text=SHA256 hex of verified hop host/port/user/host-key chain */
+    HB_SESS_EV_SHELL_HISTORY, /* code=request id, text=Bash tail, text2=Zsh tail. */
 } hb_sess_ev_type;
 
 struct hb_sftp_result;
@@ -202,6 +203,8 @@ void hb_session_set_watch(hb_session *s, const hb_watch_cfg *cfg);
 /* Shell History 采集开关（默认关）。开启后每执行一条命令发
  * HB_SESS_EV_COMMAND；密码/敏感输入不入事件（启发式 + OSC 133 都过滤）。 */
 void hb_session_set_history(hb_session *s, bool on);
+/* Explicit user consent only. Reads a bounded snapshot on the SSH worker. */
+bool hb_session_request_shell_history(hb_session *s, int request);
 
 #ifdef __cplusplus
 }

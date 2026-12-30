@@ -159,7 +159,7 @@ final class WindowChromeBar: NSView {
         layer?.hbBgResolver = { [weak self] in
             self?.restyleDrop(animated:self?.paneDropActive == true);return self?.dropMotion.colors.first?.cgColor
         }
-        for view in [strip,bell] { addSubview(view) }
+        for view in [strip,bell,sidebar] { addSubview(view) }
         separator.setAccessibilityIdentifier("titlebar-separator")
         separator.wantsLayer = true
         separator.layer?.hbBgResolver = {
@@ -205,8 +205,8 @@ final class WindowChromeBar: NSView {
         // the51px content box above that border, not in the entire surface.
         let contentHeight = max(0,bounds.height-1)
         let y = 1+(contentHeight-30)/2
-        bell.frame = NSRect(x: bounds.maxX-14-33,y: y,width: 33,height: 30)
-        sidebar.frame = .zero
+        sidebar.frame = sidebar.isHidden ? .zero : NSRect(x:bounds.maxX-47,y:y,width:33,height:30)
+        bell.frame = NSRect(x: bounds.maxX-47-(sidebar.isHidden ? 0 : 39),y: y,width: 33,height: 30)
         // 84 preserves the native traffic-light slot (14 + 52 + 8 + 10 in CSS).
         strip.frame = NSRect(x: 84,y: 1,width: max(0,bell.frame.minX-10-84),height: contentHeight)
         separator.frame = NSRect(x: 0,y: 0,width: bounds.width,height: 1)

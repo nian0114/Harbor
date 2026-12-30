@@ -74,8 +74,8 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         side.isBordered = false
         side.target = self; side.action = #selector(toggleSidebar)
         side.setAccessibilityIdentifier("sidebar-toggle")
-        side.setAccessibilityLabel(L("侧栏"))
-        side.toolTip = L("侧栏")
+        side.setAccessibilityLabel(L("终端工具栏"))
+        side.toolTip = L("终端工具栏")
         bell.bezelStyle = .texturedRounded
         bell.iconName = "bell"
         bell.highlightsForegroundOnHover = true
@@ -312,6 +312,8 @@ final class MainWindow: NSWindow, NSWindowDelegate {
             tabs[selTab].dismissOverlays()
         }
         selTab = i
+        windowChrome?.sidebar.isHidden = !(tabs[i] is WsTab)
+        windowChrome?.needsLayout = true
         strip.selected = i
         let card = tabs[i].view
         updateTerminalTransparency()
@@ -438,7 +440,9 @@ final class MainWindow: NSWindow, NSWindowDelegate {
         sftpTab.sftp.disconnect(hostID: id)
     }
     @objc func toggleSidebar() {
-        // prototype：仅 Vault tab 激活时切换侧栏；会话 tab 上无操作
+        if tabs.indices.contains(selTab),let tab = tabs[selTab] as? WsTab {
+            tab.ws.toggleAssist()
+        }
         if selTab == 0 { vaultTab.toggleSidebar() }
     }
 
@@ -734,7 +738,14 @@ final class MainWindow: NSWindow, NSWindowDelegate {
     ///   有 {{var}} → 变量对话框（默认/记忆值），渲染后发送；
     ///   run=true → 追加回车。
     private static var snippetLastVals: [String: [String: String]] = [:]
-    func sendSnippet(id: String, to target: TermTab? = nil) {
+    func fillHistory(_ command:String) {
+        guard let delivery = captureSnippetDelivery() else {
+            snippetFeedback(L("无法发送：没有可用目标或目标正在接收敏感输入"))
+            return
+        }
+        deliverSnippet(command,run:false,delivery:delivery)
+    }
+    func sendSnippet(id: String, to target: TermTab? = nil, execute:Bool? = nil) {
         let v = Vault.shared
         guard let snip = v.get(id) else { return }
         defer { hb_obj_free(snip) }
@@ -753,7 +764,7 @@ final class MainWindow: NSWindow, NSWindowDelegate {
             return
         }
         let body = hb_obj_get_str(snip, "body").str
-        let run = hb_obj_get_bool(snip, "run", false)
+        let run = execute ?? hb_obj_get_bool(snip, "run", false)
         // 变量提取
         var names: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
         var defs: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?

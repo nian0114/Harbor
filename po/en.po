@@ -11651,3 +11651,60 @@ msgstr "Some targets were not sent to: targets or input contexts changed. Check 
 #: linux/src/hb-account-view.c
 msgid "重试本机退出清理"
 msgstr "Retry local sign-out cleanup"
+
+msgid "命令历史"
+msgstr "Command History"
+
+msgid "终端外观"
+msgstr "Terminal Appearance"
+
+msgid "收起工具栏"
+msgstr "Hide Tools"
+
+msgid "撤销历史授权"
+msgstr "Revoke history access"
+
+msgid "授权读取 Shell 历史"
+msgstr "Allow access to shell history"
+
+msgid "发送并执行"
+msgstr "Send and run"
+
+msgid "当前会话"
+msgstr "Current session"
+
+msgid "保存为代码片段"
+msgstr "Save as snippet"
+
+msgid "正在读取历史…"
+msgstr "Reading history…"
+
+msgid "无法读取 Shell 历史"
+msgstr "Cannot read shell history"
+
+msgid "历史文件为空或不可用"
+msgstr "History files are empty or unavailable"
+
+msgid "无匹配结果"
+msgstr "No matches"
+
+msgid "允许读取 Shell 历史？"
+msgstr "Allow access to shell history?"
+
+msgid "历史命令可能包含敏感信息。仅本次会话可见，不同步，可随时撤销。"
+msgstr "Commands may contain sensitive information. Access is limited to this session and can be revoked at any time. File history is not synced."
+
+msgid "仅本次允许"
+msgstr "Allow once"
+
+msgid "系统等宽"
+msgstr "System Mono"
+
+msgid "减小字号"
+msgstr "Decrease font size"
+
+msgid "增大字号"
+msgstr "Increase font size"
+
+msgid "终端工具栏"
+msgstr "Terminal Tools"

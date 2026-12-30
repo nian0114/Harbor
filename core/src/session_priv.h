@@ -41,6 +41,7 @@ typedef struct {
     bool deferred_connected;
     bool metadata_completions;
     void (*stop_persistent)(void *ctx);
+    void (*shell_history)(void *ctx, int request);
 } hb_session_transport;
 
 /* 构造通用 session：vt 尺寸 rows×cols + scrollback 行；立即起线程。

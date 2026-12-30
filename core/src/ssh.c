@@ -2081,6 +2081,30 @@ static int os_detect(hb_ssh *h, hop *hp)
     return 0;
 }
 
+static void ssh_shell_history(void *ctx, int request)
+{
+    hb_ssh *h = ctx;
+    /* Keep shell startup messages out of history and frame only complete replies. */
+    const char *cmd = "sh -c 'printf \"HB_BEGIN\\n\"; "
+        "for f in \"$HOME/.bash_history\" \"$HOME/.zsh_history\"; do "
+        "if [ -f \"$f\" ] && [ ! -L \"$f\" ] && [ -r \"$f\" ]; then "
+        "tail -c 32768 \"$f\"; fi; printf \"\\nHB_END\\n\"; done'";
+    char *buf = calloc(1, 66000);
+    char *bash = NULL, *zsh = NULL;
+    if (buf && !hb__ssh_probe(h, hb__ssh_target(h), cmd, buf, 66000, hb_now_ms()+3000)) {
+        char *start = strstr(buf, "HB_BEGIN\n");
+        char *mid = start ? strstr(start+9, "\nHB_END\n") : NULL;
+        char *end = mid ? strstr(mid+8, "\nHB_END\n") : NULL;
+        if (end && !end[8]) {
+            *mid = *end = 0;
+            bash = start+9;
+            zsh = mid+8;
+        }
+    }
+    hb__session_emit(h->s, HB_SESS_EV_SHELL_HISTORY, 0, request, bash, zsh);
+    free(buf);
+}
+
 static int command_hints(hb_ssh *h, hop *hp)
 {
     /* A separate exec channel before shell activation: no user input is
@@ -2317,6 +2341,7 @@ static hb_session *new_ssh_impl(const hb_ssh_opts *opts, int rows, int cols,
     tr.read = hb__ssh_stream_read;
     tr.write = hb__ssh_stream_write;
     tr.resize = ssh_resize_op;
+    if (opts->mode == HB_SSH_MODE_SHELL) tr.shell_history = ssh_shell_history;
 #ifndef _WIN32
     if (h->persistent) {
         tr.deferred_connected = tr.metadata_completions = true;

@@ -132,16 +132,16 @@ final class AppearanceLayoutTests: XCTestCase {
         XCTAssertEqual(slider.doubleValue, 18)
         XCTAssertEqual(Double(Vault.shared.setting("font_size") ?? ""), 18)
     }
-    func testAssistAutocompleteLabelUsesForegroundAcrossThemes() throws {
+    func testAssistShowsThemePreviewsAcrossThemes() throws {
         let panel = AssistPanel()
-        let button = try XCTUnwrap(descendants(panel).compactMap { $0 as? TBtn }.first {
-            $0.accessibilityIdentifier() == "assist-tab-auto" })
+        let button = try XCTUnwrap(descendants(panel).compactMap { $0 as? NSButton }.first {
+            $0.accessibilityIdentifier() == "assist-tab-theme" })
         button.performClick(nil)
         for theme in TermTheme.all {
             panel.applyTheme(theme)
-            let label = try XCTUnwrap(descendants(panel).compactMap { $0 as? NSTextField }.first {
-                $0.accessibilityIdentifier() == "assist-autocomplete-label" })
-            XCTAssertEqual(label.textColor, theme.fg.color)
+            let choice = try XCTUnwrap(descendants(panel).compactMap { $0 as? NSButton }.first {
+                $0.accessibilityIdentifier() == "assist-theme-" + theme.id })
+            XCTAssertNotNil(choice.image)
         }
     }
 }

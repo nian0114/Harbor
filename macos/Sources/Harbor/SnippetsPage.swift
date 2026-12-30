@@ -468,6 +468,12 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
     // MARK: 共享表单编辑器
     private func openEditor(existing object: OpaquePointer?, prefillBody: String?) {
         guard let parent = window else { return }
+        Self.presentEditor(in:parent,existing:object,prefillBody:prefillBody,hostLabel:hostLabel) { [weak self] in
+            self?.reload()
+        }
+    }
+    static func presentEditor(in parent:NSWindow,existing object:OpaquePointer?,prefillBody:String?,
+                              hostLabel:(String)->String,didSave:@escaping ()->Void) {
         // Copy values before returning to the runloop: reload() frees items.
         let draft = SnippetDraft(id: object.map { hb_obj_id($0).str },
             title: object.map { hb_obj_get_str($0, "title").str } ?? String((prefillBody ?? "").prefix(24)),
@@ -483,10 +489,9 @@ final class SnippetsPage: NSView, NSTableViewDataSource,
         let form = SnippetEditor(draft: draft, hosts: hosts, save: { value in
             SnippetWrite.save(in: Vault.shared.vault, id: value.id, title: value.title,
                               body: value.body, scope: value.scope, run: value.run)
-        }, didSave: { [weak self] in
-            guard let self else { return }
-            OperationFeedback.info(L("代码片段已保存"), in: self)
-            self.reload()
+        }, didSave: {
+            if let view = parent.contentView { OperationFeedback.info(L("代码片段已保存"), in:view) }
+            didSave()
         })
         form.install(in: modal)
         modal.present(kind: "snip-edit", in: parent) { _ in }

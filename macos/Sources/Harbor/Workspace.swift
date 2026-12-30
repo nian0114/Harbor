@@ -647,12 +647,10 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     }
 
     // ---------------- 工具栏 + 状态栏（prototype term-toolbar/term-status） ----------------
-    private let assistHost = NSView()
     private var assistW: NSLayoutConstraint?
     private var assistPanel: AssistPanel?
     private(set) var assistOn = false
-    private var assistChoiceMade = false
-    var assistVisible: Bool { assistOn && !DesktopViewport.isCompact(view) }
+    var assistVisible: Bool { assistOn && view.bounds.width >= 560 }
 
     private func buildChrome() {
         view.wantsLayer = true
@@ -761,6 +759,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         rebuild(); layoutNow()
     }
     private func layoutBoard() {
+        if assistOn { applyAssistViewport(); return }
         guard let drawer=collaboration?.drawer,let boardWidth else { return }
         let width=drawer.pinned ? min(332,view.bounds.width*0.34) : min(380,view.bounds.width*0.42)
         let inset=drawer.pinned && !drawer.isHidden ? -width : 0
@@ -769,6 +768,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     }
     @objc private func toggleBoard() {
         guard let drawer=collaboration?.drawer else { return }
+        if assistOn { setAssist(false) }
         drawer.isHidden.toggle(); boardButton.isOn = !drawer.isHidden
         layoutBoard(); layoutNow()
         if drawer.isHidden { restoreTerminalFocus() }
@@ -926,6 +926,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     /// expensive header/status/share presentation is coalesced or hidden.
     private func leafMeta(_ id: UUID) {
         guard pages[id] != nil else { return }
+        assistPanel?.bind(focusedLeaf)
         _ = validateBroadcast()
         tab?.syncFromWorkspace()
         dirtyMetadataLeaves.insert(id)
@@ -988,6 +989,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
             for case let pane as WorkspacePaneView in boxes.values { pane.cancelFocusPulse() }
         }
         model.setFocus(n)
+        assistPanel?.bind(focusedLeaf)
         if changed { SessionLayoutEvents.changed() }
         applyBorders()
         if changed, let id = n.leafId { (boxes[id] as? WorkspacePaneView)?.pulseFocus() }
@@ -1376,15 +1378,36 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     /// 助手栏（prototype assist 栏）：右侧 Snippets 快捷发送面板。
     @objc func toggleAssist() { setAssist(!assistOn); restoreTerminalFocus() }
     func setAssist(_ on: Bool) {
-        assistChoiceMade = true
-        applyAssist(on)
-    }
-    private func applyAssist(_ on: Bool) {
-        assistOn = false; assistPanel?.removeFromSuperview(); assistPanel = nil
+        guard on != assistOn else { return }
+        if on, collaboration?.drawer.isHidden == false { toggleBoard() }
+        assistOn = on
+        if on {
+            let panel = AssistPanel(frame:.zero)
+            panel.translatesAutoresizingMaskIntoConstraints = false
+            view.addSubview(panel)
+            let width = panel.widthAnchor.constraint(equalToConstant:300)
+            assistPanel = panel; assistW = width
+            NSLayoutConstraint.activate([width,panel.trailingAnchor.constraint(equalTo:view.trailingAnchor,constant:-8),
+                panel.topAnchor.constraint(equalTo:bodyHost.topAnchor,constant:8),
+                panel.bottomAnchor.constraint(equalTo:bodyHost.bottomAnchor,constant:-8)])
+            panel.onClose = { [weak self] in self?.toggleAssist() }
+            panel.bind(focusedLeaf)
+            panel.applyTheme(chromeTheme)
+            applyAssistViewport()
+        } else {
+            assistPanel?.removeFromSuperview(); assistPanel = nil; assistW = nil
+            bodyTrailing.constant = 0
+            layoutBoard()
+        }
+        layoutNow()
     }
 
     private func applyAssistViewport() {
-        assistHost.isHidden = true
+        guard let panel = assistPanel else { return }
+        panel.isHidden = !assistVisible
+        let width = min(340,max(288,round(view.bounds.width * 0.24)))
+        assistW?.constant = width
+        bodyTrailing.constant = assistVisible ? -width-8 : 0
     }
 
     @objc func toggleFocusMode() {
@@ -1688,6 +1711,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     }
 
     private func rebuild() {
+        assistPanel?.bind(focusedLeaf)
         SessionLayoutEvents.changed()
         treeView?.removeFromSuperview()
         splitOf.removeAll()

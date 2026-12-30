@@ -1015,6 +1015,23 @@ static void sess_run_queued(hb_session *s)
 
 /* Framed transports use these worker-only hooks while retaining the same
  * UI queues, VT, output taps, history and watch engine as ordinary terminals. */
+static void shell_history_worker(hb_session *s, void *ud)
+{
+    /* The generic queue can run inline after shutdown. Never use the SSH
+     * transport from that fallback or after the user asked to close it. */
+    pthread_mutex_lock(&s->mu);
+    bool connected = s->th_started && s->input_connected && !s->want_close && !s->exited;
+    pthread_mutex_unlock(&s->mu);
+    if (connected) s->tr.shell_history(s->tr.ctx, (int)(intptr_t)ud);
+}
+
+bool hb_session_request_shell_history(hb_session *s, int request)
+{
+    if (!s || !s->tr.shell_history || request <= 0 || !hb_session_alive(s)) return false;
+    hb_session_run_on_thread(s, shell_history_worker, (void *)(intptr_t)request);
+    return true;
+}
+
 static void stop_persistent_worker(hb_session *s,void *ud)
 {
     (void)ud;if(s->tr.stop_persistent)s->tr.stop_persistent(s->tr.ctx);

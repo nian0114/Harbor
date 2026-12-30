@@ -5,6 +5,16 @@ import HarborKit
 
 /// 一个本地终端会话：event_fd → DispatchSourceRead 主队列消费。
 final class Session {
+    let toolHistory = TerminalToolHistory()
+    func allowToolHistory() {
+        guard alive, let sess else { return }
+        let id = toolHistory.begin()
+        if isLocal {
+            toolHistory.readLocal(request:id)
+        } else if !hb_session_request_shell_history(sess,id) {
+            toolHistory.complete(id,nil,nil)
+        }
+    }
     static let recordingChanged=Notification.Name("hb.session.recording")
     static let directoryChanged = Notification.Name("hb.session.directory")
     private(set) var currentDirectory: String?
@@ -205,7 +215,8 @@ final class Session {
                 currentDirectory = url.path
                 NotificationCenter.default.post(name:Self.directoryChanged,object:self)
             }
-            if ev.type == HB_SESS_EV_EXIT { exited = true }
+            if ev.type == HB_SESS_EV_EXIT { exited = true; toolHistory.reset() }
+            if ev.type == HB_SESS_EV_COMMAND { toolHistory.record(ev.text.str) }
             if ev.type == HB_SESS_EV_RECORDING {
                 NotificationCenter.default.post(name:Self.recordingChanged,object:self,
                     userInfo:["code":Int(ev.code),"path":ev.text.str,"error":ev.text2.str])
@@ -219,7 +230,9 @@ final class Session {
                 // request; OUTPUT and metadata need no database access.
                 TerminalClipboard.receive(ev,allowed:Vault.shared.settingsBool("osc52",false))
             }
-            if ev.type == HB_SESS_EV_SFTP,let result=ev.sftp,SftpDirectTransfer.dispatch(self,result.pointee) {
+            if ev.type == HB_SESS_EV_SHELL_HISTORY {
+                toolHistory.complete(ev.code,ev.text.map { $0.str },ev.text2.map { $0.str })
+            } else if ev.type == HB_SESS_EV_SFTP,let result=ev.sftp,SftpDirectTransfer.dispatch(self,result.pointee) {
                 // The coordinator copied control data; native ownership remains here.
             } else if ev.type == HB_SESS_EV_SFTP,let result=ev.sftp,consumeSftpResult?(result) == true {
                 ev.sftp=nil
@@ -252,6 +265,7 @@ final class Session {
     func close() { sess.map { hb_session_close($0) } }
     /// 主线程摘除事件源（先于后台 free_，保证无在途 drain 碰 sess）。
     func stopSource() {
+        toolHistory.reset()
         sourceRevision &+= 1
         continuation?.cancel(); continuation = nil
         source?.cancel()

@@ -31,7 +31,9 @@ final class WorkspaceDefaultsTests: XCTestCase {
         let tab = WsTab(leaves:[first,second]), ws = tab.ws
         let focused = ws.focusedLeaf
         ws.setAssist(true); ws.openFind(); ws.toggleFocusMode()
-        XCTAssertFalse(ws.assistOn); XCTAssertFalse(ws.isFindOpen); XCTAssertFalse(ws.focusMode)
+        XCTAssertTrue(ws.assistOn); XCTAssertFalse(ws.isFindOpen); XCTAssertFalse(ws.focusMode)
+        XCTAssertTrue(descendants(ws.view).contains { $0.accessibilityIdentifier() == "assist-search" })
+        ws.setAssist(false)
         XCTAssertTrue(ws.focusedLeaf === focused)
         XCTAssertFalse(descendants(ws.view).contains { ["ws-assist","ws-focus","ws-find","assist-search"].contains($0.accessibilityIdentifier()) })
     }
