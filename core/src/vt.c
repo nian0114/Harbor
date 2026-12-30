@@ -75,6 +75,8 @@ struct hb_vt {
     char    *title;
     bool     osc52_allowed;
     bool     alt_active;
+    VTermPos primary_cursor;
+    bool primary_saved, primary_resized;
     int      mouse_mode;
     int      cursor_shape;
     bool     cursor_visible, cursor_blink;
@@ -1080,7 +1082,7 @@ static void resize_lineinfo(VTermLineInfo **pinfo, int orows, int nrows, int shi
 }
 
 /* 单缓冲行数变化（无 reflow，xterm 语义）。先裁掉光标下方的尾部空行，
- * 剩余需滚出的顶行才入主屏历史；增行时拉回历史。pos 仅活动屏传。 */
+ * 剩余需滚出的顶行才入主屏历史；增行时拉回历史。pos 也可指向后台主屏保存的光标。 */
 static void resize_rows(hb_vt *v, row_t ***pbuf, int orows, int nrows,
                         bool can_sb, VTermPos *pos, VTermLineInfo **lineinfo)
 {
@@ -1162,8 +1164,13 @@ static int cb_resize(int rows, int cols, VTermStateFields *fields, void *user)
     }
     v->cols = cols;
 
-    resize_rows(v, &v->prim, orows, rows, true,
-                v->alt_active ? NULL : &fields->pos, &fields->lineinfos[0]);
+    VTermPos *primary = &fields->pos;
+    if (v->alt_active) {
+        primary = v->primary_saved ? &v->primary_cursor : NULL;
+        if (primary && rows != orows)
+            v->primary_resized = true;
+    }
+    resize_rows(v, &v->prim, orows, rows, true, primary, &fields->lineinfos[0]);
     resize_rows(v, &v->alt, orows, rows, false,
                 v->alt_active ? &fields->pos : NULL, &fields->lineinfos[1]);
 
@@ -1461,7 +1468,7 @@ static void vt_write_stream(hb_vt *v, const char *bytes, size_t len)
         vt_write_complete(v, bytes, len);
 }
 
-enum { FAINT_ON = 1, FAINT_OFF, FAINT_SAVE, FAINT_RESTORE, FAINT_RESET };
+enum { FAINT_ON = 1, FAINT_OFF, FAINT_SAVE, FAINT_RESTORE, FAINT_RESET, ALT_SAVE, ALT_RESTORE };
 enum { COLS_80 = 10, COLS_132, ENTER_VT52, REPORT_PARAMS, REPORT_PARAMS_SOL,
        REPORT_ID, REPORT_CURSOR, IGNORE_CSI, DESIGNATE_ASCII, DESIGNATE_GRAPHICS };
 
@@ -1502,7 +1509,9 @@ static int faint_csi_action(hb_vt *v, unsigned char final)
         }
         if (mode) return mode;
         for (size_t i = 0; i < n; i++)
-            if (!sub[i] && (values[i] == 1048 || values[i] == 1049))
+            if (!sub[i] && values[i] == 1049)
+                return final == 'h' ? ALT_SAVE : ALT_RESTORE;
+            else if (!sub[i] && values[i] == 1048)
                 return final == 'h' ? FAINT_SAVE : FAINT_RESTORE;
         return 0;
     }
@@ -1707,7 +1716,25 @@ static void vt_write_styled(hb_vt *v, const char *bytes, size_t len)
         } else vt_write_stream(v, bytes + off, i - off);
         off = i;
         if (action >= COLS_80) { vt_control(v, action); continue; }
-        if (action == FAINT_RESET) { v->origin = false; v->margin_top = 0; }
+        if (action == ALT_SAVE) {
+            vterm_state_get_cursorpos(v->state, &v->primary_cursor);
+            v->primary_saved = v->alt_active;
+            v->primary_resized = false;
+            action = FAINT_SAVE;
+        } else if (action == ALT_RESTORE) {
+            /* libvterm resizes only the live cursor. Correct its 1049 restore
+             * before processing any prompt bytes in this same input batch. */
+            if (v->primary_saved && v->primary_resized && !v->alt_active) {
+                char cup[48];
+                int row = v->primary_cursor.row - (v->origin ? v->margin_top : 0);
+                snprintf(cup, sizeof cup, "\033[%d;%dH", row < 0 ? 1 : row + 1,
+                         v->primary_cursor.col + 1);
+                vt_write_stream(v, cup, strlen(cup));
+            }
+            v->primary_saved = false;
+            action = FAINT_RESTORE;
+        }
+        if (action == FAINT_RESET) { v->origin = false; v->margin_top = 0; v->primary_saved = false; }
         if (action == FAINT_RESET) { v->current_link = 0; v->faint_saved = false; }
         if (action == FAINT_SAVE) v->faint_saved = !!(v->pen.attrs & HB_ATTR_DIM);
         else if (action == FAINT_ON || (action == FAINT_RESTORE && v->faint_saved))
@@ -2318,6 +2345,7 @@ void hb_vt_hard_reset(hb_vt *v)
     }
     v->buf = v->prim;
     v->alt_active = false;
+    v->primary_saved = false;
     sb_clear(v);
     v->total_pushed = 0;
     memset(&v->pen, 0, sizeof v->pen);
@@ -2359,6 +2387,7 @@ void hb_vt_reset_for_reuse(hb_vt *v)
     vterm_state_reset(v->state, 0);
     hb_vt_feed(v, "\x1b[?1006l", 8);
     v->alt_active = false;
+    v->primary_saved = false;
     v->buf = v->prim;
     v->mouse_mode = 0;
     v->bracketed_paste = false;

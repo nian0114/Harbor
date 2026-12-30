@@ -1117,6 +1117,41 @@ static void test_resize_alternate_screen_does_not_add_blank_primary_history(void
     hb_vt_free(v);
 }
 
+static void test_resize_alternate_screen_tracks_primary_prompt(void)
+{
+    const int heights[] = {9, 4, 6};
+    const char start[] = "0\r\n1\r\n2\r\n3\r\n4\r\n5\r\n6\r\n7\r\nold text\r\n$ codex\r\n"
+                         "\e[?1049h\e[Happ";
+    const char finish[] = "\e[?1049l$ ls";
+    for (size_t i = 0; i < sizeof heights / sizeof heights[0]; i++) {
+        hb_vt *v = mkvt(6, 80, 100);
+        int row, col, last = heights[i] - 1;
+        hb_vt_feed(v, start, strlen(start));
+        hb_vt_resize(v, heights[i], 80);
+        hb_vt_feed(v, finish, strlen(finish));
+        hb_vt_cursor(v, &row, &col, NULL, NULL, NULL);
+        CHECK_EQ_INT(row, last);
+        CHECK_EQ_INT(col, 4);
+        CHECK_EQ_INT(cp_at(v, last - 2, 0), 'o');
+        CHECK_EQ_INT(cp_at(v, last - 1, 6), 'x');
+        CHECK_EQ_INT(cp_at(v, last, 3), 's');
+        CHECK_EQ_INT(cp_at(v, last, 4), 0);
+        hb_vt_free(v);
+    }
+
+    hb_vt *v = mkvt(6, 80, 100);
+    const char split[] = "0\r\n1\r\n2\r\n3\r\n4\r\n5\r\n6\r\nshell> \e[?1049h\e[Happ";
+    hb_vt_feed(v, split, strlen(split));
+    hb_vt_resize(v, 4, 48);
+    hb_vt_resize(v, 7, 80);
+    hb_vt_feed(v, "\e[?10", 5);
+    hb_vt_feed(v, "49lls", 5);
+    CHECK_EQ_INT(cp_at(v, 6, 5), '>');
+    CHECK_EQ_INT(cp_at(v, 6, 7), 'l');
+    CHECK_EQ_INT(cp_at(v, 6, 8), 's');
+    hb_vt_free(v);
+}
+
 static void test_resize_moves_wrap_metadata_with_retained_rows(void)
 {
     hb_vt *v = mkvt(5, 4, 50);
@@ -1354,6 +1389,7 @@ int main(void)
     test_resize_trims_bottom_blanks_before_scrolling_real_output();
     test_resize_preserves_an_explicit_cursor_below_empty_rows();
     test_resize_alternate_screen_does_not_add_blank_primary_history();
+    test_resize_alternate_screen_tracks_primary_prompt();
     test_resize_moves_wrap_metadata_with_retained_rows();
     test_ring_eviction();
     test_altscreen_save_restore();
