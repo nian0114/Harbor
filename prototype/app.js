@@ -385,6 +385,7 @@ function runCommand(sess, raw) {
   appendLine(sess, sess.prompt + raw, "white");
   if (!cmd) return;
   sess.hist.push(cmd); sess.histIdx = sess.hist.length;
+  if (tools.page === "history" && sess === toolsSession()) updateToolRows();
   const [binRaw, ...args] = cmd.split(/\s+/);
   const bin = binRaw.toLowerCase();
   const out = (t, c) => appendLine(sess, t, c);
@@ -1489,6 +1490,7 @@ function render() {
     tab.panes.forEach(mountSession);
   }
   else if (tab.type === "remote") { body.innerHTML = remoteView(tab); scrollDw(); }
+  renderTools();
   S._animTab = false;
   if (S._animSection) {
     S._animSection = false;
@@ -1519,6 +1521,7 @@ function setWorkspacePaneFocus(tab, i) {
   }
   tab.focused = i;
   if (isAndroid()) return true;
+  if (tab.id === S.activeTab && tools.open) renderTools();
   const workspace = $("#appBody .workspace");
   if (!workspace) return true;
   const panes = [...workspace.querySelectorAll(".pane")];
@@ -2084,6 +2087,126 @@ function termStatus(sess) {
     ${activeCli && !sess.readonly ? `<button class="ws-bc-btn" type="button" data-promote-mesh title="检测到当前终端正在运行 ${esc(cliName)}，保留运行中进程直接开启多 Agent 协作" onclick="A.promoteTermToMesh('${sess.tabId}')">${I("nodes", "sm")} 开启 Agent 协作</button>` : ""}
     ${sess.shared ? `<span style="color:#6cb8ff">${I("broadcast", "sm")} 共享中 · ${sess.participants.length} 人</span>` : ""}
     <span style="margin-left:auto">cat notes.md 预览 Markdown · scrollback 10,000 行</span></div>`;
+}
+
+const tools = { open: false, page: "snippets", query: "" };
+const toolPages = [["snippets","braces","片段"], ["history","clock","历史"], ["theme","palette","外观"]];
+function toolsSession() {
+  const t = tabById(S.activeTab);
+  return t?.sess || t?.panes?.[t.focused];
+}
+
+function renderTools() {
+  const tab = tabById(S.activeTab);
+  const toggle = $("#toolsToggle");
+  const available = ["term","workspace"].includes(tab?.type) && !tab.peer && !$("#appBody .is-work-canvas");
+  toggle.hidden = !available;
+  toggle.innerHTML = I("panel");
+  toggle.setAttribute("aria-expanded", String(available && tools.open));
+  toggle.onclick = () => {
+    tools.open = !tools.open;
+    renderTools();
+    focusTerminal();
+  };
+  $("#termTools")?.remove();
+  if (!available || !tools.open) return;
+  const panel = document.createElement("aside");
+  panel.id = "termTools";
+  panel.className = "term-view";
+  panel.setAttribute("aria-label","终端工具");
+  const history = tools.page === "history";
+  const theme = tools.page === "theme";
+  panel.innerHTML = `<nav>${toolPages.map(([key,icon,title]) =>
+    `<button data-page="${key}" aria-pressed="${key === tools.page}">${I(icon,"sm")}${title}</button>`).join("")}
+    <button data-action="close" title="收起工具栏">${I("x","sm")}</button></nav>
+    ${theme ? "" : `<div class="tool-search"><label>${I("search","sm")}<input type="search" value="${esc(tools.query)}" placeholder="搜索${history ? "当前会话历史" : "代码片段"}"></label>
+    ${history ? "" : `<button data-action="new" title="新建代码片段">${I("plus")}</button>`}</div>`}
+    <div class="tool-list"></div>`;
+  $("#appBody").append(panel);
+  const input = panel.querySelector("input");
+  if (input) input.oninput = () => { tools.query = input.value; updateToolRows(); };
+  panel.onclick = toolClick;
+  panel.onchange = e => {
+    if (e.target.matches("select")) { S.prefs.font = e.target.value; applyPrefs(); }
+  };
+  updateToolRows();
+}
+
+function updateToolRows() {
+  const list = $("#termTools .tool-list");
+  if (!list) return;
+  if (tools.page === "theme") {
+    list.innerHTML = `<div class="tool-font"><select aria-label="终端字体">${Object.entries(TERM_FONTS).map(([key,f]) =>
+      `<option value="${key}" ${key === S.prefs.font ? "selected" : ""}>${f.label.split(/（| \/ /)[0]}</option>`).join("")}</select>
+      <button title="减小字号" data-delta="-1">${I("minus","sm")}</button>${S.prefs.fs}<button title="增大字号" data-delta="1">${I("plus","sm")}</button></div>
+      <h4>终端主题 · 全部会话</h4>${THEMES.map(([key,title,tag]) => {
+        const m = THEME_META[key], chosen = key === S.prefs.theme;
+        return `<button class="tool-theme" data-theme="${key}" aria-pressed="${chosen}">
+          <code style="background:${m.bg};color:${m.fg}"><b style="color:${m.green}">$</b> ls<br><span style="color:${m.dim}">src/</span> app</code>
+          <span>${title}<small>${tag}</small></span>${chosen ? I("check") : ""}</button>`;
+      }).join("")}`;
+    return;
+  }
+  const sess = toolsSession();
+  const history = tools.page === "history";
+  const rows = history ? (sess?.hist || []).map(body => ({body})) : S.snippets;
+  const match = tools.query.toLowerCase().trim();
+  const html = rows.map(({title,body},i) => {
+    if (!((title || "") + " " + body).toLowerCase().includes(match)) return "";
+    return `<div class="tool-row" data-row="${i}">
+      <button data-action="fill" title="填入终端 · ${esc(body)}">${history ? "" : `<strong>${esc(title)}</strong>`}<code>${esc(body)}</code></button>
+      <button data-action="${history ? "copy" : "edit"}" title="${history ? "复制" : "编辑"}">${I(history ? "copy" : "wand","sm")}</button>
+      <button data-action="${history ? "save" : "run"}" title="${history ? "保存为片段" : "发送并执行"}">${I(history ? "braces" : "play","sm")}</button></div>`;
+  });
+  if (history) html.reverse();
+  list.innerHTML = `<h4>${history ? esc(sess?.host?.name || "当前会话") : "代码片段"} · ${html.filter(Boolean).length}</h4>` +
+    (html.join("") || `<p>${match ? "无匹配结果" : history ? "暂无命令历史" : "暂无代码片段"}</p>`);
+}
+
+function toolClick(e) {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  const {page, action, theme, delta} = btn.dataset;
+  if (page) { tools.page = page; tools.query = ""; return renderTools(); }
+  if (action === "close") return $("#toolsToggle").click();
+  if (theme || delta) {
+    if (theme) S.prefs.theme = theme;
+    else S.prefs.fs = Math.min(20, Math.max(10, Number(S.prefs.fs) + Number(delta)));
+    applyPrefs();
+    return updateToolRows();
+  }
+  if (action === "new") return A.newSnippetModal();
+  const i = Number(btn.closest("[data-row]").dataset.row);
+  const sess = toolsSession();
+  const tab = tabById(S.activeTab);
+  const snippet = S.snippets[i];
+  const body = tools.page === "history" ? sess.hist[i] : snippet.body;
+  if (action === "edit") return A.editSnippet(snippet.id);
+  if (action === "copy") return copyText(body);
+  if (action === "save") {
+    A.newSnippetModal();
+    $("#nsBody").value = body;
+    return;
+  }
+  if (!sess || sess.picking || sess.ended || sess.busy) return toastInfo("当前终端不可输入");
+  const targets = tab.broadcast && !sess.broadcastMuted ? workspaceBroadcastTargets(tab) : [sess];
+  if (targets.length > 1 && !confirm(`向 ${targets.length} 个分屏${action === "run" ? "发送并执行" : "填入"}这条命令？`)) return;
+  if (action === "run") {
+    if (targets.length === 1) return A.sendSnippet(snippet.id);
+    let cmd = body;
+    for (const token of new Set(body.match(/\{\{\w+\}\}/g))) {
+      const value = prompt(token);
+      if (value === null) return;
+      cmd = cmd.replaceAll(token, () => value);
+    }
+    targets.forEach(s => { if (!s.busy) runCommand(s, cmd); });
+  } else {
+    const input = sessEl(sess)?.querySelector(".term-input");
+    if (!input) return;
+    input.value = body;
+    mirrorBroadcastInput(sess, body);
+  }
+  focusTerminal();
 }
 
 function termView(tab, entering = false) {
@@ -12748,6 +12871,13 @@ Object.assign(A, {
     return;
   }
   const dupHost = q.get("dupHost");
+  if (q.get("preview") === "tools") {
+    tools.open = true;
+    S.snippets.unshift(
+      { id: nid("s"), title: "磁盘使用情况", body: "df -h", scope: "全局" },
+      { id: nid("s"), title: "查看运行中的容器", body: "docker ps", scope: "全局" }
+    );
+  }
   if (dupHost) {
     const title = q.get("dupTitle");
     if (dupHost === "local") {
@@ -12760,6 +12890,10 @@ Object.assign(A, {
       if (h) {
         const tab = { id: nid("t"), type: "term", title: title || h.name, customTitle: !!(title && title !== h.name), icon: osIco[h.os] || I("server") };
         tab.sess = newSession(tab.id, { host: { ...h }, local: false });
+        if (q.get("preview") === "tools") {
+          tab.sess.hist = ["pwd", "ls -lah", "git status", "docker ps", "uptime", "df -h"];
+          tab.sess.histIdx = tab.sess.hist.length;
+        }
         appendSeed(tab.sess, [["[已在独立窗口复制会话]", "dim"], ...MOTD.map((line) => [line, ""])]);
         S.tabs.push(tab);
         S.activeTab = tab.id;

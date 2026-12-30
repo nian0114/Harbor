@@ -688,6 +688,37 @@ body {
 .quit-check span { display: flex; flex-direction: column; gap: 2px; }
 .quit-check small { font-size: 11.5px; color: var(--text-2); font-weight: 400; }
 .app-body { flex: 1; display: flex; min-height: 0; position: relative; overflow: hidden; }
+#toolsToggle[hidden] { display:none }
+#toolsToggle svg { transform:scaleX(-1) }
+#toolsToggle[aria-expanded=true] { background:var(--accent-soft); color:var(--accent) }
+#termTools {
+  flex:0 0 clamp(288px,25%,356px); background:var(--t-bar); color:var(--t-fg);
+  border-left:1px solid var(--t-border); padding:12px 0; gap:12px; font-size:13px;
+}
+#termTools :is(nav,label,button,.tool-search,.tool-font,.tool-row) { display:flex; align-items:center; gap:6px }
+#termTools button { font:inherit; color:var(--t-title); background:none; border:0; border-radius:6px; min-height:30px; padding:6px; cursor:pointer; justify-content:center }
+#termTools button:hover, #termTools .tool-row:hover { background:var(--t-line); color:var(--t-bright) }
+#termTools button[aria-pressed=true], #termTools [data-action=new] { color:var(--t-green); background:color-mix(in srgb,var(--t-green) 14%,transparent) }
+#termTools nav, #termTools .tool-search { margin:0 12px }
+#termTools [data-page] { flex:1; white-space:nowrap }
+#termTools label, #termTools select { background:var(--t-line); color:var(--t-title); padding:0 9px; height:32px; border-radius:6px; border:1px solid var(--t-border); flex:1; min-width:0 }
+#termTools label:focus-within { border-color:var(--t-green) }
+#termTools input { width:100%; min-width:0; background:none; color:var(--t-fg); border:0; outline:none; font:inherit }
+#termTools input::placeholder { color:var(--t-title) }
+#termTools .tool-list { overflow:auto; padding:0 10px; border-top:1px solid var(--t-border) }
+#termTools h4 { color:var(--t-title); font-size:12px; font-weight:500; margin:16px 8px 8px }
+#termTools .tool-row { gap:2px; padding:5px 4px; border-radius:6px }
+#termTools [data-action=fill] { flex:1; min-width:0; align-items:stretch; flex-direction:column; text-align:left; gap:5px }
+#termTools [data-action=fill]:hover { color:var(--t-green) }
+#termTools strong, #termTools .tool-row code { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; font-weight:500 }
+#termTools strong { color:var(--t-bright) }
+#termTools code { font:12px/1.5 var(--term-font) }
+#termTools [data-action=run] { color:var(--t-green) }
+#termTools .tool-font { padding:14px 4px; border-bottom:1px solid var(--t-border) }
+#termTools .tool-theme { width:100%; text-align:left; justify-content:start; gap:12px; margin-bottom:3px }
+#termTools .tool-theme code { width:78px; border-radius:5px; padding:4px 9px; border:1px solid var(--t-border) }
+#termTools .tool-theme small { display:block; color:var(--t-title); margin-top:3px }
+#termTools .tool-theme svg { margin-left:auto }
 .sidebar {
   width: 200px; background: var(--sidebar); border-right: 1px solid var(--line);
   padding: 14px 10px; display: flex; flex-direction: column; gap: 2px; flex-shrink: 0;
