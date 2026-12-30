@@ -5,6 +5,11 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SYSROOT="${HARBOR_MACOS_SYSROOT:-$ROOT/.cache/macos-sysroot}"
 WORK="$SYSROOT/work/fido2"
 CMAKE="$SYSROOT/tools/CMake.app/Contents/bin/cmake"
+if [ ! -x "$CMAKE" ]; then
+    printf 'Missing CMake at %s\nRun HARBOR_MACOS_SYSROOT=%q bash %q first.\n' \
+        "$CMAKE" "$SYSROOT" "$ROOT/scripts/bootstrap-macos.sh" >&2
+    exit 1
+fi
 mkdir -p "$WORK"
 fetch() {
     local name="$1" url="$2" sum="$3"

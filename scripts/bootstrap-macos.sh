@@ -551,4 +551,8 @@ esac
 build_tools
 for_arch build_one_arch
 make_universal
+if [ ! -f "$SYSROOT/fido2-1.15.0-cbor-0.11.0.stamp" ]; then
+    log "fido2: build USB HID and PCSC dependencies"
+    HARBOR_MACOS_SYSROOT="$SYSROOT" bash "$SRC/scripts/bootstrap-macos-fido2.sh"
+fi
 log "done: $SYSROOT"
