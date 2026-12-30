@@ -2871,15 +2871,19 @@ function parseSize(s) {
 function xferBarHTML() {
   if (!S.transfers.length) return "";
   const act = S.transfers.filter((t) => t.state === "run");
-  const done = S.transfers.filter((t) => t.state !== "run").slice(-3);
+  const paused = S.transfers.filter((t) => t.state === "paused");
+  const done = S.transfers.filter((t) => t.state === "done" || t.state === "cancel").slice(-3);
   return `<div class="xfer-head">${I("fwd", "sm")} 传输队列 · ${act.length} 进行中<span class="spacer"></span>
     ${done.length ? `<button class="btn sm ghost" onclick="A.xferClear()">清除已完成</button>` : ""}</div>` +
-    [...act, ...done].map((t) => `<div class="xfer ${t.state}">
-      <span class="x-ico">${t.state === "run" ? I("refresh", "sm") : t.state === "done" ? I("check", "sm") : I("x", "sm")}</span>
+    [...act, ...paused, ...done].map((t) => `<div class="xfer ${t.state}" data-xfer="${t.id}">
+      <span class="x-ico">${I({run:"refresh", paused:"clock", done:"check", cancel:"x"}[t.state], "sm")}</span>
       <span class="x-name mono">${esc(t.name)}</span>
       <span class="x-dir">${t.from === "left" ? "→" : "←"} ${esc(t.toName)}</span>
       <span class="x-track"><span class="x-fill" style="width:${t.pct}%"></span></span>
-      <span class="x-pct mono">${t.state === "run" ? `${t.pct}% · ${t.speed}` : t.state === "done" ? "完成" : "已取消"}</span>
+      <span class="x-pct mono">${t.state === "run" ? `${t.pct}% · ${t.speed}` : t.state === "paused" ? "已暂停" : t.state === "done" ? "完成" : "已取消"}</span>
+      ${t.resumable && t.state === "run" ? `<button class="btn sm" onclick="A.xferPause('${t.id}')">暂停</button>` : ""}
+      ${t.state === "paused" ? `<button class="btn sm" onclick="A.xferRemove('${t.id}')">移除</button>
+        <button class="btn sm ghost" onclick="A.xferResume('${t.id}')">继续</button>` : ""}
       ${t.state === "run" ? `<button class="icon-btn" title="取消传输" onclick="A.xferCancel('${t.id}')">${I("x", "sm")}</button>` : ""}
     </div>`).join("");
 }
@@ -2901,26 +2905,39 @@ function startTransfer(from, name) {
   if (!S.sftp[to]) return pickTransferTarget(from, name, to);
   const entry = sftpList(from).find((f) => f[0] === name);
   if (!entry || entry[3] === "folder") return;
-  if (S.transfers.some((t) => t.state === "run" && t.name === name && t.from === from)) return toastInfo(`${name} 已在传输中`);
+  const existing = S.transfers.find((t) => ["run", "paused"].includes(t.state) && t.name === name && t.from === from);
+  if (existing) return toastInfo(existing.state === "paused" ? `${name} 已暂停，请在队列中继续` : `${name} 已在传输中`);
   const sizeMB = parseSize(entry[2]);
   const t = { id: nid("x"), name, from, to, toName: S.sftp[to] === "local" ? "Local" : hostById(S.sftp[to]).name, pct: 0, state: "run", speed: "0 MB/s" };
+  t.source = S.sftp[from];
+  t.destination = S.sftp[to];
+  t.resumable = (t.source === "local") !== (t.destination === "local");
+  const target = sftpList(to);
   S.transfers.push(t);
   const dur = Math.max(1400, Math.min(9000, sizeMB * 22));
   const step = 100 / (dur / 120);
-  t.timer = setInterval(() => {
+  t.tick = () => {
+    if (t.state !== "run") return;
     t.pct = Math.min(100, Math.round(t.pct + step * (0.7 + Math.random() * 0.6)));
     t.speed = ((sizeMB / (dur / 1000)) * (0.8 + Math.random() * 0.4)).toFixed(1) + " MB/s";
     if (t.pct >= 100) {
       clearInterval(t.timer);
       t.state = "done";
-      const target = S.sftp.files[to];
       if (!target.some((f) => f[0] === name)) target.push([name, "Nov 17, " + now(), entry[2], entry[3]]);
       S.logs.unshift({ date: "2026-11-17 " + now(), user: "nian", host: t.toName, proto: "SFTP", result: "成功", dur: Math.round(dur / 1000) + "s" });
       renderXfer(); render();
       notify({ kind: "ok", title: "传输完成", body: `${name} → ${t.toName} · 写临时名后 rename，防半文件`, tabId: "sftp" });
       if (S.activeTab === "sftp") showToast(S.notifications[0]);
-    } else renderXfer();
-  }, 120);
+      delete t.tick;
+    } else {
+      const row = document.querySelector(`#xferBar [data-xfer="${t.id}"]`);
+      if (row) {
+        row.querySelector(".x-fill").style.width = t.pct + "%";
+        row.querySelector(".x-pct").textContent = `${t.pct}% · ${t.speed}`;
+      }
+    }
+  };
+  t.timer = setInterval(t.tick, 120);
   renderXfer();
 }
 
@@ -4175,14 +4192,39 @@ window.A = {
       toastInfo(`chmod ${esc(v.trim() || "644")} ${esc(entry[0])} 已应用`);
     });
   },
+  xferPause(id) {
+    const t = S.transfers.find((x) => x.id === id);
+    if (!t?.resumable || t.state !== "run") return;
+    clearInterval(t.timer);
+    t.state = "paused";
+    renderXfer();
+  },
+  xferResume(id) {
+    const t = S.transfers.find((x) => x.id === id);
+    if (t?.state !== "paused") return;
+    if (S.sftp[t.from] !== t.source || S.sftp[t.to] !== t.destination) return toastInfo("请先在原栏重新连接原主机");
+    t.state = "run";
+    t.timer = setInterval(t.tick, 120);
+    renderXfer();
+  },
+  xferRemove(id) {
+    const t = S.transfers.find((x) => x.id === id);
+    if (t?.state !== "paused") return;
+    confirmModal("移除续传记录？", `移除 <b>${esc(t.name)}</b> 的记录后无法继续此任务。磁盘上的未完成文件和最终文件均会保留。`, "移除记录", () => {
+      if (t.state !== "paused") return;
+      S.transfers = S.transfers.filter((x) => x !== t);
+      renderXfer();
+    });
+  },
   xferCancel(id) {
     const t = S.transfers.find((x) => x.id === id);
     if (!t || t.state !== "run") return;
     clearInterval(t.timer);
     t.state = "cancel";
+    delete t.tick;
     renderXfer();
   },
-  xferClear() { S.transfers = S.transfers.filter((t) => t.state === "run"); renderXfer(); },
+  xferClear() { S.transfers = S.transfers.filter((t) => t.state === "run" || t.state === "paused"); renderXfer(); },
 };
 
 /* ---------- dropdown menu ---------- */

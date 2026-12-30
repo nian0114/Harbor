@@ -3368,6 +3368,15 @@ body[data-term-theme="ubuntu"] .term-view {
 .phone .x-name { width: 90px; }
 .phone .x-dir { display: none; }
 .phone .x-pct { width: 70px; }
+#xferBar { container-type: inline-size; }
+@container (max-width: 620px) {
+  .xfer { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 6px; }
+  .xfer .x-name { width: auto; min-width: 0; }
+  .xfer .x-dir { display: none; }
+  .xfer .x-track { grid-column: 3 / 5; }
+  .xfer .x-pct { grid-column: 1 / 3; width: auto; text-align: left; }
+  .xfer .icon-btn { justify-self: end; }
+}
 
 .sw-dot { width: 12px; height: 12px; border-radius: 4px; display: inline-block; flex-shrink: 0; box-shadow: 0 0 0 1px rgba(255, 255, 255, .15); }
 
