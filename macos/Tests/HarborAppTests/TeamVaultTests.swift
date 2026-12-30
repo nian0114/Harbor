@@ -5,6 +5,20 @@ import XCTest
 @testable import Harbor
 
 final class TeamVaultTests:XCTestCase {
+    func testLongRequestCodeDoesNotExpandTeamVault() throws {
+        let panel = TeamVaultPanel(selected:nil)
+        let buttons = all(panel).compactMap { $0 as? HBtn }
+        let join = try XCTUnwrap(buttons.first { $0.titleText == L("加入") })
+        XCTAssertGreaterThanOrEqual(join.fittingSize.height,30)
+        join.performClick(nil)
+        let field = try XCTUnwrap(all(panel).compactMap { $0 as? TeamVaultField }.first)
+        let width = panel.fittingSize.width
+        let code = String(repeating:"A",count:4096)
+        field.stringValue = code
+        XCTAssertEqual(panel.fittingSize.width,width,accuracy:1)
+        XCTAssertEqual(field.stringValue,code)
+        XCTAssertTrue(field.isSelectable)
+    }
     private let account="4680bbdf-271a-42ea-811f-1c845cc08eaa"
     private let endpoint="http://127.0.0.1:39876"
     private func all(_ view:NSView)->[NSView] { [view]+view.subviews.flatMap(all) }

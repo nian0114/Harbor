@@ -33,7 +33,15 @@ enum TeamVaultDialog {
     }
 }
 
+// A long identity code must not contribute its text width to the sheet's fitting size.
+final class TeamVaultField: NSTextField {
+    override var intrinsicContentSize: NSSize {
+        NSSize(width:NSView.noIntrinsicMetric, height:super.intrinsicContentSize.height)
+    }
+}
+
 final class TeamVaultPanel:NSStackView,NSTextFieldDelegate {
+    private let scroll = NSScrollView()
     private let service=TeamVaultService.shared
     private let library=NSPopUpButton(),details=VFlippedStack(),editor=VFlippedStack()
     private let status=vWrappedLabel("",font:.systemFont(ofSize:12),token:"text2")
@@ -49,17 +57,20 @@ final class TeamVaultPanel:NSStackView,NSTextFieldDelegate {
         setAccessibilityIdentifier("team-vault-panel")
         library.target=self;library.action=#selector(selectLibrary);library.setAccessibilityIdentifier("team-library")
         library.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
-        let top=NSStackView(views:[library,button(L("新建")) { [weak self] in self?.createEditor() },
+        library.setContentHuggingPriority(.defaultLow,for:.horizontal)
+        let top=NSStackView(views:[formField(library),button(L("新建"),style:.primary) { [weak self] in self?.createEditor() },
             button(L("加入")) { [weak self] in self?.joinEditor() },button(L("刷新")) { [weak self] in
                 guard let self,let id=self.selectedID else { return };self.service.refresh(id)
             }])
         top.spacing=8;top.orientation = .horizontal;add(top)
-        add(status);add(feedback)
-        let scroll=NSScrollView();scroll.drawsBackground=false;scroll.hasVerticalScroller=true
+        add(status);add(feedback);feedback.isHidden=true
+        scroll.drawsBackground=false;scroll.hasVerticalScroller=true
+        scroll.autohidesScrollers=true
         details.orientation = .vertical;details.alignment = .leading;details.spacing=10;details.translatesAutoresizingMaskIntoConstraints=false
         scroll.documentView=details;details.widthAnchor.constraint(equalTo:scroll.contentView.widthAnchor).isActive=true
-        scroll.heightAnchor.constraint(equalToConstant:260).isActive=true;add(scroll)
-        editor.orientation = .vertical;editor.alignment = .leading;editor.spacing=10;add(editor)
+        scroll.heightAnchor.constraint(equalToConstant:340).isActive=true;add(scroll)
+        editor.orientation = .vertical;editor.alignment = .leading;editor.spacing=12;add(editor)
+        editor.isHidden=true
         observer=NotificationCenter.default.addObserver(forName:TeamVaultService.changed,object:nil,queue:.main) { [weak self] _ in self?.reload() }
         reload()
     }
@@ -67,16 +78,29 @@ final class TeamVaultPanel:NSStackView,NSTextFieldDelegate {
     deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
     private func add(_ view:NSView,to stack:NSStackView?=nil) {
         let stack=stack ?? self;view.translatesAutoresizingMaskIntoConstraints=false;stack.addArrangedSubview(view)
-        view.widthAnchor.constraint(equalTo:stack.widthAnchor).isActive=true
+        if !(view is HBtn) { view.widthAnchor.constraint(equalTo:stack.widthAnchor).isActive=true }
     }
     private func clear(_ stack:NSStackView) { stack.arrangedSubviews.forEach { stack.removeArrangedSubview($0);$0.removeFromSuperview() } }
-    private func button(_ title:String,_ action:@escaping ()->Void)->HBtn {
-        let value=HBtn(title,style:.gray,sm:true);value.onTap=action;return value
+    private func button(_ title:String,style:HBtn.Style = .gray,_ action:@escaping ()->Void)->HBtn {
+        let value=HBtn(title,style:style,sm:true)
+        value.minimumContentHeight=30
+        value.constrainToContent()
+        value.onTap=action
+        return value
+    }
+    private func divider() {
+        let line=NSBox()
+        line.boxType = .separator
+        add(line,to:details)
+    }
+    private func section(_ title:String) {
+        divider()
+        add(vWrappedLabel(title,font:.systemFont(ofSize:13,weight:.semibold),token:"text"),to:details)
     }
     private func label(_ text:String)->NSTextField { vWrappedLabel(text,font:.systemFont(ofSize:12),token:"text2") }
     @objc private func selectLibrary() {
         editorGeneration=UUID()
-        selectedID=library.selectedItem?.representedObject as? String;clear(editor);feedback.stringValue="";reload()
+        selectedID=library.selectedItem?.representedObject as? String;resetEditor();reload()
     }
     private func reload() {
         library.removeAllItems()
@@ -86,13 +110,14 @@ final class TeamVaultPanel:NSStackView,NSTextFieldDelegate {
         if let id=selectedID,let index=service.entries.firstIndex(where: { $0.accessID==id }) { library.selectItem(at:index) }
         else { selectedID=service.entries.first?.accessID }
         clear(details)
+        scroll.isHidden = !editor.isHidden || selected == nil || !service.signedIn
         guard service.signedIn else { status.stringValue=L("请先在账号页登录 Harbor 账号");refit?();return }
         guard let entry=selected else { status.stringValue=L("创建团队库，或粘贴管理员提供的加入码");refit?();return }
         let state=entry.status == "active" ? (entry.owner ? L("管理员") : entry.role == "editor" ? L("可编辑") : L("只读"))
             : entry.status == "waiting" ? L("等待管理员加入") : entry.status == "revoked" ? L("访问已撤销")
             : entry.status == "pending" ? L("尚待确认创建") : L("需要刷新")
         status.stringValue=entry.name+" · "+state+(service.busy.contains(entry.accessID) ? " · "+L("处理中…") : "")
-        if let error=service.errors[entry.accessID] { add(label(error),to:details) }
+        if let error=service.errors[entry.accessID] { add(vWrappedLabel(error,font:.systemFont(ofSize:12),token:"red"),to:details) }
         if entry.status == "pending" { add(button(L("重试发布")) { [weak self] in self?.service.retryCreate(entry.accessID) { [weak self] in self?.result($0,clearEditor:false) } },to:details) }
         add(button(L("复制加入码")) { [weak self] in
             guard let self,let code=self.service.invite(entry.accessID) else { return }
@@ -107,12 +132,12 @@ final class TeamVaultPanel:NSStackView,NSTextFieldDelegate {
         if entry.status == "waiting" || entry.status == "revoked" {
             add(label(L("加入码不包含凭据或共享密钥。成员须把加入请求码交给管理员，管理员核对身份后才能授权。")),to:details)
         }
+        section(L("凭据"))
         if entry.editable {
-            let actions=NSStackView(views:[button(L("新建密码凭据")) { [weak self] in self?.passwordEditor() },
+            let actions=NSStackView(views:[button(L("新建密码凭据"),style:.primary) { [weak self] in self?.passwordEditor() },
                 button(L("发布本地凭据")) { [weak self] in self?.publishEditor() },
                 button(L("修改库名称")) { [weak self] in self?.renameEditor() }]);actions.spacing=8;add(actions,to:details)
         }
-        add(label(L("凭据")),to:details)
         for item in entry.items {
             guard let id=item["id"] as? String else { continue }
             let name=item["name"] as? String ?? id,isPassword=item["type"] as? String == "cred"
@@ -123,7 +148,7 @@ final class TeamVaultPanel:NSStackView,NSTextFieldDelegate {
                 row.addArrangedSubview(button(L("编辑")) { [weak self] in
                     if isPassword { self?.passwordEditor(id:id,name:name) } else { self?.itemNameEditor(id:id,name:name) }
                 })
-                row.addArrangedSubview(button(L("删除")) { [weak self] in
+                row.addArrangedSubview(button(L("删除"),style:.danger) { [weak self] in
                     self?.confirm(L("删除此团队凭据？已有主机引用将在下次连接时不可用。")) { [weak self] in
                         self?.change(entry.accessID,["op":"delete","id":id])
                     }
@@ -132,7 +157,7 @@ final class TeamVaultPanel:NSStackView,NSTextFieldDelegate {
             add(row,to:details)
         }
         if entry.items.isEmpty { add(label(L("暂无共享凭据")),to:details) }
-        add(label(L("成员")),to:details)
+        section(L("成员"))
         if entry.owner,entry.status == "active" { add(button(L("添加或调整成员")) { [weak self] in self?.memberEditor() },to:details) }
         for member in entry.members {
             guard let id=member["id"] as? String else { continue }
@@ -140,7 +165,7 @@ final class TeamVaultPanel:NSStackView,NSTextFieldDelegate {
             let text=id+" · "+(role == "owner" ? L("管理员") : role == "editor" ? L("可编辑") : L("只读"))
             let row=NSStackView(views:[label(text),NSView()]);row.spacing=8
             if entry.owner,role != "owner" {
-                row.addArrangedSubview(button(L("移除")) { [weak self] in
+                row.addArrangedSubview(button(L("移除"),style:.danger) { [weak self] in
                     self?.confirm(L("移除此成员并轮换共享密钥？此操作阻止后续访问，无法收回对方已下载的旧凭据。")) { [weak self] in
                         self?.change(entry.accessID,["op":"revoke","account":id])
                     }
@@ -149,7 +174,8 @@ final class TeamVaultPanel:NSStackView,NSTextFieldDelegate {
             add(row,to:details)
         }
         if entry.owner,entry.status == "active" {
-            add(button(L("删除团队库")) { [weak self] in
+            divider()
+            add(button(L("删除团队库"),style:.danger) { [weak self] in
                 self?.confirm(L("删除此团队库？所有成员将失去后续访问，已下载的旧凭据无法收回。")) { [weak self] in
                     guard let self else { return }
                     self.perform { self.service.delete(entry.accessID,completion:$0) }
@@ -158,20 +184,43 @@ final class TeamVaultPanel:NSStackView,NSTextFieldDelegate {
         }
         refit?()
     }
-    private func beginEditor(_ title:String) { editorGeneration=UUID();clear(editor);feedback.stringValue="";codeField=nil;identityPreview=nil;add(label(title),to:editor) }
+    private func resetEditor() {
+        editorGeneration=UUID()
+        clear(editor)
+        codeField=nil
+        identityPreview=nil
+        feedback.isHidden=true
+        editor.isHidden=true
+        scroll.isHidden = selected == nil || !service.signedIn
+    }
+    private func beginEditor(_ title:String) {
+        resetEditor()
+        scroll.isHidden=true
+        editor.isHidden=false
+        add(label(title),to:editor)
+    }
     private func field(_ title:String,value:String="",secure:Bool=false)->NSTextField {
-        let input:NSTextField=secure ? NSSecureTextField() : NSTextField()
+        let input:NSTextField=secure ? NSSecureTextField() : TeamVaultField()
+        input.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
+        input.usesSingleLineMode=true
+        input.cell?.isScrollable=true
         input.stringValue=value;input.font = .systemFont(ofSize:13)
         input.isBordered=false;input.drawsBackground=false;input.focusRingType = .none
         add(formLabeledGroup(title,input:formField(input)),to:editor);return input
     }
-    private func editorActions(_ title:String=L("保存"),_ save:@escaping ()->Void) {
-        let row=NSStackView(views:[button(title,save),button(L("取消")) { [weak self] in guard let self else { return };self.editorGeneration=UUID();self.clear(self.editor);self.refit?() }]);row.spacing=8
+    private func editorActions(_ title:String=L("保存"),style:HBtn.Style = .primary,_ save:@escaping ()->Void) {
+        let row=NSStackView(views:[NSView(),button(L("取消")) { [weak self] in
+            self?.resetEditor();self?.refit?()
+        },button(title,style:style,save)])
+        row.spacing=8
         add(row,to:editor);refit?()
     }
     private func result(_ error:String?,clearEditor:Bool=true) {
+        if error==nil,clearEditor { resetEditor();reload() }
+        feedback.hbText = error == nil ? "greenPillFg" : "red"
         feedback.stringValue=error ?? L("已保存")
-        if error==nil,clearEditor { editorGeneration=UUID();clear(editor);reload() };refit?()
+        feedback.isHidden=false
+        refit?()
     }
     private func editorControls(_ view:NSView)->[NSControl] {
         (view as? NSControl).map { [$0] } ?? view.subviews.flatMap(editorControls)
@@ -269,6 +318,6 @@ final class TeamVaultPanel:NSStackView,NSTextFieldDelegate {
         editorActions { [weak self] in self?.change(entry.accessID,["op":"rename_item","id":id,"name":title.stringValue]) }
     }
     private func confirm(_ message:String,_ action:@escaping ()->Void) {
-        beginEditor(message);editorActions(L("确认"),action)
+        beginEditor(message);editorActions(L("确认"),style:.danger,action)
     }
 }
