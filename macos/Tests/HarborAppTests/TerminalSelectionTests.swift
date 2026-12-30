@@ -170,6 +170,32 @@ final class TerminalSelectionTests: XCTestCase {
         }
     }
 
+    func testSwitchingPanesClearsThePreviousSelection() throws {
+        let left = TermTab.local(rows:24,cols:80), right = TermTab.local(rows:24,cols:80)
+        let workspace = Workspace(seed:left)
+        defer { workspace.killAll() }
+        XCTAssertTrue(workspace.insertPane(right,beside:left.wsLeafId,zone:.right))
+        let term = try XCTUnwrap(right.term)
+        term.selAnchor = .init(row:0,col:0)
+        term.selCaret = .init(row:0,col:5)
+        term.onFocusRequest?()
+        XCTAssertNotNil(term.selAnchor)
+        left.term?.onFocusRequest?()
+        XCTAssertNil(term.selAnchor)
+        XCTAssertNil(term.selCaret)
+    }
+
+    func testLinearHighlightHidesLeadingTrailingAndAllBlankRows() throws {
+        try fixture(rows:5) { term,_,vt in
+            feed("abc\r\n\r\ntext\r\n\r\n",to:vt)
+            term.selAnchor = .init(row:4,col:10)
+            term.selCaret = .init(row:0,col:8)
+            XCTAssertEqual(term.selectionRegions().count,1)
+            term.selCaret = .init(row:3,col:2)
+            XCTAssertTrue(term.selectionRegions().isEmpty)
+        }
+    }
+
     func testLinearHighlightTrimsBlankTailsAndShowsOnlyASmallBlankLineMarker() throws {
         try fixture(rows:4) { term,_,vt in
             feed("   line one\r\n shorter\r\n\r\nline last",to:vt)

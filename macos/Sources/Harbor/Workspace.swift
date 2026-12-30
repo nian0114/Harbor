@@ -982,6 +982,9 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         }
         if changed {
             focusRevision &+= 1
+            for (id, page) in pages where id != n.leafId {
+                if let term = page.term, term.selAnchor != nil { term.clearSelection() }
+            }
             for case let pane as WorkspacePaneView in boxes.values { pane.cancelFocusPulse() }
         }
         model.setFocus(n)

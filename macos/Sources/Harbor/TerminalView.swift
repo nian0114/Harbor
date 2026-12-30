@@ -954,6 +954,7 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
         guard hasSel else { return [] }
         snapshot()
         var rectangles: [CGRect] = []
+        var contentEnd = 0
         for row in 0..<min(grid.count,min(gridRows,rows())) {
             let cells = grid[row].enumerated().filter {
                 $0.element.width > 0 && inSelection(srow:row-scrollOff,col:$0.offset)
@@ -965,10 +966,14 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
                 let meaningful = cells.last { $0.element.chars.0 != 0 && $0.element.chars.0 != 32 }
                 end = meaningful.map { $0.offset+Int($0.element.width) } ?? first.offset
             }
+            // Keep blank markers only between selected runs of text.
+            if end > first.offset { contentEnd = rectangles.count + 1 }
+            else if rectangles.isEmpty { continue }
             let width = end > first.offset ? CGFloat(end-first.offset)*geom.cellW : min(3,geom.cellW)
             rectangles.append(CGRect(x:geom.padX+CGFloat(first.offset)*geom.cellW,
                 y:geom.rowTop(row),width:width,height:geom.cellH))
         }
+        rectangles.removeLast(rectangles.count - contentEnd)
         return TerminalSelectionRegion.joined(rectangles)
     }
     private func drawSelection(ctx: CGContext) {
