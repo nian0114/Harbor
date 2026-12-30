@@ -5132,6 +5132,97 @@ function download(name, text, mime = "text/plain") {
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 
+function openTeamVault() {
+  const vaults = [{ name:"Harbor", items:["team-admin-key · SSH 密钥"], members:["demo-owner · 管理员","demo-viewer · 只读"] }];
+  let vault = vaults[0];
+  const code = "DEMO-" + "HarborTeam".repeat(40);
+  modal(`<div class="modal team-vault">
+    <div class="modal-head"><h3>${I("key","sm")} 团队共享凭据库</h3><button class="modal-x" aria-label="关闭" onclick="A.closeModal()">${I("x","sm")}</button></div>
+    <div class="modal-body"></div><div class="modal-foot"><button class="btn" onclick="A.closeModal()">关闭</button></div></div>`);
+  const body = $(".team-vault .modal-body");
+  function row(text = "") {
+    const r = document.createElement("div");
+    r.className = "team-row";
+    if (text) r.innerHTML = `<span>${esc(text)}</span>`;
+    body.append(r);
+    return r;
+  }
+  function button(parent, title, fn, style = "") {
+    const b = document.createElement("button");
+    b.className = "btn sm " + style;
+    b.textContent = title;
+    b.onclick = () => fn(b);
+    parent.append(b);
+  }
+  function edit(title, label, value, save, options = {}) {
+    body.innerHTML = `<strong>${esc(title)}</strong>
+      ${label ? '<label class="field"><span>'+esc(label)+'</span><input type="text" required></label>' : ""}
+      ${options.member ? '<label class="field">权限<select><option>只读</option><option>可编辑</option></select></label>' : ""}`;
+    const input = body.querySelector("input");
+    if (input) { input.value = value; input.readOnly = !!options.copy; input.focus(); }
+    const actions = row();
+    button(actions,"取消",() => list());
+    button(actions,options.action || "保存",b => {
+      if (input && !input.reportValidity()) return;
+      if (options.copy) return copyText(input.value,b);
+      save(input?.value.trim(),body.querySelector("select")?.value);
+      if (!options.join) list("已保存");
+    },options.danger ? "danger" : "primary");
+  }
+  function remove(title, fn) {
+    edit(title,null,"",fn,{danger:true,action:"确认"});
+  }
+  function list(message = "") {
+    body.replaceChildren();
+    const top = row();
+    const picker = document.createElement("select");
+    picker.setAttribute("aria-label","团队库");
+    vaults.forEach(v => picker.add(new Option(v.name)));
+    picker.selectedIndex = vaults.indexOf(vault);
+    picker.onchange = () => { vault = vaults[picker.selectedIndex]; list(); };
+    top.append(picker);
+    button(top,"新建",() => edit("新建团队库","名称","",name => {
+      vault = {name,items:[],members:["demo-owner · 管理员"]};
+      vaults.push(vault);
+    }),"primary");
+    button(top,"加入",() => edit("核对管理员身份","加入码",code,() =>
+      edit("等待管理员授权","加入请求码",code+"-request",null,{copy:true,action:"复制请求码"}),
+      {join:true,action:"确认身份并加入"}));
+    button(top,"刷新",() => list("已刷新"));
+    if (message) row(message).classList.add("team-success");
+    if (!vault) return;
+    const info = row(vault.name+" · 管理员");
+    button(info,"复制加入码",b => copyText(code,b));
+    button(info,"修改库名称",() => edit("修改库名称","名称",vault.name,name => vault.name=name));
+    const creds = row("凭据");
+    creds.classList.add("team-section");
+    button(creds,"新建密码凭据",() => edit("新建密码凭据","名称","",name => vault.items.push(name+" · 密码")),"primary");
+    button(creds,"发布本地凭据",() => edit("发布示例凭据快照","本地凭据","demo-key",name => vault.items.push(name+" · SSH 密钥")));
+    if (!vault.items.length) row("暂无共享凭据");
+    vault.items.forEach((item,i) => {
+      const r = row(item);
+      button(r,"编辑",() => edit("修改凭据名称","名称",item.split(" · ")[0],v => vault.items[i]=v+item.slice(item.lastIndexOf(" · "))));
+      button(r,"删除",() => remove("删除此团队凭据？已有引用将失效。",() => vault.items.splice(i,1)),"danger");
+    });
+    const members = row("成员");
+    members.classList.add("team-section");
+    button(members,"添加或调整成员",() => edit("请核对成员账号及公钥指纹","成员请求码",code+"-request",(_,role) => {
+      vault.members[1]="demo-viewer · "+role;
+    },{member:true,action:"确认身份并授权"}));
+    vault.members.forEach((m,i) => {
+      const r = row(m);
+      if (i) button(r,"移除",() => remove("移除此成员并轮换共享密钥？",() => vault.members.splice(i,1)),"danger");
+    });
+    const bottom = row();
+    bottom.classList.add("team-section");
+    button(bottom,"删除团队库",() => remove("删除此团队库？所有成员将失去后续访问。",() => {
+      vaults.splice(vaults.indexOf(vault),1);
+      vault = vaults[0];
+    }),"danger");
+  }
+  list();
+}
+
 function copyText(text, btn) {
   const done = () => {
     if (btn) { const old = btn.textContent; btn.textContent = "已复制 ✓"; setTimeout(() => (btn.textContent = old), 1400); }
@@ -5694,6 +5785,7 @@ Object.assign(A, {
     ev.stopPropagation();
     showMenu(ev.clientX, ev.clientY, [
       ["生成新密钥", () => A.newKeyModal()],
+      ["团队共享凭据库…", () => openTeamVault()],
       ["导入私钥…", () => promptModal("导入私钥", "粘贴 PEM / OpenSSH 私钥", "", (v) => {
         if (!v.trim()) return;
         S.keys.push({ id: nid("k"), name: "imported_" + (S.keys.length + 1), type: "ED25519", fp: "SHA256:" + Math.random().toString(36).slice(2, 8) + "…", bio: false, used: 0 });
