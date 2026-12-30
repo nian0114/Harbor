@@ -12,24 +12,25 @@ SYSROOT="${HARBOR_MACOS_SYSROOT:-$SCRIPT_ROOT/.cache/macos-sysroot}"
 export HARBOR_MACOS_SYSROOT="$SYSROOT"
 PKG="$SRC/macos"
 APP="$BUILD/Harbor.app"
+APP_MODE="${1:-}"
 
 source "$SRC/scripts/env-macos.sh"
 
 # 1. universal core 保持最新
-bash "$SRC/scripts/build-macos-core.sh" "$SRC" "$BUILD" "${2:-${1#--}}" >/dev/null
+bash "$SRC/scripts/build-macos-core.sh" "$SRC" "$BUILD" "${2:-${APP_MODE#--}}"
 
 LINKTXT="$BUILD/link-line.txt"
 LINK=$(tr '\n' ' ' < "$LINKTXT" | tr -d '\\' | tr ' ' '\n' | grep -v '^-pthread$' | tr '\n' ' ')
 
 # 2. swift build
 cd "$PKG"
-if [ "${1:-}" = "--test" ]; then
+if [ "$APP_MODE" = "--test" ]; then
     # swift test 也要链接 core：复用同一 link line。
     LINKF=$(for t in $LINK; do printf -- "-Xlinker %s " "$t"; done)
     swift test $LINKF
     exit $?
 fi
-if [ "${1:-}" = "--release" ]; then
+if [ "$APP_MODE" = "--release" ]; then
     swift build -c release --product Harbor --arch x86_64 --arch arm64 \
         $(for t in $LINK; do printf -- "-Xlinker %s " "$t"; done)
     BIN="$(swift build -c release --product Harbor --arch x86_64 \
