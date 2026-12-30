@@ -70,7 +70,7 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
     var padX: CGFloat = 16, padY: CGFloat = 14
     var optionIsMeta = false
     var session: Session? {
-        willSet { if newValue !== session { resetTerminalFocus() } }
+        willSet { if newValue !== session { endHistoryDrag(); resetTerminalFocus() } }
         didSet { if oldValue !== session {
             toolTip = nil
             accessibilityCache = nil; findRequestRevision &+= 1; findGen = .max
@@ -112,7 +112,7 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
     /// vt 由 ShareService.PeerCtx 拥有 —— 释放前必须 setExternal(nil)
     /// （对齐 hb_share_page_dispose 先摘 vt 再 release_peer）。
     var extVt: OpaquePointer? {
-        willSet { if newValue != extVt { resetTerminalFocus(); accessibilityCache = nil } }
+        willSet { if newValue != extVt { endHistoryDrag(); resetTerminalFocus(); accessibilityCache = nil } }
         didSet { toolTip = nil;findRequestRevision &+= 1; findGen = .max; snapshotGeneration = nil;linkPress=nil;linkGesture=false;mouseButtons.removeAll();mouseVT=nil;updateTerminalFocus() }
     }
     /// ext 模式下 false=只读：可打印输入走 onDeadInput，其余丢弃
@@ -274,7 +274,7 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
     }
     override func resignFirstResponder() -> Bool {
         let accepted = super.resignFirstResponder()
-        if accepted { reportTerminalFocus(false) }
+        if accepted { endHistoryDrag(); reportTerminalFocus(false) }
         return accepted
     }
 
@@ -509,13 +509,13 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
     }
     private func stopRedraw() { displayClock?.stop(); displayClock = nil }
     override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow(); if window == nil { endFileDrag() }
+        super.viewDidMoveToWindow(); if window == nil { endHistoryDrag(); endFileDrag() }
         toolTip = nil;stopRedraw(); cancelAccessibilityUpdate(); layoutMetalSurface()
         displayObservers.forEach { NotificationCenter.default.removeObserver($0) }; displayObservers.removeAll()
         if let window {
             for name in [NSWindow.didBecomeKeyNotification, NSWindow.didResignKeyNotification] {
                 displayObservers.append(NotificationCenter.default.addObserver(forName:name,object:window,queue:.main) { [weak self] _ in
-                    if name == NSWindow.didResignKeyNotification { self?.reportTerminalFocus(false) }
+                    if name == NSWindow.didResignKeyNotification { self?.endHistoryDrag(); self?.reportTerminalFocus(false) }
                     else { self?.updateTerminalFocus() }
                 })
             }
@@ -533,7 +533,7 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
         }
         updateTerminalFocus()
     }
-    override func viewDidHide() { super.viewDidHide();endFileDrag();toolTip = nil;stopRedraw(); cancelAccessibilityUpdate();linkPress=nil;linkGesture=false;reportTerminalFocus(false) }
+    override func viewDidHide() { super.viewDidHide();endHistoryDrag();endFileDrag();toolTip = nil;stopRedraw(); cancelAccessibilityUpdate();linkPress=nil;linkGesture=false;reportTerminalFocus(false) }
     override func viewDidUnhide() { super.viewDidUnhide(); updateTerminalFocus();poke(); needsDisplay = true }
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties(); layoutMetalSurface(); stopRedraw(); poke(); needsDisplay = true
@@ -1322,12 +1322,73 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
         return SelPt(row: r - scrollOff, col: c)
     }
 
+    private enum HistoryDrag {
+        case thumb(CGFloat), track, selection
+    }
+    private var historyDrag: HistoryDrag?
+    private var edgeTimer: Timer?
+    private var dragPoint = NSPoint.zero
+
+    private func endHistoryDrag() {
+        historyDrag = nil
+        edgeTimer?.invalidate()
+        edgeTimer = nil
+    }
+
+    private func historyThumb() -> NSRect? {
+        guard let vt, !hb_vt_altscreen(vt) else { return nil }
+        sbCount = Int(hb_vt_scrollback_count(vt))
+        return Self.scrollThumbRect(in:bounds, padding:padY, visibleRows:rows(),
+                                    scrollback:sbCount, offset:scrollOff)
+    }
+
+    private func moveHistory(to offset:Int) {
+        scrollPixels = 0
+        scrollOff = min(sbCount,max(0,offset))
+        invalidateLayout()
+        poke()
+    }
+
+    private func updateEdgeScroll() {
+        let distance = dragPoint.y < padY ? padY - dragPoint.y :
+            min(0,geom.rowTop(rows()) - dragPoint.y)
+        let step = distance >= 0 ? 1 : -1
+        guard distance != 0, let vt, !hb_vt_altscreen(vt), selAnchor != nil,
+              step > 0 ? scrollOff < Int(hb_vt_scrollback_count(vt)) : scrollOff > 0 else {
+            edgeTimer?.invalidate()
+            edgeTimer = nil
+            return
+        }
+        if edgeTimer == nil {
+            let timer = Timer(timeInterval:0.05,repeats:true) { [weak self] timer in
+                guard let self else { timer.invalidate(); return }
+                self.updateEdgeScroll()
+            }
+            edgeTimer = timer
+            RunLoop.main.add(timer,forMode:.common)
+        }
+        sbCount = Int(hb_vt_scrollback_count(vt))
+        moveHistory(to:scrollOff + step * min(12,1 + Int(abs(distance)/geom.cellH)))
+        extendSelection()
+    }
+
     override func mouseDown(with e: NSEvent) {
+        endHistoryDrag()
         toolTip = nil
         onFocusRequest?()
         window?.makeFirstResponder(self)
         let p = convert(e.locationInWindow, from: nil)
         linkPress=nil;linkGesture=false
+        if p.x >= bounds.maxX-9, let thumb = historyThumb(),
+           p.y >= padY, p.y <= bounds.maxY-padY {
+            if thumb.contains(p) {
+                historyDrag = .thumb(p.y-thumb.minY)
+            } else {
+                historyDrag = .track
+                moveHistory(to:scrollOff + (p.y < thumb.minY ? rows() : -rows()))
+            }
+            return
+        }
         if e.modifierFlags.contains(.command),let window,e.window === window,
            let vt,let url=hyperlink(at:p) {
             linkGesture=true;linkPress=LinkPress(vt:vt,url:url,window:window)
@@ -1337,6 +1398,7 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
             reportMouseButton(e,button:1,pressed:true)
             return
         }
+        historyDrag = .selection
         blockSel = e.modifierFlags.contains(.option)
         selectionUnit = .character; selectionOrigin = nil; wordSelectionCache = nil
         let c = cellAt(p)
@@ -1382,7 +1444,23 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
             reportMouseDrag(e)
             return
         }
-        let point = cellAt(convert(e.locationInWindow, from: nil))
+        dragPoint = convert(e.locationInWindow,from:nil)
+        switch historyDrag {
+        case .thumb(let grab):
+            guard let thumb = historyThumb() else { return }
+            let travel = bounds.height - 2*padY - thumb.height
+            guard travel > 0 else { return }
+            let fraction = min(1,max(0,(dragPoint.y-grab-padY)/travel))
+            moveHistory(to:Int(((1-fraction)*CGFloat(sbCount)).rounded()))
+        case .selection:
+            extendSelection()
+            if edgeTimer == nil { updateEdgeScroll() }
+        case .track, nil: return
+        }
+    }
+    private func extendSelection() {
+        let (row,col) = geom.cellAt(dragPoint)
+        let point = SelPt(row:min(rows()-1,max(0,row))-scrollOff,col:min(cols(),max(0,col)))
         if let origin = selectionOrigin, selectionUnit != .character {
             let target: (start:SelPt,end:SelPt)? = selectionUnit == .word ? wordSelection(at:point)
                 : (.init(row:point.row,col:0),.init(row:point.row,col:cols()))
@@ -1399,6 +1477,10 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
         selectionDidChange(); poke()
     }
     override func mouseUp(with e: NSEvent) {
+        let drag = historyDrag
+        endHistoryDrag()
+        if case .thumb = drag { return }
+        if case .track = drag { return }
         if linkGesture {
             linkGesture=false
             let press=linkPress;linkPress=nil
@@ -1718,6 +1800,7 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
         selectionDidChange(); poke()
     }
     func clearSelection() {
+        endHistoryDrag()
         selAnchor = nil; selCaret = nil; selectionDidChange(); poke()
     }
 

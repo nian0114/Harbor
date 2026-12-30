@@ -32,6 +32,51 @@ final class TerminalSelectionTests: XCTestCase {
         return try XCTUnwrap(NSEvent.mouseEvent(with:type,location:point,modifierFlags:[],timestamp:0,
             windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:count,pressure:1))
     }
+    func testScrollbarDragAndPagePreserveSelection() throws {
+        try fixture { term,window,vt in
+            feed((0...12).map { "line\($0)" }.joined(separator:"\r\n"),to:vt)
+            term.selAnchor = .init(row:0,col:0)
+            term.selCaret = .init(row:0,col:4)
+            let thumb = try XCTUnwrap(TerminalView.scrollThumbRect(in:term.bounds,padding:term.padY,
+                visibleRows:3,scrollback:10,offset:0))
+            func event(_ type:NSEvent.EventType,_ y:CGFloat) throws -> NSEvent {
+                let p = term.convert(NSPoint(x:thumb.midX,y:y),to:nil)
+                return try XCTUnwrap(NSEvent.mouseEvent(with:type,location:p,modifierFlags:[],timestamp:0,
+                    windowNumber:window.windowNumber,context:nil,eventNumber:0,clickCount:1,pressure:1))
+            }
+            term.mouseDown(with:try event(.leftMouseDown,thumb.midY))
+            term.mouseDragged(with:try event(.leftMouseDragged,0))
+            XCTAssertEqual(term.scrollOff,10)
+            term.mouseDragged(with:try event(.leftMouseDragged,term.bounds.height))
+            term.mouseUp(with:try event(.leftMouseUp,term.bounds.height))
+            XCTAssertEqual(term.scrollOff,0)
+            term.mouseDown(with:try event(.leftMouseDown,term.padY+1))
+            term.mouseUp(with:try event(.leftMouseUp,term.padY+1))
+            XCTAssertEqual(term.scrollOff,3)
+            XCTAssertEqual(copied(term),"line")
+        }
+    }
+    func testSelectionScrollsAtBothEdgesAndStopsOnRelease() throws {
+        try fixture { term,window,vt in
+            feed((0...12).map { "line\($0)" }.joined(separator:"\r\n"),to:vt)
+            term.mouseDown(with:try mouse(.leftMouseDown,count:1,column:0,row:1,in:term,window:window))
+            term.mouseDragged(with:try mouse(.leftMouseDragged,count:1,column:0,row:-1,in:term,window:window))
+            RunLoop.main.run(until:Date(timeIntervalSinceNow:0.16))
+            XCTAssertGreaterThan(term.scrollOff,1)
+            term.mouseUp(with:try mouse(.leftMouseUp,count:1,column:0,row:-1,in:term,window:window))
+            let offset = term.scrollOff
+            RunLoop.main.run(until:Date(timeIntervalSinceNow:0.12))
+            XCTAssertEqual(term.scrollOff,offset)
+            term.mouseDown(with:try mouse(.leftMouseDown,count:1,column:0,row:0,in:term,window:window))
+            term.mouseDragged(with:try mouse(.leftMouseDragged,count:1,column:8,row:3,in:term,window:window))
+            RunLoop.main.run(until:Date(timeIntervalSinceNow:0.15))
+            term.mouseUp(with:try mouse(.leftMouseUp,count:1,column:8,row:3,in:term,window:window))
+            XCTAssertLessThan(term.scrollOff,offset-1)
+            let text = try XCTUnwrap(copied(term))
+            XCTAssertTrue(text.hasPrefix("line\(10-offset)\n"))
+            XCTAssertTrue(text.contains("line\(12-term.scrollOff)"))
+        }
+    }
     private func copied(_ term: TerminalView) -> String? {
         // Exercise the real VT extraction and the payload handed to the
         // clipboard writer without requiring or changing a system pasteboard.
