@@ -281,6 +281,11 @@ final class TerminalView: ScopedToolTipView, NSTextInputClient {
     init(preview: Bool = false) {
         isPreview = preview
         super.init(frame: .zero)
+        // Panes can be inserted without another window settings pass.
+        onSizeChange = { [weak self] rows, cols in
+            guard let session = self?.session?.sess else { return }
+            hb_session_resize(session, Int32(rows), Int32(cols))
+        }
         if !isPreview { registerForDraggedTypes([.fileURL]) }
         wantsLayer = true
         layerContentsRedrawPolicy = .onSetNeedsDisplay

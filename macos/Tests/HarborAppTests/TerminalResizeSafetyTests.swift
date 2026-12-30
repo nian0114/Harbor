@@ -35,6 +35,31 @@ final class TerminalResizeSafetyTests: XCTestCase {
         XCTAssertTrue(String(cString:text).hasPrefix(prompt),"Restoring width cannot repair prompt bytes wrapped at one column")
         XCTAssertEqual(hb_vt_scrollback_count(vt),0)
     }
+    func testClosingLeftPaneExpandsSurvivingSessionWithoutSettingsRefresh() throws {
+        let left = TermTab.local(rows:24,cols:80), right = TermTab.local(rows:24,cols:80)
+        let workspace = Workspace(seed:left)
+        let window = NSWindow(contentRect:NSRect(x:0,y:0,width:1200,height:700),
+                              styleMask:.borderless,backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false
+        window.contentView = workspace.view
+        defer { workspace.killAll(); window.close() }
+        XCTAssertTrue(workspace.insertPane(right,beside:left.wsLeafId,zone:.right))
+        workspace.layoutNow(); settle()
+        let term = try XCTUnwrap(right.term)
+        let splitCols = term.cols()
+        let session = Session(shell:"/bin/cat",rows:Int32(term.rows()),cols:Int32(splitCols),scrollback:100)
+        term.session = session
+        defer { term.session = nil; session.free_() }
+        let vt = try XCTUnwrap(session.vt)
+        settle()
+        XCTAssertTrue(workspace.closeLeaf(left.wsLeafId))
+        settle()
+        XCTAssertGreaterThan(term.cols(),splitCols)
+        var rows:Int32 = 0, cols:Int32 = 0
+        hb_vt_size(vt,&rows,&cols)
+        XCTAssertEqual(Int(cols),term.cols())
+        XCTAssertEqual(Int(rows),term.rows())
+    }
     func testWorkspaceRebuildNeverPublishesUnmeasuredGeometry() throws {
         for zone:WsModel.Dock in [.right,.bottom] {
             let a = TermTab.local(rows:24,cols:80), b = TermTab.local(rows:24,cols:80)
