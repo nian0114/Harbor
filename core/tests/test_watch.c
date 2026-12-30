@@ -721,6 +721,64 @@ static void test_codex_input(void)
     CHECK(!hb_watch_poll(w, 2000, &h, NULL));hb_watch_free(w);
 }
 
+static void test_agy_turn(void)
+{
+    const char *start = "> question\r\n\033[2m▸ Thought for 9s, 721 tokens\033[0m\r\n";
+    const char *end = "answer\r\n────────────────────────\r\n> ";
+    hb_watch_cfg c;
+    hb_watch_cfg_defaults(&c);
+    for (int alt = 0; alt <= 1; alt++) {
+        hb_watch *w = hb_watch_new(&c);
+        hb_watch_hit h = {0};
+        if (alt) hb_watch_feed(w, "\033[?1049h", 8, 0);
+        hb_watch_input(w, 0);
+        hb_watch_feed(w, start, strlen(start), 2000);
+        CHECK(!hb_watch_poll(w, 7000, &h, NULL));
+        const char *tail = alt ? "\033[5;1Hanswer\033[8;1H────────────────\033[9;1H> " : end;
+        for (size_t i = 0; tail[i]; i++) hb_watch_feed(w, tail+i, 1, 8000);
+        CHECK(!hb_watch_poll(w, 8300, &h, NULL));
+        bool got = hb_watch_poll(w, 9600, &h, NULL);
+        CHECK(got);
+        if (got) {
+            CHECK(h.signal == HB_WATCH_SIG_RULES && h.ok);
+            CHECK_EQ_STR(h.rule, "Antigravity CLI");
+            CHECK_EQ_STR(h.line, "Antigravity CLI is ready for input");
+            hb_watch_hit_clear(&h);
+        }
+        hb_watch_notify(w, NULL, "Antigravity CLI is ready for input", 9800);
+        CHECK(!hb_watch_poll(w, 9900, &h, NULL));
+        hb_watch_feed(w, end, strlen(end), 10000);
+        CHECK(!hb_watch_poll(w, 13000, &h, NULL));
+        hb_watch_input(w, 14000);
+        hb_watch_feed(w, end, strlen(end), 20000);
+        CHECK(!hb_watch_poll(w, 23000, &h, NULL));
+        hb_watch_input(w, 24000);
+        hb_watch_feed(w, start, strlen(start), 30000);
+        hb_watch_feed(w, end, strlen(end), 31000);
+        CHECK(!hb_watch_poll(w, 31300, &h, NULL));
+        hb_watch_notify(w, NULL, "Antigravity CLI is ready for input", 31400);
+        CHECK(hb_watch_poll(w, 31500, &h, NULL));
+        CHECK(h.signal == HB_WATCH_SIG_TERMNOTIFY);
+        hb_watch_hit_clear(&h);
+        CHECK(!hb_watch_poll(w, 34000, &h, NULL));
+        hb_watch_free(w);
+    }
+    for (int mode = 0; mode < 3; mode++) {
+        hb_watch_cfg_defaults(&c);
+        if (mode == 1) c.presets = false;
+        if (mode == 2) c.signals &= ~HB_WATCH_SIG_RULES;
+        hb_watch *w = hb_watch_new(&c);
+        hb_watch_hit h = {0};
+        hb_watch_input(w, 0);
+        hb_watch_feed(w, start, strlen(start), 6000);
+        hb_watch_feed(w, end, strlen(end), 7000);
+        CHECK(!hb_watch_poll(w, 7400, &h, NULL));
+        if (mode == 0) hb_watch_feed(w, "still writing", 13, 7500);
+        CHECK(!hb_watch_poll(w, 10000, &h, NULL));
+        hb_watch_free(w);
+    }
+}
+
 static void test_codex_tui(void)
 {
     static const char *const streams[] = {
@@ -1155,6 +1213,7 @@ int main(void)
     test_scenarios();
     test_units();
     test_codex_tui();
+    test_agy_turn();
     test_codex_input();
     test_rule_tester();
     test_shell_scripts();

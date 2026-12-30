@@ -35,6 +35,7 @@
 #define HB_BELL_PAIR_MS   500
 #define HB_INPUT_CONFIRM_MS 300
 #define HB_INPUT_SPANS      48
+#define HB_AGY_READY "Antigravity CLI is ready for input"
 
 /* ---------------------------------------------------------------- presets */
 
@@ -92,6 +93,9 @@ struct hb_watch {
 
     hb__wrule *rules;
     size_t     nrules;
+    regex_t    agy_thought;
+    bool       agy_enabled;
+    enum { AGY_NONE, AGY_THOUGHT, AGY_ANSWER, AGY_DIVIDER, AGY_PROMPT, AGY_SENT } agy;
 
     /* escape 解析器 */
     int    st;
@@ -290,6 +294,15 @@ hb_watch *hb_watch_new(const hb_watch_cfg *c)
         free(w);
         return NULL;
     }
+    if (cc.presets && (cc.signals & HB_WATCH_SIG_RULES)) {
+        if (regcomp(&w->agy_thought,
+                    "^▸ Thought for [0-9]+[hms]( [0-9]+[hms])*(, [0-9][0-9,]* tokens?)?$",
+                    REG_EXTENDED | REG_NOSUB)) {
+            hb_watch_free(w);
+            return NULL;
+        }
+        w->agy_enabled = true;
+    }
     return w;
 }
 
@@ -297,6 +310,7 @@ void hb_watch_free(hb_watch *w)
 {
     size_t i;
     if (!w) return;
+    if (w->agy_enabled) regfree(&w->agy_thought);
     for (i = 0; i < w->nrules; i++) {
         free(w->rules[i].name);
         if (w->rules[i].has_ok)  regfree(&w->rules[i].ok);
@@ -491,6 +505,44 @@ static void push_input_hit(hb_watch *w, int kind, const char *heading, int64_t n
     w->pend = false;
 }
 
+/* agy prints the thought duration before the answer. Only the empty prompt
+ * after the answer divider indicates readiness, often without a final LF. */
+static bool agy_ready(hb_watch *w, const char *s, size_t n, bool partial)
+{
+    static const char prefix[] = "▸ Thought for ";
+    static const char dash[] = "─";
+    const size_t width = sizeof dash - 1;
+    trim_span(s, n, &s, &n);
+    if (!n) return false;
+    if (n == 1 && *s == '>' && w->agy >= AGY_DIVIDER) {
+        w->agy = AGY_PROMPT;
+        return true;
+    }
+    if (w->agy == AGY_PROMPT) {
+        w->pend = false;
+        w->agy = AGY_ANSWER;
+    }
+    if (partial) return false;
+    if (n >= sizeof prefix - 1 && !memcmp(s, prefix, sizeof prefix - 1)) {
+        char *line = dup_n(s, n);
+        bool matched = line && !regexec(&w->agy_thought, line, 0, NULL, 0);
+        free(line);
+        if (matched) {
+            w->agy = AGY_THOUGHT;
+            return false;
+        }
+    }
+    if (w->agy == AGY_NONE) return false;
+    size_t i = 0;
+    while (i + width <= n && !memcmp(s + i, dash, width)) i += width;
+    if (i == n && n >= 8 * width) {
+        if (w->agy == AGY_ANSWER) w->agy = AGY_DIVIDER;
+    } else {
+        w->agy = AGY_ANSWER;
+    }
+    return false;
+}
+
 /* 对已提交行 / 静默部分行做规则匹配；partial 行命中同样置 pending。
  * 任务时长在匹配点判定（fast-fail 的任务不该在静默后补报）。 */
 static void try_match(hb_watch *w, const char *s, size_t n,
@@ -501,11 +553,18 @@ static void try_match(hb_watch *w, const char *s, size_t n,
     bool ok, ai;
 
     if (!w->armed || w->input_latched || w->input_pending >= 0) return;
+    bool agy = w->agy_enabled && agy_ready(w, s, n, partial);
     if (w->task_start < 0 || now - w->task_start < w->min_duration_ms) {
         if (!partial && w->pend && !w->pend_ai && ++w->pend_miss > 3) w->pend = false;
         return;
     }
-    if (rule_match(w, s, n, &name, &ok, &ai)) {
+    if (agy) {
+        name = "Antigravity CLI";
+        ok = ai = true;
+        s = HB_AGY_READY;
+        n = strlen(s);
+    }
+    if (agy || rule_match(w, s, n, &name, &ok, &ai)) {
         if (ai && w->termnotify_seen) { disarm(w); return; }
         /* Final answers can quote build output; preserve the enclosing AI
          * completion rather than replacing it with a quoted tool result. */
@@ -678,6 +737,7 @@ void hb_watch_input(hb_watch *w, int64_t now_ms)
     w->pend = false;
     w->pend_miss = 0;
     w->termnotify_seen = false;
+    w->agy = AGY_NONE;
     w->first_out = w->last_out = -1;
 }
 
@@ -730,6 +790,7 @@ void hb_watch_osc133(hb_watch *w, char mark, int code, int64_t now_ms)
         w->pend = false;
         w->pend_miss = 0;
         w->termnotify_seen = false;
+        w->agy = AGY_NONE;
         w->first_out = w->last_out = -1;
         w->c_seen = true;
         break;
@@ -829,6 +890,11 @@ void hb_watch_notify(hb_watch *w, const char *title, const char *body,
         return;
     }
     if (!(w->signals & HB_WATCH_SIG_TERMNOTIFY)) return;
+    if (w->agy == AGY_SENT && body && !strcmp(body, HB_AGY_READY)) {
+        w->pending_bell = -1;
+        w->last_notify = now_ms;
+        return;
+    }
     if (completed) input_reset(w, true);
     else if (w->last_input_notice >= 0 && now_ms-w->last_input_notice <= HB_BELL_PAIR_MS)
         return;
@@ -901,6 +967,7 @@ static bool prompt_like(const char *s, size_t n)
 static void push_rule_hit(hb_watch *w, int64_t now)
 {
     hb_watch_hit h;
+    if (w->agy == AGY_PROMPT) w->agy = AGY_SENT;
     memset(&h, 0, sizeof h);
     h.signal = HB_WATCH_SIG_RULES;
     h.ok = w->pend_ok;
