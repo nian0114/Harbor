@@ -377,38 +377,13 @@ final class SSHTab: TermTab, ConnDelegate {
         statusBar?.removeFromSuperview(); statusBar = nil
         // Keep the real progress/log and Close reachable alongside the failure details.
         hideBtn?.isHidden = false
-        let card = NSView()
-        card.wantsLayer = true
-        card.layer?.cornerRadius = 8
-        card.layer?.hbBg = "dangerBg"
-        card.translatesAutoresizingMaskIntoConstraints = false
-        card.frame.size.width = 430
-        stagePage?.progress.stop()
-        if let page = stagePage {
-            page.showError(card)
-        } else {
-            // A reconnect can fail after the terminal has already replaced the
-            // initial stage page. Keep that recovery card reachable as before.
-            view.addSubview(card)
-            NSLayoutConstraint.activate([
-                card.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-                card.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-                card.widthAnchor.constraint(equalToConstant: 430),
-            ])
-        }
-        let tl = NSTextField(labelWithString: t)
-        tl.font = .boldSystemFont(ofSize: 13)
-        tl.translatesAutoresizingMaskIntoConstraints = false
-        tl.setAccessibilityIdentifier("conn-error-title")
-        card.addSubview(tl)
         // 人类可读提示行（对齐 Linux；libssh2 原文只在 ▸技术详情 里）
-        var hintText: String?; var hintRed = false
+        var hintText: String?
         switch UInt32(bitPattern: Int32(code)) {
         case HB_SSH_ERR_AUTH.rawValue:
             hintText = L("服务器拒绝了凭据。检查用户名、密码或密钥后重试。")
         case HB_SSH_ERR_HOSTKEY_CHANGED.rawValue:
             hintText = L("为安全起见已阻断连接 —— 主机密钥与本地记录不符。")
-            hintRed = true
         case HB_SSH_ERR_REFUSED.rawValue:
             hintText = L("目标端口拒绝连接。确认服务已启动、端口正确。")
         case HB_SSH_ERR_UNREACHABLE.rawValue, HB_SSH_ERR_RESOLVE.rawValue:
@@ -417,11 +392,29 @@ final class SSHTab: TermTab, ConnDelegate {
             hintText = L("连接等待超时。检查网络或稍后重试。")
         default: break
         }
+        guard let page = stagePage else {
+            showReconnectFailure(title:t, hint:hintText, details:details ?? stageLines)
+            return
+        }
+        let card = NSView()
+        card.wantsLayer = true
+        card.layer?.cornerRadius = 8
+        card.layer?.hbBg = "pillErrBg"
+        card.translatesAutoresizingMaskIntoConstraints = false
+        card.frame.size.width = 430
+        page.progress.stop()
+        page.showError(card)
+        let tl = NSTextField(labelWithString: t)
+        tl.hbText = "pillErrFg"
+        tl.font = .boldSystemFont(ofSize: 13)
+        tl.translatesAutoresizingMaskIntoConstraints = false
+        tl.setAccessibilityIdentifier("conn-error-title")
+        card.addSubview(tl)
         var anchor: NSView = tl
         if let ht = hintText {
             let hl = NSTextField(wrappingLabelWithString: ht)
             hl.font = .systemFont(ofSize: 11)
-            hl.textColor = hintRed ? .systemRed : .secondaryLabelColor
+            hl.hbText = "pillErrFg"
             hl.translatesAutoresizingMaskIntoConstraints = false
             card.addSubview(hl)
             NSLayoutConstraint.activate([
@@ -444,7 +437,7 @@ final class SSHTab: TermTab, ConnDelegate {
         expBtn = expB
         let expL = NSTextField(labelWithString: L("技术详情"))
         expL.font = .systemFont(ofSize: 11)
-        expL.textColor = .secondaryLabelColor
+        expL.hbText = "pillErrFg"
         expL.translatesAutoresizingMaskIntoConstraints = false
         let expRow = NSView()
         expRow.translatesAutoresizingMaskIntoConstraints = false
@@ -462,7 +455,7 @@ final class SSHTab: TermTab, ConnDelegate {
         card.addSubview(expRow)
         let det = NSTextField(wrappingLabelWithString: details ?? stageLines)
         det.font = .systemFont(ofSize: 11)
-        det.textColor = .secondaryLabelColor
+        det.hbText = "pillErrFg"
         det.isHidden = true
         det.translatesAutoresizingMaskIntoConstraints = false
         det.setAccessibilityIdentifier("conn-error-details")
@@ -485,6 +478,50 @@ final class SSHTab: TermTab, ConnDelegate {
                                           constant: -16),
             det.bottomAnchor.constraint(equalTo: card.bottomAnchor, constant: -14),
         ])
+    }
+    func showReconnectFailure(title:String, hint:String?, details:String) {
+        statusBar?.removeFromSuperview()
+        recoveryBanner = nil
+        let bar = TabNoticeBar(frame:.zero)
+        bar.wantsLayer = true
+        bar.layer?.hbBg = "pillErrBg"
+        bar.setAccessibilityIdentifier("ssh-reconnect-failure")
+        let summary = [title,hint].compactMap { $0 }.joined(separator:" · ")
+        let label = NSTextField(labelWithString:summary)
+        label.hbText = "pillErrFg"
+        label.toolTip = summary
+        label.setAccessibilityIdentifier("conn-error-title")
+        let retryButton = HBtn(L("重新连接"),style:.primary,sm:true)
+        retryButton.onTap = { [weak self,weak bar] in
+            guard let self,let bar,self.statusBar === bar else { return }
+            self.retry()
+        }
+        let info = HBtn(L("技术详情"),sm:true)
+        info.onTap = { [weak bar] in
+            guard let window = bar?.window else { return }
+            let alert = NSAlert()
+            alert.messageText = title
+            alert.informativeText = [hint,details].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator:"\n\n")
+            alert.addButton(withTitle:L("完成"))
+            DialogRegistry.shared.present(alert:alert,kind:"ssh-reconnect-details",in:window) { _ in }
+        }
+        let close = HBtn("",style:.ghost,sm:true,icon:"x")
+        close.toolTip = L("关闭")
+        close.setAccessibilityLabel(L("关闭"))
+        close.setAccessibilityIdentifier("ssh-reconnect-close")
+        close.onTap = { [weak self,weak bar] in
+            guard let self,let bar,self.statusBar === bar else { return }
+            bar.removeFromSuperview()
+            self.statusBar = nil
+            self.terminalTop?.constant = 0
+            if !self.offlineBuffer.entries.isEmpty || self.offlineBuffer.full {
+                self.showRecoveryBanner(connected:false)
+            }
+        }
+        bar.installRow(message:label,trailing:[retryButton,info,close])
+        bar.pin(to:view)
+        terminalTop?.constant = bar.intrinsicContentSize.height
+        statusBar = bar
     }
     func connDisconnected(_ c: ConnCtl) {
         statusDot = Theme.dotPend
@@ -659,6 +696,7 @@ final class SSHTab: TermTab, ConnDelegate {
         stageView?.removeFromSuperview(); stageView = nil; stagePage = nil
         statusBar?.removeFromSuperview(); statusBar = nil
         resetExit(); ended = false; failed = false; stageLines = ""
+        terminalTop?.constant = 0
         if let flowHost {
             conn.resetTemporaryTrust(); installFlow(flowHost); term?.isHidden = true
             onboarding?.beginConnection()

@@ -70,6 +70,33 @@ final class SSHConnectionProgressTests: XCTestCase {
         toggle.performClick(nil); page.layoutSubtreeIfNeeded()
         XCTAssertTrue(page.logCard.isHidden); XCTAssertEqual(page.actions.frame.minY,256)
     }
+    func testReconnectFailureReservesSpaceAndCanBeDismissed() throws {
+        let tab = SSHTab(hostId:"saved-layout-fixture",quickTarget:nil,window:nil,title:"fixture")
+        let window = mount(tab.view,width:360,height:220)
+        let original = Theme.appThemeID
+        defer { Theme.appThemeID = original; Theme.reapply(); tab.kill(); window.close() }
+        let term = try XCTUnwrap(tab.term)
+        term.isHidden = false
+        tab.view.layoutSubtreeIfNeeded()
+        let height = term.frame.height
+        for theme in ["harbor-light","midnight-slate"] {
+            Theme.appThemeID = theme
+            tab.showReconnectFailure(title:"Timeout",hint:"Check network",details:"diagnostic")
+            Theme.reapply()
+            tab.view.layoutSubtreeIfNeeded()
+            let bars = tab.view.subviews.filter { $0.accessibilityIdentifier() == "ssh-reconnect-failure" }
+            XCTAssertEqual(bars.count,1)
+            let bar = try XCTUnwrap(bars.first)
+            XCTAssertEqual(bar.layer?.backgroundColor,Theme.pillErrBg.color.cgColor)
+            let label = try XCTUnwrap(descendants(bar).first { $0.accessibilityIdentifier() == "conn-error-title" } as? NSTextField)
+            XCTAssertEqual(label.textColor,Theme.pillErrFg.color)
+            XCTAssertEqual(term.frame.height+bar.frame.height,height,accuracy:1)
+        }
+        let close = try XCTUnwrap(descendants(tab.view).first { $0.accessibilityIdentifier() == "ssh-reconnect-close" } as? NSButton)
+        close.performClick(nil)
+        tab.view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(term.frame.height,height,accuracy:1)
+    }
     func testLongLogsAndFailureRemainScrollableWithoutRetiredRecoveryButtons() throws {
         let tab = SSHTab(hostId:"saved-layout-fixture",quickTarget:nil,window:nil,title:"fixture")
         let window = mount(tab.view,width:360,height:220); defer { tab.kill(); window.close() }
