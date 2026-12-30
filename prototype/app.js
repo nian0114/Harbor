@@ -1512,6 +1512,11 @@ function focusTerminal() {
 
 function setWorkspacePaneFocus(tab, i) {
   if (tab.focused === i) return false;
+  const previous = tab.panes[tab.focused];
+  const selection = window.getSelection();
+  if (previous && selection && !selection.isCollapsed && sessEl(previous)?.contains(selection.anchorNode)) {
+    selection.removeAllRanges();
+  }
   tab.focused = i;
   if (isAndroid()) return true;
   const workspace = $("#appBody .workspace");
@@ -3973,6 +3978,8 @@ window.A = {
     if (t && t.mesh && t.mesh.boardOpen && !t.mesh.boardPinned) { t.mesh.boardOpen = false; mountBoardDrawerInPlace(t); }
     const changed = setWorkspacePaneFocus(t, i);
     if (changed && isAndroid()) render();
+    const selection = window.getSelection();
+    if (selection && !selection.isCollapsed && sessEl(t.panes[i])?.contains(selection.anchorNode)) return;
     focusTerminal();
   },
   termClick(ev, sid) {
