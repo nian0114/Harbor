@@ -692,21 +692,37 @@ body {
 #toolsToggle svg { transform:scaleX(-1) }
 #toolsToggle[aria-expanded=true] { background:var(--accent-soft); color:var(--accent) }
 #termTools {
-  flex:0 0 clamp(288px,25%,356px); background:var(--t-bar); color:var(--t-fg);
-  border-left:1px solid var(--t-border); padding:12px 0; gap:12px; font-size:13px;
+  flex:0 0 clamp(288px,24%,340px); background:color-mix(in srgb,var(--t-line) 68%,var(--t-bg)); color:var(--t-fg);
+  margin:8px 8px 8px 0; border-radius:8px; padding:12px 0; gap:14px; font-size:13px;
+  box-shadow:0 0 0 18px var(--t-bg); clip-path:inset(-8px -8px -8px 0);
 }
 #termTools :is(nav,label,button,.tool-search,.tool-font,.tool-row) { display:flex; align-items:center; gap:6px }
 #termTools button { font:inherit; color:var(--t-title); background:none; border:0; border-radius:6px; min-height:30px; padding:6px; cursor:pointer; justify-content:center }
 #termTools button:hover, #termTools .tool-row:hover { background:var(--t-line); color:var(--t-bright) }
 #termTools button[aria-pressed=true], #termTools [data-action=new] { color:var(--t-green); background:color-mix(in srgb,var(--t-green) 14%,transparent) }
 #termTools nav, #termTools .tool-search { margin:0 12px }
-#termTools [data-page] { flex:1; white-space:nowrap }
+#termTools nav { gap:8px }
+#termTools [data-page] { width:34px; height:34px; border-radius:8px; transition:background .15s,color .15s }
+#termTools [data-page] svg { width:18px; height:18px; stroke-width:2 }
+#termTools [data-action=close] { margin-left:auto }
+#termTools button:focus-visible { outline:2px solid var(--t-green); outline-offset:1px }
+#termTools .tool-search { gap:8px }
+#termTools .tool-search button { width:32px; height:32px; flex-shrink:0 }
+#termTools .tool-search label { background:var(--t-bg); border-color:transparent; gap:8px }
 #termTools label, #termTools select { background:var(--t-line); color:var(--t-title); padding:0 9px; height:32px; border-radius:6px; border:1px solid var(--t-border); flex:1; min-width:0 }
 #termTools label:focus-within { border-color:var(--t-green) }
 #termTools input { width:100%; min-width:0; background:none; color:var(--t-fg); border:0; outline:none; font:inherit }
 #termTools input::placeholder { color:var(--t-title) }
 #termTools .tool-list { overflow:auto; padding:0 10px; border-top:1px solid var(--t-border) }
-#termTools h4 { color:var(--t-title); font-size:12px; font-weight:500; margin:16px 8px 8px }
+#termTools h4 { color:var(--t-title); font-size:12px; font-weight:500; margin:16px 8px 8px; display:flex; justify-content:space-between }
+#termTools h4 span { font-variant-numeric:tabular-nums }
+#termTools .tool-list p { text-align:center; margin:40px auto; color:var(--t-title) }
+#termTools .tool-list { border-color:color-mix(in srgb,var(--t-title) 15%,transparent) }
+#termTools .tool-row:hover, #termTools .tool-row:focus-within { background:var(--t-bg) }
+#termTools .tool-row button:not([data-action=fill]) { transition:opacity .15s; flex-shrink:0 }
+@media (hover:hover) {
+  #termTools .tool-row:not(:hover):not(:focus-within) button:not([data-action=fill]) { opacity:0; pointer-events:none }
+}
 #termTools .tool-row { gap:2px; padding:5px 4px; border-radius:6px }
 #termTools [data-action=fill] { flex:1; min-width:0; align-items:stretch; flex-direction:column; text-align:left; gap:5px }
 #termTools [data-action=fill]:hover { color:var(--t-green) }

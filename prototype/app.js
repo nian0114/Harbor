@@ -2090,7 +2090,39 @@ function termStatus(sess) {
 }
 
 const tools = { open: false, page: "snippets", query: "" };
-const toolPages = [["snippets","braces","片段"], ["history","clock","历史"], ["theme","palette","外观"]];
+const toolPages = [["snippets","braces","代码片段"], ["history","clock","命令历史"], ["theme","palette","终端外观"]];
+// Preview only. Keep file history separate from the terminal's up-arrow buffer.
+const historyAccess = new WeakSet();
+function historyFile(sess) {
+  return sess.local ? "~/.zsh_history" : "~/.bash_history";
+}
+function toolHistory(sess) {
+  const current = sess?.hist || [];
+  if (!historyAccess.has(sess)) return current;
+  const sample = sess.local
+    ? ["brew list", "git branch", "ls ~/Projects", "npm run build"]
+    : ["uname -a", "free -h", "systemctl status nginx", "docker compose ls", "ls /var/log"];
+  return [...sample.filter(cmd => !current.includes(cmd)), ...current];
+}
+function toggleHistoryAccess(sess) {
+  if (!sess || sess.ended || sess.picking) return;
+  if (historyAccess.delete(sess)) return renderTools();
+  const target = sess.local ? "本机 · nian" : [sess.host.user, sess.host.name].filter(Boolean).join("@");
+  modal(`<div class="modal" style="width:min(400px,92%)" role="dialog" aria-labelledby="historyTitle">
+    <div class="modal-head"><h3 id="historyTitle">允许读取 Shell 历史？</h3>
+    <button class="modal-x" onclick="A.closeModal()" aria-label="关闭">${I("x","sm")}</button></div>
+    <div class="modal-body"><strong>${esc(target)}</strong><code>${historyFile(sess)}</code>
+    <div style="color:var(--text-2);line-height:1.65">历史命令可能包含敏感信息。仅本次会话可见，不同步，可随时撤销。</div>
+    <small>原型使用示例数据，不会访问文件。</small></div>
+    <div class="modal-foot"><button class="btn" onclick="A.closeModal()">取消</button>
+    <button class="btn primary" id="allowHistory">仅本次允许</button></div></div>`);
+  $("#allowHistory").onclick = () => {
+    closeModal();
+    if (sess !== toolsSession() || sess.ended || sess.picking) return;
+    historyAccess.add(sess);
+    renderTools();
+  };
+}
 function toolsSession() {
   const t = tabById(S.activeTab);
   return t?.sess || t?.panes?.[t.focused];
@@ -2116,11 +2148,14 @@ function renderTools() {
   panel.setAttribute("aria-label","终端工具");
   const history = tools.page === "history";
   const theme = tools.page === "theme";
-  panel.innerHTML = `<nav>${toolPages.map(([key,icon,title]) =>
-    `<button data-page="${key}" aria-pressed="${key === tools.page}">${I(icon,"sm")}${title}</button>`).join("")}
-    <button data-action="close" title="收起工具栏">${I("x","sm")}</button></nav>
-    ${theme ? "" : `<div class="tool-search"><label>${I("search","sm")}<input type="search" value="${esc(tools.query)}" placeholder="搜索${history ? "当前会话历史" : "代码片段"}"></label>
-    ${history ? "" : `<button data-action="new" title="新建代码片段">${I("plus")}</button>`}</div>`}
+  const sess = toolsSession();
+  const allowed = historyAccess.has(sess);
+  const accessLabel = allowed ? "撤销 Shell 历史授权" : "授权读取 Shell 历史";
+  panel.innerHTML = `<nav aria-label="终端工具">${toolPages.map(([key,icon,title]) =>
+    `<button data-page="${key}" aria-label="${title}" title="${title}" aria-pressed="${key === tools.page}">${I(icon)}</button>`).join("")}
+    <button data-action="close" title="收起工具栏" aria-label="收起工具栏">${I("x","sm")}</button></nav>
+    ${theme ? "" : `<div class="tool-search"><label>${I("search","sm")}<input type="search" value="${esc(tools.query)}" placeholder="搜索${history ? "命令历史" : "代码片段"}"></label>
+    ${history ? `<button data-action="access" aria-label="${accessLabel}" title="${accessLabel}" aria-pressed="${allowed}" ${!sess || sess.ended || sess.picking ? "disabled" : ""}>${I(allowed ? "shield" : "lock")}</button>` : `<button data-action="new" title="新建代码片段">${I("plus")}</button>`}</div>`}
     <div class="tool-list"></div>`;
   $("#appBody").append(panel);
   const input = panel.querySelector("input");
@@ -2149,7 +2184,7 @@ function updateToolRows() {
   }
   const sess = toolsSession();
   const history = tools.page === "history";
-  const rows = history ? (sess?.hist || []).map(body => ({body})) : S.snippets;
+  const rows = history ? toolHistory(sess).map(body => ({body})) : S.snippets;
   const match = tools.query.toLowerCase().trim();
   const html = rows.map(({title,body},i) => {
     if (!((title || "") + " " + body).toLowerCase().includes(match)) return "";
@@ -2158,9 +2193,16 @@ function updateToolRows() {
       <button data-action="${history ? "copy" : "edit"}" title="${history ? "复制" : "编辑"}">${I(history ? "copy" : "wand","sm")}</button>
       <button data-action="${history ? "save" : "run"}" title="${history ? "保存为片段" : "发送并执行"}">${I(history ? "braces" : "play","sm")}</button></div>`;
   });
-  if (history) html.reverse();
-  list.innerHTML = `<h4>${history ? esc(sess?.host?.name || "当前会话") : "代码片段"} · ${html.filter(Boolean).length}</h4>` +
-    (html.join("") || `<p>${match ? "无匹配结果" : history ? "暂无命令历史" : "暂无代码片段"}</p>`);
+  const group = (label, items) => {
+    const visible = items.filter(Boolean);
+    return visible.length ? `<h4>${label}<span>${visible.length}</span></h4>${visible.join("")}` : "";
+  };
+  const split = rows.length - (sess?.hist?.length || 0);
+  const content = history
+    ? group("当前会话", html.slice(split).reverse()) +
+      (historyAccess.has(sess) ? group(historyFile(sess), html.slice(0, split).reverse()) : "")
+    : group("代码片段", html);
+  list.innerHTML = content || `<p>${match ? "无匹配结果" : history ? "暂无命令历史" : "暂无代码片段"}</p>`;
 }
 
 function toolClick(e) {
@@ -2176,11 +2218,12 @@ function toolClick(e) {
     return updateToolRows();
   }
   if (action === "new") return A.newSnippetModal();
+  if (action === "access") return toggleHistoryAccess(toolsSession());
   const i = Number(btn.closest("[data-row]").dataset.row);
   const sess = toolsSession();
   const tab = tabById(S.activeTab);
   const snippet = S.snippets[i];
-  const body = tools.page === "history" ? sess.hist[i] : snippet.body;
+  const body = tools.page === "history" ? toolHistory(sess)[i] : snippet.body;
   if (action === "edit") return A.editSnippet(snippet.id);
   if (action === "copy") return copyText(body);
   if (action === "save") {
