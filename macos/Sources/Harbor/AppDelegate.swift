@@ -23,9 +23,15 @@ final class App: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     var mainWindows: [MainWindow] { (([win].compactMap { $0 }) + sessionWindows).filter { !$0.sessionWindowClosed } }
     private lazy var dockMenuController = DockMenuController(windows: { [weak self] in
         guard let self else { return [] }
-        let main = self.mainWindows.map { window in
-            let title = window.tabs.indices.contains(window.selTab) ? window.tabs[window.selTab].title : "Harbor"
-            return DockMenuController.Entry(window: window, title: title)
+        let main = self.mainWindows.flatMap { window in
+            window.tabs.enumerated().map { index, tab in
+                DockMenuController.Entry(window: window, title: tab.title, tabID: tab.id,
+                                         isSelected: index == window.selTab,
+                                         selectTab: { [weak window] in
+                    guard let window, index != window.selTab else { return }
+                    window.select(index)
+                })
+            }
         }
         let tabs = self.mainWindows.flatMap(\.tabs).compactMap { $0 as? DesktopTab }
         let desktops = tabs.compactMap(\.popoutWindow).map { DockMenuController.Entry(window: $0, title: $0.title) }

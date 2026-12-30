@@ -6,13 +6,17 @@ final class DockMenuController: NSObject, NSMenuItemValidation {
     struct Entry {
         let window: NSWindow
         let title: String
+        var tabID: UUID?
+        var isSelected = true
+        var selectTab: (() -> Void)?
         var image: NSImage?
         var remoteMinimized = false
         var focusRemote: (() -> Void)?
     }
     private final class WindowTarget {
         weak var window: NSWindow?
-        init(_ window: NSWindow) { self.window = window }
+        let tabID: UUID?
+        init(_ entry: Entry) { window = entry.window; tabID = entry.tabID }
     }
     private let windows: () -> [Entry]
     private let newWindow: () -> Void
@@ -44,9 +48,10 @@ final class DockMenuController: NSObject, NSMenuItemValidation {
     deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }
 
     private var entries: [Entry] {
-        var seen = Set<ObjectIdentifier>()
+        var seen = [ObjectIdentifier: Set<UUID?>]()
         return windows().filter {
-            !closedWindows.contains($0.window) && seen.insert(ObjectIdentifier($0.window)).inserted
+            !closedWindows.contains($0.window) &&
+                seen[ObjectIdentifier($0.window), default: []].insert($0.tabID).inserted
         }
     }
     private static func rootWindow(_ window: NSWindow) -> NSWindow {
@@ -95,9 +100,10 @@ final class DockMenuController: NSObject, NSMenuItemValidation {
                 usedTitles.insert(label)
             }
             let item = NSMenuItem(title: label, action: #selector(switchWindow(_:)), keyEquivalent: "")
-            item.target = self; item.representedObject = WindowTarget(entry.window)
+            item.target = self; item.representedObject = WindowTarget(entry)
             item.toolTip = title
-            item.state = entry.window.isMiniaturized || entry.remoteMinimized ? .mixed : (entry.window === selected ? .on : .off)
+            item.state = entry.window.isMiniaturized || entry.remoteMinimized ? .mixed :
+                (entry.window === selected && entry.isSelected ? .on : .off)
             if let image = entry.image?.copy() as? NSImage {
                 image.size = NSSize(width:16,height:16)
                 item.image = image
@@ -112,11 +118,12 @@ final class DockMenuController: NSObject, NSMenuItemValidation {
         return menu
     }
     private func liveEntry(for item: NSMenuItem) -> Entry? {
-        guard let window = (item.representedObject as? WindowTarget)?.window else { return nil }
-        return entries.first { $0.window === window }
+        guard let target = item.representedObject as? WindowTarget, let window = target.window else { return nil }
+        return entries.first { $0.window === window && $0.tabID == target.tabID }
     }
     @objc private func switchWindow(_ item: NSMenuItem) {
         guard let entry = liveEntry(for: item) else { return }
+        entry.selectTab?()
         if let focus = entry.focusRemote {
             NSApp.unhide(nil)
             focus()

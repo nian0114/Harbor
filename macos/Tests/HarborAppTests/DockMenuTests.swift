@@ -38,6 +38,30 @@ final class DockMenuTests: XCTestCase {
         XCTAssertEqual(menu.items[0].identifier?.rawValue, "dock-new-window")
     }
 
+    func testDockListsAndSelectsTabsInOneWindow() throws {
+        let main = window()
+        var ids = [UUID(), UUID()]
+        var selected = 1
+        var activations = 0
+        let controller = DockMenuController(windows: {
+            ids.enumerated().map { index, id in
+                .init(window: main, title: "server", tabID: id, isSelected: index == selected,
+                      selectTab: { selected = index })
+            }
+        }, newWindow: {}, activate: { _ in activations += 1 })
+        NotificationCenter.default.post(name:NSWindow.didBecomeKeyNotification,object:main)
+        let menu = controller.makeMenu()
+        XCTAssertEqual(menu.items.prefix(2).map(\.title), ["server (1)", "server (2)"])
+        XCTAssertEqual(menu.items.prefix(2).map(\.state), [.off, .on])
+        ids.reverse()
+        selected = 0
+        try invoke(menu.items[0])
+        XCTAssertEqual(selected, 1)
+        ids.removeLast()
+        try invoke(menu.items[0])
+        XCTAssertEqual(activations, 1)
+    }
+
     func testFreshTitlesDuplicateLabelsAndIdentityBasedSwitching() throws {
         let first = window(), second = window(), third = window()
         var entries = [DockMenuController.Entry(window: first, title: "server"),
