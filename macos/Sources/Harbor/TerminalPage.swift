@@ -259,6 +259,14 @@ class TermTab: NSObject {
         return "\(L("本地")) · \(sh)"
     }
     /// pane-head 文案（prototype：name · ssh, user）。
+    var paneDisplayTitle: String { customTitle ?? wsHeadTitle }
+    func renamePane(_ draft: String) {
+        let value = String(draft.prefix(40)).trimmingCharacters(in: .whitespacesAndNewlines)
+        let next = value.isEmpty || value == wsHeadTitle ? nil : value
+        guard customTitle != next else { return }
+        customTitle = next
+        notifyMetadataChanged()
+    }
     var wsHeadTitle: String {
         let shell=(ProcessInfo.processInfo.environment["SHELL"] as NSString?)?.lastPathComponent ?? "zsh"
         return L("Local")+" · "+shell

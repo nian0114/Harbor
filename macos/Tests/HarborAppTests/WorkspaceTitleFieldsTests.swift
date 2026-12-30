@@ -36,6 +36,63 @@ final class WorkspaceTitleFieldsTests:XCTestCase {
         XCTAssertEqual(choice.titleLabel?.stringValue,L("新建分屏 · 选择主机"));XCTAssertEqual(choice.titleGlyph,"plus")
         XCTAssertNil(leaf.session);XCTAssertNil(picker.session)
     }
+    func testRenameByDoubleClickAndCancelFromMenu() throws {
+        let source = TermTab.local(rows:24,cols:80)
+        let (ws,box) = try pane(source)
+        let window = NSWindow(contentRect:ws.view.frame,styleMask:.borderless,backing:.buffered,defer:false)
+        window.isReleasedWhenClosed = false
+        window.contentView = ws.view
+        window.alphaValue = 0
+        window.orderBack(nil)
+        ws.layoutNow()
+        defer { ws.killAll(); window.close() }
+        let header = try XCTUnwrap(box.subviews.compactMap { $0 as? WorkspacePaneHeader }.first)
+        header.permitsPointerTracking = { _ in true }
+        header.onSelect = nil
+        let point = header.convert(NSPoint(x:20,y:header.bounds.midY),to:nil)
+        header.mouseDown(with:try XCTUnwrap(NSEvent.mouseEvent(with:.leftMouseDown,location:point,
+            modifierFlags:[],timestamp:1,windowNumber:window.windowNumber,context:nil,eventNumber:1,clickCount:2,pressure:1)))
+        func edit(_ draft:String, _ command:Selector, line:UInt = #line) throws {
+            let field = try XCTUnwrap(header.subviews.compactMap { $0 as? NSTextField }.first { $0.isEditable }, draft, line:line)
+            let editor = try XCTUnwrap(field.currentEditor() as? NSTextView)
+            editor.string = draft
+            XCTAssertTrue(header.control(field,textView:editor,doCommandBy:command))
+            XCTAssertNil(field.superview)
+        }
+        try edit("build",#selector(NSResponder.insertNewline(_:)))
+        XCTAssertEqual(source.paneDisplayTitle,"build")
+        let menu = try XCTUnwrap(header.menu(for:NSEvent.mouseEvent(with:.rightMouseDown,location:point,modifierFlags:[],timestamp:2,windowNumber:window.windowNumber,context:nil,eventNumber:2,clickCount:1,pressure:1)!))
+        let item = try XCTUnwrap(menu.items.first)
+        XCTAssertTrue(NSApp.sendAction(try XCTUnwrap(item.action),to:item.target,from:item))
+        try edit("discard",#selector(NSResponder.cancelOperation(_:)))
+        XCTAssertEqual(source.paneDisplayTitle,"build")
+
+    }
+    func testPaneRenameIsIndependentAndClearsToHostFields() throws {
+        let first = try ssh()
+        let second = try XCTUnwrap(first.wsClone())
+        let ws = Workspace(seed:first)
+        defer { ws.killAll() }
+        ws.view.frame = NSRect(x:0,y:0,width:1200,height:700)
+        XCTAssertTrue(ws.insertPane(second,beside:first.wsLeafId,zone:.right))
+        ws.layoutNow()
+        let box = try XCTUnwrap(first.view.superview as? WorkspacePaneView)
+        let header = try XCTUnwrap(box.subviews.first as? WorkspacePaneHeader)
+        let rename = try XCTUnwrap(header.onRename)
+        let original = first.wsHeadTitle
+        rename("  build  ")
+        first.title = "remote title"
+        ws.layoutNow()
+        XCTAssertEqual(box.titleLabel?.stringValue,"build")
+        XCTAssertEqual(SessionRestoration.capturePane(first)?.customTitle,"build")
+        XCTAssertEqual(second.paneDisplayTitle,original)
+        XCTAssertEqual(first.wsHeadTitle,original)
+        rename("  ")
+        ws.layoutNow()
+        XCTAssertNil(first.customTitle)
+        XCTAssertNil(SessionRestoration.capturePane(first)?.customTitle)
+        XCTAssertEqual(box.titleLabel?.stringValue,original)
+    }
     func testSavedHostFieldsAppearBeforeConnectionAndDoNotFollowAnOscTitle() throws {
         let leaf=try ssh(),(ws,box)=try pane(leaf)
         XCTAssertEqual(box.titleLabel?.stringValue,"prod-west · ssh, deploy")

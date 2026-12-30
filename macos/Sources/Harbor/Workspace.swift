@@ -944,7 +944,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
     }
     private func renderLeafMetadata(_ id: UUID) {
         if let hb = headBtns[id], let leaf = pages[id] {
-            if hb.lbl.stringValue != leaf.wsHeadTitle { hb.lbl.stringValue = leaf.wsHeadTitle }
+            if hb.lbl.stringValue != leaf.paneDisplayTitle { hb.lbl.stringValue = leaf.paneDisplayTitle }
             hb.reconn.isHidden = !leaf.wsDead
             hb.minimize.isHidden = collaboration == nil || leaf is WorkspacePickerTab || leaf.wsDead
             (boxes[id] as? WorkspacePaneView)?.titleGlyph = leaf.wsHeadIconName
@@ -1443,7 +1443,7 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         h.wantsLayer = true
         let ic = NSImageView(image: hbIcon(leaf.wsHeadIconName, size: 13,
                                            tint: chromeTheme.title.color))
-        let lbl = WorkspaceChromeLabel(labelWithString: leaf.wsHeadTitle)
+        let lbl = WorkspaceChromeLabel(labelWithString: leaf.paneDisplayTitle)
         lbl.font = .systemFont(ofSize: 12)
         lbl.usesGrayscaleAntialiasing = true
         lbl.textColor = chromeTheme.title.color
@@ -1488,6 +1488,13 @@ final class Workspace: NSObject, NSSplitViewDelegate {
         actions.alignment = .centerY
         actions.spacing = 10
         h.install(icon:ic,title:lbl,pill:bc,badge:badge,actions:actions)
+        if !(leaf is WorkspacePickerTab) {
+            h.onRename = { [weak self,weak leaf] draft in
+                guard let self,let leaf,self.pages[id] === leaf else { return }
+                leaf.renamePane(draft)
+                self.renderLeafMetadata(id)
+            }
+        }
         h.setAccessibilityHelp(h.dragHint)
         // 点击 head 区聚焦该 pane
         h.identifier = NSUserInterfaceItemIdentifier(

@@ -4,7 +4,9 @@ import HarborKit
 /// Preserve space for hidden actions, collapse absent pills, and truncate only
 /// the title. Manual child frames also avoid contradictory constraints in tiny
 /// nested panes: fixed controls may be clipped by the pane, never squeezed.
-final class WorkspacePaneHeader: NSView, NSViewToolTipOwner {
+final class WorkspacePaneHeader: NSView, NSViewToolTipOwner, NSTextFieldDelegate {
+    var onRename: ((String) -> Void)?
+    private var editor: NSTextField?
     static let height:CGFloat = 31.5 // Native1.5pt border + CSS30pt header.
     var onFocus: (() -> Void)?
     var onSelect: (() -> Void)?
@@ -28,7 +30,7 @@ final class WorkspacePaneHeader: NSView, NSViewToolTipOwner {
     private lazy var dragHintOwner:ScopedToolTip = {
         let hint = ScopedToolTip(in:self)
         hint.textAt = { [weak self] _ in self?.dragHint }
-        hint.enabled = { [weak self] in self?.pointerPressed == false }
+        hint.enabled = { [weak self] in self?.pointerPressed == false && self?.editor == nil }
         return hint
     }()
     private var cursorPushed = false
@@ -91,6 +93,7 @@ final class WorkspacePaneHeader: NSView, NSViewToolTipOwner {
         guard bounds.height>0,let glyph,let text,let pill,let badge,let actions else { return }
         let border = superview?.layer?.borderWidth ?? 1.5
         let row = CGRect(x:border+12,y:border+8,width:max(0,bounds.width-2*border-24),height:rowHeight)
+        editor?.frame = CGRect(x:row.minX,y:row.midY-11,width:row.width,height:22)
         let visible = actions.arrangedSubviews.filter { !$0.isHidden }
         let actionWidth = visible.reduce(CGFloat(0)) { $0+$1.intrinsicContentSize.width }+CGFloat(max(0,visible.count-1))*actions.spacing
         let pillWidth = pill.isHidden ? 0 : pill.intrinsicContentSize.width
@@ -130,9 +133,53 @@ final class WorkspacePaneHeader: NSView, NSViewToolTipOwner {
         updateDragHint()
     }
     func cancelDragTracking() { clearTracking() }
+    override func menu(for event:NSEvent) -> NSMenu? {
+        guard onRename != nil, editor == nil else { return nil }
+        let menu = NSMenu()
+        let item = menu.addItem(withTitle:L("重命名"),action:#selector(beginRename),keyEquivalent:"")
+        item.target = self
+        return menu
+    }
+    @objc func beginRename() {
+        guard let window, let text, onRename != nil, editor == nil, !isHiddenOrHasHiddenAncestor else { return }
+        clearTracking()
+        onSelect?()
+        let field = NSTextField(string:text.stringValue)
+        field.font = text.font
+        field.usesSingleLineMode = true
+        field.delegate = self
+        field.setAccessibilityLabel(L("重命名"))
+        field.setAccessibilityIdentifier("pane-rename")
+        editor = field
+        addSubview(field)
+        needsLayout = true
+        layoutSubtreeIfNeeded()
+        guard window.makeFirstResponder(field) else { finishRename(commit:false); return }
+        field.currentEditor()?.selectAll(nil)
+    }
+    private func finishRename(commit:Bool, restoreFocus:Bool = false) {
+        guard let field = editor else { return }
+        editor = nil
+        field.delegate = nil
+        let draft = field.currentEditor()?.string ?? field.stringValue
+        field.removeFromSuperview()
+        if commit, draft != text?.stringValue { onRename?(draft) }
+        if restoreFocus { onSelect?() }
+        updateDragHint()
+    }
+    func controlTextDidEndEditing(_ obj:Notification) { finishRename(commit:true) }
+    func control(_ control:NSControl,textView:NSTextView,doCommandBy selector:Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)): finishRename(commit:true,restoreFocus:true)
+        case #selector(NSResponder.cancelOperation(_:)): finishRename(commit:false,restoreFocus:true)
+        default: return false
+        }
+        return true
+    }
     override func mouseDown(with event:NSEvent) {
         clearTracking()
         guard event.type == .leftMouseDown,permitsPointerTracking?(event) != false else { return }
+        if event.clickCount == 2, onRename != nil { beginRename(); return }
         gesture.begin(at:event.locationInWindow)
         pointerPressed = true;clearDragHint()
         if window?.isVisible == true { pressCursor.push();cursorPushed = true }
@@ -157,7 +204,7 @@ final class WorkspacePaneHeader: NSView, NSViewToolTipOwner {
         defer { clearTracking() }
         if active { onDrag?(event,true) }
     }
-    override func viewDidHide() { super.viewDidHide(); clearTracking();clearDragHint() }
+    override func viewDidHide() { super.viewDidHide(); finishRename(commit:false);clearTracking();clearDragHint() }
     override func viewDidUnhide() { super.viewDidUnhide();updateDragHint() }
     override func viewWillMove(toSuperview newSuperview:NSView?) {
         if newSuperview == nil { clearTracking();clearDragHint() }
@@ -177,7 +224,7 @@ final class WorkspacePaneHeader: NSView, NSViewToolTipOwner {
         guard let hit = super.hitTest(point) else { return nil }
         var candidate:NSView? = hit
         while let view = candidate,view !== self {
-            if view is NSButton { return hit };candidate = view.superview
+            if view is NSButton || view === editor { return hit };candidate = view.superview
         }
         return self
     }
