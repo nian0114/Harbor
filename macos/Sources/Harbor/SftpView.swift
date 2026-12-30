@@ -107,7 +107,7 @@ final class Xfer {
     var statusIcon: TransferStatusIcon?
     var pct: NSTextField?
     var xbtn: NSButton?
-    var pauseButton: NSButton?
+    var pauseButton: HBtn?
     var pauseButtonWidth:NSLayoutConstraint?
     var checkpoint: SftpCheckpoint?
     var checkpointSavedAt = Date.distantPast
@@ -2967,8 +2967,10 @@ final class SftpView: NSView {
         guard x.checkpoint != nil else { return }
         x.pauseButton?.isEnabled=true
         x.pauseButton?.isHidden = x.state == .done || x.state == .cancel
-        x.pauseButton?.title = x.state == .run ? L("暂停") : L("移除")
-        if let button=x.pauseButton as? HBtn { x.pauseButtonWidth?.constant=max(46,button.paddedContentSize.width) }
+        if let button = x.pauseButton {
+            button.titleText = x.state == .run ? L("暂停") : L("移除")
+            x.pauseButtonWidth?.constant = max(46, button.paddedContentSize.width)
+        }
         x.pauseButton?.toolTip = x.state == .run ? L("暂停并保留已传内容") : L("移除续传记录，保留磁盘上的未完成文件")
         x.xbtn?.isEnabled=true
         x.xbtn?.isHidden = x.state == .done || x.state == .cancel

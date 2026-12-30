@@ -71,7 +71,13 @@ final class TransferStatusIcon: NSView {
     }
     func update(state: XState, skipped: Bool = false) {
         self.state = state
-        let icon = state == .run ? "refresh" : state == .done && !skipped ? "check" : skipped ? "chevron-r" : "x"
+        let icon: String
+        switch state {
+        case .run: icon = "refresh"
+        case .paused: icon = "clock"
+        case .done: icon = skipped ? "chevron-r" : "check"
+        case .fail, .cancel: icon = "x"
+        }
         let tint = state == .run ? "blue" : state == .done && !skipped ? "green" : state == .fail ? "red" : "text3"
         if glyph.iconName != icon || glyph.tint != tint {
             glyph.iconName = icon; glyph.tint = tint; glyph.setNeedsDisplay()
