@@ -25,7 +25,8 @@ class TabNoticeBar: NSView {
         row.addArrangedSubview(NSView())
         for item in trailing {
             if let button = item as? HBtn {
-                button.constrainToContent()
+                // Reserve a whole point for fractional glyph advances on 1x displays.
+                button.constrainToContent(minimumWidth:warning ? ceil(button.paddedContentSize.width) : 0)
                 rowHeight = max(rowHeight,button.paddedContentSize.height)
             } else {
                 rowHeight = max(rowHeight,item.intrinsicContentSize.height)

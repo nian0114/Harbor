@@ -146,7 +146,18 @@ final class CollaborationWorkspace:NSObject {
         terminalButton.constrainToContent()
         scenes.setContentHuggingPriority(.required,for:.horizontal)
         scenes.setContentCompressionResistancePriority(.defaultHigh,for:.horizontal)
-        let top=NSStackView(views:[heading,scenes,terminalButton]); top.spacing=6
+        // Pin the actions to the trailing edge so the heading gets all remaining space.
+        let top=NSView()
+        for child in [heading,scenes,terminalButton] {
+            child.translatesAutoresizingMaskIntoConstraints=false
+            top.addSubview(child)
+            child.centerYAnchor.constraint(equalTo:top.centerYAnchor).isActive=true
+        }
+        NSLayoutConstraint.activate([
+            heading.leadingAnchor.constraint(equalTo:top.leadingAnchor),
+            scenes.leadingAnchor.constraint(equalTo:heading.trailingAnchor,constant:6),
+            terminalButton.leadingAnchor.constraint(equalTo:scenes.trailingAnchor,constant:6),
+            terminalButton.trailingAnchor.constraint(equalTo:top.trailingAnchor)])
         goal.target=self; goal.action=#selector(goalChanged); goal.setAccessibilityIdentifier("collaboration-goal")
         goalDelegate=CollaborationEditDelegate { [weak self] value in self?.change { $0.goal=value } }; goal.delegate=goalDelegate
         let goalBox=formField(goal,placeholder:L("输入协作目标与约束"))

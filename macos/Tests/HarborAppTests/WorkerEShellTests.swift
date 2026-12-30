@@ -44,13 +44,17 @@ final class WorkerEShellTests: XCTestCase {
             let chip:CollaborationMemberChip=try find(tab.view,"collaboration-member-"+design.editor.graph.members[0].id.uuidString)
             chip.performClick(nil)
             let inspector:NSStackView=try find(tab.view,"collaboration-inspector")
-            for width:CGFloat in [1081,1080,900,1240] {
+            for width:CGFloat in [1081,1080,900,1260,1400,1240] {
                 tab.view.frame.size.width=width; tab.ws.layoutNow()
                 for label in labels {
                     XCTAssertGreaterThanOrEqual(label.alignmentRect(forFrame:label.frame).width,
                                                 ceil(label.attributedStringValue.size().width))
                 }
                 XCTAssertGreaterThanOrEqual(scenes.frame.width,scenes.intrinsicContentSize.width)
+                let terminal=design.terminalButton
+                XCTAssertEqual(terminal.convert(terminal.bounds,to:design.view).maxX,design.view.bounds.width-14,accuracy:1)
+                XCTAssertEqual(heading.frame.maxX+6,scenes.frame.minX,accuracy:1)
+                XCTAssertEqual(scenes.frame.maxX+6,terminal.frame.minX,accuracy:1)
                 XCTAssertFalse(inspector.isHidden)
                 XCTAssertEqual(inspector.frame.width,width<=1080 ? 360 : 376,accuracy:1)
                 XCTAssertEqual(design.canvas.frame.width,width<=1080 ? width : width-376,accuracy:1)
