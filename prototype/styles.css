@@ -911,6 +911,22 @@ body.host-selecting, body.host-selecting * { user-select: none !important; curso
 .term-scroll::-webkit-scrollbar-thumb { background: #283946; border-radius: 5px; }
 .term-scroll::-webkit-scrollbar-corner { background: transparent; }
 .term-line { white-space: pre-wrap; word-break: break-all; }
+.ssh-notice {
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap; flex-shrink: 0;
+  padding: 7px 14px; font: 12px/1.5 system-ui;
+  background: #e6f6ee; color: #1d7a4f;
+}
+.ssh-notice > span { flex: 1 1 180px; }
+.ssh-notice.offline { background: #fdf3e3; color: #895609; }
+body:is([data-app-theme="harbor-dark"],[data-app-theme="midnight"],[data-app-theme="nord-dark"]) .ssh-notice {
+  background: #234034; color: #63cf9e;
+}
+body:is([data-app-theme="harbor-dark"],[data-app-theme="midnight"],[data-app-theme="nord-dark"]) .ssh-notice.offline {
+  background: #3d3524; color: #e0b45c;
+}
+body .ssh-notice.folded {
+  position: absolute; top: 4px; right: 8px; z-index: 2; padding: 0; border-radius: 6px;
+}
 .term-line.dim { color: var(--term-dim); }
 .term-line.white { color: #e2ecef; }
 .term-line.ok { color: #5ec49e; }

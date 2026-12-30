@@ -2009,8 +2009,31 @@ function updateConnectLog(tab) {
 }
 
 /* ---------- terminal view ---------- */
+const sshNotices = new WeakMap();
+function recoveryHTML(sess) {
+  const state = sshNotices.get(sess);
+  if (!state || sess.ended) return "";
+  const button = (action, label, attrs = "") => `<button type="button" class="btn sm" ${attrs} onclick="event.stopPropagation();A.recoveryAction('${sess.id}','${action}')">${label}</button>`;
+  const count = state.count ? `已缓冲 ${state.count} 项输入` : "";
+  if (state.folded) return `<div class="ssh-notice folded">${button("expand",count)}</div>`;
+  return `<div class="ssh-notice ${state.connected ? "" : "offline"}" role="status">
+    <span>${state.connected ? "标准 SSH 已重连到新 Shell。" : "连接已断开，输入仅保存在本机。"} ${count}</span>
+    ${count ? button("send","发送缓冲输入",state.connected ? "" : "disabled") + button("discard","丢弃") : ""}
+    ${button("help","会话恢复说明")}${button("close",I("x","sm"),'aria-label="关闭" title="关闭"')}</div>`;
+}
+function updateRecovery(sess, state) {
+  const old = sshNotices.get(sess);
+  clearTimeout(old?.timer);
+  if (state) sshNotices.set(sess,state);
+  else sshNotices.delete(sess);
+  const scroll = sessEl(sess);
+  if (scroll?.previousElementSibling?.classList.contains("ssh-notice")) scroll.previousElementSibling.remove();
+  if (!state) return;
+  scroll?.insertAdjacentHTML("beforebegin", recoveryHTML(sess));
+  if (state.connected && !state.count) state.timer = setTimeout(() => updateRecovery(sess,null),3000);
+}
 function termBody(sess) {
-  return `<div class="term-scroll" data-sess="${sess.id}" onclick="A.termClick(event,'${sess.id}')">
+  return `${recoveryHTML(sess)}<div class="term-scroll" data-sess="${sess.id}" onclick="A.termClick(event,'${sess.id}')">
     ${sess.lines.map((l) => `<div class="term-line ${l.cls}">${renderTermLineHTML(l, sess.id)}</div>`).join("")}
     <div class="term-inputline" style="display:${sess.busy || sess.ended || sess.readonly ? "none" : "flex"}">
       <span class="term-prompt">${esc(sess.prompt)}</span><input class="term-input" name="cmd" aria-label="终端命令输入" spellcheck="false" autocomplete="off">
@@ -2053,6 +2076,7 @@ function termStatus(sess) {
   return `<div class="term-status" data-status="${sess.id}">
     ${sess.ended ? `<span class="warn">● 会话已结束</span>` : `<span class="ok">● 已连接</span>`}
     <span>xterm-256color</span><span>UTF-8</span>
+    ${!sess.local && !sess.ended && !sess.readonly ? `<button class="ws-bc-btn" onclick="A.recoveryDemo(event,'${sess.id}')">重连演示</button>` : ""}
     ${activeCli && !sess.readonly ? `<button class="ws-bc-btn" type="button" data-promote-mesh title="检测到当前终端正在运行 ${esc(cliName)}，保留运行中进程直接开启多 Agent 协作" onclick="A.promoteTermToMesh('${sess.tabId}')">${I("nodes", "sm")} 开启 Agent 协作</button>` : ""}
     ${sess.shared ? `<span style="color:#6cb8ff">${I("broadcast", "sm")} 共享中 · ${sess.participants.length} 人</span>` : ""}
     <span style="margin-left:auto">cat notes.md 预览 Markdown · scrollback 10,000 行</span></div>`;
@@ -4006,10 +4030,33 @@ window.A = {
     if (tab.type === "workspace") { A.focusPane(tab.id, tab.panes.indexOf(s)); return; }
     focusTerminal();
   },
+  recoveryDemo(ev,sid) {
+    const s = findSess(sid);
+    showMenu(ev.clientX,ev.clientY,[
+      ["断线 · 有缓冲", () => updateRecovery(s,{connected:false,count:2})],
+      ["重连 · 有缓冲", () => updateRecovery(s,{connected:true,count:2})],
+      ["重连 · 无缓冲", () => updateRecovery(s,{connected:true,count:0})]
+    ]);
+  },
+  recoveryAction(sid,action) {
+    const s = findSess(sid), state = sshNotices.get(s);
+    if (!state) return;
+    if (action === "help") return modal(`<div class="modal"><div class="modal-body">标准 SSH 重连后新建 Shell，历史输出不代表原进程仍在运行。缓冲输入不会自动发送。</div><div class="modal-foot"><button class="btn" onclick="closeModal()">完成</button></div></div>`);
+    if (action === "send") {
+      if (!state.connected || !state.count) return;
+      return confirmModal("发送缓冲输入？","将模拟向新 Shell 发送缓冲输入。","发送",() => {
+        if (sshNotices.get(s) === state) updateRecovery(s,{connected:true,count:0});
+      });
+    }
+    if (action === "discard") updateRecovery(s,{connected:state.connected,count:0});
+    if (action === "expand") updateRecovery(s,{...state,folded:false});
+    if (action === "close") updateRecovery(s,state.count ? {...state,folded:true} : null);
+  },
   reconnect(tid) {
     const t = tabById(tid);
     const old = t.sess;
     t.sess = newSession(tid, { host: old.host, local: old.local });
+    if (!old.local) updateRecovery(t.sess,{connected:true,count:0});
     appendSeed(t.sess, [["[重新连接成功 · 指数退避 3 次后恢复]", "dim"], ["提示: 远端会话已丢失，建议在 tmux 内工作以便 attach 恢复", "yellow"], ...MOTD.map((x) => [x, ""])]);
     render(); focusTerminal();
   },
@@ -5932,7 +5979,7 @@ Object.assign(A, {
     appendSeed(np, [["[重新连接成功 · 指数退避 3 次后恢复]", "dim"], ...MOTD.map((x) => [x, ""])]);
     t.panes[i] = np;
     render(); focusTerminal();
-    toastInfo(`${old.host.name} 分屏已重连`);
+    updateRecovery(np,{connected:true,count:0});
   },
   /* prefs */
   setPref(k, v) {
