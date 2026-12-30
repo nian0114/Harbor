@@ -90,7 +90,8 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate, FormKeyboardRe
         if !host.id.isEmpty && (host.auth == "password" || (["rdp","vnc"].contains(host.proto) && host.auth != "ask")) {
             let store = HostStore(); store.reload()
             if let stored = store.hosts.first(where: { $0.id == host.id && $0.proto == host.proto }), stored.user == host.user, stored.auth == host.auth, stored.address == host.address, stored.port == host.port {
-                automaticPassword = Vault.shared.hostPassword(host.id); savedConnection = true
+                if host.proto != "ssh" { automaticPassword = Vault.shared.hostPassword(host.id) }
+                savedConnection = true
             }
         } else { savedConnection = !host.id.isEmpty && host.auth != "ask" && !host.user.isEmpty }
         self.persistence = persistence
@@ -328,14 +329,16 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate, FormKeyboardRe
             pendingSecret = nil; onConnect?(host,secret)
         }
     }
-    func beginConnection() {
+    func beginConnection(unattended: Bool = false) {
         guard active, !started, phase == .connecting || phase == .username else { return }
         guard persistence.matchesTarget(host) else { failed(L("主机已更改或删除，请重新打开连接"),details:nil); return }
         started = true
         phase = .connecting; busy = true; failure = false; errorLabel.stringValue = ""
         var connectionHost = host
         if host.auth == "ask" || host.auth == "password" { connectionHost.auth = "password" }
-        refresh(); onConnect?(connectionHost,nil)
+        // Background restoration cannot answer a later password prompt.
+        let password = unattended ? persistence.savedSSHPassword(for: host) : nil
+        refresh(); onConnect?(connectionHost,password)
     }
     func startOver() {
         guard active, phase == .failed else { return }
@@ -458,7 +461,8 @@ final class SSHOnboardingPage: NSScrollView, NSTextFieldDelegate, FormKeyboardRe
             let retry = passwordAnswers > 0
             authAttempt = min(3,passwordAnswers+1)
             method = "password"; phase = .authentication
-            if !retry, !challenge.identitySelection, let automaticPassword {
+            if !retry, !challenge.identitySelection,
+               let automaticPassword = host.proto == "ssh" ? persistence.savedSSHPassword(for: host) : automaticPassword {
                 self.automaticPassword = nil; phase = .connecting; busy = true; passwordAnswers += 1
                 stagedPassword = nil; pendingSecret = nil; refresh(); reply(automaticPassword); return
             }

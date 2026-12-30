@@ -121,7 +121,7 @@ final class SSHTab: TermTab, ConnDelegate {
             onboarding.isHidden = false
             onboarding.restoring = restorationSource != nil
             onboarding.animateEntrance(); onboarding.focusInitial()
-            if onboarding.phase == .connecting { onboarding.beginConnection() }
+            if onboarding.phase == .connecting { onboarding.beginConnection(unattended:conn.unattended) }
             return
         }
         if let page = stagePage {

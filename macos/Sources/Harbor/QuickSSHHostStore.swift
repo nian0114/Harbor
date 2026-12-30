@@ -18,6 +18,15 @@ final class QuickSSHHostStore {
         guard let current = store.hosts.first(where: { $0.id == host.id }) else { return false }
         return Self.sameTarget(current, host)
     }
+    func savedSSHPassword(for host: HostRec) -> String? {
+        guard host.proto == "ssh", host.auth == "password", !host.id.isEmpty,
+              HostCredentialPolicy.validUsername(host.user), matchesTarget(host),
+              let current = store.hosts.first(where: { $0.id == host.id }),
+              current.user == host.user, current.auth == host.auth,
+              let vault, let value = hb_vault_get_host_password(vault,host.id) else { return nil }
+        defer { hb_secret_free(value) }
+        return String(cString:value)
+    }
     private static func sameTarget(_ current: HostRec, _ requested: HostRec) -> Bool {
         guard current.proto == requested.proto, current.address == requested.address,
               current.port == requested.port else { return false }

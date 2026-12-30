@@ -5,6 +5,25 @@ import XCTest
 @testable import Harbor
 
 final class SharedPasswordCredentialTests:XCTestCase {
+    func testRestoredPasswordTracksCurrentLogin() throws {
+        let vault = try XCTUnwrap(Vault.shared.vault), store = HostStore()
+        var host = HostRec(id:"")
+        host.name = UUID().uuidString; host.address = "host.invalid"
+        host.user = "fixture"; host.auth = "password"
+        host.id = hb_obj_id(try XCTUnwrap(store.apply(host))).str
+        defer { Vault.shared.delete(host.id) }
+        let persistence = QuickSSHHostStore()
+        XCTAssertNil(persistence.savedSSHPassword(for:host))
+        XCTAssertEqual(hb_vault_set_secret(vault,host.id,"password","fixture"),HB_OK)
+        XCTAssertEqual(persistence.savedSSHPassword(for:host),"fixture")
+        XCTAssertEqual(hb_vault_set_secret(vault,host.id,"password","updated"),HB_OK)
+        XCTAssertEqual(persistence.savedSSHPassword(for:host),"updated")
+        host.user = "different"
+        XCTAssertNil(persistence.savedSSHPassword(for:host))
+        host.user = "fixture"
+        XCTAssertEqual(hb_vault_set_secret(vault,host.id,"password",nil),HB_OK)
+        XCTAssertNil(persistence.savedSSHPassword(for:host))
+    }
     private func all(_ view:NSView) -> [NSView] { [view]+view.subviews.flatMap(all) }
     func testSharedCredentialOverridesOldHostPasswordAndSurvivesHostEditing() throws {
         let vault = try XCTUnwrap(Vault.shared.vault), store = HostStore()

@@ -47,6 +47,27 @@ final class SafeSSHRestorationTests:AppControllerTestCase {
         let coordinator=SessionRecoveryCoordinator(app:app,directory:directory); try coordinator.store.write(saved); app.recovery=coordinator; try coordinator.start(); return coordinator
     }
     private func leaf(_ index:Int = 2) throws -> SSHTab { try XCTUnwrap((app.win.tabs[index] as? WsTab)?.ws.focusedLeaf as? SSHTab) }
+    func testConnectAllSuppliesCurrentSavedPasswordBeforeAnyChallenge() throws {
+        let host = try XCTUnwrap(Vault.shared.get(hostID))
+        defer { hb_obj_free(host) }
+        hb_obj_set_str(host,"auth","password")
+        XCTAssertEqual(hb_vault_put(Vault.shared.vault,host),HB_OK)
+        XCTAssertEqual(hb_vault_set_secret(Vault.shared.vault,hostID,"password","previous fixture"),HB_OK)
+        let coordinator = try start(saved(clean:false))
+        coordinator.recover()
+        var calls = 0
+        for index in [2,3] {
+            let page = try XCTUnwrap(leaf(index).onboarding)
+            page.onConnect = { _,password in
+                XCTAssertEqual(password,"current fixture")
+                calls += 1
+            }
+        }
+        XCTAssertEqual(hb_vault_set_secret(Vault.shared.vault,hostID,"password","current fixture"),HB_OK)
+        XCTAssertEqual(SessionRestoration.connectAllWithoutInteraction(in:app.win),2)
+        XCTAssertEqual(calls,2)
+        XCTAssertNil(app.win.attachedSheet)
+    }
     func testCleanLaunchConnectsOnlyEligibleFocusedSSHWithoutRunningStartupCommands() throws {
         try trust(); try start(saved())
         let focused=try leaf(),background=try leaf(3)
