@@ -5,6 +5,13 @@ import CHarbor
 @testable import Harbor
 
 final class SftpResumeTests: XCTestCase {
+    func testRemoteTitleFallsBackToAddressWhenRestoringUnnamedHost() {
+        XCTAssertEqual(SftpPane.remoteTitle(name:"Build", address:"build.example"), "Build")
+        XCTAssertEqual(SftpPane.remoteTitle(name:"", address:"192.0.2.1"), "192.0.2.1")
+        XCTAssertEqual(SftpPane.remoteTitle(name:"  ", address:"build.example"), "build.example")
+        XCTAssertEqual(SftpPane.remoteTitle(name:"", address:""), "SFTP")
+    }
+
     private func record() -> SftpCheckpoint {
         SftpCheckpoint(direction:.download,hostID:"fixture",endpoint:String(repeating:"b",count:64),
             source:"/remote/a",destination:"/tmp/a",sourceLabel:"Remote",destinationLabel:"Local",

@@ -708,6 +708,13 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
     }
 
     /// pane_pick：nil → Local（直接浏览 home）。
+    static func remoteTitle(name: String, address: String) -> String {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { return name }
+        let address = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        return address.isEmpty ? "SFTP" : address
+    }
+
     func pick(_ hid: String?) {
         restorationGate?.removeFromSuperview(); restorationGate = nil
         if restorationLocation?.hostID != hid { restorationLocation = nil }
@@ -739,14 +746,14 @@ final class SftpPane: NSObject, ConnDelegate, NSTableViewDataSource,
             let ad = hb_obj_get_str(h, "address").str
             let po = hb_obj_get_int(h, "port", 22)
             let os = hb_obj_get_str(h, "os").str
-            hname = nm.isEmpty ? hid : nm
+            hname = Self.remoteTitle(name: nm, address: ad)
             osKey = (!os.isEmpty && os != "auto") ? os : "generic"
             setConnHead(name: hname,
                         sub: "SFTP · SSH \(ad.isEmpty ? "?" : ad):\(po)")
             hb_obj_free(h)
         } else {
-            hname = hid; osKey = "generic"
-            setConnHead(name: hid, sub: "SFTP")
+            hname = "SFTP"; osKey = "generic"
+            setConnHead(name: hname, sub: "")
         }
         connReset()
         setState(.conn)
