@@ -16,6 +16,8 @@ typedef struct {
     uint64_t cache_limit;        /* 0 = 512MiB */
     bool create, takeover;       /* never enable takeover on automatic reconnect */
     const char *expected_endpoint; /* optional 64 lowercase hex, verified hop chain; fail before remote commands */
+    const char *device; /* optional opaque display alias */
+    bool discover; /* interactive create only: persistent event 5, reply via prompt */
 } hb_persist_opts;
 struct hb_session;
 /* Queue explicit remote termination. Ordinary hb_session_close only detaches. */

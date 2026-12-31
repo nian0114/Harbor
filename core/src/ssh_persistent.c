@@ -17,6 +17,8 @@ typedef struct packet { struct packet *next; uint8_t *data; size_t length,sent; 
 typedef struct notice { struct notice *next; int code; int64_t elapsed; } notice;
 typedef struct {
     char *id,*controller,*bundle,*expected_endpoint;
+    char device[65];
+    bool discover;
     hb_persist_operation operation;
     bool create,takeover,hello,synced,ended,failed,stopping;
     int exit_code;
@@ -143,6 +145,8 @@ void *hb__persist_new(const hb_persist_opts *o)
     persistent *p=calloc(1,sizeof *p);if(!p)return NULL;
     p->id=strdup(o->id);p->controller=strdup(o->controller);p->bundle=o->bundle_directory?strdup(o->bundle_directory):NULL;
     p->operation=o->operation;
+    p->discover=o->discover;
+    if(o->device&&hb_persist_valid_id(o->device))strcpy(p->device,o->device);
     p->expected_endpoint=o->expected_endpoint?strdup(o->expected_endpoint):NULL;
     p->create=o->create;p->takeover=o->takeover;p->limit=o->cache_limit?o->cache_limit:CACHE_DEFAULT;p->exit_code=-1;
     p->decoder=hb_persist_decoder_new(receive,p);
@@ -187,6 +191,7 @@ int hb__persist_run(void *context,hb_session *session)
     if(p->operation==HB_PERSIST_ATTACH){
     cJSON *hello=cJSON_CreateObject();
     cJSON_AddStringToObject(hello,"id",p->id);cJSON_AddStringToObject(hello,"controller",p->controller);
+    if(p->device[0])cJSON_AddStringToObject(hello,"device",p->device);
     cJSON_AddNumberToObject(hello,"rows",h->rows);cJSON_AddNumberToObject(hello,"cols",h->cols);
     cJSON_AddNumberToObject(hello,"cache_limit",p->limit);cJSON_AddBoolToObject(hello,"takeover",p->takeover);
     char *json=cJSON_PrintUnformatted(hello);cJSON_Delete(hello);
@@ -240,12 +245,39 @@ int hb__persist_run(void *context,hb_session *session)
 
 /* Artifact installation is deliberately separate from attachment. */
 int hb__persist_install(hb_ssh *h,const char *bundle);
+static int choose_session(persistent *p)
+{
+    hb_ssh *h=p->ssh;
+    char *list=calloc(1,65536);
+    if(!list)return failure(p,"OUT_OF_MEMORY");
+    int rc=hb__ssh_probe(h,hb__ssh_target(h),
+        "\"$HOME/.harbor/bin/harbor-session\" list && printf HBEND",
+        list,65536,hb_now_ms()+8000);
+    size_t n=strlen(list);
+    if(rc||n<5||strcmp(list+n-5,"HBEND")){
+        free(list);return failure(p,"SESSION_LIST_UNAVAILABLE");
+    }
+    list[n-5]=0;
+    if(!*list){free(list);return 0;}
+    hb__session_reply_reset(h->s,HB__REPLY_PROMPT);
+    hb__session_emit(h->s,HB_SESS_EV_PERSISTENT,0,5,list,NULL);
+    free(list);
+    char *reply=NULL;
+    if(hb__session_reply_wait(h->s,NULL,&reply)<=0||!reply)return failure(p,"SESSION_SELECTION_CANCELLED");
+    if(!strcmp(reply,"new")){hb_secret_free(reply);return 0;}
+    char *id=!strncmp(reply,"take:",5)&&hb_persist_valid_id(reply+5)?strdup(reply+5):NULL;
+    hb_secret_free(reply);
+    if(!id)return failure(p,"INVALID_SELECTION");
+    free(p->id);p->id=id;p->create=false;p->takeover=true;
+    return 0;
+}
 int hb__persist_prepare(hb_ssh *h)
 {
     persistent *p=h->persistent;p->ssh=h;
     if(h->noninteractive&&(p->operation!=HB_PERSIST_ATTACH||p->create||p->takeover))return failure(p,"RESTORE_REQUIRES_EXPLICIT_ACTION");
     if(hb__persist_install(h,!h->noninteractive&&p->operation==HB_PERSIST_ATTACH?p->bundle:NULL))return failure(p,"HOST_COMPONENT_UNAVAILABLE_OR_UNVERIFIED");
     char command[512];
+    if(p->discover&&p->operation==HB_PERSIST_ATTACH&&p->create&&!h->noninteractive&&choose_session(p))return -1;
     int n;
     if(p->operation==HB_PERSIST_UNINSTALL)n=snprintf(command,sizeof command,"exec \"$HOME/.harbor/bin/harbor-session\" uninstall --stop-all --framed");
     else n=snprintf(command,sizeof command,

@@ -11711,3 +11711,24 @@ msgstr "Increase font size"
 
 msgid "终端工具栏"
 msgstr "Terminal Tools"
+
+msgid "未知设备"
+msgstr "Unknown device"
+
+msgid "本机"
+msgstr "This Mac"
+
+msgid "设备 %@"
+msgstr "Device %@"
+
+msgid "已脱离"
+msgstr "Detached"
+
+msgid "输出已暂停"
+msgstr "Output paused"
+
+msgid "选择持久会话"
+msgstr "Choose a Persistent Session"
+
+msgid "远端会话"
+msgstr "Remote sessions"

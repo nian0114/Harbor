@@ -73,6 +73,7 @@ final class ConnCtl {
         persistentReference = reference
     }
     private var persistentOperation = HB_PERSIST_ATTACH
+    private var discoverSessions = true
     func managePersistentSession(uninstall:Bool) {
         persistentIdentity.didAttach();persistentOperation=uninstall ? HB_PERSIST_UNINSTALL : HB_PERSIST_STOP
     }
@@ -85,7 +86,7 @@ final class ConnCtl {
         persistentReference = nil; return true
     }
     func useStandardSSH() { persistentReference=nil;forceStandard=true;persistentOperation=HB_PERSIST_ATTACH; persistentEnabled=false }
-    func newPersistentSession() { persistentReference=nil;forceStandard=false;persistentOperation=HB_PERSIST_ATTACH; persistentIdentity.newSession() }
+    func newPersistentSession() { discoverSessions=false;persistentReference=nil;forceStandard=false;persistentOperation=HB_PERSIST_ATTACH; persistentIdentity.newSession() }
 
 
     private weak var secretModal: HModal?
@@ -500,6 +501,8 @@ final class ConnCtl {
             var persistent=hb_persist_opts()
             persistentIdentity.bindController(key:v.sessionControllerKey,restoring:persistentReference?.tabNonce)
             persistent.operation=persistentOperation
+            persistent.device=copy(persistentIdentity.deviceAlias)
+            persistent.discover=discoverSessions && !unattended
             persistent.id=copy(persistentIdentity.id);persistent.controller=copy(persistentIdentity.controller)
             persistent.create=persistentIdentity.create;persistent.takeover=persistentIdentity.takeover
             persistent.cache_limit=persistentCacheLimit
@@ -553,6 +556,19 @@ final class ConnCtl {
             verifiedEndpointIdentity = ev.pointee.text.map { String(cString:$0) } ?? ""
             return true
         case HB_SESS_EV_PERSISTENT:
+            if ev.pointee.code == 5, let session = sess {
+                awaitingReply = true
+                PersistentSessionPanel.choose(ev.pointee.text.str,local:persistentIdentity.deviceAlias,in:window) {
+                    [weak self,weak session] choice in
+                    guard let self,let session,self.sess === session else { return }
+                    self.awaitingReply = false
+                    if let choice,choice.hasPrefix("take:") {
+                        self.allowStartupSnippet = false
+                        self.persistentIdentity.choseExisting(String(choice.dropFirst(5)))
+                    }
+                    hb_session_prompt_reply(session.sess,choice)
+                }
+            }
             if ev.pointee.code == 1 {
                 persistentIdentity.didAttach()
                 let reference = PersistentSessionReference(id:persistentID,targetIdentity:inputTargetIdentity,endpoint:verifiedEndpointIdentity,tabNonce:persistentIdentity.tabNonce)

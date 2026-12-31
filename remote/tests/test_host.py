@@ -61,7 +61,7 @@ class HostTests(unittest.TestCase):
         return peer
     def attach(self, identity='test', controller='owner', takeover=False, limit=524288):
         peer=Peer(path=self.root+'/'+identity+'.sock');self.peers.append(peer)
-        peer.send('H',dict(id=identity,controller=controller,rows=31,cols=99,takeover=takeover,cache_limit=limit))
+        peer.send('H',dict(id=identity,controller=controller,device='0123abcd',rows=31,cols=99,takeover=takeover,cache_limit=limit))
         return peer
     def hello(self, peer, identity='test', controller='owner'):
         peer.send('H',dict(id=identity,controller=controller,rows=31,cols=99));return peer.until('S')
@@ -93,6 +93,10 @@ class HostTests(unittest.TestCase):
         first=self.start();self.hello(first)
         second=self.attach(controller='different');self.assertEqual(json.loads(second.next()[1])['error'],'SESSION_IN_USE')
         third=self.attach(controller='different',takeover=True);self.assertEqual(json.loads(first.until('X')[-1][1])['reason'],'taken_over');third.until('S')
+        state=json.loads(subprocess.check_output([self.exe,'list'],env=self.env,timeout=8))
+        self.assertTrue(state['attached'])
+        self.assertEqual(state['device'],'0123abcd')
+        self.assertNotIn('controller',state)
         bad=Peer(path=self.root+'/test.sock');self.peers.append(bad);bad.sock.sendall(b'WRONG'+bytes(23))
         with self.assertRaises(EOFError):bad.next()
         third.send('I',b"printf 'STILL-ALIVE\\n'\n")

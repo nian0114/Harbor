@@ -25,8 +25,16 @@ public struct PersistentSessionReference: Codable, Equatable {
 /// shared session ID: independently opened Tabs must create different shells.
 public struct PersistentSessionIdentity {
     public private(set) var tabNonce = UUID()
+    public private(set) var deviceAlias = ""
+    public mutating func choseExisting(_ value:String) {
+        guard Self.valid(value) else { return }
+        id = value
+        didAttach()
+    }
     public mutating func bindController(key:SymmetricKey, restoring nonce:UUID?) {
         if let nonce { tabNonce = nonce }
+        deviceAlias = HMAC<SHA256>.authenticationCode(for:Data(("device:" + target).utf8),using:key)
+            .prefix(4).map { String(format:"%02x",$0) }.joined()
         let data = Data((tabNonce.uuidString + ":" + target).utf8)
         controller = HMAC<SHA256>.authenticationCode(for:data,using:key)
             .map { String(format:"%02x",$0) }.joined()

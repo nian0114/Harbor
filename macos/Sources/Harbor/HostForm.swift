@@ -367,6 +367,7 @@ final class HostForm: NSView, NSTextFieldDelegate {
             remoteEditor.setVNC(selProto == "vnc", notifyResize: false)
             field("", remoteEditor, h: remoteEditor.prepareLayout(width: contentW-pad*2))
         }
+        if !isLocal && !isDesktop { buildSessionMode() }
         if isLocal { buildColorAndTags() } else { buildNetworkSection() }
 
         content.frame = NSRect(x: 0, y: 0,
@@ -555,6 +556,9 @@ final class HostForm: NSView, NSTextFieldDelegate {
             (L("启动片段"), styleSelect(snippetP), 1, nil),
             (L("保活(秒)"), styleInput(keepF, placeholder: L("30（0=关闭）")), 1, "keep")
         )
+        buildColorAndTags()
+    }
+    private func buildSessionMode() {
         sessionModeP.removeAllItems()
         sessionModeP.addItems(withTitles:[L("标准 SSH（零部署）"),L("Harbor 持久会话（over SSH · 开源组件）")])
         sessionModeP.selectItem(at:sessionMode == "persistent" ? 1 : 0)
@@ -570,7 +574,6 @@ final class HostForm: NSView, NSTextFieldDelegate {
             source.onTap={ [weak self] in PersistentSessionPanel.showComponent(in:self?.window) }
             source.frame=NSRect(x:pad,y:y,width:220,height:28);content.addSubview(source);y += 40
         }
-        buildColorAndTags()
     }
     @objc private func sessionModeChanged() {
         sessionMode=sessionModeP.indexOfSelectedItem == 1 ? "persistent" : "ssh";rebuild()

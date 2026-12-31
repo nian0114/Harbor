@@ -3,6 +3,61 @@ import HarborKit
 import CHarbor
 
 enum PersistentSessionPanel {
+    struct Entry: Decodable {
+        let id:String, device:String?, attached:Bool, ended:Bool, paused:Bool, pid:Int
+        static func parse(_ text:String) -> [Entry] {
+            text.split(separator:"\n").compactMap { line in
+                guard let item = try? JSONDecoder().decode(Entry.self,from:Data(line.utf8)),
+                      PersistentSessionIdentity.valid(item.id), !item.ended else { return nil }
+                return item
+            }.sorted { $0.id < $1.id }
+        }
+        func title(local:String) -> String {
+            var name = L("未知设备")
+            if let device,device.count == 8,PersistentSessionIdentity.valid(device) {
+                name = device == local ? L("本机") : String(format:L("设备 %@"),device)
+            }
+            let state = attached ? L("已连接") : L("已脱离")
+            return [name,state,paused ? L("输出已暂停") : nil,"PID \(pid)",String(id.prefix(8))]
+                .compactMap { $0 }.joined(separator:" · ")
+        }
+    }
+    static func choose(_ text:String,local:String,in parent:NSWindow?,reply:@escaping(String?) -> Void) {
+        let items = Entry.parse(text)
+        guard !items.isEmpty else { reply("new");return }
+        guard let parent else { reply(nil);return }
+        let modal = HModal(title:L("选择持久会话"),icon:"term",width:540)
+        let picker = NSPopUpButton()
+        picker.setAccessibilityIdentifier("persistent-session-picker")
+        for item in items {
+            let row = NSMenuItem(title:item.title(local:local),action:nil,keyEquivalent:"")
+            row.toolTip = item.id
+            picker.menu?.addItem(row)
+        }
+        picker.selectItem(at:0)
+        modal.addBody(formLabeledGroup(L("远端会话"),input:picker))
+        var create = false
+        modal.addFootBtn(L("取消"),accept:false)
+        modal.addFootBtn(L("新建独立持久会话"),onClick:{ [weak modal] in
+            create = true
+            modal?.dismiss(true)
+        })
+        modal.addFootBtn(L("接管此会话…"),accept:true)
+        modal.present(kind:"persistent-picker",in:parent) { [weak parent] accepted in
+            guard accepted,let parent else { reply(nil);return }
+            if create { reply("new");return }
+            guard items.indices.contains(picker.indexOfSelectedItem) else { reply(nil);return }
+            let item = items[picker.indexOfSelectedItem]
+            let alert = NSAlert()
+            alert.messageText = L("接管远端会话？")
+            alert.informativeText = item.title(local:local) + "\n" + L("当前控制该会话的窗口或设备将被断开，远端进程继续运行。")
+            alert.addButton(withTitle:L("接管"))
+            alert.addButton(withTitle:L("取消"))
+            DialogRegistry.shared.present(alert:alert,kind:"persistent-takeover",in:parent,requiresExplicitAction:true) {
+                reply($0 ? "take:" + item.id : nil)
+            }
+        }
+    }
     static var componentDirectory: URL? {
         guard let resource=Bundle.main.resourceURL else { return nil }
         let directory=resource.appendingPathComponent("PersistentHost",isDirectory:true)

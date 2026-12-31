@@ -34,6 +34,7 @@ typedef struct {
 } client;
 struct server {
     char id[65],controller[65],root[PATH_MAX],socket_path[PATH_MAX],cache_path[PATH_MAX];
+    char device[65];
     int listener,cache,lock,active,rows,cols,initial_rows,initial_cols,exit_code;
     uint64_t cache_size,cache_limit,start,last_ack;
     bool finished,reaped,pty_eof,stopping,exit_logged;
@@ -133,6 +134,7 @@ static cJSON *status(server *s)
     cJSON_AddBoolToObject(json,"ended",s->finished);cJSON_AddNumberToObject(json,"exit_code",s->finished?s->exit_code:-1);
     cJSON_AddNumberToObject(json,"ack_offset",s->last_ack);
     cJSON_AddBoolToObject(json,"paused",s->cache_limit-s->cache_size<=HB_PERSIST_HEADER);
+    if(s->device[0])cJSON_AddStringToObject(json,"device",s->device);
     cJSON_AddBoolToObject(json,"attached",s->active>=0);return json;
 }
 static void drop_client(client *c)
@@ -235,6 +237,8 @@ static int request(const hb_persist_frame *frame,void *ud)
         }
         if(limit>s->cache_limit)s->cache_limit=limit;
         if(!s->finished&&s->cache_limit-s->cache_size<HB_PERSIST_HEADER+8){cJSON_Delete(json);error_frame(c,"CACHE_FULL");return 0;}
+        const char *device=text(json,"device");
+        strcpy(s->device,hb_persist_valid_id(device)?device:"");
         strcpy(s->controller,controller);s->active=(int)(c-s->clients);c->attached=true;c->cursor=0;c->synced=false;
         json_frame(c,'H',status(s));
         uint8_t dimensions[8];write32(dimensions,(uint32_t)rows);write32(dimensions+4,(uint32_t)cols);

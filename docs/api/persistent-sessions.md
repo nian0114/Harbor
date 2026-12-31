@@ -22,6 +22,12 @@ the same controller replace a stale bridge; a different controller needs an
 explicit takeover option. Displacement is terminal for the old connection and
 must not start an automatic takeover loop.
 
+Before an interactive new tab creates a shell, macOS queries `list` over the
+authenticated SSH connection. It offers running sessions for confirmed takeover
+or an independent new shell. Reconnects skip discovery. The optional `device`
+field in H and list results is a display alias for the most recent controller
+(eight hex digits on macOS). Older hosts omit it. It grants no control rights.
+
 Runtime directories are owner-checked 0700, sockets/cache files 0600, with a
 single-owner lock and same-UID peer checks. The cache contains output and resize
 records, not input or passwords. Enabling the feature discloses that remote output
