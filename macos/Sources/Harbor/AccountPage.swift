@@ -389,7 +389,16 @@ final class AccountPage: NSView {
         sp.append(scopeRows)
         sp.append(vHintBox(L("历史与日志须单独开启同步；开启后上传已有记录。开启期间的手动删除会同步到其他设备，关闭后只影响本机；重新开启可能恢复云端记录。日志保留期清理仅影响本机。")))
         sp.append(vHintBox(L("新设备登录同账号后自动拉取密文并在本地解密。忘记密码可用 24 词恢复码恢复；两者皆无则数据不可恢复（零知识代价）。")))
-        append(VPanelColumns(left: acct, right: sp))
+        // Keep surplus height below the rows as the device list changes.
+        for panel in [acct, sp] {
+            let spacer = NSView()
+            panel.setCustomSpacing(0, after: panel.arrangedSubviews.last!)
+            panel.append(spacer)
+            let collapse = spacer.heightAnchor.constraint(equalToConstant: 0)
+            collapse.priority = .fittingSizeCompression
+            NSLayoutConstraint.activate([spacer.heightAnchor.constraint(greaterThanOrEqualToConstant: 0), collapse])
+        }
+        append(VPanelColumns(left: acct, right: sp, equalHeightInRow: true))
 
         // 冲突卡
         if let s = svc.sync {

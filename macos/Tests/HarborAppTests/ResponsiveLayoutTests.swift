@@ -3,14 +3,16 @@ import XCTest
 @testable import Harbor
 
 final class ResponsiveLayoutTests: XCTestCase {
-    private func fixture() -> (NSWindow, VPanelColumns, NSView, NSView) {
+    private func fixture(equalHeightInRow: Bool = false) -> (NSWindow, VPanelColumns, NSView, NSView) {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1400, height: 900),
                               styleMask: [.borderless, .resizable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         let left = NSView(), right = NSView()
         left.heightAnchor.constraint(equalToConstant: 120).isActive = true
-        right.heightAnchor.constraint(equalToConstant: 80).isActive = true
-        let columns = VPanelColumns(left: left, right: right)
+        let preferred = right.heightAnchor.constraint(equalToConstant: 80)
+        preferred.priority = .defaultHigh
+        preferred.isActive = true
+        let columns = VPanelColumns(left: left, right: right, equalHeightInRow: equalHeightInRow)
         columns.translatesAutoresizingMaskIntoConstraints = false
         window.contentView!.addSubview(columns)
         NSLayoutConstraint.activate([
@@ -22,6 +24,15 @@ final class ResponsiveLayoutTests: XCTestCase {
     }
     private func settle(_ root: NSView) {
         for _ in 0..<4 { root.needsLayout = true; root.layoutSubtreeIfNeeded() }
+    }
+    func testAccountColumnsMatchHeightsOnlyWhenSideBySide() {
+        let (window, _, left, right) = fixture(equalHeightInRow: true)
+        for width: CGFloat in [1400, 900, 1400] {
+            window.setContentSize(NSSize(width: width, height: 600))
+            settle(window.contentView!)
+            XCTAssertEqual(left.frame.height, 120, accuracy: 0.5)
+            XCTAssertEqual(right.frame.height, width > 900 ? 120 : 80, accuracy: 0.5)
+        }
     }
     func testColumnsFillRowEquallyAndAlignAtTop() {
         let (window, columns, left, right) = fixture()

@@ -53,10 +53,11 @@ final class VPanel: NSStackView {
 final class VPanelColumns: NSStackView {
     override var isFlipped: Bool { true }
     private var stackedWidth: NSLayoutConstraint!
+    private var rowHeight: NSLayoutConstraint?
     private var stacked = true
     private var viewportObserver: NSObjectProtocol?
 
-    init(left: NSView, right: NSView) {
+    init(left: NSView, right: NSView, equalHeightInRow: Bool = false) {
         super.init(frame: .zero)
         orientation = .vertical
         alignment = .centerX
@@ -68,6 +69,9 @@ final class VPanelColumns: NSStackView {
         }
         // The stack supplies the width on its main axis in horizontal mode.
         stackedWidth = left.widthAnchor.constraint(equalTo: widthAnchor)
+        if equalHeightInRow {
+            rowHeight = left.heightAnchor.constraint(equalTo: right.heightAnchor)
+        }
         NSLayoutConstraint.activate([
             stackedWidth, left.widthAnchor.constraint(equalTo: right.widthAnchor),
         ])
@@ -93,10 +97,12 @@ final class VPanelColumns: NSStackView {
         let shouldStack = DesktopViewport.isCompact(self)
         if shouldStack != stacked {
             stackedWidth.isActive = false
+            rowHeight?.isActive = false
             orientation = shouldStack ? .vertical : .horizontal
             alignment = shouldStack ? .centerX : .top
             distribution = shouldStack ? .fill : .fillEqually
             stackedWidth.isActive = shouldStack
+            rowHeight?.isActive = !shouldStack
             stacked = shouldStack
         }
         super.layout()
