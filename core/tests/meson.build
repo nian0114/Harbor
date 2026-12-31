@@ -48,6 +48,7 @@ test_ssh = executable('test_ssh', 'test_ssh.c',
     include_directories: include_directories('../src'),
     dependencies: harbor_core_dep,
 )
+test('ssh-liveness', test_ssh, args: ['--liveness'], suite: 'core')
 test('ssh', test_ssh, timeout: 120, suite: 'core')  # macOS 起 sshd fixture 较慢 + 密码重试多轮
 
 test_ssh_os = executable('test_ssh_os', 'test_ssh_os.c',

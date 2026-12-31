@@ -1973,11 +1973,51 @@ static void test_parse_target(void)
 
 /* ------------------------------ main ------------------------------ */
 
+/* Partial banner bytes are consumed inside libssh2 without a channel read. */
+static void test_liveness(void)
+{
+    hb_ssh h = {0};
+    int fd[2];
+    if (socketpair(AF_UNIX, SOCK_STREAM, 0, fd) != 0) {
+        CHECK(0);
+        return;
+    }
+    CHECK_EQ_INT(fcntl(fd[0], F_SETFL, O_NONBLOCK), 0);
+    CHECK_EQ_INT(libssh2_init(0), 0);
+    LIBSSH2_SESSION *sess = libssh2_session_init();
+    libssh2_session_set_blocking(sess, 0);
+    hb__ssh_track_inbound(&h, sess);
+    CHECK_EQ_INT(write(fd[1], "SSH-", 4), 4);
+    CHECK_EQ_INT(libssh2_session_handshake(sess, fd[0]), LIBSSH2_ERROR_EAGAIN);
+    CHECK(h.ka_last_in > 0);
+    h.keepalive_s = 30;
+    h.ka_miss = 2;
+    h.ka_next = h.ka_last_out = 1;
+    CHECK(hb__ssh_ka_tick(&h, 0) > 0);
+    CHECK_EQ_INT(h.ka_miss, 0);
+    h.ka_last_in = 0;
+    CHECK_EQ_INT(libssh2_session_handshake(sess, fd[0]), LIBSSH2_ERROR_EAGAIN);
+    CHECK(h.ka_last_in == 0);
+    for (int i = 1; i <= 3; ++i) {
+        h.ka_next = 1;
+        hb__ssh_ka_tick(&h, 0);
+        CHECK_EQ_INT(h.disconnected, i == 3);
+    }
+    libssh2_session_free(sess);
+    libssh2_exit();
+    close(fd[0]);
+    close(fd[1]);
+}
+
 int main(int argc, char **argv)
 {
+    if (argc == 2 && !strcmp(argv[1], "--liveness")) {
+        test_liveness();
+        TEST_RETURN();
+    }
     bool osinfo_only = argc == 2 && !strcmp(argv[1], "--osinfo");
     if (argc != 1 && !osinfo_only) {
-        fprintf(stderr, "usage: %s [--osinfo]\n", argv[0]);
+        fprintf(stderr, "usage: %s [--osinfo|--liveness]\n", argv[0]);
         return 2;
     }
     fixture_setup();

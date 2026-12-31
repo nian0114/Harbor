@@ -1527,6 +1527,30 @@ static int hop_up(hb_ssh *h, size_t i)
     return 0;
 }
 
+/* libssh2 can consume control replies during any channel operation, even
+ * when no plaintext reaches the terminal. Keep its native error handling. */
+static LIBSSH2_RECV_FUNC(shell_receive)
+{
+    hb_ssh *h = *abstract;
+    ssize_t n = h->shell_recv(socket, buffer, length, flags, abstract);
+    if (n > 0)
+        h->ka_last_in = hb_now_ms();
+    return n;
+}
+
+void hb__ssh_track_inbound(hb_ssh *h, LIBSSH2_SESSION *sess)
+{
+    /* Authentication has finished using the session abstract. */
+    *libssh2_session_abstract(sess) = h;
+#if LIBSSH2_VERSION_NUM >= 0x010b01
+    h->shell_recv = (hb_ssh_recv_fn *)libssh2_session_callback_set2(
+        sess, LIBSSH2_CALLBACK_RECV, (libssh2_cb_generic *)shell_receive);
+#else
+    h->shell_recv = (hb_ssh_recv_fn *)libssh2_session_callback_set(
+        sess, LIBSSH2_CALLBACK_RECV, (void *)shell_receive);
+#endif
+}
+
 /* 目标跳：开 channel + pty + shell/exec */
 static int target_shell(hb_ssh *h, hop *hp, int64_t dl)
 {
@@ -1599,6 +1623,7 @@ static int target_shell(hb_ssh *h, hop *hp, int64_t dl)
     }
 
     if (h->keepalive_s > 0) {
+        hb__ssh_track_inbound(h, hp->sess);
         libssh2_keepalive_config(hp->sess, 1,
                                  (unsigned int)h->keepalive_s);
         h->ka_next = hb_now_ms() + (int64_t)h->keepalive_s * 1000;
@@ -1674,11 +1699,6 @@ ssize_t hb__ssh_stream_read(void *ctx, char *buf, size_t len)
     hop *hp = hb__ssh_target(h);
     ssize_t n;
 
-    /* Buffered plaintext/EOF is also serviced without socket readiness. Only
-     * actual inbound readiness (including keepalive replies) proves liveness. */
-    hb_net_watch incoming = { hp->sock, HB_NET_READ, 0 };
-    if (hb_net_wait(&incoming, 1, 0) > 0 && (incoming.ready & HB_NET_READ))
-        h->ka_last_in = hb_now_ms();
     if (!hp->chan) {
         errno = EIO;
         return -1;

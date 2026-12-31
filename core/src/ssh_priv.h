@@ -10,6 +10,8 @@
 
 #include <libssh2.h>
 #include <libssh2_sftp.h>
+
+typedef LIBSSH2_RECV_FUNC(hb_ssh_recv_fn);
 #ifndef _WIN32
 #include <netdb.h>
 #endif
@@ -84,7 +86,8 @@ typedef struct {
     char       *command;
     int         rows, cols;
     int64_t     ka_next;       /* 下次 keepalive 到期时刻 ms；0 = 关 */
-    int64_t     ka_last_in;    /* 最后一次 fd 可读（任意入站包 = 对端活着） */
+    hb_ssh_recv_fn *shell_recv;
+    int64_t     ka_last_in;    /* shell 实际收包时间，SFTP/转发记录可读时间 */
     int64_t     ka_last_out;   /* 最后一次发出 keepalive 的时刻 ms */
     int         ka_miss;       /* 连续无入站应答的 keepalive 次数 */
     bool        detect_os;
@@ -124,6 +127,7 @@ void hb__ssh_emit_error(hb_ssh *h, int code, const char *text);
 /* keepalive/半开检测节拍，同 ssh_tick_op。may_send=0 时只跑判死逻辑不发
  * keepalive（转发引擎在出站包挂起期间用，避免替别人续发被错记）。 */
 int  hb__ssh_ka_tick(hb_ssh *h, int may_send);
+void hb__ssh_track_inbound(hb_ssh *h, LIBSSH2_SESSION *sess);
 /* 线程化 getaddrinfo（socktype=STREAM）：0 成功；W_* 负码。 */
 int  hb__ssh_resolve(hb_ssh *h, const char *host, int port,
                      int timeout_ms, struct addrinfo **res_out);
