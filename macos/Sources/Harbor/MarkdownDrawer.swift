@@ -1,6 +1,26 @@
 import AppKit
 import HarborKit
 
+private final class MarkdownCodeText: NSTextView {
+    override func scrollWheel(with event:NSEvent) {
+        enclosingScrollView?.scrollWheel(with:event)
+    }
+}
+
+private final class MarkdownCodeScrollView: NSScrollView {
+    override func scrollWheel(with event:NSEvent) {
+        if abs(event.scrollingDeltaY) > abs(event.scrollingDeltaX), let outer = superview?.enclosingScrollView {
+            let clip = outer.contentView
+            var bounds = clip.bounds
+            bounds.origin.y -= event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : outer.verticalLineScroll)
+            clip.scroll(to:clip.constrainBoundsRect(bounds).origin)
+            outer.reflectScrolledClipView(clip)
+        } else {
+            super.scrollWheel(with:event)
+        }
+    }
+}
+
 /// AppKit-only reading surface. It overlays the session body, leaving the
 /// terminal grid and selection untouched and never invoking a web renderer.
 final class MarkdownDrawer: NSView {
@@ -224,14 +244,13 @@ final class MarkdownDrawer: NSView {
         let header = NSStackView(views:[title,NSView(),copy])
         header.spacing = 8; header.alignment = .centerY
         header.edgeInsets = .init(top:5,left:10,bottom:5,right:10)
-        let code = MarkdownText(source,size:12,mono:true,lineHeight:1.55,wrap:false)
-        let highlighted = NSMutableAttributedString(attributedString:code.attributedStringValue)
+        let styled = MarkdownText(source,size:12,mono:true,lineHeight:1.55,wrap:false)
+        let highlighted = NSMutableAttributedString(attributedString:styled.attributedStringValue)
         if let regex = try? NSRegularExpression(pattern:#"\b(?:func|let|var|if|else|return|class|struct|def|import|from|const|function|for|while|true|false|null|nil)\b|\b[0-9]+\b|\"[^\"\n]*\"|'[^'\n]*'"#) {
             for hit in regex.matches(in:source,range:NSRange(source.startIndex...,in:source)) {
                 highlighted.addAttribute(.foregroundColor,value:Theme.dyn("blue"),range:hit.range)
             }
         }
-        code.attributedStringValue = highlighted; code.setAccessibilityIdentifier("markdown-code")
         // Only the preformatted body scrolls sideways. Measure at its natural
         // width so long lines cannot grow the drawer or wrap at the viewport.
         let extent = highlighted.boundingRect(with:NSSize(width:CGFloat.greatestFiniteMagnitude,
@@ -239,9 +258,17 @@ final class MarkdownDrawer: NSView {
         // boundingRect omits trailing leading and empty final lines.
         let lines = source.utf8.reduce(1) { $1 == 10 ? $0 + 1 : $0 }
         let pre = NSView(frame:NSRect(x:0,y:0,width:ceil(extent.width)+30,height:ceil(CGFloat(lines)*12*1.55)+22))
-        code.frame = pre.bounds.insetBy(dx:13,dy:11)
+        // Keep one text layout through selection and focus changes.
+        let code = MarkdownCodeText(frame:pre.bounds.insetBy(dx:13,dy:11))
+        code.isEditable = false
+        code.isSelectable = true
+        code.drawsBackground = false
+        code.isVerticallyResizable = false
+        code.textContainer?.lineFragmentPadding = 0
+        code.textStorage?.setAttributedString(highlighted)
+        code.setAccessibilityIdentifier("markdown-code")
         pre.addSubview(code)
-        let horizontal = NSScrollView()
+        let horizontal = MarkdownCodeScrollView()
         horizontal.setAccessibilityIdentifier("markdown-code-scroll")
         horizontal.drawsBackground = false
         horizontal.hasHorizontalScroller = true
