@@ -727,6 +727,24 @@ static void test_agy_turn(void)
     const char *end = "answer\r\n────────────────────────\r\n> ";
     hb_watch_cfg c;
     hb_watch_cfg_defaults(&c);
+    const char *frames[] = {
+        "▸ Thought for 9.2s, 721 tokens\r\nanswer\r\n────────────────\r\n> ",
+        "▸ Thought for 9s\r\nanswer\r\n────────────────\r\n> \r\n────────────────\r\n? for shortcuts",
+        "▸ Thought for 9s\r\nanswer\r\n────────────────\r\n> \r\n────────────────\r\nstill writing",
+    };
+    for (size_t i = 0; i < sizeof frames / sizeof frames[0]; i++) {
+        hb_watch *w = hb_watch_new(&c);
+        hb_watch_hit h = {0};
+        hb_watch_input(w, 0);
+        hb_watch_feed(w, frames[i], strlen(frames[i]), 9000);
+        bool got = hb_watch_poll(w, 11000, &h, NULL);
+        CHECK(got == (i < 2));
+        if (got) {
+            CHECK_EQ_STR(h.rule, "Antigravity CLI");
+            hb_watch_hit_clear(&h);
+        }
+        hb_watch_free(w);
+    }
     for (int alt = 0; alt <= 1; alt++) {
         hb_watch *w = hb_watch_new(&c);
         hb_watch_hit h = {0};

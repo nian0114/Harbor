@@ -296,7 +296,7 @@ hb_watch *hb_watch_new(const hb_watch_cfg *c)
     }
     if (cc.presets && (cc.signals & HB_WATCH_SIG_RULES)) {
         if (regcomp(&w->agy_thought,
-                    "^▸ Thought for [0-9]+[hms]( [0-9]+[hms])*(, [0-9][0-9,]* tokens?)?$",
+                    "^▸ Thought for [0-9]+([.][0-9]+)?[hms]( [0-9]+([.][0-9]+)?[hms])*(, [0-9][0-9,]* tokens?)?$",
                     REG_EXTENDED | REG_NOSUB)) {
             hb_watch_free(w);
             return NULL;
@@ -518,7 +518,14 @@ static bool agy_ready(hb_watch *w, const char *s, size_t n, bool partial)
         w->agy = AGY_PROMPT;
         return true;
     }
+    size_t i = 0;
+    while (i + width <= n && !memcmp(s + i, dash, width)) i += width;
+    bool divider = i == n && n >= 8 * width;
     if (w->agy == AGY_PROMPT) {
+        /* The empty input box can be followed by its border and hint. */
+        static const char hint[] = "? for shortcuts";
+        if (divider || (n == sizeof hint - 1 && !memcmp(s, hint, n)))
+            return false;
         w->pend = false;
         w->agy = AGY_ANSWER;
     }
@@ -533,9 +540,7 @@ static bool agy_ready(hb_watch *w, const char *s, size_t n, bool partial)
         }
     }
     if (w->agy == AGY_NONE) return false;
-    size_t i = 0;
-    while (i + width <= n && !memcmp(s + i, dash, width)) i += width;
-    if (i == n && n >= 8 * width) {
+    if (divider) {
         if (w->agy == AGY_ANSWER) w->agy = AGY_DIVIDER;
     } else {
         w->agy = AGY_ANSWER;
