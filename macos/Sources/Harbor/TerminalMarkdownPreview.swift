@@ -203,10 +203,32 @@ final class TerminalMarkdownPreview {
         if let path = candidatePath,!path.contains("*") && !path.contains("?") { openPath(path); return }
         guard let document else { return }; show(document,title:L("Markdown 预览"))
     }
+    private func remotePrompt() -> String {
+        guard let vt = leaf?.session?.vt else { return "" }
+        hb_vt_lock(vt); defer { hb_vt_unlock(vt) }
+        var row:Int32 = 0,col:Int32 = 0
+        hb_vt_cursor(vt,&row,&col,nil,nil,nil)
+        guard col > 0,let line = hb_vt_get_text(vt,row,0,row,col,false) else { return "" }
+        defer { free(line) }
+        return String(cString:line)
+    }
     func openPath(_ path:String) {
         guard !loading,MarkdownDocument.isMarkdownPath(path),let leaf else { return }
         let resolved:String
-        if path.hasPrefix("/") { resolved = path }
+        if leaf is SSHTab {
+            let cwd = leaf.session?.shellDirectory
+            let prompt = cwd == nil && !path.hasPrefix("/") ? remotePrompt() : ""
+            if let file = MarkdownDocument.remotePath(path,directory:cwd,prompt:prompt) {
+                resolved = file
+            } else if candidatePath == path,let document,MarkdownDocument.looksLikeMarkdown(document.source) {
+                show(document,title:L("终端输出") + " · " + path)
+                return
+            } else {
+                terminalInputFeedback(L("无法确定当前目录，请使用 Markdown 文件的绝对路径"),in:leaf.view)
+                return
+            }
+        }
+        else if path.hasPrefix("/") { resolved = path }
         else if let cwd = leaf.session?.shellDirectory,cwd.hasPrefix("/") { resolved = (cwd as NSString).appendingPathComponent(path) }
         else {
             terminalInputFeedback(L("无法确定当前目录，请使用 Markdown 文件的绝对路径"),in:leaf.view); return

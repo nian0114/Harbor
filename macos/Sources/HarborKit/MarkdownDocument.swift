@@ -101,6 +101,20 @@ public struct MarkdownDocument: Equatable {
         guard let command = words.first,["cat","head","less","more","bat"].contains(URL(fileURLWithPath:command).lastPathComponent) else { return nil }
         return words.dropFirst().first { isMarkdownPath($0) && !$0.hasPrefix("-") }
     }
+    // SFTP starts in the login directory. Preserve .. for remote symlinks.
+    public static func remotePath(_ path:String,directory:String?,prompt:String) -> String? {
+        if path.hasPrefix("/") { return path }
+        if path.hasPrefix("~/") { return "." + path.dropFirst() }
+        if let directory,directory.hasPrefix("/") {
+            return (directory as NSString).appendingPathComponent(path)
+        }
+        let pattern = #"^(?:\([^)]*\)\s+)*(?:[^\s:]+:)?(/.*?|~(?:/.*?)?)\s*[$#%❯]\s*$"#
+        guard let match = try? NSRegularExpression(pattern:pattern).firstMatch(in:prompt,range:NSRange(prompt.startIndex...,in:prompt)),
+              let range = Range(match.range(at:1),in:prompt) else { return nil }
+        let base = String(prompt[range])
+        let cwd = base.hasPrefix("~") ? "." + base.dropFirst() : base
+        return (cwd as NSString).appendingPathComponent(path)
+    }
     public static func isMarkdownPath(_ path:String) -> Bool {
         let ext = (path as NSString).pathExtension.lowercased()
         return ["md","markdown","mdown"].contains(ext) && path.utf8.count <= 4096 && path.rangeOfCharacter(from:.controlCharacters) == nil

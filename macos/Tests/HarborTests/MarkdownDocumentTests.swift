@@ -3,6 +3,15 @@ import XCTest
 @testable import HarborKit
 
 final class MarkdownDocumentTests:XCTestCase {
+    func testRemoteMarkdownPaths() {
+        let path = MarkdownDocument.remotePath
+        XCTAssertEqual(path("a.md","/work","user@host:~$ "),"/work/a.md")
+        XCTAssertEqual(path("a.md",nil,"user@host:~$ "),"./a.md")
+        XCTAssertEqual(path("../a.md",nil,"user@host:~/my repo$ "),"./my repo/../a.md")
+        XCTAssertEqual(path("docs/a.md",nil,"(base) root@host:/work# "),"/work/docs/a.md")
+        XCTAssertEqual(path("~/a.md","/work",""),"./a.md")
+        XCTAssertNil(path("a.md",nil,"host % "))
+    }
     func testStructuredDocumentPreservesRawSourceAndCodeWhitespace() throws {
         let source = "# Heading\n\n- first\n> quoted\n\n| A | B |\n| --- | :---: |\n| one | two |\n\n```swift\nlet x = 1\n  print(x)\n```\n"
         let document = try XCTUnwrap(MarkdownDocument(source))
