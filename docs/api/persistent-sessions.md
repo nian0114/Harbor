@@ -114,7 +114,10 @@ after a terminal has ended. Neither operation silently creates a shell.
 macOS layout/reopen records may retain a device-local persistent reference: the
 session ID, SHA256 of the complete configured host/port/user chain (including
 field separators), and the Core verified endpoint digest. They never retain the
-controller token, credentials or replay output. Gated restored panes preserve
+controller token, credentials or replay output. macOS may save a per-tab
+random UUID and derive the controller again with a device-local key and the
+target chain. Older references without that UUID may require explicit takeover.
+Gated restored panes preserve
 this reference across checkpoints. Restoring requires the same target and
 persistent host mode; it uses `create=false` and `takeover=false`. An unavailable
 session is an error, not an instruction to create a replacement shell.

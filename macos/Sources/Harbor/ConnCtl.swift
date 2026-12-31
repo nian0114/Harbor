@@ -498,6 +498,7 @@ final class ConnCtl {
                 let pointer=strdup(value)!;allocs.append(pointer);return UnsafePointer(pointer)
             }
             var persistent=hb_persist_opts()
+            persistentIdentity.bindController(key:v.sessionControllerKey,restoring:persistentReference?.tabNonce)
             persistent.operation=persistentOperation
             persistent.id=copy(persistentIdentity.id);persistent.controller=copy(persistentIdentity.controller)
             persistent.create=persistentIdentity.create;persistent.takeover=persistentIdentity.takeover
@@ -554,7 +555,7 @@ final class ConnCtl {
         case HB_SESS_EV_PERSISTENT:
             if ev.pointee.code == 1 {
                 persistentIdentity.didAttach()
-                let reference = PersistentSessionReference(id:persistentID,targetIdentity:inputTargetIdentity,endpoint:verifiedEndpointIdentity)
+                let reference = PersistentSessionReference(id:persistentID,targetIdentity:inputTargetIdentity,endpoint:verifiedEndpointIdentity,tabNonce:persistentIdentity.tabNonce)
                 if reference.isValid { persistentReference = reference }
                 SessionLayoutEvents.changed()
             }

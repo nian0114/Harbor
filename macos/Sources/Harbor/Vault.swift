@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import Security
+import CryptoKit
 import CHarbor
 import HarborKit
 
@@ -25,6 +26,7 @@ final class Vault {
 
     static let shared = Vault()
     let dataDir: URL
+    private(set) var sessionControllerKey = SymmetricKey(size:.bits256)
     private(set) var vault: OpaquePointer?
     private(set) var dekFallback = false
 
@@ -41,6 +43,8 @@ final class Vault {
             at: dataDir, withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700])
         var dekData = obtainDEK()
+        sessionControllerKey = HKDF<SHA256>.deriveKey(inputKeyMaterial:SymmetricKey(data:dekData),
+            info:Data("Harbor local persistent controller v1".utf8),outputByteCount:32)
         var dek = [UInt8](dekData)
         dekData.resetBytes(in: 0..<dekData.count)
         var v: OpaquePointer?

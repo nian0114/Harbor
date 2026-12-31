@@ -4,7 +4,9 @@ import CryptoKit
 /// Device-local reference, with no controller token or terminal contents.
 public struct PersistentSessionReference: Codable, Equatable {
     public let id: String, targetFingerprint: String, endpoint: String
-    public init(id:String,targetIdentity:String,endpoint:String) {
+    public let tabNonce: UUID?
+    public init(id:String,targetIdentity:String,endpoint:String,tabNonce:UUID? = nil) {
+        self.tabNonce = tabNonce
         self.id = id; targetFingerprint = Self.fingerprint(targetIdentity); self.endpoint = endpoint
     }
     public static func fingerprint(_ identity:String) -> String {
@@ -22,6 +24,13 @@ public struct PersistentSessionReference: Codable, Equatable {
 /// Device-local Tab identity. A host preference selects the mode, never a
 /// shared session ID: independently opened Tabs must create different shells.
 public struct PersistentSessionIdentity {
+    public private(set) var tabNonce = UUID()
+    public mutating func bindController(key:SymmetricKey, restoring nonce:UUID?) {
+        if let nonce { tabNonce = nonce }
+        let data = Data((tabNonce.uuidString + ":" + target).utf8)
+        controller = HMAC<SHA256>.authenticationCode(for:data,using:key)
+            .map { String(format:"%02x",$0) }.joined()
+    }
     public private(set) var id = UUID().uuidString.lowercased()
     public private(set) var controller = UUID().uuidString.lowercased()
     public private(set) var create = true
@@ -45,6 +54,7 @@ public struct PersistentSessionIdentity {
     }
     public mutating func select(_ value: String, takeControl: Bool) -> Bool {
         guard Self.valid(value) else { return false }
+        tabNonce = UUID()
         id = value; controller = UUID().uuidString.lowercased(); create = false; takeover = takeControl
         return true
     }

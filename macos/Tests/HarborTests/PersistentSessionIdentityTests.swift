@@ -1,7 +1,25 @@
 import XCTest
+import CryptoKit
 @testable import HarborKit
 
 final class PersistentSessionIdentityTests: XCTestCase {
+    func testRelaunchUsesLocalKeyAndTabNonce() throws {
+        let key = SymmetricKey(size:.bits256)
+        var first = PersistentSessionIdentity()
+        first.bind(to:"host")
+        first.bindController(key:key,restoring:nil)
+        let ref = PersistentSessionReference(id:first.id,targetIdentity:"host",
+            endpoint:String(repeating:"a",count:64),tabNonce:first.tabNonce)
+        let bytes = try JSONEncoder().encode(ref)
+        XCTAssertFalse(String(decoding:bytes,as:UTF8.self).contains(first.controller))
+        var restored = PersistentSessionIdentity()
+        restored.bind(to:"host")
+        XCTAssertTrue(restored.resume(first.id))
+        restored.bindController(key:key,restoring:try JSONDecoder().decode(PersistentSessionReference.self,from:bytes).tabNonce)
+        XCTAssertEqual(restored.controller,first.controller)
+        restored.bindController(key:SymmetricKey(size:.bits256),restoring:first.tabNonce)
+        XCTAssertNotEqual(restored.controller,first.controller)
+    }
     func testResumeKeepsControllerOnlyForOriginalTab() {
         var original = PersistentSessionIdentity()
         original.didAttach()
