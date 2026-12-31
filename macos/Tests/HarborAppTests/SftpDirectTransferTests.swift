@@ -11,10 +11,20 @@ final class SftpDirectTransferTests: XCTestCase {
         var aborts:[UInt32] = []
         var outcome:SftpDirectTransfer.Outcome?
         var job:SftpDirectTransfer!
-        init() {
+        var nativeInputs: [String] = []
+        init(native: Bool = false) {
+            let blob = Data([0,0,0,11] + Array("ssh-ed25519".utf8) + [0,0,0,32] + Array(repeating:1,count:32))
+            let peer = SftpNative.Peer("example.org\nalice\n" + blob.base64EncodedString(), port: 2222)
             job=SftpDirectTransfer(source:.init(session:a,host:"10.0.0.1"),
-                target:.init(session:b,host:"10.0.0.2"),sourcePath:"/source",destination:"/target",policy:2,
+                target:.init(session:b,host:"10.0.0.2"),sourcePath:"/source",destination:"/target",policy:native ? 0 : 2,
+                peer:native ? peer : nil,
                 submit:{ [unowned self] session,command,line in
+                    if command == SftpNative.command {
+                        let id=UInt32(self.calls.count+1)
+                        self.nativeInputs.append(line)
+                        self.calls.append((session,id,[:]))
+                        return id
+                    }
                     XCTAssertTrue(command.contains("TLSv1_3"))
                     XCTAssertFalse(command.contains("10.0.0.1"))
                     let config=(try! JSONSerialization.jsonObject(with:Data(line.utf8))) as! [String:Any]
@@ -40,6 +50,36 @@ final class SftpDirectTransferTests: XCTestCase {
             line(index,["type":"error","code":code,"started":started,"committing":false])
         }
         func close() { job.cancel();for index in calls.indices { done(index,HB_SFTP_ERR_CANCELLED) };a.free_();b.free_() }
+    }
+    func testNativeUsesVerifiedPeerAndWaitsForBothReceipts() {
+        let h=Harness(native:true); defer { h.close() }
+        XCTAssertTrue(h.calls.first?.0 === h.b)
+        h.line(0,["type":"native_ready"])
+        XCTAssertTrue(h.calls.last?.0 === h.a)
+        XCTAssertTrue(h.nativeInputs.last?.contains("\nexample.org\nalice\n2222\nharbor-peer ssh-ed25519 ") == true)
+        let receipt:[String:Any]=["type":"native_done","done":5,"files":1,"skipped":false]
+        h.line(1,["type":"started"])
+        h.line(1,receipt); h.done(1)
+        XCTAssertNil(h.outcome)
+        h.line(0,["type":"committing"])
+        h.line(0,receipt); h.done(0)
+        guard case .success(let result)?=h.outcome else { return XCTFail("native receipt") }
+        XCTAssertEqual(result.path,"/target")
+    }
+    func testNativeOnlyFallsBackBeforePayloadAfterDrain() {
+        for code in ["unsupported","authentication_failed"] {
+            let h=Harness(native:true); defer { h.close() }
+            h.line(0,["type":"native_ready"])
+            h.error(1,code:code); h.done(1,HB_SFTP_ERR_CANCELLED)
+            XCTAssertEqual(h.calls.count,2)
+            h.done(0,HB_SFTP_ERR_CANCELLED)
+            if code == "unsupported" {
+                XCTAssertTrue(h.calls.last?.0 === h.b)
+                XCTAssertEqual(h.calls.last?.2["role"] as? String,"receive")
+            } else {
+                guard case .failure?=h.outcome else { return XCTFail("unexpected retry") }
+            }
+        }
     }
     func testDirectReceiptWaitsForBothNativeChannelsAndKeepsSecretsInStdin() {
         let h=Harness();defer { h.close() }

@@ -4,7 +4,35 @@ macOS first. A and B are the original authenticated SFTP sessions selected when
 accepting a transfer. Harbor opens an auxiliary SSH exec channel on each session;
 it does not export SSH keys, passwords, agent access or Vault data to a peer.
 The operator carries only configuration, bounded JSON progress and results. File
-bytes, manifests and hashes travel directly between A and B over TCP/TLS 1.3.
+bytes and hashes travel directly between A and B over SFTP or TCP/TLS 1.3.
+
+## Native SFTP first (macOS)
+
+For regular files and new directories, Harbor first tries an OpenSSH batch
+upload from A to the authenticated final hop B. The core supplies B's host,
+login, port and public host key from the active session. A uses a private
+temporary known_hosts file with strict checking, default on-disk identities,
+no agent and no SSH configuration files. A must already be authorized to log
+in to B with public key authentication. No additional listening port is needed.
+Both accounts need Bash 4+, GNU coreutils and the same filesystem paths
+as their SFTP sessions. Trees also require GNU findutils. Rename conflicts,
+directory merges, special entries and paths unsafe for batch quoting bypass
+this route. Top-level symbolic links retain their existing local relay route.
+
+`SftpNative.swift` reads LF-delimited role, source (empty on B), destination,
+random staging suffix, conflict policy and directory flag. A additionally
+reads host, login, port and the pinned known_hosts record. B creates a private
+sibling staging directory and emits `native_ready`. A probes with an empty
+batch before `started`, computes SHA-256 over the file or sorted directory
+manifest, uploads into staging and creates a completion marker containing
+the digest. B emits `verifying`, independently hashes staging, checks the
+marker and publishes only on a match. Both emit `native_done` with matching
+byte and file counts. B determines the skip result. The destination is fixed.
+
+Missing tools, unavailable noninteractive login or lack of connectivity before
+payload may advance to the TLS route after control cleanup. Host key mismatch,
+checksum failure, connection loss or any failure after start stops the job.
+The following sections describe the TLS route.
 
 ## Bootstrap and routing
 

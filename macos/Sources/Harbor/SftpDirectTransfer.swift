@@ -18,7 +18,7 @@ final class SftpDirectTransfer {
         let skipped: Bool
     }
     enum Outcome { case success(Receipt), unavailable(String), failure(String), cancelled }
-    enum Phase { case connecting, direct }
+    enum Phase { case nativeConnecting, native, connecting, direct }
     typealias Submit = (Session, String, String) -> UInt32
     private struct Key: Hashable { let session: ObjectIdentifier; let request: UInt32 }
     private final class Control {
@@ -27,6 +27,7 @@ final class SftpDirectTransfer {
         let listener: Bool
         var request: UInt32 = 0
         var ended = false
+        var verifying = false
         var receipt: Receipt?
         var safeToFallback = false
         init(_ endpoint: Endpoint, sender: Bool, listener: Bool) {
@@ -39,6 +40,9 @@ final class SftpDirectTransfer {
     let source, target: Endpoint
     let sourcePath, destination: String
     let policy: Int32
+    private let peer: SftpNative.Peer?
+    private let directory: Bool
+    private var native: Bool { attempt == -1 }
     var onPhase: ((Phase) -> Void)?
     var onProgress: ((UInt64, UInt64, UInt64) -> Void)?
     var onCompletion: ((Outcome) -> Void)?
@@ -58,13 +62,20 @@ final class SftpDirectTransfer {
     private var reason: String?
     private var attemptBegan = Date()
     private var stoppedAt: Date?
+    private var nativeSentAt: Date?
 
     init(source: Endpoint, target: Endpoint, sourcePath: String, destination: String, policy: Int32,
+         peer: SftpNative.Peer? = nil, directory: Bool = false,
          submit: @escaping Submit = { hb_sftp_control($0.sess,$1,$2,86_400_000) },
          abort: @escaping (Session,UInt32) -> Void = { hb_sftp_cancel($0.sess,$1) },
          isAlive: @escaping (Session) -> Bool = { $0.alive }) {
         self.source=source; self.target=target; self.sourcePath=sourcePath
         self.destination=destination; self.policy=policy
+        self.peer=peer; self.directory=directory
+        if peer != nil, (0...1).contains(policy), SftpNative.supported(sourcePath),
+           SftpNative.supported(destination), !directory || !destination.hasPrefix(sourcePath + "/") {
+            attempt = -1
+        }
         self.submit=submit; self.abort=abort; self.isAlive=isAlive
     }
     func start() {
@@ -81,12 +92,20 @@ final class SftpDirectTransfer {
             complete(.failure(L("无法生成直传凭据"))); return
         }
         token=bytes.map { String(format:"%02x",$0) }.joined()
-        onPhase?(.connecting)
-        launch(attempt == 0 ? target : source, sender:attempt != 0, listener:true)
+        onPhase?(native ? .nativeConnecting : .connecting)
+        launch(attempt == 1 ? source : target, sender:attempt == 1, listener:true)
     }
     private func launch(_ endpoint: Endpoint, sender: Bool, listener: Bool, peer: [String:Any] = [:]) {
         guard !stopping, !terminal else { return }
         guard isAlive(endpoint.session) else { stop(L("连接已断开"),fatal:true); return }
+        if native, let identity = self.peer {
+            var fields = [sender ? "send" : "receive", sender ? sourcePath : "", destination,
+                          token, String(policy), directory ? "1" : "0"]
+            if sender { fields += [identity.host, identity.user, String(identity.port), identity.key] }
+            register(endpoint, sender: sender, listener: listener, command: SftpNative.command,
+                     input: fields.joined(separator: "\n") + "\n")
+            return
+        }
         var config: [String:Any] = ["role":sender ? "send":"receive", "listen":listener,
             "policy":policy,"token":token,"expires":Date().timeIntervalSince1970+86_390]
         config[sender ? "source":"destination"] = sender ? sourcePath:destination
@@ -95,8 +114,11 @@ final class SftpDirectTransfer {
               let line=String(data:data,encoding:.utf8),data.count < 65_535 else {
             stop(L("直传参数无效"),fatal:true); return
         }
+        register(endpoint, sender: sender, listener: listener, command: SftpDirectHelper.command, input: line+"\n")
+    }
+    private func register(_ endpoint: Endpoint, sender: Bool, listener: Bool, command: String, input: String) {
         let control=Control(endpoint,sender:sender,listener:listener)
-        let request=submit(endpoint.session,SftpDirectHelper.command,line+"\n")
+        let request=submit(endpoint.session,command,input)
         guard request != 0 else { stop(L("无法启动远端传输辅助程序"),fatal:false); return }
         control.request=request; controls.append(control)
         Self.routes[Key(session:ObjectIdentifier(endpoint.session),request:request)]=id
@@ -119,7 +141,7 @@ final class SftpDirectTransfer {
         }) else { return }
         if kind == HB_SFTP_R_DONE {
             control.ended=true
-            if !processStarted || (drained && !began && !committing && !fatal) { control.safeToFallback=true }
+            if !processStarted || (drained && !began && !committing && !fatal && (!native || !control.sender)) { control.safeToFallback=true }
             if processStarted && !drained { fatal=true }
             Self.routes.removeValue(forKey:Key(session:ObjectIdentifier(session),request:request))
             if status == HB_SFTP_ERR_CONN { stop(L("连接已断开"),fatal:true) }
@@ -134,8 +156,26 @@ final class SftpDirectTransfer {
               let object=(try? JSONSerialization.jsonObject(with:data)) as? [String:Any],
               let type=object["type"] as? String else { stop(L("直传协议错误"),fatal:true); return }
         switch type {
+        case "native_ready":
+            guard native,control.listener,controls.count == 1,!stopping else {
+                if !stopping { stop(L("直传协议错误"),fatal:true) }; return
+            }
+            launch(source,sender:true,listener:false)
+        case "native_done":
+            began=true
+            guard native, controls.count == 2, control.receipt == nil,
+                  let done=integer(object["done"]), let files=integer(object["files"]),
+                  let skipped=boolean(object["skipped"]), !skipped || (!control.sender && policy == 1) else {
+                stop(L("直传协议错误"),fatal:true); return
+            }
+            control.receipt=Receipt(path:destination,bytes:done,files:files,skipped:skipped)
+            if control.sender { nativeSentAt = Date() }
+        case "verifying":
+            guard native,!control.sender else { stop(L("直传协议错误"),fatal:true); return }
+            began=true
+            control.verifying=true
         case "ready":
-            guard control.listener,controls.count == 1,!stopping else {
+            guard !native,control.listener,controls.count == 1,!stopping else {
                 if !stopping { stop(L("直传协议错误"),fatal:true) }; return
             }
             guard integer(object["version"]) == 1, let port=integer(object["port"]),port > 0,port <= 65_535,
@@ -155,7 +195,7 @@ final class SftpDirectTransfer {
             launch(control.sender ? target:source,sender:!control.sender,listener:false,
                    peer:["hosts":hosts,"port":port,"pin":pin])
         case "started":
-            began=true; onPhase?(.direct)
+            began=true; onPhase?(native ? .native : .direct)
         case "committing":
             began=true; committing=true
         case "progress":
@@ -168,7 +208,7 @@ final class SftpDirectTransfer {
             if !control.sender { onProgress?(done,total,files) }
         case "done":
             began=true
-            guard let path=object["path"] as? String,validReceiptPath(path),
+            guard !native,let path=object["path"] as? String,validReceiptPath(path),
                   let done=integer(object["done"]),integer(object["total"]) == done,
                   let files=integer(object["files"]),let skipped=boolean(object["skipped"]) else {
                 stop(L("直传协议错误"),fatal:true); return
@@ -239,10 +279,11 @@ final class SftpDirectTransfer {
             // Re-evaluate only after BOTH streams drained: the peer's started /
             // committing message may have been queued behind the first error.
             if !fatal && !began && !committing && controls.allSatisfy(\.safeToFallback) {
-                if attempt == 0 { attempt=1; startAttempt() }
+                if attempt < 1 { attempt += 1; startAttempt() }
                 else { complete(.unavailable(reason ?? L("两端无法建立直传连接"))) }
             } else { complete(.failure(reason ?? L("直传失败"))) }
-        } else if controls.count == 2,let a=controls[0].receipt,let b=controls[1].receipt,a == b {
+        } else if controls.count == 2,let a=controls[0].receipt,let b=controls[1].receipt,
+                  a == b || (native && a.skipped && a.bytes == b.bytes && a.files == b.files) {
             complete(.success(a))
         } else { complete(.failure(L("直传辅助程序未返回完整结果"))) }
     }
@@ -261,6 +302,10 @@ final class SftpDirectTransfer {
         }
         if !stopping && !began && Date().timeIntervalSince(attemptBegan)>75 {
             stop(L("建立直传连接超时"),fatal:true)
+        }
+        if native, !stopping, let sent = nativeSentAt, Date().timeIntervalSince(sent)>15,
+           controls.contains(where: { !$0.sender && !$0.verifying && !$0.ended }) {
+            stop(L("直传长时间没有进展"),fatal:true)
         }
         // Native channel cancellation is bounded. Keep claims while it drains;
         // stalled live sessions are not silently treated as successful cleanup.

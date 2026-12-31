@@ -11732,3 +11732,15 @@ msgstr "Choose a Persistent Session"
 
 msgid "远端会话"
 msgstr "Remote sessions"
+
+msgid "建立 SFTP 直传"
+msgstr "Connecting via SFTP"
+
+msgid "SFTP 直传"
+msgstr "Direct SFTP"
+
+msgid "建立 TLS 直传"
+msgstr "Connecting via TLS"
+
+msgid "TLS 直传"
+msgstr "Direct TLS"

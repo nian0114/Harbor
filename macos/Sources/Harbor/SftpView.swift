@@ -2885,12 +2885,18 @@ final class SftpView: NSView {
             let job=SftpDirectTransfer(
                 source:.init(session:source,host:route.sp?.ctl?.transferAddress ?? ""),
                 target:.init(session:target,host:route.dp.ctl?.transferAddress ?? ""),
-                sourcePath:x.srcPath,destination:SftpKit.pathJoin(x.dstDir,x.name),policy:x.policy)
+                sourcePath:x.srcPath,destination:SftpKit.pathJoin(x.dstDir,x.name),policy:x.policy,
+                peer:route.dp.ctl?.sftpPeer,directory:x.entry?.isDir == true)
             x.directJob=job;directJobs[x.id]=x
             let claims=transferClaims
             job.onPhase={ [weak self,weak x] phase in
                 guard let self,let x,x.state == .run else { return }
-                x.routeStatus = phase == .connecting ? L("建立直传") : L("直传")
+                switch phase {
+                case .nativeConnecting: x.routeStatus = L("建立 SFTP 直传")
+                case .native: x.routeStatus = L("SFTP 直传")
+                case .connecting: x.routeStatus = L("建立 TLS 直传")
+                case .direct: x.routeStatus = L("TLS 直传")
+                }
                 self.updateRow(x)
             }
             job.onProgress={ [weak self,weak x] done,total,files in

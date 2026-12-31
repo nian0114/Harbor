@@ -2201,7 +2201,19 @@ static int emit_endpoint(hb_ssh *h)
 #ifndef _WIN32
     if(hb__persist_verify_endpoint(h,hex))return -1;
 #endif
-    hb__session_emit(h->s,HB_SESS_EV_ENDPOINT,0,0,hex,NULL);return 0;
+    /* Bind peer transfers to the authenticated final hop, even if the vault
+     * entry changes while this session is open. Only the public key is shared. */
+    hop *last=&h->hops[h->nhops-1];
+    size_t n=0;
+    int kind=0;
+    const char *key=libssh2_session_hostkey(last->sess,&n,&kind);
+    char peer[8192];
+    int off=snprintf(peer,sizeof peer,"%s\n%s\n",last->cfg.host?last->cfg.host:"",last->cfg.user?last->cfg.user:"");
+    int usable=key && n>4 && n<4096 && off>0 && (size_t)off<sizeof peer &&
+        sodium_base64_ENCODED_LEN(n,sodium_base64_VARIANT_ORIGINAL)<=sizeof peer-(size_t)off;
+    if(usable)sodium_bin2base64(peer+off,sizeof peer-(size_t)off,(const unsigned char*)key,n,sodium_base64_VARIANT_ORIGINAL);
+    hb__session_emit(h->s,HB_SESS_EV_ENDPOINT,0,last->cfg.port,hex,usable?peer:NULL);
+    return 0;
 }
 
 static int ssh_connect_op(void *ctx, hb_session *s)

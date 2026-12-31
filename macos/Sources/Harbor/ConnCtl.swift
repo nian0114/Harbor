@@ -53,6 +53,7 @@ final class ConnCtl {
     private(set) var sess: Session?
     private(set) var inputTargetIdentity = ""
     private(set) var verifiedEndpointIdentity = ""
+    private(set) var sftpPeer: SftpNative.Peer?
     weak var delegate: ConnDelegate?
     weak var window: NSWindow?
 
@@ -257,6 +258,7 @@ final class ConnCtl {
         terminalRows = max(1, rows); terminalCols = max(1, cols)
         attempt = UUID()
         verifiedEndpointIdentity = ""
+        sftpPeer = nil
         missingJump = nil
         hname = quickTarget ?? ""
         if let quickHost { hname = quickHost.label; huser = quickHost.user }
@@ -553,6 +555,7 @@ final class ConnCtl {
     func handleEvent(_ ev: UnsafePointer<hb_sess_event>) -> Bool {
         switch ev.pointee.type {
         case HB_SESS_EV_ENDPOINT:
+            sftpPeer = SftpNative.Peer(ev.pointee.text2.str, port: Int(ev.pointee.code))
             verifiedEndpointIdentity = ev.pointee.text.map { String(cString:$0) } ?? ""
             return true
         case HB_SESS_EV_PERSISTENT:
